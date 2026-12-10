@@ -7,7 +7,7 @@ Implement the console list and the session start, up to a ready session, as desc
 ## Tasks
 
 - [x] T22: Decision record for the `xbox-xcloud-player` revision in use: its commit, and the source files that hold the console list, session start and session state logic. [Spec](../specs/spec-TASK-22.md) [Summary](../summaries/summary-TASK-22.md)
-- [ ] T23: Console list: request the consoles with the streaming token and return them as a list.
+- [x] T23: Console list: request the consoles with the streaming token and return them as a list. [Spec](../specs/spec-TASK-23.md) [Summary](../summaries/summary-TASK-23.md)
 - [ ] T24: Session start: send the "play" request for a selected console to the xHome streaming server.
 - [ ] T25: Session state: poll until the session is ready, and return the reason when the session fails or times out.
 - [ ] T26: MSAL token delivery: send the MSAL token when the session state asks for it, which is before the session is ready.
@@ -29,6 +29,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T23 is done. |
 | 2026-12-10 | Changed | T23 uses the streaming token, and T26 names the order, as the reference does. See [the reference revision](../docs/decisions/m2-reference-revision.md). |
 | 2026-12-10 | Changed | Tasks T22 to T31 drafted. The phase ends at a ready session; the SDP and ICE exchange moved to phase 4, as the owner decided. |
 | 2026-12-10 | Created | Goal and done conditions from milestone M2 of the owner's handover. |

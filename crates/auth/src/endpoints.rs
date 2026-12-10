@@ -50,7 +50,7 @@ impl Endpoints {
         service: Service,
         base_url: &str,
     ) -> Result<Self, InvalidEndpoint> {
-        *self.base_url_mut(service) = checked(base_url)?;
+        *self.base_url_mut(service) = checked_base_url(base_url)?;
         Ok(self)
     }
 
@@ -78,9 +78,11 @@ impl Endpoints {
     }
 }
 
+/// Checks a replacement base URL of a service.
+///
 /// Plain `http` is accepted for a loopback host only, so that a token can
 /// never be sent unencrypted to another machine.
-fn checked(base_url: &str) -> Result<Url, InvalidEndpoint> {
+pub fn checked_base_url(base_url: &str) -> Result<Url, InvalidEndpoint> {
     let url = Url::parse(base_url).map_err(|_| InvalidEndpoint)?;
     let host = url.host_str().unwrap_or_default();
     let loopback = host == "localhost"

@@ -1,4 +1,4 @@
-//! One HTTP exchange with a sign-in service, with the limits every request shares.
+//! One HTTP exchange with a service, with the limits every request shares.
 
 use std::time::Duration;
 
@@ -13,17 +13,23 @@ pub(crate) const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub(crate) struct Http(reqwest::Client);
+/// The HTTP client that every request to a service goes through.
+///
+/// It sets the time limits, follows no redirect and reads no body over the
+/// size limit.
+pub struct Http(reqwest::Client);
 
 /// The status and the size-limited body of a response.
-pub(crate) struct Reply {
+pub struct Reply {
     service: Service,
-    pub(crate) status: StatusCode,
+    /// The HTTP status of the response.
+    pub status: StatusCode,
     body: Vec<u8>,
 }
 
 impl Http {
-    pub(crate) fn new() -> Result<Self, AuthError> {
+    /// Creates the client.
+    pub fn new() -> Result<Self, AuthError> {
         reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(REQUEST_TIMEOUT)
@@ -35,11 +41,21 @@ impl Http {
             .map_err(AuthError::ClientSetup)
     }
 
-    pub(crate) fn post(&self, url: Url) -> RequestBuilder {
+    /// Starts a GET request.
+    pub fn get(&self, url: Url) -> RequestBuilder {
+        self.0.get(url)
+    }
+
+    /// Starts a POST request.
+    pub fn post(&self, url: Url) -> RequestBuilder {
         self.0.post(url)
     }
 
-    pub(crate) async fn send(
+    /// Sends the request and reads the response body, up to the size limit.
+    ///
+    /// `service` names the service in an error. No error holds the URL or
+    /// the body.
+    pub async fn send(
         &self,
         service: Service,
         request: RequestBuilder,
@@ -70,7 +86,7 @@ impl Http {
 impl Reply {
     /// Decodes the body. The error names where decoding failed and never
     /// quotes the body: `serde_json` messages can repeat string values.
-    pub(crate) fn json<T: DeserializeOwned>(&self) -> Result<T, AuthError> {
+    pub fn json<T: DeserializeOwned>(&self) -> Result<T, AuthError> {
         serde_json::from_slice(&self.body).map_err(|error| AuthError::InvalidResponse {
             service: self.service,
             category: error.classify(),
@@ -81,7 +97,7 @@ impl Reply {
 
     /// Decodes the body of a successful response, and reports any other
     /// status as an error.
-    pub(crate) fn success_json<T: DeserializeOwned>(&self) -> Result<T, AuthError> {
+    pub fn success_json<T: DeserializeOwned>(&self) -> Result<T, AuthError> {
         if self.status.is_success() {
             self.json()
         } else {

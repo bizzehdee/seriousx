@@ -23,10 +23,11 @@ pub use client::AuthClient;
 pub use client_id::{ClientId, InvalidClientId};
 pub use credential_store::{CredentialStore, StoreError};
 pub use device_code::{DeviceCode, MicrosoftTokens};
-pub use endpoints::{Endpoints, InvalidEndpoint};
+pub use endpoints::{Endpoints, InvalidEndpoint, checked_base_url};
 pub use error::{AuthError, Service};
 #[cfg(unix)]
 pub use file_store::FileStore;
+pub use http::{Http, Reply};
 pub use keyring_store::KeyringStore;
 pub use msal::MsalToken;
 pub use secret::{EmptySecret, Secret};

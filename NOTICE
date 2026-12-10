@@ -39,3 +39,14 @@ project, its licence and the source file.
    Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
    Source file: src/msal.ts (the value of _clientId)
    Used in:     crates/app/src/config.rs (DEFAULT_CLIENT_ID)
+
+7. Request headers, device information and console list request
+   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
+   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
+                The repository holds no licence file at the commit used,
+                a6511a645736f4988f77323284c6f0f36bf93aef.
+   Source file: src/apiclient.ts (get, getDeviceInfo, getConsoles),
+                src/bin/server.ts (the address and the token)
+   Ported to:   crates/signalling/src/client.rs,
+                crates/signalling/src/device_info.rs,
+                crates/signalling/src/console.rs

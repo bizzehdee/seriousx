@@ -1856,6 +1856,16 @@ version = "0.1.0"
 [[package]]
 name = "seriousx-signalling"
 version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "seriousx-auth",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "wiremock",
+]
 
 [[package]]
 name = "seriousx-transport"
