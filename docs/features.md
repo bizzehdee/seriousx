@@ -7,7 +7,7 @@ The user signs in one time with the Microsoft device code flow. Later starts ref
 Status: planned (M1, UI in M7).
 
 ### Console list and session start
-The client lists the consoles on the account and starts a Remote Play session on the selected console. Design: [Protocol](protocol.md).
+The client lists the consoles on the account and starts a Remote Play session on the selected console. When the account has more than one console, the user chooses one: in the terminal, or in the console picker of the UI. Design: [Protocol](protocol.md).
 Status: planned (M2).
 
 ### Video stream
@@ -92,6 +92,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Console list and session start: the user chooses among several consoles, as the owner asked. |
 | 2026-12-10 | Changed | Backend selection: the renderer shows pictures in GPU memory. |
 | 2026-12-10 | Changed | Backend selection: the `gpu-video` decoder exists. |
 | 2026-12-10 | Added | The `play` subcommand with `--decoder`, `--renderer` and `--present-mode`. The test-pattern decoder is done; backend selection is in progress. |

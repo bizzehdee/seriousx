@@ -24,6 +24,7 @@ Implement the `core` traits, `pipeline`, `decoder-gpu-video`, `decoder-test-patt
 - [ ] T62: Latency overlay: the delay per stage from "frame received" to "frame presented", drawn with `egui`.
 - [ ] T63: Decision record for assumption A7 on the Linux target machine: whether `gpu-video` returns each frame immediately. Needs the owner.
 - [ ] T64: Acceptance run on Linux, and the report of the measured delay per stage. Needs the owner.
+- [ ] T116: Console choice in the terminal: when the account lists more than one console and `--console` is absent, `play`, `record` and `session` print a numbered list of the consoles with their power state and ask which one to use. Without a terminal to ask in, they end with the present message that names `--console`.
 
 ## Done when
 
@@ -40,6 +41,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | T116: the choice of a console in the terminal, as the owner asked. |
 | 2026-12-10 | Changed | T58 done: pictures in GPU memory are shown. |
 | 2026-12-10 | Changed | T57 done: the `gpu-video` decoder. |
 | 2026-12-10 | Changed | T52 to T56 done: the window and `play`, the renderer for frames in system memory, the GPU set-up, backend selection and its options. |

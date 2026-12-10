@@ -8,7 +8,7 @@ Build the sign-in screen, console picker, stream view and sign-out. This phase d
 
 - [ ] T78: Start-up flow in `app`: the console picker when the stored refresh token refreshes, the sign-in screen in every other case.
 - [ ] T79: Sign-in screen: the URL and the code of `AuthState::AwaitingUser`, and the reason when the sign-in fails or the code expires.
-- [ ] T80: Console picker: the list of consoles, and a session start on the selected console.
+- [ ] T80: Console picker: the list of consoles with their power state, and a session start on the selected console. With more than one console the user selects one; with one console it is selected without asking.
 - [ ] T81: Stream view: the video with the latency overlay, a control that ends the session, and the reason when a session ends.
 - [ ] T82: Sign-out control that deletes the stored refresh token and returns to the sign-in screen.
 - [ ] T83: The name "SeriousX" in the title of every window.
@@ -36,6 +36,7 @@ Build the sign-in screen, console picker, stream view and sign-out. This phase d
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T80: with more than one console the user selects one, as the owner asked. |
 | 2026-12-10 | Added | T110 to T114: window modes, the settings window, key bindings and the title of the running game, as the owner asked, with three done conditions and three open questions. |
 | 2026-12-10 | Added | Tasks T78 to T84 drafted. |
 | 2026-12-10 | Created | Goal and done conditions from milestone M7 of the owner's handover. |
