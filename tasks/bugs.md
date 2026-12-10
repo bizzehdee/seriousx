@@ -12,10 +12,11 @@
 
 ### B2: The Xbox (guide) button of the controller does nothing in a session on Windows
 - Reported: 2026-12-10, by the owner, after the first run of `seriousx play` with a controller: "the xbox X button in the middle of the controller, doesnt seem to do anything". Every other control worked.
-- Status: open
+- Status: closed, 2026-12-10: a limit of Windows, with the workaround
 - Expected: The guide button opens the console's guide, as on the console itself.
 - Reproduce: On Windows, `seriousx play` with an Xbox controller connected to the PC; press the guide button.
 - Diagnosis: Candidates were (1) the press never reaches the client, (2) the client's mapping is wrong, (3) the console ignores the Nexus bit. Candidate 1 is confirmed from source: `gilrs-core` 0.6.8's Windows.Gaming.Input backend maps its `GamepadButtons` table (`src/platform/windows_wgi/gamepad.rs`, lines 38 to 51), which has no guide button, and its XInput backend maps none either; `BTN_MODE` is defined in both and never produced. Windows itself also takes the guide button for the Game Bar. Candidates 2 and 3 are not tested: the mapping has a unit test, and the console's handling of the bit is unknown until a press reaches it.
 - Workaround already in the client: View and Menu held together send the Nexus bit (`crates/input/src/gamepads.rs`, from the reference).
 - On Linux the kernel reports the button as `BTN_MODE`, which `gilrs` maps; not tested.
 - Decision, 2026-12-10, by the owner: no new code; View and Menu together stay the way to press the guide button on Windows. The bug closes once the owner has seen that they open the console's guide.
+- Closed, 2026-12-10: the owner pressed View and Menu together in `seriousx play`, and the console's guide opened. So the console takes the Nexus bit, which rules out candidate 3.
