@@ -1,0 +1,257 @@
+{
+ "endpoint": "POST https://api.osv.dev/v1/querybatch",
+ "retrieved": "2026-12-10",
+ "sets": [
+  {
+   "name": "egui-winit 0.38.0 with its clipboard and links features: every package added to Cargo.lock (29); the 10 marked own are those of links with arboard 3.7.0 without default features and smithay-clipboard 0.7.3",
+   "queries": [
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "adler2"
+     },
+     "version": "2.0.1"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "arboard"
+     },
+     "version": "3.7.0"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "byteorder-lite"
+     },
+     "version": "0.1.0"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "calloop"
+     },
+     "version": "0.14.5"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "calloop-wayland-source"
+     },
+     "version": "0.4.2"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "clipboard-win"
+     },
+     "version": "5.5.0"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "crc32fast"
+     },
+     "version": "1.5.6"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "error-code"
+     },
+     "version": "3.4.0"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "fax"
+     },
+     "version": "0.2.7"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "fdeflate"
+     },
+     "version": "0.3.7"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "flate2"
+     },
+     "version": "1.1.11"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "image"
+     },
+     "version": "0.25.10"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "miniz_oxide"
+     },
+     "version": "0.8.9"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "miniz_oxide"
+     },
+     "version": "0.9.1"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "moxcms"
+     },
+     "version": "0.8.1"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "png"
+     },
+     "version": "0.18.1"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "pxfm"
+     },
+     "version": "0.1.30"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "quick-error"
+     },
+     "version": "2.0.1"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "simd-adler32"
+     },
+     "version": "0.3.10"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "smithay-client-toolkit"
+     },
+     "version": "0.20.0"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "smithay-clipboard"
+     },
+     "version": "0.7.3"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "tiff"
+     },
+     "version": "0.11.3"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "wayland-protocols-experimental"
+     },
+     "version": "20250721.0.1"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "wayland-protocols-misc"
+     },
+     "version": "0.3.12"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "webbrowser"
+     },
+     "version": "1.2.8"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "weezl"
+     },
+     "version": "0.1.12"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "zlib-rs"
+     },
+     "version": "0.6.9"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "zune-core"
+     },
+     "version": "0.5.4"
+    },
+    {
+     "package": {
+      "ecosystem": "crates.io",
+      "name": "zune-jpeg"
+     },
+     "version": "0.5.15"
+    }
+   ],
+   "results": [
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {},
+    {}
+   ],
+   "own": [
+    "arboard 3.7.0",
+    "calloop 0.14.5",
+    "calloop-wayland-source 0.4.2",
+    "clipboard-win 5.5.0",
+    "error-code 3.4.0",
+    "smithay-client-toolkit 0.20.0",
+    "smithay-clipboard 0.7.3",
+    "wayland-protocols-experimental 20250721.0.1",
+    "wayland-protocols-misc 0.3.12",
+    "webbrowser 1.2.8"
+   ]
+  }
+ ]
+}
