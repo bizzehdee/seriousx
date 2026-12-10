@@ -44,12 +44,39 @@ The fallback of A4 and A5, another WebRTC library, is not needed.
 - **The replies of the streaming service have the shape that the client's parsers expect**, for the SDP and for the candidates.
 - **The `chat` channel can be declared and left alone.** The console closes it, and the stream runs.
 
+## The second run, with the replies captured
+
+The owner ran `seriousx record --capture captures --seconds 45` on 2026-12-10 (commit `326969c`). The agent read the two captured replies and the video file on the owner's machine. It did not see the output of the run. The fixtures in `crates/signalling/tests/fixtures/` are those replies, with every network address and every value of that one session replaced.
+
+**The reply to the offer**
+
+- The body is `{"exchangeResponse": <a JSON text>, "errorDetails": {"code": null, "message": null}}`.
+- The JSON text is an object with `sdp`, `sdpType` (`answer`), `messageType` (`answer`), `status` (`success`), and the numbers `control` (3), `input` (9) and `message` (1). These three are the highest versions of the ranges that the client's offer names for each channel protocol.
+- The SDP has the three sections of the offer, with the mids of the offer. The lines end with CR LF.
+- Video: the console lists H.264 six times, as Constrained Baseline (`42e02a`), Baseline (`42002a`) and Main (`4d002a`), each with packetisation mode 1 and 0, and an RTX payload type for each. Every one has `nack`, `nack pli`, `ccm fir`, `transport-cc` and `goog-remb`. Each names a size of up to 2560 by 1440 at up to 60 frames per second.
+- The SDP names level 4.2 (`2a`). The stream itself names level 5.1; see [the A10 record](a10-stream-data-rate.md).
+- Audio: Opus at 48 kHz with 2 channels, in both directions, with in-band error correction.
+- The console is the passive side of DTLS.
+
+**The reply with the candidates**
+
+- The body has the same outer shape. The JSON text is an array of six objects with `candidate`, `messageType` (`iceCandidate`), `sdpMid` (a text) and `sdpMLineIndex` (a number).
+- Three come from the console's WebRTC library, with the mid of the first section of the offer: a host candidate on the local network, a host candidate with a Teredo address, and a server-reflexive candidate with the public address.
+- Two are in the form of an SDP line, `a=candidate:... `, with the mid `0`: the local address, and the Teredo address again. The client's parser reads both forms.
+- The last one is `a=end-of-candidates`. The client drops it. This is why the first run logged five candidates.
+- All use port 9002.
+
+**Keepalive and keyframes**
+
+- The video file has 2676 pictures, about 45 seconds at 60 per second. The recording therefore went on after the keepalive request at 30 seconds: the request did not fail, and its reply did not name an ended session. This is concluded from the file, not read from the output.
+- Keyframes are at pictures 1, 2, 4, 283, 582, 882, 1182, 1481, 1785, 1795, 2081 and 2381: one about every 300 pictures, which is one for each request of the client every 5 seconds. Picture 1795 is one more, of unknown cause.
+
 ## What this does not settle
 
 - **Loss recovery.** NACK and RTX need a run on a network that loses packets.
-- **The keepalive request.** The run lasted 10 seconds and the first keepalive is due after 30.
+- **The status and body of the keepalive reply.** The second run shows only that the reply did not end the recording.
 - **Whether the offer may leave out `chat`.** It was declared in this run.
 - **Which of the handshake messages the console needs.** All were sent.
-- **Which candidate pair carried the stream**, and whether a Teredo address was among the candidates. The client does not log candidates.
+- **Which candidate pair carried the stream.** A Teredo address is among the candidates; whether the two IPv4 candidates that the client derives from it are ever the ones that work is not known.
 - **Other networks and other console models.** One console on the owner's network was used. The console of [the A9 record](a9-wake-from-sleep.md) is an Xbox Series X; this run does not print the type.
 - **A machine with a VPN or several networks**, for the address of the default route.

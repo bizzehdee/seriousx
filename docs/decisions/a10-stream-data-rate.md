@@ -15,6 +15,8 @@ Assumption A10 in [Risks](../risks.md): "A Remote Play stream needs about 1 to 3
 | Frame rate | about 60 frames per second (577 intervals in 9.7 seconds) |
 | Average frame | about 55 kB |
 
+A second run of 45 seconds on the same day wrote 131,573,787 bytes in 2676 pictures. At 60 pictures per second that is 44.6 seconds and about 2.95 MB per second. The time is computed from the picture count; the agent did not see the output of that run.
+
 ## What the file holds
 
 | Property | Value |
@@ -31,7 +33,7 @@ Assumption A10 in [Risks](../risks.md): "A Remote Play stream needs about 1 to 3
 
 | Assumption | Result |
 |---|---|
-| A10 | **Measured: 3.28 MB per second**, a little above the estimated range, for a stream of 2560 by 1440 at about 60 frames per second. As the assumption says, no design changes. |
+| A10 | **Measured: 3.28 MB per second in the first run and about 2.95 in the second**, at the top of the estimated range, for a stream of 2560 by 1440 at about 60 frames per second. As the assumption says, no design changes. |
 
 ## Consequences
 
@@ -42,7 +44,7 @@ Assumption A10 in [Risks](../risks.md): "A Remote Play stream needs about 1 to 3
 
 ## What this does not settle
 
-- **Other content.** One sample of 9.7 seconds, of unknown content. A fast game may need more, a still menu less.
+- **Other content.** Two samples, of 9.7 and about 45 seconds, of unknown content. A fast game may need more, a still menu less.
 - **Other consoles and settings.** The size in pixels may follow the console's display setting. This was not tested.
 - **Whether the console lowers the rate on a weaker network.** The run was on the owner's network.
 - **The audio rate.** The client does not record audio yet.
