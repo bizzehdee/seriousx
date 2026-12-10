@@ -11,9 +11,14 @@ publish.workspace = true
 thiserror.workspace = true
 wgpu.workspace = true
 
+[features]
+# A `GraphicsContext` without a GPU, for the tests of other crates.
+test-support = ["wgpu/noop"]
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }
-# The `noop` backend gives the tests a device on a machine without a GPU.
+# The `noop` backend gives the tests of this crate a device on a machine
+# without a GPU. A crate cannot turn on its own feature for its tests.
 wgpu = { workspace = true, features = ["noop"] }
 
 [lints]

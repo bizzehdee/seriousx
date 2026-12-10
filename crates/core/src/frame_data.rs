@@ -25,7 +25,7 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
-    use crate::VideoFrame;
+    use crate::{VideoFrame, graphics_without_gpu};
 
     fn frame(data: FrameData) -> VideoFrame {
         let now = Instant::now();
@@ -34,22 +34,6 @@ mod tests {
             received_at: now,
             decoded_at: now,
         }
-    }
-
-    /// A device of the `noop` backend, which needs no GPU.
-    async fn device_without_gpu() -> wgpu::Device {
-        let mut instance = wgpu::InstanceDescriptor::new_without_display_handle();
-        instance.backends = wgpu::Backends::NOOP;
-        instance.backend_options.noop.enable = true;
-        let adapter = wgpu::Instance::new(instance)
-            .request_adapter(&wgpu::RequestAdapterOptions::default())
-            .await
-            .expect("the noop backend has an adapter");
-        let (device, _queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default())
-            .await
-            .expect("the noop adapter has a device");
-        device
     }
 
     fn plane(
@@ -84,7 +68,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_frame_in_gpu_memory_reports_the_size_of_its_texture() {
-        let device = device_without_gpu().await;
+        let device = graphics_without_gpu().await.device;
         let texture = GpuTexture {
             size: (6, 4),
             y: plane(&device, (6, 4), wgpu::TextureFormat::R8Unorm),
