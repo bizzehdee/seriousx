@@ -32,9 +32,11 @@
 
 ### B4: The Xbox (guide) button of the controller does nothing in a session on Linux
 - Reported: 2026-12-10, by the owner, after the first run on Linux with the controller followed (B3 workaround): "controller works, everything except for the guide button".
-- Status: open
+- Status: closed, 2026-12-10: the press does not reach the event device, with the workaround
 - Observed: On Linux, with a PDP Wired Controller for Xbox Series X (USB ID 0e6f:02ed) on USB, pressing the guide button alone has no effect in `seriousx play`. Every other control works.
 - Expected: The guide button opens the console's guide, as View and Menu together do (B2).
 - Reproduce: On Linux, with that controller, run `seriousx play` with the controller followed and press the guide button.
 - Diagnosis so far: Candidates are (1) the kernel's `xpad` driver does not report the press for this controller, (2) another program, such as Steam, takes the press first, (3) `gilrs` drops it, (4) the client does not map it, (5) the console ignores it. Candidate 5 is ruled out by B2: the console opened its guide on the Nexus bit. The controller is bound to the `xpad` USB driver, which names it "Generic X-Box pad" and lists `BTN_MODE` among its keys; it has no `hidraw` node. Two probes read button events at the same time, with Steam running: one from the raw event device, one from `gilrs` 0.11.2. A and B appeared in both; three presses of the guide button appeared in neither. So candidates 3 and 4 are ruled out: the press never reaches the event device. An own controller layer on evdev (T122) would not see it either.
 - The same probes, run again after the owner quit Steam completely: A and B appeared in both, the guide button in neither. So candidate 2 is ruled out. Candidate 1 remains: `xpad` (kernel 7.0.0-44-generic) does not report the guide press of this controller. Not yet known: whether the controller sends the press over USB at all. A USB capture (`usbmon`) would show it, and needs root.
+- Decision, 2026-12-10, by the owner: no USB capture and no new code; View and Menu together stay the way to press the guide button on Linux, as on Windows (B2).
+- Closed, 2026-12-10: the owner held View and Menu together in `seriousx play` on Linux, and the console's guide opened.
