@@ -33,3 +33,4 @@ mod ui_painter;
 mod user_dirs;
 mod utc_time;
 mod virtual_keys;
+mod window_mode;

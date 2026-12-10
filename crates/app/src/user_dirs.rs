@@ -33,6 +33,22 @@ pub fn user_data_dir(get_env: impl Fn(&str) -> Option<OsString>) -> Option<PathB
         .or_else(|| absolute_path(&get_env, "HOME").map(|home| home.join(".local").join("share")))
 }
 
+/// Returns the user's state directory, for what the client remembers
+/// between runs, or `None` when the environment does not name one.
+///
+/// On Unix, `XDG_STATE_HOME`, else `$HOME/.local/state`, as the XDG Base
+/// Directory Specification says; on Windows, `%LOCALAPPDATA%`.
+pub fn user_state_dir(get_env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    if cfg!(windows) {
+        absolute_path(&get_env, "LOCALAPPDATA")
+    } else {
+        // A relative XDG_STATE_HOME is invalid and must be ignored.
+        absolute_path(&get_env, "XDG_STATE_HOME").or_else(|| {
+            absolute_path(&get_env, "HOME").map(|home| home.join(".local").join("state"))
+        })
+    }
+}
+
 /// Returns the folder for the user's videos, or the home folder when that
 /// does not exist, or `None` when the environment names no home.
 ///
@@ -175,6 +191,20 @@ mod tests {
     #[test]
     fn no_home_gives_no_data_directory() {
         assert_eq!(user_data_dir(env(&[("HOME", "relative")])), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_state_directory_is_xdg_state_home_or_under_home() {
+        assert_eq!(
+            user_state_dir(env(&[("XDG_STATE_HOME", "/state"), ("HOME", "/home/test")])),
+            Some(PathBuf::from("/state"))
+        );
+        assert_eq!(
+            user_state_dir(env(&[("XDG_STATE_HOME", "state"), ("HOME", "/home/test")])),
+            Some(PathBuf::from("/home/test/.local/state"))
+        );
+        assert_eq!(user_state_dir(env(&[])), None);
     }
 
     #[cfg(unix)]

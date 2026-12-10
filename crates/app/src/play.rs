@@ -63,6 +63,7 @@ use crate::{
     stored_sign_in::{self, StoredSignInError},
     stream_bar::{BarAction, StreamBar},
     ui_draw::{self, UiDraw},
+    window_mode::ModeSwitch,
 };
 
 /// The decoder that ignores its input, and so needs no console.
@@ -78,6 +79,8 @@ const APPLICATION_ID: &str = "SeriousX";
 const PROGRAM_NAME: &str = "seriousx";
 /// Hides and shows the delay overlay.
 const OVERLAY_KEY: KeyCode = KeyCode::F3;
+/// Goes to the next window mode.
+const MODE_KEY: KeyCode = KeyCode::F11;
 const WINDOW_SIZE: LogicalSize<f64> = LogicalSize::new(1280.0, 720.0);
 /// The rate at which the test pattern is fed: 60 frames per second.
 const TEST_FRAME_INTERVAL: Duration = Duration::from_nanos(16_666_667);
@@ -185,6 +188,7 @@ fn run_window(options: PlayOptions, sign_in: SignIn, mode: Mode) -> Result<(), P
         keyboard_mouse: None,
         egui: None,
         clipboard: SystemClipboard::default(),
+        modes: None,
     };
     event_loop.run_app(&mut app).map_err(PlayError::EventLoop)?;
     if let Some(worker) = app.worker.take() {
@@ -218,6 +222,8 @@ struct PlayWindow {
     egui: Option<EguiInput>,
     /// Where the UI's copies go.
     clipboard: SystemClipboard,
+    /// The window's mode, which F11 changes; set when the window opens.
+    modes: Option<ModeSwitch>,
 }
 
 /// Turns the window's events into `egui` input for the draw thread.
@@ -236,6 +242,9 @@ impl PlayWindow {
                 .create_window(window_attributes())
                 .map_err(PlayError::Window)?,
         );
+        let modes = ModeSwitch::new(event_loop);
+        modes.apply(&window);
+        self.modes = Some(modes);
         let inner = window.inner_size();
         self.state.set_size(inner.width, inner.height);
         self.state.set_scale(window.scale_factor());
@@ -393,6 +402,15 @@ impl PlayWindow {
                     && event.physical_key == PhysicalKey::Code(OVERLAY_KEY) =>
             {
                 self.state.overlay_shown.fetch_xor(true, Ordering::Relaxed);
+            }
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed
+                    && !event.repeat
+                    && event.physical_key == PhysicalKey::Code(MODE_KEY) =>
+            {
+                if let (Some(modes), Some(window)) = (&mut self.modes, &self.window) {
+                    modes.switch(window);
+                }
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let (Some(input), Some(window)) = (&mut self.keyboard_mouse, &self.window) {
