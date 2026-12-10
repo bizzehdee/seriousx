@@ -78,3 +78,10 @@
 - Summary: [summary-BUG-7](../summaries/summary-BUG-7.md)
 - Checked after the fix, 2026-12-10: the owner reported that the triggers "seem better", and that the left trigger works held with A. A probe saw the left trigger's axis at -0.36 and 0.90. Not yet reported: that each trigger acts by degrees, and that an untouched trigger does nothing.
 
+### B8: Left trigger with X does nothing in a game
+- Reported: 2026-12-10, by the owner, after the B7 fix, in a game on the console.
+- Status: open; to be fixed by the button remapping of T120, as the owner chose
+- Observed: With the "Generic X-Box pad" on Linux, the left trigger held with A works, and the left trigger held with X does not.
+- Expected: Each combination acts as on a controller connected to the console.
+- Reproduce: In a game, hold the left trigger and press X.
+- Diagnosis: Candidates are: (1) X and Y arrive swapped: `xpad` reports X as `BTN_X`, which Linux defines as `BTN_NORTH`, and `gilrs` with no SDL mapping gives that code to `Button::North`, which the client sends as Y; (2) the game does nothing with X while the left trigger is held; (3) the pad does not report X while a trigger is pressed; (4) the client loses a button change that arrives while a trigger is moving. Candidate 1 is confirmed, so 2 to 4 are ruled out as the cause: a probe saw the owner's X press as `Button::North` (code 307, `BTN_X`, which Linux defines as `BTN_NORTH`) and Y as `Button::West` (code 308), so left trigger with X reached the console as left trigger with Y. The swap comes from `gilrs`'s driver mapping, which names the codes by position, against `xpad`, which uses them for X and Y. The PlayStation drivers report by position, so a swap for every pad that `gilrs` maps by driver would swap theirs. The owner chose to fix it with T120's remapping rather than in the mapping.
