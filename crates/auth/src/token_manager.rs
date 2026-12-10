@@ -8,6 +8,8 @@ use std::{
 
 use tokio::sync::Mutex;
 
+pub use retry::CallOutcome;
+
 use crate::{
     client::AuthClient,
     credential_store::CredentialStore,
@@ -19,6 +21,8 @@ use crate::{
     streaming::StreamingToken,
     xbox::{RelyingParty, XboxToken},
 };
+
+mod retry;
 
 /// A token counts as expired this long before its expiry time, so that a
 /// request made with it still arrives in time. The reference uses the same
@@ -219,15 +223,22 @@ impl TokenManager {
             Err(error @ AuthError::RefreshRejected { .. }) => {
                 // The refresh token no longer works, so nothing derived
                 // from it can be renewed.
-                *tokens = Tokens::default();
-                if let Err(store_error) = self.store.delete() {
-                    tracing::warn!(error = %store_error, "the rejected refresh token could not be deleted");
-                }
-                self.set_state(AuthState::SignedOut);
+                self.forget_sign_in(tokens);
                 Err(error)
             }
             Err(error) => Err(error),
         }
+    }
+
+    /// Drops every token, deletes the stored refresh token and reports
+    /// `SignedOut`, after a service has shown that the sign-in no longer
+    /// works. `SignedOut` then means that no usable refresh token is stored.
+    fn forget_sign_in(&self, tokens: &mut Tokens) {
+        *tokens = Tokens::default();
+        if let Err(error) = self.store.delete() {
+            tracing::warn!(%error, "the stored refresh token could not be deleted");
+        }
+        self.set_state(AuthState::SignedOut);
     }
 
     fn keep_microsoft_tokens(&self, tokens: &mut Tokens, microsoft: MicrosoftTokens) {

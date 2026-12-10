@@ -19,7 +19,7 @@ Implement the device code flow, the token chain, `TokenManager` and `CredentialS
 - [ ] T15: `CredentialStore` file implementation that only the user can read, used when the system has no credential store.
 - [x] T16: MSAL token request, ported from `xal-node`, with its `NOTICE` entry. [Spec](../specs/spec-TASK-16.md) [Summary](../summaries/summary-TASK-16.md)
 - [x] T17: `TokenManager`: return a valid token for each service, and refresh a token before it expires. [Spec](../specs/spec-TASK-17.md) [Summary](../summaries/summary-TASK-17.md)
-- [ ] T18: HTTP 401 handling: refresh one time, retry one time, then set `AuthState` to `SignedOut`.
+- [x] T18: HTTP 401 handling: refresh one time, retry one time, then set `AuthState` to `SignedOut`. [Spec](../specs/spec-TASK-18.md) [Summary](../summaries/summary-TASK-18.md)
 - [ ] T19: Later start: load the stored refresh token, refresh silently, and report `SignedOut` when the refresh fails.
 - [ ] T20: Sign-out in `auth`: delete the stored refresh token and report `SignedOut`.
 - [ ] T21: Acceptance run: a second run of the subcommand obtains valid tokens with no user action. Needs the owner.

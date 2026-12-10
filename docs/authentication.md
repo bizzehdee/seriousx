@@ -45,7 +45,7 @@ The token names come from [`xal-node`](https://unknownskl.github.io/xal-node/doc
 
 1. Store only the refresh token. Derive every other token from it.
 2. Never write a token to a log, an error message or a test fixture.
-3. On an HTTP 401 response, refresh one time and retry one time. If that fails, set `AuthState` to `SignedOut`.
+3. On an HTTP 401 response, refresh one time and retry one time. If that fails, set `AuthState` to `SignedOut`. The client then deletes the stored refresh token, so that `SignedOut` always means that no usable refresh token is stored. A caller passes its request to `TokenManager`, which applies this rule; the caller does not handle HTTP 401 itself.
 4. "Sign out" deletes the stored refresh token.
 
 ## Console settings the user must enable
@@ -61,6 +61,7 @@ None. The unverified assumptions about sign-in (A1 to A3) are in [Risks](risks.m
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Rule 3 names what happens to the stored refresh token after a second HTTP 401, and that `TokenManager` applies the rule for its callers. |
 | 2026-12-10 | Changed | The default `CredentialStore` is named `KeyringStore` and uses `keyring-core`. |
 | 2026-12-10 | Changed | Polling follows the interval and the stop conditions that Microsoft documents, not the one-second retry of the reference. |
 | 2026-12-10 | Changed | The client ports every request of the chain from `xal-node` and does not use `xal`. |

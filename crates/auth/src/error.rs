@@ -105,6 +105,9 @@ pub enum AuthError {
         /// The OAuth error code, or `unrecognised`.
         code: String,
     },
+    /// A service rejected a token again after the tokens were refreshed.
+    #[error("the service rejected the sign-in after a refresh")]
+    Unauthorized,
     /// The refresh token could not be saved or loaded.
     #[error("the refresh token could not be stored")]
     Store(#[from] StoreError),
