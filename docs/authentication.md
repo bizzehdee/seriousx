@@ -29,7 +29,7 @@ If the refresh fails, the client shows the sign-in screen again.
 | Streaming token (xHome) | Access to the streaming API. | After sign-in. |
 | MSAL token | Sent to the streaming service to log in on the console. It expires within 15 minutes. | Immediately before each session start. |
 
-The token names come from [`xal-node`](https://unknownskl.github.io/xal-node/docs/api), the TypeScript library that Greenlight uses. `xal` covers the chain up to the XSTS token. Port the last exchange (XSTS token to streaming token) from `xal-node`.
+The token names come from [`xal-node`](https://unknownskl.github.io/xal-node/docs/api), the TypeScript library that Greenlight uses. The client sends every request of the chain itself. Port each request from `xal-node`. The requests are listed in [the extract](../research/extracts/xal-node-sign-in-requests.md).
 
 ## Structure of the `auth` crate
 
@@ -61,4 +61,5 @@ None. The unverified assumptions about sign-in (A1 to A3) are in [Risks](risks.m
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | The client ports every request of the chain from `xal-node` and does not use `xal`. |
 | 2026-12-10 | Created | Sign-in flow, tokens, `auth` crate structure and rules from the owner's handover. |

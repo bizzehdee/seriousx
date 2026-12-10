@@ -2,7 +2,9 @@
 
 ## Unverified assumptions
 
-No item in this table has been tested. Verify each one when its milestone starts. Record the result in [`docs/decisions/`](decisions/).
+An item is untested until a file in [`docs/decisions/`](decisions/) records its result. Verify each one when its milestone starts.
+
+A3 no longer applies: the owner decided on 2026-12-10 not to use `xal`. See [the A3 desk check](decisions/a3-xal-desk-check.md).
 
 | # | Assumption | Verify in | If it is false |
 |---|---|---|---|
@@ -24,7 +26,7 @@ No item in this table has been tested. Verify each one when its milestone starts
 | K1 | The client depends on the client ID of an official app. Microsoft can block that use. | Keep the client ID in configuration, not in code paths. Verify A2. |
 | K2 | The streaming API is private. Microsoft can change it without notice. | Keep all API details inside `signalling` and `auth`. Keep recorded responses as tests. |
 | K3 | `xal` states that it is unofficial and that Microsoft does not endorse it. An unofficial client may conflict with the Xbox terms of service. | The owner must check the terms before any distribution. This is the owner's decision, not the agent's. |
-| K4 | `gpu-video` is at version 0.5.0 and is partly documented. `xal` is at 0.1.3. | Pin exact versions. Wrap each crate behind the project's own traits. |
+| K4 | `gpu-video` is at version 0.5.0 and is partly documented. | Pin exact versions. Wrap each crate behind the project's own traits. |
 | K5 | Vulkan Video support depends on the GPU driver. Some drivers do not expose it. | Run the `vulkaninfo` check in M0. Build a fallback decoder when a real device fails. |
 
 ## Open questions
@@ -35,4 +37,5 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | A3 no longer applies and K4 no longer names `xal`, because the owner decided not to use `xal`. |
 | 2026-12-10 | Created | Assumptions A1 to A10 and risks K1 to K5 from the owner's handover. |

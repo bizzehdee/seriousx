@@ -6,11 +6,11 @@ Implement the device code flow, the token chain, `TokenManager` and `CredentialS
 
 ## Tasks
 
-- [ ] T5: Decision record for the current `xal` release: its version, licence, maintenance state, and the steps of the token chain it covers. This is the desk check for assumption A3.
+- [x] T5: Decision record for the current `xal` release: its version, licence, maintenance state, and the steps of the token chain it covers. This is the desk check for assumption A3. [Spec](../specs/spec-TASK-5.md) [Summary](../summaries/summary-TASK-5.md)
 - [ ] T6: A token type in `auth` whose value cannot appear in debug output, a log or an error message.
 - [ ] T7: Configuration that supplies the client ID, so that no code path holds it (risk K1).
 - [ ] T8: Device code flow: request a code, report `AuthState::AwaitingUser` with the URL, code and expiry, and poll until the sign-in completes, fails or expires.
-- [ ] T9: Xbox token chain from the Microsoft access token to the XSTS token through `xal`, which gives the web token.
+- [ ] T9: Xbox token chain, ported from `xal-node` with its `NOTICE` entry: the user token from the Microsoft access token, then the XSTS token for a relying party, which gives the web token.
 - [ ] T10: Streaming token exchange (XSTS token to xHome streaming token), ported from `xal-node`, with its `NOTICE` entry.
 - [ ] T11: `seriousx` subcommand that signs in and prints the expiry time of each token, and never a token.
 - [ ] T12: Decision records for assumptions A1, A2 and A3, from the owner's first sign-in with the subcommand. Needs the owner.
@@ -36,5 +36,6 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T9 ports the Xbox token requests from `xal-node` and no longer uses `xal`. |
 | 2026-12-10 | Added | Tasks T5 to T21 drafted. |
 | 2026-12-10 | Created | Goal and done conditions from milestone M1 of the owner's handover. |

@@ -4,8 +4,14 @@ The client is written in Rust. One crate is selected per layer. Versions were co
 
 | Layer | Crate | Reason |
 |---|---|---|
-| Runtime and HTTP | `tokio`, `reqwest` | API calls for sign-in and signalling. |
-| Sign-in | [`xal`](https://docs.rs/xal) 0.1.3 | Xbox authentication library for Rust. Covers the token chain up to the XSTS token. |
+| Runtime and HTTP | `tokio`, `reqwest` with `rustls` | API calls for sign-in and signalling. |
+| Sign-in | Own code in `auth` | The seven requests of the chain, ported from `xal-node`. `xal` is not used: see [the A3 desk check](decisions/a3-xal-desk-check.md). |
+| Serialisation | `serde`, `serde_json` | Request and response bodies. |
+| Errors | `thiserror` | Error types of each crate. |
+| Configuration file | `toml` | The user's `seriousx.toml`. See [Data](data.md). |
+| Command line | `clap` | Subcommands and options of the `seriousx` binary. |
+| Logging | `tracing`, with `tracing-subscriber` in the binary | Structured logs. |
+| Tests | `wiremock` (development only) | A local HTTP server, so that tests run the real request code. |
 | Credential storage | `keyring` | Secret Service on Linux, Credential Manager on Windows, Keychain on macOS. |
 | Signalling | Own crate | No maintained Rust crate exists. Port the logic from `xbox-xcloud-player`. |
 | Transport (WebRTC) | [`str0m`](https://docs.rs/crate/str0m/latest) | Sans-IO design. No internal threads or queues, so the client controls all timing. Supports data channels with a fixed ID and a custom protocol string. |
@@ -35,4 +41,5 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Sign-in uses own code in place of `xal`, and the table gains the crates the owner approved for serialisation, errors, configuration, command line, logging and tests. |
 | 2026-12-10 | Created | The crate selected for each layer, taken from the owner's handover. |
