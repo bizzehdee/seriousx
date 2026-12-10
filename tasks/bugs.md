@@ -93,3 +93,4 @@
 - Expected: The picker says that the console or the streaming service ended the session.
 - Reproduce: Not reproduced; read from the code. Start a session from `seriousx` and turn the console off, or let the service end the session.
 - Diagnosis: Read from `crates/app/src/live_session.rs` (the main loop's `Keepalive::Ended` branch and `stream.closed`) and T81's mapping in `crates/app/src/play.rs`. Not run.
+- Spec: [spec-BUG-9](../specs/spec-BUG-9.md)
