@@ -15,7 +15,8 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 - Sign-in with a Microsoft account.
 - List the consoles on the account and start a session.
 - Video, audio, gamepad input and rumble.
-- A minimal UI: sign-in screen, console picker, stream view, latency overlay.
+- Keyboard and mouse input, and a choice of the input device.
+- A minimal UI: sign-in screen, console picker, stream view, latency overlay, settings window. The stream window runs windowed or fills the screen.
 - Packages for Windows and Linux. See [Features](docs/features.md#packages).
 
 **Out of scope for version 1**
@@ -23,7 +24,7 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 - Xbox Cloud Gaming (xCloud).
 - macOS. It comes later, when the owner has a Mac to test with.
 - Fallback decoders and fallback renderers. They are planned, not built. See [Future backends](docs/future-backends.md).
-- Touch controls, keyboard and mouse mapping, voice chat, friends list.
+- Touch controls, voice chat, friends list.
 
 ## Documents
 
@@ -52,5 +53,6 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Keyboard and mouse input, the settings window and the window modes are in scope for version 1, as the owner asked. Keyboard and mouse were out of scope before. |
 | 2026-12-10 | Added | Packages for Windows and Linux are in scope for version 1, as the owner decided. |
 | 2026-12-10 | Created | Purpose, users, scope and document index, taken from the owner's handover of 10 December 2026. |

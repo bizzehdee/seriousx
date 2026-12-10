@@ -22,6 +22,10 @@ Status: planned (M5).
 The client sends each gamepad state change to the console on the input data channel and plays rumble that the console sends back. Design: [Protocol](protocol.md).
 Status: planned (M6).
 
+### Keyboard and mouse input
+The client sends keyboard and mouse input to the console. A setting chooses the input device: one of the connected controllers, or keyboard and mouse. Design: [Protocol](protocol.md).
+Status: planned (M6).
+
 ### Backend selection and manual override
 At startup the client selects one decoder and one renderer from a candidate list. `--decoder=<name>` and `--renderer=<name>` override the selection. Design: [Architecture](architecture.md).
 Status: planned (M4).
@@ -40,6 +44,18 @@ Status: planned (M4).
 
 ### User interface
 A sign-in screen, a console picker, a stream view and sign-out. Every frontend shows the name "SeriousX".
+Status: planned (M7).
+
+### Window modes
+The stream window runs windowed, or as a borderless window that fills the screen. F11 switches between the two.
+Status: planned (M7).
+
+### Settings window
+A window that shows and changes the client's options, with the key bindings and the input device among them.
+Status: planned (M7).
+
+### Title of the running game
+The window title is "SeriousX - <title>", with the game or application that the console reports in its `/streaming/properties/titleinfo` messages.
 Status: planned (M7).
 
 ### Command-line tool
@@ -74,6 +90,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | Keyboard and mouse input with a choice of the input device, window modes, the settings window, and the title of the running game in the window title, as the owner asked. |
 | 2026-12-10 | Changed | `--capture` also saves the console's messages on the message channel. |
 | 2026-12-10 | Added | The `--capture` option of the `record` subcommand. |
 | 2026-12-10 | Added | The `record` subcommand and the `--verbose` option of the command-line tool. |

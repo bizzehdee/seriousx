@@ -2,7 +2,7 @@
 
 ## Goal
 
-Read the gamepad. Send input packets. Handle rumble. This phase delivers [Gamepad input and rumble](../docs/features.md#gamepad-input-and-rumble). The owner must run the acceptance test against the real console.
+Read the gamepad. Send input packets. Handle rumble. This phase delivers [Gamepad input and rumble](../docs/features.md#gamepad-input-and-rumble) and [Keyboard and mouse input](../docs/features.md#keyboard-and-mouse-input). The owner must run the acceptance test against the real console.
 
 ## Tasks
 
@@ -12,18 +12,25 @@ Read the gamepad. Send input packets. Handle rumble. This phase delivers [Gamepa
 - [ ] T75: Input send: one packet on the input channel at each gamepad state change, without waiting for a video frame.
 - [ ] T76: Rumble: decode the rumble messages from the console, ported from the reference code with its `NOTICE` entry, and play them on the gamepad.
 - [ ] T77: Acceptance run: the owner navigates the console dashboard and plays a game with a controller. Needs the owner.
+- [ ] T107: Decision record for keyboard and mouse input: what the reference code sends in its keyboard and mouse frames on the input channel, whether a console acts on them, and, when it does not, how keys and the mouse map to a gamepad. The check against the console needs the owner.
+- [ ] T108: Keyboard and mouse input in `input`, in the form that T107 decides, with a `NOTICE` entry for ported code.
+- [ ] T109: Choice of the input device: a setting that names one of the connected controllers, or keyboard and mouse. Only the chosen device's input is sent.
+- [ ] T115: Acceptance run: the owner navigates the console dashboard with keyboard and mouse, and changes the input device. Needs the owner.
 
 ## Done when
 
 - The owner can navigate the console dashboard and play a game with a controller.
+- The owner can navigate the console dashboard with keyboard and mouse.
+- The setting chooses which device's input is sent.
 
 ## Open questions
 
-None.
+- Whether keyboard and mouse reach the console as keyboard and mouse, or as a gamepad that the keys and the mouse drive. T107 gathers the evidence; the owner decides.
 
 ## Revision history
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | T107 to T109 and T115: keyboard and mouse input and the choice of the input device, as the owner asked, with two done conditions and one open question. |
 | 2026-12-10 | Added | Tasks T72 to T77 drafted. |
 | 2026-12-10 | Created | Goal and done conditions from milestone M6 of the owner's handover. |
