@@ -4,7 +4,7 @@
 
 An item is untested until a file in [`docs/decisions/`](decisions/) records its result. Verify each one when its milestone starts.
 
-A1 holds with the reference client ID: the owner signed in on 2026-12-10 and received a streaming token. See [the first live sign-in](decisions/a1-first-sign-in.md).
+A1 holds with the reference client ID: the owner signed in on 2026-12-10 and received a streaming token. See [the first live sign-in](decisions/a1-first-sign-in.md). A later start with the stored refresh token also works: see [the acceptance run](../summaries/summary-TASK-21.md).
 
 A2 is untested. The owner decided on 2026-12-10 to use the reference client ID for now, and no sign-in has been made with a self-registered one.
 
@@ -41,6 +41,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | A1: the refresh with the stored token works with the reference client ID, from the acceptance run. |
 | 2026-12-10 | Changed | A1 holds, from the owner's first live sign-in. A2 is untested by the owner's decision. |
 | 2026-12-10 | Changed | A3 no longer applies and K4 no longer names `xal`, because the owner decided not to use `xal`. |
 | 2026-12-10 | Created | Assumptions A1 to A10 and risks K1 to K5 from the owner's handover. |

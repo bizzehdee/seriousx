@@ -9,8 +9,10 @@ What is known:
 - It is not caused by tests that run in parallel. It also happened with `--test-threads=1`.
 - It did not happen in 6,000 write-then-read cycles of a throwaway program, so it cannot be produced on demand.
 - The crate's documentation (`src/lib.rs`, "Warnings") says that operations on one entry are not reliably ordered across threads, and that a read can fail when the Credential Manager is busy.
+- The write is not lost. In failed runs the credential existed afterwards, although the read and the clean-up deletion directly after the write both reported "no entry". A failed run of `the_windows_credential_stays_on_the_machine` therefore leaves a test credential behind.
 
 What follows:
 
 - A single failure of a `keyring_store` test is not evidence of a regression. Run the test again before looking for a cause in a change.
 - The cause is unconfirmed. Do not add a retry to the tests or to `KeyringStore` without evidence that a retry finds the credential.
+- After a failed keyring test, list the credentials and delete the test ones by name. From Git Bash, `cmdkey /list` needs `MSYS_NO_PATHCONV=1`: without it Git Bash rewrites `/list` to a file path, `cmdkey` prints "The command line parameters are incorrect", and a filtered count is zero whatever is stored.

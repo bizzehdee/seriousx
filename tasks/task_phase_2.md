@@ -22,7 +22,7 @@ Implement the device code flow, the token chain, `TokenManager` and `CredentialS
 - [x] T18: HTTP 401 handling: refresh one time, retry one time, then set `AuthState` to `SignedOut`. [Spec](../specs/spec-TASK-18.md) [Summary](../summaries/summary-TASK-18.md)
 - [x] T19: Later start: load the stored refresh token, refresh silently, and report `SignedOut` when the refresh fails. [Spec](../specs/spec-TASK-19.md) [Summary](../summaries/summary-TASK-19.md)
 - [x] T20: Sign-out in `auth`: delete the stored refresh token and report `SignedOut`. [Spec](../specs/spec-TASK-20.md) [Summary](../summaries/summary-TASK-20.md)
-- [ ] T21: Acceptance run: a second run of the subcommand obtains valid tokens with no user action. Needs the owner.
+- [x] T21: Acceptance run: a second run of the subcommand obtains valid tokens with no user action. Needs the owner. [Spec](../specs/spec-TASK-21.md) [Summary](../summaries/summary-TASK-21.md)
 - [ ] T103: Decision record for assumption A2: a sign-in with a self-registered client ID, to learn whether it obtains a streaming token. Needs the owner.
 
 ## Done when

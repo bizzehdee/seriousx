@@ -32,6 +32,8 @@ Run on Windows with cargo 1.100.1:
 | `cargo test --workspace --locked` | exit 0, 53 tests passed (17 in `seriousx-app`, 36 in `seriousx-auth`) |
 | `cmdkey /list`, filtered for the test credential name | no test credential left |
 
+Correction, 2026-12-10: this check was not valid. Git Bash rewrote `/list` to a file path, so `cmdkey` listed nothing. See [T21](summary-TASK-21.md).
+
 The four store tests ran against the real Windows Credential Manager, under a credential name that holds the process ID.
 
 Unverified:

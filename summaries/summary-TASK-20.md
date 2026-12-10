@@ -33,6 +33,8 @@ Run on Windows with cargo 1.100.1:
 
 `seriousx sign-out` ran against the real Windows Credential Manager, which held no SeriousX credential before or after.
 
+Correction, 2026-12-10: "held no SeriousX credential" was not verified. The check used `cmdkey /list` from Git Bash, which rewrote `/list` to a file path, so `cmdkey` listed nothing. See [T21](summary-TASK-21.md).
+
 Unverified:
 
 - `seriousx sign-out` with a stored sign-in. That needs a real sign-in first (T21).
