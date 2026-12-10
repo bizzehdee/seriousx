@@ -9,7 +9,9 @@
 
 use std::{
     error::Error,
+    future::Future,
     io::{self, Write},
+    pin::Pin,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
@@ -19,7 +21,7 @@ use std::{
 };
 
 use seriousx_audio::{AudioDecoder, AudioOutput};
-use seriousx_auth::TokenManager;
+use seriousx_auth::{AuthError, AuthState, DeviceCode, TokenManager};
 use seriousx_core::{
     EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, PresentMode, RenderError, Renderer,
     TransportError,
@@ -48,7 +50,7 @@ use crate::{
     delay_overlay,
     keyboard_mouse_window::WindowKeyboardMouse,
     live_session::{self, FrameSink, GamepadChannel, LiveError, LiveOptions, Wants},
-    screens::{self, UiScreen},
+    screens::{self, Action, Job, SignInStage, UiScreen},
     stored_sign_in::{self, StoredSignInError},
     ui_draw::{self, UiDraw},
 };
@@ -560,12 +562,19 @@ impl Screen {
         self.ui.run(size, self.state.scale(), |ui| draw(ui, lines));
     }
 
-    /// Draws `shown` in a window with no video.
-    fn draw_screen(&mut self, shown: &UiScreen) -> Result<(), RenderError> {
+    /// Draws `shown` in a window with no video, with the sign-in state
+    /// `auth`. Gives what the user did on it, if anything.
+    fn draw_screen(
+        &mut self,
+        shown: &UiScreen,
+        auth: &AuthState,
+    ) -> Result<Option<Action>, RenderError> {
         let size = self.follow_size();
-        self.run_ui(size, |ui, _| screens::show(ui, shown));
+        let mut action = None;
+        self.run_ui(size, |ui, _| action = screens::show(ui, shown, auth));
         self.window.pre_present_notify();
-        self.renderer.redraw(self.ui.painter())
+        self.renderer.redraw(self.ui.painter())?;
+        Ok(action)
     }
 
     /// Waits for the window's next input for the UI, and keeps it. Never
@@ -633,35 +642,118 @@ impl Sound {
 
 /// Feeds the test pattern one empty frame at each tick until the window
 /// closes. A tick that was missed is not made up.
-/// Checks the stored sign-in and shows the screen that follows, until the
-/// window closes.
+/// How often a screen is drawn again while it waits, so that the minutes
+/// left of a sign-in code stay right.
+const SCREEN_REDRAW: Duration = Duration::from_secs(10);
+
+/// The end of one job of the screens.
+enum Step {
+    Checked(Result<(), StoredSignInError>),
+    Requested(Result<DeviceCode, AuthError>),
+    Waited(Result<(), AuthError>),
+}
+
+/// A running job of the screens.
+type Work<'a> = Pin<Box<dyn Future<Output = Step> + 'a>>;
+
+/// Checks the stored sign-in and shows the screens that follow, until the
+/// window closes. One job runs at a time, beside the window's input.
 async fn run_screens(
     signed_in: &SignedIn,
     screen: &mut Screen,
     stopped: oneshot::Receiver<()>,
 ) -> Result<(), PlayError> {
+    let manager = signed_in.manager.as_ref();
     let mut shown = UiScreen::Checking;
-    screen.draw_screen(&shown).map_err(StreamFault::from)?;
-    let check = stored_sign_in::use_stored_sign_in(&signed_in.manager);
-    tokio::pin!(check);
+    let mut work: Option<Work<'_>> = Some(Box::pin(async {
+        Step::Checked(stored_sign_in::use_stored_sign_in(manager).await)
+    }));
+    let mut redraw = tokio::time::interval(SCREEN_REDRAW);
     tokio::pin!(stopped);
-    let mut checked = false;
     loop {
+        let mut action = screen
+            .draw_screen(&shown, &manager.state())
+            .map_err(StreamFault::from)?;
+        while let Some(done) = action {
+            let (next, job) = screens::after_action(&shown, done);
+            shown = next;
+            if let Some(job) = job {
+                work = Some(start_job(manager, job, None));
+            }
+            action = screen
+                .draw_screen(&shown, &manager.state())
+                .map_err(StreamFault::from)?;
+        }
         tokio::select! {
             // A closed window, or a window thread that has gone.
             _ = &mut stopped => return Ok(()),
-            result = &mut check, if !checked => {
-                checked = true;
-                match &result {
-                    Ok(()) => tracing::info!("the stored sign-in works"),
-                    Err(StoredSignInError::Missing) => tracing::info!("no sign-in is stored"),
-                    Err(error) => tracing::warn!(%error, "the stored sign-in cannot be used"),
+            step = next_step(&mut work) => {
+                work = None;
+                let (next, job, code) = after_step(&shown, step);
+                shown = next;
+                if let Some(job) = job {
+                    work = Some(start_job(manager, job, code));
                 }
-                shown = screens::first_screen(&result);
             }
             () = screen.next_input() => {}
+            _ = redraw.tick(), if matches!(shown, UiScreen::SignIn { stage: SignInStage::Waiting, .. }) => {}
         }
-        screen.draw_screen(&shown).map_err(StreamFault::from)?;
+    }
+}
+
+/// The screen and the job after `step`, with the device code that a wait
+/// for the user needs. Logs the outcome, never the code.
+fn after_step(shown: &UiScreen, step: Step) -> (UiScreen, Option<Job>, Option<DeviceCode>) {
+    let note = match shown {
+        UiScreen::SignIn { note, .. } => *note,
+        _ => None,
+    };
+    match step {
+        Step::Checked(result) => {
+            match &result {
+                Ok(()) => tracing::info!("the stored sign-in works"),
+                Err(StoredSignInError::Missing) => tracing::info!("no sign-in is stored"),
+                Err(error) => tracing::warn!(%error, "the stored sign-in cannot be used"),
+            }
+            let (next, job) = screens::after_check(&result);
+            (next, job, None)
+        }
+        Step::Requested(result) => {
+            if let Err(error) = &result {
+                tracing::warn!(%error, "no sign-in code was given");
+            }
+            let (next, job) = screens::after_request(note, &result);
+            (next, job, result.ok())
+        }
+        Step::Waited(result) => {
+            match &result {
+                Ok(()) => tracing::info!("signed in"),
+                Err(error) => tracing::warn!(%error, "the sign-in did not complete"),
+            }
+            (screens::after_wait(note, &result), None, None)
+        }
+    }
+}
+
+/// Starts `job`. A wait for the user takes `code`; without one, it ends at
+/// once as a failure.
+fn start_job(manager: &TokenManager, job: Job, code: Option<DeviceCode>) -> Work<'_> {
+    match job {
+        Job::RequestCode => Box::pin(async { Step::Requested(manager.start_sign_in().await) }),
+        Job::WaitForUser => Box::pin(async move {
+            Step::Waited(match code {
+                Some(code) => manager.complete_sign_in(&code, tokio::time::sleep).await,
+                None => Err(AuthError::NotSignedIn),
+            })
+        }),
+    }
+}
+
+/// The end of the running job, or never when none runs.
+async fn next_step(work: &mut Option<Work<'_>>) -> Step {
+    match work {
+        Some(work) => work.await,
+        None => std::future::pending().await,
     }
 }
 

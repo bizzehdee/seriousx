@@ -3,7 +3,7 @@
 ## Source
 
 - Phase document: [Phase 8](../tasks/task_phase_8.md).
-- Features served: [User interface](../docs/features.md#user-interface), [Sign-in](../docs/features.md#sign-in).
+- Features served: [User interface](../docs/features.md#user-interface), [Sign-in and sign-out](../docs/features.md#sign-in-and-sign-out).
 - Decision record: [M7 UI structure](../docs/decisions/m7-ui-structure.md).
 - Owner's decisions of 2026-12-10: the screen requests a code as soon as it shows; it gives the minutes the code still works.
 

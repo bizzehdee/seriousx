@@ -3830,6 +3830,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui-winit",
+ "reqwest",
  "serde",
  "serde_json",
  "seriousx-audio",

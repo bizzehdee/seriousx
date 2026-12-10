@@ -48,7 +48,9 @@ Status: done (M4): drawn with a monospace font of the system, seen by the owner 
 A sign-in screen, a console picker, a stream view with recording and the progress of a session start, a settings window, and sign-out. A loading screen with the logo, the name and a spinner shows until the console's first picture. Every user action of the command-line tool has an equivalent in the UI. Every frontend shows the name "SeriousX".
 
 `seriousx` with no subcommand opens the UI's window. It checks the stored sign-in, showing "Checking the stored sign-in", and then shows the console picker when the stored sign-in works, and the sign-in screen otherwise, with the reason when a stored sign-in no longer works or could not be used. Design: [UI decision record](decisions/m7-ui-structure.md).
-Status: in progress (M7): the start-up flow (T78); the sign-in screen and the console picker show only their headings until T79 and T80.
+
+The sign-in screen asks Microsoft for a code as soon as it shows, and shows the web address and the code in large type, with the minutes the code still works. The address and the code are never logged. After a sign-in it shows the console picker. When the sign-in fails, it shows why (the code expired, the sign-in was declined, Microsoft could not be reached, or the sign-in failed) and a "Get a new code" button.
+Status: in progress (M7): the start-up flow (T78) and the sign-in screen (T79); the console picker shows only its heading until T80.
 
 ### Window modes
 The stream window runs windowed, or as a borderless window that fills the screen. F11 switches between the two.
@@ -100,6 +102,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | User interface: the sign-in screen, with the code, the minutes left and the reason of a failure (T79). |
 | 2026-12-10 | Changed | User interface and Command-line tool: `seriousx` alone opens the UI, which shows the first screen from the stored sign-in (T78). |
 | 2026-12-10 | Changed | Keyboard and mouse input: the mouse works in Edge on the console; the dashboard takes no mouse (B6). |
 | 2026-12-10 | Changed | Keyboard and mouse input: built by T108; the keyboard works on the dashboard, the mouse has no effect there. |

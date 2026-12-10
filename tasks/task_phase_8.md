@@ -9,7 +9,7 @@ Build the sign-in screen, console picker, stream view and sign-out. This phase d
 The tasks are listed in the order the owner chose: the flow first, the acceptance run last ([UI decision record](../docs/decisions/m7-ui-structure.md)).
 
 - [x] T78: Start-up flow in `app`: the console picker when the stored refresh token refreshes, the sign-in screen in every other case. [Spec](../specs/spec-TASK-78.md) [Summary](../summaries/summary-TASK-78.md)
-- [ ] T79: Sign-in screen: the URL and the code of `AuthState::AwaitingUser`, and the reason when the sign-in fails or the code expires.
+- [x] T79: Sign-in screen: the URL and the code of `AuthState::AwaitingUser`, and the reason when the sign-in fails or the code expires. [Spec](../specs/spec-TASK-79.md) [Summary](../summaries/summary-TASK-79.md)
 - [ ] T80: Console picker: the list of consoles with their power state, and a session start on the selected console. With more than one console the user selects one; with one console it is selected without asking.
 - [ ] T81: Stream view: the video with the latency overlay, a control that ends the session, and the reason when a session ends.
 - [ ] T82: Sign-out control that deletes the stored refresh token and returns to the sign-in screen.
@@ -45,6 +45,7 @@ The tasks are listed in the order the owner chose: the flow first, the acceptanc
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T79 done: the sign-in screen with the code, the minutes left and the reason of a failure. |
 | 2026-12-10 | Changed | T78 done: `seriousx` alone opens the UI on the screen that the stored sign-in gives. |
 | 2026-12-10 | Changed | The tasks are in the order the owner chose, with the UI's structure in a decision record. |
 | 2026-12-10 | Added | T121: a loading screen while the window waits for the console's first picture, as the owner asked, and an open question for its logo. |
