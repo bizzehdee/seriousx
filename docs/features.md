@@ -12,7 +12,7 @@ Status: planned (M2).
 
 ### Video stream
 The client receives H.264 video over WebRTC, decodes it on the GPU, and presents each frame immediately. Design: [Architecture](architecture.md).
-Status: planned (M3, M4).
+Status: in progress (M4): live video shows in the window on Windows; recovery and the overlay are not built, and Linux is not tested.
 
 ### Audio stream
 The client decodes Opus audio and plays it in sync with the video.
@@ -92,6 +92,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Video stream: live video shows in the window, from the owner's run on Windows. |
 | 2026-12-10 | Changed | `seriousx play` shows the console's video, with `--console`, `--timeout` and `--config`. |
 | 2026-12-10 | Changed | User interface: recording, session progress and the settings window, and a UI equivalent for every user action of the command line, as the owner asked. |
 | 2026-12-10 | Changed | Console list and session start: the user chooses among several consoles, as the owner asked. |

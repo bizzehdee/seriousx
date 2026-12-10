@@ -1,6 +1,6 @@
 # T59 summary: live video path
 
-Spec: [spec-TASK-59](../specs/spec-TASK-59.md). Code finished on 2026-12-10. Commits `ff0ceac` (the shared session loop) and `334c8c8` (`play`). The owner's live run is still to come, so the task is not ticked.
+Spec: [spec-TASK-59](../specs/spec-TASK-59.md). Finished on 2026-12-10. Commits `ff0ceac` (the shared session loop) and `334c8c8` (`play`).
 
 ## What was done
 
@@ -31,13 +31,15 @@ By hand on Windows:
 - After the fix, the test pattern ran for more than ten minutes without an error; the agent's stop command missed the process at first, and it was then stopped by its process ID.
 - `seriousx play --decoder=no-such-decoder` ends with "no decoder is named no-such-decoder; the decoders are: gpu-video, test-pattern".
 
+By the owner on Windows, 2026-12-10: after `seriousx play --verbose` against the owner's console, the owner reported: "It shows the console".
+
 ## Deviations from the spec
 
 - The spec placed the new loop tests in tests of their own. They are in `crates/app/tests/record.rs`, beside the scripted transport and the mock service they use.
 
 ## Not verified
 
-- The live run: the console's screen in the window, and the session stopped when the window closes. The owner runs it.
-- Closing the window by hand: the agent stopped the process instead.
+- That the session was stopped when the window closed: the owner reported the picture only.
+- How long the live run lasted, and whether frames were dropped while waiting for a keyframe.
 - Ctrl+C ends the process without stopping the session, as for `record`.
 - On Linux, the window and the stream thread ran only in the owner's earlier WSL2 run of the test pattern, before this change.
