@@ -11,6 +11,7 @@ mod gamepad_link;
 mod keyboard_mouse_window;
 pub mod live_session;
 pub mod logging;
+mod platform_output;
 pub mod play;
 pub mod record;
 mod screens;

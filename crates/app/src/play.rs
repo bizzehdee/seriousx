@@ -50,6 +50,7 @@ use crate::{
     delay_overlay,
     keyboard_mouse_window::WindowKeyboardMouse,
     live_session::{self, FrameSink, GamepadChannel, LiveError, LiveOptions, Wants},
+    platform_output::{self, SystemClipboard},
     screens::{self, Action, Job, SignInStage, UiScreen},
     stored_sign_in::{self, StoredSignInError},
     ui_draw::{self, UiDraw},
@@ -153,7 +154,7 @@ enum Mode {
 }
 
 fn run_window(options: PlayOptions, sign_in: SignIn, mode: Mode) -> Result<(), PlayError> {
-    let event_loop = EventLoop::<Ended>::with_user_event()
+    let event_loop = EventLoop::<ToWindow>::with_user_event()
         .build()
         .map_err(PlayError::EventLoop)?;
     let mut app = PlayWindow {
@@ -166,6 +167,7 @@ fn run_window(options: PlayOptions, sign_in: SignIn, mode: Mode) -> Result<(), P
         error: None,
         keyboard_mouse: None,
         egui: None,
+        clipboard: SystemClipboard::default(),
     };
     event_loop.run_app(&mut app).map_err(PlayError::EventLoop)?;
     if let Some(worker) = app.worker.take() {
@@ -176,12 +178,18 @@ fn run_window(options: PlayOptions, sign_in: SignIn, mode: Mode) -> Result<(), P
     app.error.map_or(Ok(()), Err)
 }
 
-/// The stream thread's result, sent to the window thread.
-struct Ended(Result<(), PlayError>);
+/// What the draw thread sends to the window thread.
+enum ToWindow {
+    /// The draw thread's result: the window closes.
+    Ended(Result<(), PlayError>),
+    /// What the UI asks of the window: copies, links and the pointer's
+    /// shape.
+    Output(Box<egui::PlatformOutput>),
+}
 
 struct PlayWindow {
     start: Option<(PlayOptions, SignIn, Mode)>,
-    proxy: EventLoopProxy<Ended>,
+    proxy: EventLoopProxy<ToWindow>,
     window: Option<Arc<Window>>,
     state: Arc<WindowState>,
     stop: Option<oneshot::Sender<()>>,
@@ -191,6 +199,8 @@ struct PlayWindow {
     keyboard_mouse: Option<WindowKeyboardMouse>,
     /// The window's input for the UI, and the way to the draw thread.
     egui: Option<EguiInput>,
+    /// Where the UI's copies go.
+    clipboard: SystemClipboard,
 }
 
 /// Turns the window's events into `egui` input for the draw thread.
@@ -253,6 +263,7 @@ impl PlayWindow {
             mode,
             context,
             inputs,
+            proxy: self.proxy.clone(),
         };
         let guard = EndGuard {
             proxy: Some(self.proxy.clone()),
@@ -269,7 +280,7 @@ impl PlayWindow {
     }
 }
 
-impl ApplicationHandler<Ended> for PlayWindow {
+impl ApplicationHandler<ToWindow> for PlayWindow {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if let Err(error) = self.open(event_loop) {
             self.error = Some(error);
@@ -298,11 +309,25 @@ impl ApplicationHandler<Ended> for PlayWindow {
         }
     }
 
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, Ended(result): Ended) {
-        if let Err(error) = result {
-            self.error = Some(error);
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, message: ToWindow) {
+        match message {
+            ToWindow::Ended(result) => {
+                if let Err(error) = result {
+                    self.error = Some(error);
+                }
+                event_loop.exit();
+            }
+            ToWindow::Output(mut output) => {
+                let clipboard = &mut self.clipboard;
+                output.commands =
+                    platform_output::take_commands(std::mem::take(&mut output.commands), |text| {
+                        clipboard.copy(text)
+                    });
+                if let (Some(egui), Some(window)) = (&mut self.egui, &self.window) {
+                    egui.state.handle_platform_output(window, *output);
+                }
+            }
         }
-        event_loop.exit();
     }
 }
 
@@ -354,14 +379,14 @@ impl PlayWindow {
 /// thread panics, so that the window does not stay open with nothing
 /// behind it.
 struct EndGuard {
-    proxy: Option<EventLoopProxy<Ended>>,
+    proxy: Option<EventLoopProxy<ToWindow>>,
 }
 
 impl EndGuard {
     fn send(mut self, result: Result<(), PlayError>) {
         if let Some(proxy) = self.proxy.take() {
             // The event loop has gone when the window thread failed first.
-            let _ = proxy.send_event(Ended(result));
+            let _ = proxy.send_event(ToWindow::Ended(result));
         }
     }
 }
@@ -369,7 +394,7 @@ impl EndGuard {
 impl Drop for EndGuard {
     fn drop(&mut self) {
         if let Some(proxy) = self.proxy.take() {
-            let _ = proxy.send_event(Ended(Err(PlayError::StreamThreadLost)));
+            let _ = proxy.send_event(ToWindow::Ended(Err(PlayError::StreamThreadLost)));
         }
     }
 }
@@ -390,6 +415,8 @@ struct Stream {
     context: egui::Context,
     /// The window's input for the UI.
     inputs: mpsc::UnboundedReceiver<egui::RawInput>,
+    /// The way back to the window thread, for the UI's output.
+    proxy: EventLoopProxy<ToWindow>,
 }
 
 impl Stream {
@@ -406,6 +433,7 @@ impl Stream {
             mode,
             context,
             inputs,
+            proxy,
         } = self;
         let test_pattern = options.decoder.as_deref() == Some(TEST_PATTERN);
         let signed_in = if mode == Mode::Play && test_pattern {
@@ -429,7 +457,7 @@ impl Stream {
             .ok_or(PlayError::StreamThreadLost)?;
 
         let gfx = runtime.block_on(seriousx_pipeline::create_graphics(instance, Some(surface)))?;
-        let mut screen = Screen::new(gfx, &options, window, state, context, inputs)?;
+        let mut screen = Screen::new(gfx, &options, window, state, (context, inputs, proxy))?;
 
         match (mode, &signed_in) {
             (Mode::Screens, Some(signed_in)) => {
@@ -459,6 +487,10 @@ struct Screen {
     ui: UiDraw,
     /// The window's input for the UI.
     inputs: mpsc::UnboundedReceiver<egui::RawInput>,
+    /// The way back to the window thread, for the UI's output.
+    proxy: EventLoopProxy<ToWindow>,
+    /// The pointer's shape that the window was last told of.
+    cursor: egui::CursorIcon,
     /// The console's sound, once `open_sound` has run and the device opened.
     sound: Option<Sound>,
     // Dropped last: the decoder and the renderer use its device and
@@ -472,8 +504,11 @@ impl Screen {
         options: &PlayOptions,
         window: Arc<Window>,
         state: Arc<WindowState>,
-        context: egui::Context,
-        inputs: mpsc::UnboundedReceiver<egui::RawInput>,
+        (context, inputs, proxy): (
+            egui::Context,
+            mpsc::UnboundedReceiver<egui::RawInput>,
+            EventLoopProxy<ToWindow>,
+        ),
     ) -> Result<Self, PlayError> {
         let decoder = RecoveringDecoder::select(&gfx, options.decoder.as_deref())?;
         let (renderer_name, renderer) = seriousx_pipeline::select_renderer(
@@ -499,6 +534,8 @@ impl Screen {
             delay_lines: Vec::new(),
             ui,
             inputs,
+            proxy,
+            cursor: egui::CursorIcon::Default,
             sound: None,
             _gfx: gfx,
         })
@@ -559,7 +596,14 @@ impl Screen {
         } else {
             &[]
         };
-        self.ui.run(size, self.state.scale(), |ui| draw(ui, lines));
+        let output = self.ui.run(size, self.state.scale(), |ui| draw(ui, lines));
+        // Most frames ask nothing of the window; only a command or a new
+        // pointer shape is sent.
+        if !output.commands.is_empty() || output.cursor_icon != self.cursor {
+            self.cursor = output.cursor_icon;
+            // The window thread has gone when the window is closing.
+            let _ = self.proxy.send_event(ToWindow::Output(Box::new(output)));
+        }
     }
 
     /// Draws `shown` in a window with no video, with the sign-in state

@@ -23,6 +23,6 @@ Maintenance, from crates.io on 2026-12-10: `webbrowser` 1.2.8, released 2026-11-
 
 The owner chose `egui-winit`'s `links` feature and `arboard` 3.7.0 without default features: 4 new packages and no unsafe code in `app`. The owner first chose the 10-package candidate; it was dropped when its constructor turned out to be `unsafe`.
 
-On Linux `arboard` uses the X11 clipboard. The development machine runs GNOME 50 on Wayland with XWayland, whose X11 clipboard GNOME is expected to share with Wayland programs; that is unverified until the owner's check of T124.
+On Linux `arboard` uses the X11 clipboard. The development machine runs GNOME 50 on Wayland with XWayland, whose X11 clipboard GNOME is expected to share with Wayland programs. The owner's check of T124 confirmed it: the copied code pasted into the browser.
 
 A link opens only when its address begins with `https://`: the address comes from Microsoft's answer, and nothing else is handed to the system's browser.

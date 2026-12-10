@@ -18,7 +18,7 @@ The client is written in Rust. One crate is selected per layer. Versions were co
 | Video decode | [`gpu-video`](https://docs.rs/crate/gpu-video/latest) 0.5.0 | H.264 decode through Vulkan Video. Returns frames as `wgpu` textures in NV12 format. Frames stay in GPU memory. |
 | Render | `wgpu` 30 on its Vulkan backend | Required by `gpu-video` 0.5.0, which does not accept `wgpu` 31. Also supports DirectX 12, Metal and OpenGL for future fallbacks. |
 | Window | `winit` 0.30 | Standard window crate for `wgpu` and `egui`. The newer 0.31 is a beta, and `egui` 0.38 needs 0.30. |
-| UI | `egui` 0.38, with `egui-winit` 0.38 | Sign-in screen, console picker, overlay. `egui-winit` turns window events into `egui` input; its default features, among them the clipboard, are off. The overlay uses a monospace font of the system; no font is bundled, as the owner decided. |
+| UI | `egui` 0.38, with `egui-winit` 0.38 | Sign-in screen, console picker, overlay. `egui-winit` turns window events into `egui` input; of its features only `links` is on, to open the sign-in address in the browser. `arboard` 3.7.0, without its default features, copies the sign-in code as text; see the [desk check](decisions/m7-link-and-clipboard-desk-check.md). The overlay uses a monospace font of the system; no font is bundled, as the owner decided. |
 | Audio | `opus-pure` 0.2.6, `cpal` 0.18.2 | Opus decode in Rust, without a C library, and audio output on all platforms. `cpal` needs `pkg-config` and the ALSA development files to build on Linux. See the [audio desk check](decisions/m5-audio-desk-check.md). |
 | Gamepad | `gilrs` 0.11.2 | Gamepad state and rumble of the two main motors on Windows and Linux, in Rust. Needs `libudev-dev` to build on Linux. SDL3 was the first choice; it needs a native library that neither development machine has. See the [gamepad desk check](decisions/m6-gamepad-desk-check.md). |
 
@@ -42,6 +42,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | UI: `egui-winit`'s `links` feature and `arboard` 3.7.0 without its default features, as the owner chose for T124. |
 | 2026-12-10 | Changed | UI: `egui-winit` 0.38 without its default features, as the owner approved for phase 8. |
 | 2026-12-10 | Changed | Gamepad: `gilrs` in place of SDL3, as the owner decided. |
 | 2026-12-10 | Changed | Audio: `opus-pure` in place of `opus`, and `cpal` 0.18.2, as the owner decided. |

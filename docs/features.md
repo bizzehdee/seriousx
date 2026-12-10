@@ -49,7 +49,7 @@ A sign-in screen, a console picker, a stream view with recording and the progres
 
 `seriousx` with no subcommand opens the UI's window. It checks the stored sign-in, showing "Checking the stored sign-in", and then shows the console picker when the stored sign-in works, and the sign-in screen otherwise, with the reason when a stored sign-in no longer works or could not be used. Design: [UI decision record](decisions/m7-ui-structure.md).
 
-The sign-in screen asks Microsoft for a code as soon as it shows, and shows the web address and the code in large type, with the minutes the code still works. The address and the code are never logged. After a sign-in it shows the console picker. When the sign-in fails, it shows why (the code expired, the sign-in was declined, Microsoft could not be reached, or the sign-in failed) and a "Get a new code" button.
+The sign-in screen asks Microsoft for a code as soon as it shows, and shows the web address and the code in large type, with the minutes the code still works. A click on the address opens it in the system's browser, when it is an `https` address; "Copy the code" puts the code on the clipboard. The address and the code are never logged. After a sign-in it shows the console picker. When the sign-in fails, it shows why (the code expired, the sign-in was declined, Microsoft could not be reached, or the sign-in failed) and a "Get a new code" button.
 Status: in progress (M7): the start-up flow (T78) and the sign-in screen (T79); the console picker shows only its heading until T80.
 
 ### Window modes
@@ -102,6 +102,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | User interface: the sign-in address opens in the browser, and a button copies the code (T124). |
 | 2026-12-10 | Changed | User interface: the sign-in screen, with the code, the minutes left and the reason of a failure (T79). |
 | 2026-12-10 | Changed | User interface and Command-line tool: `seriousx` alone opens the UI, which shows the first screen from the stored sign-in (T78). |
 | 2026-12-10 | Changed | Keyboard and mouse input: the mouse works in Edge on the console; the dashboard takes no mouse (B6). |

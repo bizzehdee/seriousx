@@ -66,13 +66,13 @@ impl UiDraw {
 
     /// Runs `draw` for a target of `size` pixels at `scale` pixels for each
     /// point, with the input kept since the last run, and readies the
-    /// painter.
+    /// painter. Gives what the UI asks of the window.
     pub(crate) fn run(
         &mut self,
         (width, height): (u32, u32),
         scale: f32,
         draw: impl FnMut(&mut egui::Ui),
-    ) {
+    ) -> egui::PlatformOutput {
         let scale = if scale > 0.0 { scale } else { 1.0 };
         let mut input = self.base.clone();
         input.events = std::mem::take(&mut self.events);
@@ -88,8 +88,10 @@ impl UiDraw {
             .entry(egui::ViewportId::ROOT)
             .or_default()
             .native_pixels_per_point = Some(scale);
-        let output = self.context.run_ui(input, draw);
+        let mut output = self.context.run_ui(input, draw);
+        let platform = std::mem::take(&mut output.platform_output);
         self.painter.set(&self.context, output);
+        platform
     }
 
     pub(crate) fn painter(&mut self) -> &mut UiPainter {

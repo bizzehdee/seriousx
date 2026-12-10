@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use seriousx_auth::{AuthError, AuthState};
 
-use crate::stored_sign_in::StoredSignInError;
+use crate::{platform_output::is_openable, stored_sign_in::StoredSignInError};
 
 /// How large the sign-in code is drawn, in points: readable from across a
 /// room.
@@ -177,9 +177,15 @@ fn show_sign_in(ui: &mut egui::Ui, stage: SignInStage, auth: &AuthState) -> Opti
             },
         ) => {
             ui.label("On a phone or computer, open");
-            ui.label(egui::RichText::new(url).size(CODE_SIZE / 2.0).strong());
+            let address = egui::RichText::new(url).size(CODE_SIZE / 2.0).strong();
+            if is_openable(url) {
+                ui.hyperlink_to(address, url);
+            } else {
+                ui.label(address);
+            }
             ui.label("and enter the code");
             ui.label(egui::RichText::new(code).size(CODE_SIZE).strong());
+            copy_button(ui, code);
             ui.add_space(12.0);
             ui.label(minutes_left(*expires_at, SystemTime::now()));
             ui.label("Waiting for the sign-in.");
@@ -196,6 +202,18 @@ fn show_sign_in(ui: &mut egui::Ui, stage: SignInStage, auth: &AuthState) -> Opti
             ui.label("Asking Microsoft for a sign-in code");
             None
         }
+    }
+}
+
+/// A button that copies `code`, and reads "Copied" once that code is
+/// copied.
+fn copy_button(ui: &mut egui::Ui, code: &str) {
+    let id = egui::Id::unique("copied sign-in code");
+    let copied = ui.data(|data| data.get_temp::<String>(id)).as_deref() == Some(code);
+    let label = if copied { "Copied" } else { "Copy the code" };
+    if ui.button(label).clicked() {
+        ui.copy_text(code.to_owned());
+        ui.data_mut(|data| data.insert_temp(id, code.to_owned()));
     }
 }
 
