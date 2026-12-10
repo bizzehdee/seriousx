@@ -8,7 +8,7 @@ Phase `n` is milestone `M(n-1)` of the owner's handover. The plan documents refe
 |---|---|---|---|
 | 1 | M0 Foundation: the workspace, the automated builds and the Vulkan Video check. | in progress | [Phase 1](tasks/task_phase_1.md) |
 | 2 | M1 Sign-in: device code flow, token chain and credential storage. | in progress | [Phase 2](tasks/task_phase_2.md) |
-| 3 | M2 Signalling: console list and session start. | planned | [Phase 3](tasks/task_phase_3.md) |
+| 3 | M2 Signalling: console list and session start. | in progress | [Phase 3](tasks/task_phase_3.md) |
 | 4 | M3 Transport without a window: WebRTC connection and H.264 frames written to a file. | planned | [Phase 4](tasks/task_phase_4.md) |
 | 5 | M4 Decode and render: live video in a window on Linux. | planned | [Phase 5](tasks/task_phase_5.md) |
 | 6 | M5 Audio: Opus audio in sync with the video. | planned | [Phase 6](tasks/task_phase_6.md) |
@@ -23,5 +23,6 @@ Bugs: [tasks/bugs.md](tasks/bugs.md)
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Phase 3 is in progress. |
 | 2026-12-10 | Changed | Phase 9 delivers packages for Windows and Linux, not one Windows package. |
 | 2026-12-10 | Created | Ten phases, one per milestone M0 to M9 of the owner's handover, in the handover's order. |

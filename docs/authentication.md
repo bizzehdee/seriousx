@@ -25,7 +25,7 @@ If Microsoft rejects the refresh, the client deletes the stored refresh token an
 
 | Token | Purpose | When to request |
 |---|---|---|
-| Web token | Calls to the Xbox web APIs, for example the console list. | After sign-in. |
+| Web token | Calls to the Xbox web APIs. The console list does not use it: see [Protocol](protocol.md). | After sign-in. |
 | Streaming token (xHome) | Access to the streaming API. | After sign-in. |
 | MSAL token | Sent to the streaming service to log in on the console. It expires within 15 minutes. | Immediately before each session start. |
 
@@ -63,6 +63,7 @@ None. The unverified assumptions about sign-in (A1 to A3) are in [Risks](risks.m
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | The web token is not used for the console list. |
 | 2026-12-10 | Changed | The fallback store is `FileStore`: its protection, when the client uses it, and what happens to a left token file. |
 | 2026-12-10 | Changed | Rule 4 names the tokens in memory, and that the refresh token is not revoked at Microsoft. |
 | 2026-12-10 | Changed | The later start names what happens to the stored refresh token after a rejected refresh and after another failure. Rule 3 no longer says that `SignedOut` means an empty store. |

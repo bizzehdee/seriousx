@@ -6,10 +6,10 @@ Microsoft does not document this API. The source of truth is the code of [`xbox-
 
 ## Expected session flow
 
-1. Request the console list with the web token.
-2. Send a "play" request for the selected console to the xHome streaming server.
-3. Poll the session state until the session is ready.
-4. Send the MSAL token when the session state asks for it.
+1. Request the console list from the xHome streaming server of the region, with the streaming token.
+2. Send a "play" request for the selected console to the same server.
+3. Poll the session state. Send the MSAL token when the state asks for it.
+4. Continue to poll until the session is ready.
 5. Create a WebRTC offer that includes the data channels. Send the SDP. Receive the SDP answer.
 6. Exchange ICE candidates.
 7. Wait for the connection and for the data channels to open.
@@ -45,4 +45,5 @@ None. The unverified assumptions about the protocol (A4 to A6, A9, A10) are in [
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Steps 1 to 4 follow the reference: the console list uses the streaming token, and the MSAL token is sent before the session is ready. See [the reference revision](decisions/m2-reference-revision.md). |
 | 2026-12-10 | Created | Session flow, media, data channels and input rules from the owner's handover. |
