@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 /// The GPU handles that every decoder and renderer backend shares.
 ///
 /// One device serves both, so that a picture can stay in GPU memory from
@@ -8,4 +10,7 @@ pub struct GraphicsContext {
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+    /// The surface of the window. A context without a window has none, and
+    /// no renderer works on it.
+    pub surface: Option<Arc<wgpu::Surface<'static>>>,
 }

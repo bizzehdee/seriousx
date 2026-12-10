@@ -2,6 +2,7 @@ use crate::GraphicsContext;
 
 /// A `GraphicsContext` on the `noop` backend of `wgpu`, for tests on a
 /// machine without a GPU. It creates textures and views, and draws nothing.
+/// It has no window, and so no surface.
 ///
 /// # Panics
 ///
@@ -25,5 +26,6 @@ pub async fn graphics_without_gpu() -> GraphicsContext {
         adapter,
         device,
         queue,
+        surface: None,
     }
 }

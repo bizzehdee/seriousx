@@ -2618,6 +2618,12 @@ version = "0.1.0"
 [[package]]
 name = "seriousx-renderer-wgpu"
 version = "0.1.0"
+dependencies = [
+ "seriousx-core",
+ "tokio",
+ "tracing",
+ "wgpu",
+]
 
 [[package]]
 name = "seriousx-signalling"
