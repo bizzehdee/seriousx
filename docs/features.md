@@ -20,7 +20,7 @@ Status: done on Windows (M5): the console's sound plays on the default output de
 
 ### Gamepad input and rumble
 The client sends each gamepad state change to the console on the input data channel and plays rumble that the console sends back. Design: [Protocol](protocol.md).
-Status: in progress (M6): gamepad input and rumble work on Windows and on Linux. On Linux, checked by the owner on 2026-12-10, the sticks, buttons and rumble work, but only while the client follows the controller: with some keyboards plugged in it follows the keyboard instead (bug B3, fixed by T109). On both systems the guide button reaches the console only as View and Menu held together (bugs B2 and B4).
+Status: in progress (M6): gamepad input and rumble work on Windows and on Linux. On Linux, checked by the owner on 2026-12-10, the sticks, buttons and rumble work, but only while the client follows the controller: with some keyboards plugged in it follows the keyboard instead (bug B3, which T109 is to fix). On both systems the guide button reaches the console only as View and Menu held together (bugs B2 and B4).
 
 ### Keyboard and mouse input
 The client sends keyboard and mouse input to the console. A setting chooses the input device: one of the connected controllers, or keyboard and mouse. Without the setting, the client follows the first connected device that has the A button, the Start button and both sticks. Design: [Protocol](protocol.md).
