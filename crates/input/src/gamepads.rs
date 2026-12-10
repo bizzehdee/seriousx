@@ -24,23 +24,43 @@ pub enum GamepadChange {
     State(GamepadState),
 }
 
-/// Reads the gamepads and follows one: the first connected controller.
+/// Which controller to follow.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum DeviceChoice {
+    /// The first connected controller.
+    #[default]
+    FirstController,
+    /// The first connected controller with this name, as the system reports
+    /// it. None other is followed.
+    Named(String),
+}
+
+/// Reads the gamepads and follows the controller that a [`DeviceChoice`]
+/// names.
 pub struct Gamepads {
     gilrs: Gilrs,
+    choice: DeviceChoice,
     followed: Option<GamepadId>,
     /// The rumble playing now. Dropping it stops it.
     rumbling: Option<Effect>,
 }
 
 impl Gamepads {
-    pub fn new() -> Result<Self, GamepadError> {
+    pub fn new(choice: DeviceChoice) -> Result<Self, GamepadError> {
         let gilrs = Gilrs::new().map_err(|error| GamepadError(error.to_string()))?;
         let mut gamepads = Self {
             gilrs,
+            choice,
             followed: None,
             rumbling: None,
         };
-        gamepads.follow(first_controller(gamepads.gilrs.gamepads()));
+        gamepads.follow(chosen(&gamepads.choice, gamepads.gilrs.gamepads()));
+        if let (DeviceChoice::Named(name), None) = (&gamepads.choice, gamepads.followed) {
+            tracing::warn!(
+                input_device = %name,
+                "the controller that input_device names is not connected; waiting for it"
+            );
+        }
         Ok(gamepads)
     }
 
@@ -114,15 +134,19 @@ impl Gamepads {
         let event = self.gilrs.next_event_blocking(timeout)?;
         match event.event {
             EventType::Connected
-                if self.followed.is_none() && is_controller(&self.gilrs.gamepad(event.id)) =>
+                if self.followed.is_none()
+                    && chosen(&self.choice, [(event.id, self.gilrs.gamepad(event.id))])
+                        .is_some() =>
             {
                 self.follow(Some(event.id));
                 Some(GamepadChange::Connected)
             }
             EventType::Disconnected if self.followed == Some(event.id) => {
                 tracing::info!("gamepad disconnected");
-                let next =
-                    first_controller(self.gilrs.gamepads().filter(|(id, _)| *id != event.id));
+                let next = chosen(
+                    &self.choice,
+                    self.gilrs.gamepads().filter(|(id, _)| *id != event.id),
+                );
                 self.follow(next);
                 Some(match self.followed {
                     Some(_) => GamepadChange::Connected,
@@ -168,6 +192,8 @@ impl Reading for gilrs::Gamepad<'_> {
 pub(crate) trait Controls {
     fn has_button(&self, button: Pad) -> bool;
     fn has_axis(&self, axis: Axis) -> bool;
+    /// The device's name, as the system reports it.
+    fn name(&self) -> &str;
 }
 
 impl Controls for gilrs::Gamepad<'_> {
@@ -177,6 +203,10 @@ impl Controls for gilrs::Gamepad<'_> {
 
     fn has_axis(&self, axis: Axis) -> bool {
         self.axis_code(axis).is_some()
+    }
+
+    fn name(&self) -> &str {
+        gilrs::Gamepad::name(self)
     }
 }
 
@@ -204,6 +234,32 @@ pub(crate) fn first_controller<K, D: Controls>(
         .into_iter()
         .find(|(_, device)| is_controller(device))
         .map(|(key, _)| key)
+}
+
+/// The key of the controller that `choice` names among `devices`.
+pub(crate) fn chosen<K, D: Controls>(
+    choice: &DeviceChoice,
+    devices: impl IntoIterator<Item = (K, D)>,
+) -> Option<K> {
+    match choice {
+        DeviceChoice::FirstController => first_controller(devices),
+        DeviceChoice::Named(name) => first_controller(
+            devices
+                .into_iter()
+                .filter(|(_, device)| device.name() == name.as_str()),
+        ),
+    }
+}
+
+/// The names of the connected controllers, in the order the system lists
+/// them: the names that [`DeviceChoice::Named`] takes.
+pub fn controller_names() -> Result<Vec<String>, GamepadError> {
+    let gilrs = Gilrs::new().map_err(|error| GamepadError(error.to_string()))?;
+    Ok(gilrs
+        .gamepads()
+        .filter(|(_, gamepad)| is_controller(gamepad))
+        .map(|(_, gamepad)| gamepad.name().to_owned())
+        .collect())
 }
 
 /// The buttons of `gilrs` and the bits they set.
@@ -351,6 +407,7 @@ mod tests {
 
     /// A device with the controls that `gilrs` mapped on it.
     struct Device {
+        name: &'static str,
         buttons: Vec<Pad>,
         axes: Vec<Axis>,
     }
@@ -363,18 +420,28 @@ mod tests {
         fn has_axis(&self, axis: Axis) -> bool {
             self.axes.contains(&axis)
         }
+
+        fn name(&self) -> &str {
+            self.name
+        }
     }
 
     /// The keyboard interface of bug B3, as a probe of `gilrs` found it.
     fn keyboard_control_keys() -> Device {
         Device {
+            name: "Keychron Keychron K10 Version 2 System Control",
             buttons: vec![Pad::East],
             axes: Vec::new(),
         }
     }
 
     fn xbox_controller() -> Device {
+        named_controller("Generic X-Box pad")
+    }
+
+    fn named_controller(name: &'static str) -> Device {
         Device {
+            name,
             buttons: vec![Pad::South, Pad::East, Pad::Start, Pad::Select, Pad::Mode],
             axes: vec![
                 Axis::LeftStickX,
@@ -400,5 +467,40 @@ mod tests {
         let devices = [(0, keyboard_control_keys()), (1, xbox_controller())];
 
         assert_eq!(first_controller(devices), Some(1));
+    }
+
+    #[test]
+    fn a_named_choice_follows_the_controller_of_that_name() {
+        let devices = [
+            (0, named_controller("Other pad")),
+            (1, named_controller("Generic X-Box pad")),
+        ];
+        let choice = DeviceChoice::Named("Generic X-Box pad".to_owned());
+
+        assert_eq!(chosen(&choice, devices), Some(1));
+    }
+
+    #[test]
+    fn a_named_choice_follows_nothing_when_no_controller_has_the_name() {
+        let devices = [(0, xbox_controller())];
+        let choice = DeviceChoice::Named("No such pad".to_owned());
+
+        assert_eq!(chosen(&choice, devices), None);
+    }
+
+    #[test]
+    fn a_named_choice_does_not_follow_a_device_that_is_not_a_controller() {
+        let devices = [(0, keyboard_control_keys())];
+        let choice =
+            DeviceChoice::Named("Keychron Keychron K10 Version 2 System Control".to_owned());
+
+        assert_eq!(chosen(&choice, devices), None);
+    }
+
+    #[test]
+    fn the_first_controller_choice_skips_a_keyboard() {
+        let devices = [(0, keyboard_control_keys()), (1, xbox_controller())];
+
+        assert_eq!(chosen(&DeviceChoice::FirstController, devices), Some(1));
     }
 }

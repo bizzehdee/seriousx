@@ -5,6 +5,7 @@ pub mod cli;
 pub mod config;
 pub mod console_prompt;
 pub mod consoles;
+pub mod controllers;
 mod gamepad_link;
 pub mod live_session;
 pub mod logging;

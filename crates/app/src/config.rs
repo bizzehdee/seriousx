@@ -14,6 +14,8 @@ use crate::user_dirs::user_config_dir;
 const APP_DIR: &str = "seriousx";
 const FILE_NAME: &str = "seriousx.toml";
 const MAX_FILE_BYTES: u64 = 64 * 1024;
+/// The longest controller name that `input_device` takes, in bytes.
+const MAX_INPUT_DEVICE_BYTES: usize = 256;
 
 /// The client ID that sign-in uses when the configuration names none.
 ///
@@ -30,6 +32,61 @@ pub struct Config {
     /// The `[auth]` table.
     #[serde(default)]
     pub auth: AuthSection,
+    /// The `[input]` table.
+    #[serde(default)]
+    pub input: InputSection,
+}
+
+/// The `[input]` table of the configuration file.
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct InputSection {
+    /// The controller to follow, by name. Without it, the first controller.
+    #[serde(default)]
+    pub input_device: Option<InputDeviceName>,
+}
+
+/// The name of a controller, as `seriousx controllers` prints it.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "String")]
+pub struct InputDeviceName(String);
+
+/// Why a controller name was refused.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum InputDeviceNameError {
+    #[error("the controller name is empty")]
+    Empty,
+    #[error("the controller name is longer than {MAX_INPUT_DEVICE_BYTES} bytes")]
+    TooLong,
+}
+
+impl InputDeviceName {
+    pub fn new(name: impl Into<String>) -> Result<Self, InputDeviceNameError> {
+        let name = name.into();
+        if name.is_empty() {
+            Err(InputDeviceNameError::Empty)
+        } else if name.len() > MAX_INPUT_DEVICE_BYTES {
+            Err(InputDeviceNameError::TooLong)
+        } else {
+            Ok(Self(name))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_string(self) -> String {
+        self.0
+    }
+}
+
+impl TryFrom<String> for InputDeviceName {
+    type Error = InputDeviceNameError;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        Self::new(name)
+    }
 }
 
 /// The `[auth]` table of the configuration file.
@@ -201,6 +258,66 @@ mod tests {
             assert_eq!(config, Config::default(), "{content:?}");
             assert_eq!(config.auth.client_id.as_str(), DEFAULT_CLIENT_ID);
         }
+    }
+
+    #[test]
+    fn loads_the_input_device() {
+        let dir = TempDir::new("input-device");
+        let path = dir.file_with("[input]\ninput_device = \"Generic X-Box pad\"\n");
+
+        let config = load(&path).unwrap();
+
+        assert_eq!(
+            config
+                .input
+                .input_device
+                .as_ref()
+                .map(InputDeviceName::as_str),
+            Some("Generic X-Box pad")
+        );
+    }
+
+    #[test]
+    fn a_file_without_an_input_table_names_no_input_device() {
+        let dir = TempDir::new("no-input");
+        for content in ["", "[input]\n"] {
+            let path = dir.file_with(content);
+
+            assert_eq!(load(&path).unwrap().input.input_device, None, "{content:?}");
+        }
+    }
+
+    #[test]
+    fn an_empty_or_too_long_input_device_is_refused() {
+        let dir = TempDir::new("bad-input-device");
+        let too_long = "x".repeat(MAX_INPUT_DEVICE_BYTES + 1);
+        for name in ["", too_long.as_str()] {
+            let path = dir.file_with(&format!("[input]\ninput_device = \"{name}\"\n"));
+
+            let error = load(&path).unwrap_err();
+
+            assert!(matches!(error, ConfigError::Invalid { .. }), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn an_input_device_of_the_longest_length_is_taken() {
+        let longest = "x".repeat(MAX_INPUT_DEVICE_BYTES);
+
+        assert_eq!(
+            InputDeviceName::new(longest.clone()).unwrap().as_str(),
+            longest
+        );
+    }
+
+    #[test]
+    fn an_unknown_key_in_the_input_table_is_refused() {
+        let dir = TempDir::new("unknown-input-key");
+        let path = dir.file_with("[input]\ndevice = \"Generic X-Box pad\"\n");
+
+        let error = load(&path).unwrap_err();
+
+        assert!(matches!(error, ConfigError::Invalid { .. }), "{error:?}");
     }
 
     #[test]

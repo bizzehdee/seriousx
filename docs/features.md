@@ -75,7 +75,7 @@ Subcommands of the `seriousx` binary, for work before the UI exists. They sign i
 
 `seriousx play` exists. It opens a window titled "SeriousX", sets up the GPU, selects a decoder and a renderer, signs in with the stored sign-in, starts a session on a console and shows its video until the window is closed, which ends and stops the session. `--console`, `--timeout` and `--config` work as for `record`. `--decoder <name>` and `--renderer <name>` name the only backend to try; an unknown name is refused with the list of names. `--present-mode <no-tearing|vsync|mailbox|immediate>` sets how pictures reach the display, `no-tearing` by default. With `--decoder=test-pattern` it shows the test pattern and needs no sign-in and no console.
 
-`seriousx controllers` is planned (T109). It prints the name of each connected controller, one to a line, as `input_device` and `--input-device` take it. `play` will take `--input-device <name>`, which replaces `input_device` of the configuration file for one run.
+`seriousx controllers` exists. It prints the name of each connected controller, one to a line, as `input_device` and `--input-device` take it, or says that none is connected. It needs no configuration file, no sign-in and no network. `play --input-device <name>` follows that controller and replaces `input_device` of the configuration file for one run; an empty name or one over 256 bytes is refused. `play` now reads its configuration file before the window opens, so an invalid file stops `play --decoder=test-pattern` too.
 
 `seriousx record --capture <folder>` also saves, as files in a new folder, the console's two raw replies while connecting (its session description and its network addresses) and each message that the console sends on the `message` channel, up to 100 in one run. They are the material for test fixtures and for learning what the console sends. The folder must not exist. The files hold the network addresses of the console and can name what it is running, so the folder is private: on Linux only the user can open it, and `/captures/` in the repository is ignored by Git.
 
@@ -98,6 +98,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Command-line tool: `controllers` and `play --input-device` exist (T109). |
 | 2026-12-10 | Changed | Gamepad input and rumble: B3 is fixed, so the controller works on Linux with such a keyboard plugged in. |
 | 2026-12-10 | Changed | Gamepad input and rumble: which device is followed, and the input device setting; Command-line tool: `controllers` and `--input-device`, planned. As the owner decided for T109. |
 | 2026-12-10 | Changed | Audio stream and Gamepad input and rumble: the owner's checks on Linux. |

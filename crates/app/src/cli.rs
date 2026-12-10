@@ -13,16 +13,17 @@ use std::{
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use seriousx_auth::{AuthClient, AuthError, Endpoints, StoreError, TokenManager};
 use seriousx_core::PresentMode;
+use seriousx_input::{DeviceChoice, GamepadError, controller_names};
 use seriousx_signalling::{KEEPALIVE_INTERVAL, SignallingClient};
 use seriousx_transport::{KEYFRAME_INTERVAL, WebRtcTransport};
 use tokio::runtime::Runtime;
 
 use crate::{
     capture::Capture,
-    config::{self, ConfigError},
+    config::{self, Config, ConfigError, InputDeviceName, InputDeviceNameError},
     console_prompt,
     consoles::{self, ConsolesError},
-    logging,
+    controllers, logging,
     play::{self, PlayError, PlayOptions, SignedIn},
     record::{self, RecordError, RecordOptions},
     session::{self, SessionError},
@@ -67,6 +68,10 @@ pub enum Command {
     },
     /// Delete the stored sign-in. Needs no configuration file.
     SignOut,
+    /// List the connected controllers by the names that `--input-device` takes.
+    ///
+    /// Needs no configuration file, no sign-in and no network.
+    Controllers,
     /// List the consoles on the account.
     ///
     /// Uses the stored sign-in. Run `sign-in` first.
@@ -167,11 +172,30 @@ pub enum Command {
         /// How finished pictures reach the display.
         #[arg(long, value_name = "MODE", value_enum, default_value_t = PresentModeArg::NoTearing)]
         present_mode: PresentModeArg,
+        /// The controller to follow, by its name as `controllers` prints it.
+        /// Replaces `input_device` of the configuration file. Without either,
+        /// the first controller is followed.
+        #[arg(long, value_name = "NAME", value_parser = parse_input_device)]
+        input_device: Option<InputDeviceName>,
         /// The configuration file to read in place of the default one. Without a
         /// configuration file, the built-in settings apply.
         #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
     },
+}
+
+fn parse_input_device(name: &str) -> Result<InputDeviceName, InputDeviceNameError> {
+    InputDeviceName::new(name)
+}
+
+/// The controller to follow: the option's, else the configuration's, else
+/// the first controller.
+fn input_choice(option: Option<InputDeviceName>, config: &Config) -> DeviceChoice {
+    option
+        .or_else(|| config.input.input_device.clone())
+        .map_or(DeviceChoice::FirstController, |name| {
+            DeviceChoice::Named(name.into_string())
+        })
 }
 
 /// The values of `--present-mode`.
@@ -241,6 +265,9 @@ pub enum CliError {
     /// The window failed.
     #[error(transparent)]
     Play(#[from] PlayError),
+    /// The gamepads could not be read.
+    #[error(transparent)]
+    Gamepads(#[from] GamepadError),
     /// The output could not be written.
     #[error("the output could not be written")]
     Output(#[from] io::Error),
@@ -258,6 +285,7 @@ pub fn run(cli: Cli) -> ExitCode {
     let result = match cli.command {
         Some(Command::SignIn { config }) => run_sign_in(config.as_deref()),
         Some(Command::SignOut) => run_sign_out(),
+        Some(Command::Controllers) => run_controllers(),
         Some(Command::Consoles { config }) => run_consoles(config.as_deref()),
         Some(Command::Session {
             console,
@@ -295,25 +323,30 @@ pub fn run(cli: Cli) -> ExitCode {
             decoder,
             renderer,
             present_mode,
+            input_device,
             config,
-        }) => play::play(
-            PlayOptions {
-                decoder,
-                renderer,
-                present_mode: present_mode.into(),
-                console,
-                timeout: Duration::from_secs(timeout),
-            },
-            Box::new(move || {
-                let (manager, client, runtime) = start_signed_in(config.as_deref())?;
-                Ok(SignedIn {
-                    manager,
-                    client,
-                    runtime,
-                })
-            }),
-        )
-        .map_err(CliError::from),
+        }) => load_config(config.as_deref()).and_then(|config| {
+            let input = input_choice(input_device, &config);
+            play::play(
+                PlayOptions {
+                    decoder,
+                    renderer,
+                    present_mode: present_mode.into(),
+                    console,
+                    timeout: Duration::from_secs(timeout),
+                    input,
+                },
+                Box::new(move || {
+                    let (manager, client, runtime) = start_signed_in_with(config)?;
+                    Ok(SignedIn {
+                        manager,
+                        client,
+                        runtime,
+                    })
+                }),
+            )
+            .map_err(CliError::from)
+        }),
         None => Cli::command().print_help().map_err(CliError::Output),
     };
 
@@ -334,12 +367,19 @@ struct Start {
     runtime: Runtime,
 }
 
-fn start(config_path: Option<&Path>) -> Result<Start, CliError> {
-    let config = match config_path {
+fn load_config(config_path: Option<&Path>) -> Result<Config, CliError> {
+    Ok(match config_path {
         // A file that the user named must exist.
         Some(path) => config::load(path)?,
         None => config::load_default()?,
-    };
+    })
+}
+
+fn start(config_path: Option<&Path>) -> Result<Start, CliError> {
+    start_with(load_config(config_path)?)
+}
+
+fn start_with(config: Config) -> Result<Start, CliError> {
     let client = AuthClient::new(config.auth.client_id, Endpoints::production())?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -508,11 +548,17 @@ fn run_record(
 fn start_signed_in(
     config_path: Option<&Path>,
 ) -> Result<(Arc<TokenManager>, SignallingClient, Runtime), CliError> {
+    start_signed_in_with(load_config(config_path)?)
+}
+
+fn start_signed_in_with(
+    config: Config,
+) -> Result<(Arc<TokenManager>, SignallingClient, Runtime), CliError> {
     let Start {
         client,
         store,
         runtime,
-    } = start(config_path)?;
+    } = start_with(config)?;
     let manager = Arc::new(TokenManager::new(
         client,
         store.store,
@@ -521,6 +567,12 @@ fn start_signed_in(
     let client = SignallingClient::new(Arc::clone(&manager))
         .map_err(|error| CliError::Setup(Box::new(error)))?;
     Ok((manager, client, runtime))
+}
+
+fn run_controllers() -> Result<(), CliError> {
+    let names = controller_names()?;
+    controllers::list_controllers(&names, &mut io::stdout().lock())?;
+    Ok(())
 }
 
 fn run_sign_out() -> Result<(), CliError> {
@@ -579,6 +631,7 @@ mod tests {
                 decoder: Some("test-pattern".to_owned()),
                 renderer: Some("wgpu".to_owned()),
                 present_mode: PresentModeArg::Immediate,
+                input_device: None,
                 config: None,
             })
         );
@@ -606,6 +659,7 @@ mod tests {
                 decoder: None,
                 renderer: None,
                 present_mode: PresentModeArg::NoTearing,
+                input_device: None,
                 config: Some(PathBuf::from("some.toml")),
             })
         );
@@ -623,6 +677,7 @@ mod tests {
                 decoder: None,
                 renderer: None,
                 present_mode: PresentModeArg::NoTearing,
+                input_device: None,
                 config: None,
             })
         );
@@ -633,8 +688,64 @@ mod tests {
     }
 
     #[test]
+    fn play_takes_an_input_device() {
+        let cli = Cli::try_parse_from(["seriousx", "play", "--input-device", "Generic X-Box pad"])
+            .unwrap();
+
+        let Some(Command::Play { input_device, .. }) = cli.command else {
+            panic!("not play: {:?}", cli.command);
+        };
+        assert_eq!(
+            input_device.as_ref().map(InputDeviceName::as_str),
+            Some("Generic X-Box pad")
+        );
+    }
+
+    #[test]
+    fn play_refuses_an_empty_or_too_long_input_device() {
+        let too_long = "x".repeat(257);
+        for name in ["", too_long.as_str()] {
+            assert!(
+                Cli::try_parse_from(["seriousx", "play", "--input-device", name]).is_err(),
+                "{} bytes",
+                name.len()
+            );
+        }
+    }
+
+    #[test]
+    fn the_input_device_option_replaces_the_configuration() {
+        let mut config = Config::default();
+        config.input.input_device = Some(InputDeviceName::new("From the file").unwrap());
+
+        assert_eq!(
+            input_choice(
+                Some(InputDeviceName::new("From the option").unwrap()),
+                &config
+            ),
+            DeviceChoice::Named("From the option".to_owned())
+        );
+        assert_eq!(
+            input_choice(None, &config),
+            DeviceChoice::Named("From the file".to_owned())
+        );
+        assert_eq!(
+            input_choice(None, &Config::default()),
+            DeviceChoice::FirstController
+        );
+    }
+
+    #[test]
     fn play_refuses_an_unknown_present_mode() {
         assert!(Cli::try_parse_from(["seriousx", "play", "--present-mode", "fast"]).is_err());
+    }
+
+    #[test]
+    fn controllers_takes_no_option() {
+        let cli = Cli::try_parse_from(["seriousx", "controllers"]).unwrap();
+
+        assert_eq!(cli.command, Some(Command::Controllers));
+        assert!(Cli::try_parse_from(["seriousx", "controllers", "--config", "some.toml"]).is_err());
     }
 
     #[test]

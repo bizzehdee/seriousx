@@ -23,7 +23,7 @@ use seriousx_core::{
     EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, Overlay, PresentMode, RenderError,
     Renderer, TransportError,
 };
-use seriousx_input::{GamepadChange, Gamepads, Rumble};
+use seriousx_input::{DeviceChoice, GamepadChange, Gamepads, Rumble};
 use seriousx_pipeline::{
     Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
 };
@@ -71,6 +71,8 @@ pub struct PlayOptions {
     /// How long to wait for the session, and for each answer of the console
     /// while connecting.
     pub timeout: Duration,
+    /// Which controller to follow.
+    pub input: DeviceChoice,
 }
 
 /// What the stored sign-in gives: the token manager, the client of the
@@ -537,7 +539,7 @@ fn show_console(
             connected_note: "Connected. Close the window to end the session.",
         };
         screen.sound = Sound::open();
-        let (mut gamepad, reader) = gamepad_reader();
+        let (mut gamepad, reader) = gamepad_reader(options.input.clone());
         let mut out = io::stdout();
         let received = live_session::run_live(
             &signed_in.client,
@@ -602,13 +604,13 @@ const GAMEPAD_POLL: Duration = Duration::from_millis(10);
 /// Reads the gamepad on a thread of its own, sends each change and plays
 /// each rumble, until the session drops its end. Without gamepad support
 /// the session gets nothing, with a warning.
-fn gamepad_reader() -> (GamepadChannel, Option<JoinHandle<()>>) {
+fn gamepad_reader(choice: DeviceChoice) -> (GamepadChannel, Option<JoinHandle<()>>) {
     let (sender, receiver) = mpsc::unbounded_channel();
     let (rumble, rumbles) = std::sync::mpsc::channel::<Rumble>();
     let reader = std::thread::Builder::new()
         .name("seriousx gamepad".to_owned())
         .spawn(move || {
-            let mut gamepads = match Gamepads::new() {
+            let mut gamepads = match Gamepads::new(choice) {
                 Ok(gamepads) => gamepads,
                 Err(error) => {
                     tracing::warn!(%error, "the session goes on without a gamepad");
