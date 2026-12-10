@@ -39,6 +39,16 @@ jobs:
       - name: Select Rust toolchain
         run: rustup default ${{ env.RUST_TOOLCHAIN }}
 
+      # The crates that read the system's audio output and gamepads link
+      # against its libraries; see docs/working-rules.md, "Automated build".
+      - name: Update the package list
+        if: runner.os == 'Linux'
+        run: sudo apt-get update
+
+      - name: Install the build packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get install --yes --no-install-recommends pkg-config libasound2-dev libudev-dev
+
       - name: Check formatting
         run: cargo fmt --all --check
 

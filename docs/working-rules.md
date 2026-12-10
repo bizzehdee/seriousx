@@ -18,6 +18,8 @@
 
 During development the automated build runs only when a person starts it by hand. It does not run on a push or on a pull request, because GitHub Actions minutes cost money. The owner decides when this changes.
 
+A build on Linux needs three system packages, which the Linux job installs: `pkg-config`, `libasound2-dev` (ALSA, for `cpal`) and `libudev-dev` (for `gilrs`). On Ubuntu: `sudo apt-get install pkg-config libasound2-dev libudev-dev`. Windows needs none.
+
 To satisfy rule 10, start one run at the end of each milestone and record its result in the task summary.
 
 ## Steps that need the owner
@@ -38,4 +40,5 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Automated build: the system packages a Linux build needs. |
 | 2026-12-10 | Created | The eleven agent rules and the owner steps from the owner's handover, and the owner's decision that the automated build runs only by hand during development. |
