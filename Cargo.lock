@@ -2669,6 +2669,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
+name = "opus-pure"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5698f600b1e6ade6b0122e8de6f94c30cb2d15cd74df2e0e34ebaeca3c6ba7f7"
+
+[[package]]
 name = "orbclient"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3590,6 +3596,11 @@ dependencies = [
 [[package]]
 name = "seriousx-audio"
 version = "0.1.0"
+dependencies = [
+ "opus-pure",
+ "seriousx-core",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "seriousx-auth"
