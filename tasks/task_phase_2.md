@@ -17,7 +17,7 @@ Implement the device code flow, the token chain, `TokenManager` and `CredentialS
 - [ ] T13: Recorded sign-in and token responses with every token removed, as fixtures for the `auth` tests. Needs the owner's sign-in from T12.
 - [x] T14: `CredentialStore` trait and its `keyring` implementation: save, load and delete the refresh token. [Spec](../specs/spec-TASK-14.md) [Summary](../summaries/summary-TASK-14.md)
 - [ ] T15: `CredentialStore` file implementation that only the user can read, used when the system has no credential store.
-- [ ] T16: MSAL token request, ported from `xal-node`, with its `NOTICE` entry.
+- [x] T16: MSAL token request, ported from `xal-node`, with its `NOTICE` entry. [Spec](../specs/spec-TASK-16.md) [Summary](../summaries/summary-TASK-16.md)
 - [ ] T17: `TokenManager`: return a valid token for each service, and refresh a token before it expires.
 - [ ] T18: HTTP 401 handling: refresh one time, retry one time, then set `AuthState` to `SignedOut`.
 - [ ] T19: Later start: load the stored refresh token, refresh silently, and report `SignedOut` when the refresh fails.

@@ -11,6 +11,8 @@ use crate::http::MAX_RESPONSE_BYTES;
 pub enum Service {
     /// The Microsoft identity platform.
     MicrosoftLogin,
+    /// The Microsoft account service that issues the MSAL token.
+    MicrosoftLive,
     /// The service that issues Xbox user tokens.
     XboxUserAuth,
     /// The service that issues XSTS tokens.
@@ -23,6 +25,7 @@ impl fmt::Display for Service {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Service::MicrosoftLogin => "the Microsoft sign-in service",
+            Service::MicrosoftLive => "the Microsoft account service",
             Service::XboxUserAuth => "the Xbox user token service",
             Service::XboxXsts => "the Xbox XSTS service",
             Service::XhomeStreaming => "the Xbox streaming service",

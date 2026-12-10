@@ -7,6 +7,7 @@ use reqwest::Url;
 use crate::error::Service;
 
 const MICROSOFT_LOGIN: &str = "https://login.microsoftonline.com";
+const MICROSOFT_LIVE: &str = "https://login.live.com";
 const XBOX_USER_AUTH: &str = "https://user.auth.xboxlive.com";
 const XBOX_XSTS: &str = "https://xsts.auth.xboxlive.com";
 const XHOME_STREAMING: &str = "https://xhome.gssv-play-prod.xboxlive.com";
@@ -18,6 +19,7 @@ const XHOME_STREAMING: &str = "https://xhome.gssv-play-prod.xboxlive.com";
 #[derive(Debug, Clone)]
 pub struct Endpoints {
     microsoft_login: Url,
+    microsoft_live: Url,
     xbox_user_auth: Url,
     xbox_xsts: Url,
     xhome_streaming: Url,
@@ -35,6 +37,7 @@ impl Endpoints {
             |base_url| Url::parse(base_url).expect("a production URL constant is a valid URL");
         Self {
             microsoft_login: parse(MICROSOFT_LOGIN),
+            microsoft_live: parse(MICROSOFT_LIVE),
             xbox_user_auth: parse(XBOX_USER_AUTH),
             xbox_xsts: parse(XBOX_XSTS),
             xhome_streaming: parse(XHOME_STREAMING),
@@ -54,6 +57,7 @@ impl Endpoints {
     pub(crate) fn url(&self, service: Service, path: &str) -> Url {
         let mut url = match service {
             Service::MicrosoftLogin => &self.microsoft_login,
+            Service::MicrosoftLive => &self.microsoft_live,
             Service::XboxUserAuth => &self.xbox_user_auth,
             Service::XboxXsts => &self.xbox_xsts,
             Service::XhomeStreaming => &self.xhome_streaming,
@@ -66,6 +70,7 @@ impl Endpoints {
     fn base_url_mut(&mut self, service: Service) -> &mut Url {
         match service {
             Service::MicrosoftLogin => &mut self.microsoft_login,
+            Service::MicrosoftLive => &mut self.microsoft_live,
             Service::XboxUserAuth => &mut self.xbox_user_auth,
             Service::XboxXsts => &mut self.xbox_xsts,
             Service::XhomeStreaming => &mut self.xhome_streaming,
@@ -129,6 +134,7 @@ mod tests {
         let endpoints = Endpoints::production();
         for service in [
             Service::MicrosoftLogin,
+            Service::MicrosoftLive,
             Service::XboxUserAuth,
             Service::XboxXsts,
             Service::XhomeStreaming,
