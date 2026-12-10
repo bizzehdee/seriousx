@@ -135,4 +135,6 @@ Without that field the fallback would apply: Main profile, level 5.1, 2560 by 14
 
 - Whether a driver accepts the stream. The sequence parameter set says level 5.1; the SDP says 4.2. `gpu-video` takes the level from the sequence parameter set and the adapter reports its highest level. Not verified on any GPU.
 - A decoder fault on new NVIDIA GPUs. Issue 2356 of the repository reports wrong pictures on an RTX 5070 Ti, fixed in pull request 2357, merged on 2026-12-02. Release 0.5.0 is older and does not contain the fix. The issue names a stream with `cabac_zero_words` or several slices in a picture as the trigger; the recorded stream has one slice in a picture. Not verified whether the owner's GPUs are affected.
+  - Found on 2026-12-10, in the log of `seriousx play`: the NVIDIA GPU of the Windows development machine is of the Blackwell generation, the generation of the issue.
+  - Both recordings use CABAC (`entropy_coding_mode_flag` 1), and none of their 3,254 slices ends in `cabac_zero_words`. With one slice in each picture, neither trigger that the issue names is in the stream. Not verified on the GPU: T57 decodes the recordings there.
 - Whether the WSL machine can decode. It is expected to have no Vulkan Video, so the GPU decoder cannot be tested there.

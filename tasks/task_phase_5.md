@@ -11,11 +11,11 @@ Implement the `core` traits, `pipeline`, `decoder-gpu-video`, `decoder-test-patt
 - [x] T49: Error types in `core`: `DecodeError` that reports whether a new keyframe is required, `RenderError`, and `Unsupported` with a reason.
 - [x] T50: Backend traits in `core`: `VideoDecoder`, `Renderer`, `DecoderBackend`, `RendererBackend`, and `GraphicsContext`.
 - [x] T51: `decoder-test-pattern`: moving NV12 frames in system memory.
-- [ ] T52: Window in `app`: one `winit` window that gives the renderer a surface and reports each resize.
-- [ ] T53: `renderer-wgpu`: present a `FrameData::Cpu` frame.
-- [ ] T54: `GraphicsContext` creation in `pipeline`: through `gpu-video` first, then a plain `wgpu` device on any available backend.
-- [ ] T55: Backend selection in `pipeline`: the candidate list with one Cargo feature per backend, the probe order, and a log of the selected pair and every `Unsupported` reason.
-- [ ] T56: `--decoder=<name>` and `--renderer=<name>` options that override the selection.
+- [x] T52: Window in `app`: one `winit` window that gives the renderer a surface and reports each resize.
+- [x] T53: `renderer-wgpu`: present a `FrameData::Cpu` frame.
+- [x] T54: `GraphicsContext` creation in `pipeline`: through `gpu-video` first, then a plain `wgpu` device on any available backend.
+- [x] T55: Backend selection in `pipeline`: the candidate list with one Cargo feature per backend, the probe order, and a log of the selected pair and every `Unsupported` reason.
+- [x] T56: `--decoder=<name>` and `--renderer=<name>` options that override the selection.
 - [ ] T57: `decoder-gpu-video`: decode H.264 frames to `FrameData::Gpu`.
 - [ ] T58: `renderer-wgpu`: present a `FrameData::Gpu` frame, and return true from `accepts_gpu_frames` only when the decoder and the renderer share one GPU device.
 - [ ] T59: Live video path: each frame goes from `transport` to the decoder to the renderer with no queue between them.
@@ -40,6 +40,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T52 to T56 done: the window and `play`, the renderer for frames in system memory, the GPU set-up, backend selection and its options. |
 | 2026-12-10 | Changed | T49 to T51 done: the error types, the backend traits and the test-pattern decoder. |
 | 2026-12-10 | Changed | T48 done: the frame types in `core`. |
 | 2026-12-10 | Changed | T47 done: the desk check of the decode and render crates. |
