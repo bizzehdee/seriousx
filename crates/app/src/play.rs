@@ -50,6 +50,7 @@ use crate::{
     delay_overlay,
     keyboard_mouse_window::WindowKeyboardMouse,
     live_session::{self, FrameSink, GamepadChannel, LiveError, LiveOptions, Received, Wants},
+    loading,
     platform_output::{self, SystemClipboard},
     screens::{self, Action, ConsoleEntry, Ended, Job, SignInStage, UiScreen},
     session::AskConsole,
@@ -527,6 +528,11 @@ struct Screen {
     sound: Option<Sound>,
     /// The bar over the video, in a session started from the UI.
     bar: Option<SessionBar>,
+    /// The line beneath "Loading" while a session starts.
+    loading_detail: Option<String>,
+    /// Whether the session has shown a picture, which ends the loading
+    /// screen.
+    picture_shown: bool,
     // Dropped last: the decoder and the renderer use its device and
     // surface.
     _gfx: GraphicsContext,
@@ -572,6 +578,8 @@ impl Screen {
             cursor: egui::CursorIcon::Default,
             sound: None,
             bar: None,
+            loading_detail: None,
+            picture_shown: false,
             _gfx: gfx,
         })
     }
@@ -582,6 +590,7 @@ impl Screen {
         match self.decoder.submit(&frame)? {
             Decoded::Picture(picture) => {
                 self.awaiting_keyframe = false;
+                self.picture_shown = true;
                 let (received_at, decoded_at) = (picture.received_at, picture.decoded_at);
                 let held = self.state.pointer_held.load(Ordering::Relaxed);
                 let mut bar = self.bar.take();
@@ -668,6 +677,17 @@ impl Screen {
         Ok(action)
     }
 
+    /// Draws the loading screen, with the line of `loading_detail`.
+    fn draw_loading(&mut self) -> Result<(), RenderError> {
+        let size = self.follow_size();
+        let detail = self.loading_detail.clone();
+        self.run_ui(size, |ui, _| {
+            egui::CentralPanel::default().show(ui, |ui| loading::show(ui, detail.as_deref()));
+        });
+        self.window.pre_present_notify();
+        self.renderer.redraw(self.ui.painter())
+    }
+
     /// Waits for the window's next input for the UI, and keeps it. Never
     /// ends once the window thread has gone.
     async fn next_input(&mut self) {
@@ -690,6 +710,29 @@ impl FrameSink for Screen {
             sound.play(&packet);
         }
         Ok(())
+    }
+
+    fn waiting(&mut self) -> Result<bool, StreamFault> {
+        if self.picture_shown {
+            return Ok(false);
+        }
+        self.draw_loading()?;
+        Ok(true)
+    }
+}
+
+/// Runs `work` while `screen` shows the loading screen.
+async fn with_loading<O>(
+    screen: &mut Screen,
+    work: impl Future<Output = O>,
+) -> Result<O, PlayError> {
+    tokio::pin!(work);
+    let mut redraw = tokio::time::interval(loading::REDRAW);
+    loop {
+        tokio::select! {
+            output = &mut work => return Ok(output),
+            _ = redraw.tick() => screen.draw_loading().map_err(StreamFault::from)?,
+        }
     }
 }
 
@@ -775,6 +818,7 @@ async fn run_screens(
     let mut next_job: Option<Job> = None;
     let mut code: Option<DeviceCode> = None;
     let mut redraw = tokio::time::interval(SCREEN_REDRAW);
+    let mut spinner = tokio::time::interval(loading::REDRAW);
     tokio::pin!(stopped);
     loop {
         if let Some(job) = next_job.take() {
@@ -788,6 +832,8 @@ async fn run_screens(
                         bar: StreamBar::default(),
                         end: Some(end),
                     });
+                    // Beneath "Loading" until the first picture.
+                    screen.loading_detail = Some(console.name.clone());
                     let mut closed = false;
                     let ended = stream_console(
                         signed_in,
@@ -854,6 +900,8 @@ async fn run_screens(
             }
             () = screen.next_input() => {}
             _ = redraw.tick(), if matches!(shown, UiScreen::SignIn { stage: SignInStage::Waiting, .. }) => {}
+            // The loading screen's spinner moves.
+            _ = spinner.tick(), if matches!(shown, UiScreen::Checking) => {}
         }
     }
 }
@@ -985,7 +1033,11 @@ fn show_console(
     mut keyboard_mouse: Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
 ) -> Result<(), PlayError> {
     signed_in.runtime.block_on(async {
-        stored_sign_in::use_stored_sign_in(&signed_in.manager).await?;
+        with_loading(
+            screen,
+            stored_sign_in::use_stored_sign_in(&signed_in.manager),
+        )
+        .await??;
         let received = stream_console(
             signed_in,
             options,
@@ -1012,7 +1064,9 @@ fn show_console(
 
 /// Starts a session on `console`, or as `ask` chooses, and shows it until
 /// `until` ends or the session does. The keyboard and mouse receiver is
-/// lent to the session and given back.
+/// lent to the session and given back. Until the first picture, the screen
+/// shows the loading screen with the screen's `loading_detail`, which is
+/// cleared when the session ends.
 async fn stream_console(
     signed_in: &SignedIn,
     options: &PlayOptions,
@@ -1033,6 +1087,7 @@ async fn stream_console(
         connected_note: "Connected. Close the window to end the session.",
     };
     screen.sound = Sound::open();
+    screen.picture_shown = false;
     let (mut gamepad, reader) = gamepad_reader(options.input.clone());
     gamepad.keyboard_mouse = keyboard_mouse.take();
     let received = live_session::run_live(
@@ -1053,6 +1108,7 @@ async fn stream_console(
     }
     // The console's sound stops with the session.
     screen.sound = None;
+    screen.loading_detail = None;
     Ok(received?)
 }
 

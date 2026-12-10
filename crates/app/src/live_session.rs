@@ -59,6 +59,32 @@ pub trait FrameSink {
         let _ = packet;
         Ok(())
     }
+
+    /// Called about 30 times a second while the session starts and until
+    /// the sink says otherwise, so that a window can redraw what it shows
+    /// while it waits. Gives whether the sink still waits for its first
+    /// picture. A sink that shows nothing gives `false` at once.
+    fn waiting(&mut self) -> Result<bool, Self::Error> {
+        Ok(false)
+    }
+}
+
+/// Runs `work`, and meanwhile lets `sink` redraw while it waits.
+async fn while_waiting<S: FrameSink, O>(
+    sink: &mut S,
+    work: impl Future<Output = O>,
+) -> Result<O, LiveError<S::Error>> {
+    tokio::pin!(work);
+    let mut redraw = tokio::time::interval(crate::loading::REDRAW);
+    let mut waiting = true;
+    loop {
+        tokio::select! {
+            output = &mut work => return Ok(output),
+            _ = redraw.tick(), if waiting => {
+                waiting = sink.waiting().map_err(LiveError::Frames)?;
+            }
+        }
+    }
 }
 
 /// What the caller chooses for one session.
@@ -226,13 +252,14 @@ pub async fn run_live<T: Transport, S: FrameSink>(
     until: impl Future<Output = ()>,
     out: &mut impl Write,
 ) -> Result<Received, LiveError<S::Error>> {
-    let list = client.consoles().await.map_err(SessionError::Consoles)?;
+    let list = while_waiting(sink, client.consoles())
+        .await?
+        .map_err(SessionError::Consoles)?;
     let console = session::choose_or_ask(&list.consoles, options.console, options.ask_console)?;
     writeln!(out, "Starting a session on {}.", console.name())?;
     out.flush()?;
-    let session = client
-        .start_session(console)
-        .await
+    let session = while_waiting(sink, client.start_session(console))
+        .await?
         .map_err(SessionError::Start)?;
 
     let streamed = stream(
@@ -286,13 +313,15 @@ async fn stream<T: Transport, S: FrameSink>(
         session,
         options,
     } = *call;
-    client
-        .wait_until_ready(session, options.timeout, tokio::time::sleep, Instant::now)
-        .await
-        .map_err(SessionError::NotReady)?;
+    while_waiting(
+        sink,
+        client.wait_until_ready(session, options.timeout, tokio::time::sleep, Instant::now),
+    )
+    .await?
+    .map_err(SessionError::NotReady)?;
     writeln!(out, "The session is ready. Connecting to the console.")?;
     out.flush()?;
-    negotiate(client, transport, session, options.timeout).await?;
+    while_waiting(sink, negotiate(client, transport, session, options.timeout)).await??;
 
     let started = Instant::now();
     let mut link = GamepadLink::new(started);
@@ -323,6 +352,9 @@ async fn stream<T: Transport, S: FrameSink>(
     let mut keyframe =
         tokio::time::interval_at(start + options.keyframe_interval, options.keyframe_interval);
     let mut announced = false;
+    // The sink redraws while it waits for its first picture.
+    let mut redraw = tokio::time::interval(crate::loading::REDRAW);
+    let mut waiting = true;
 
     while !stream.closed {
         tokio::select! {
@@ -348,6 +380,9 @@ async fn stream<T: Transport, S: FrameSink>(
             Some(input) = next_keyboard_mouse(&mut keyboard_mouse) => link.keyboard_mouse(input),
             _ = keyframe.tick(), if stream.handshake.is_complete() => {
                 stream.request_keyframe(transport, Instant::now())?;
+            }
+            _ = redraw.tick(), if waiting => {
+                waiting = stream.sink.waiting().map_err(LiveError::Frames)?;
             }
         }
         if stream.handshake.is_complete() {

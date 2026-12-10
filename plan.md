@@ -43,6 +43,7 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 | [Working rules](docs/working-rules.md) | The rules the code agent follows, and the steps that need the owner. |
 | [References](docs/references.md) | The open-source projects used as sources of truth. |
 | [Decisions](docs/decisions/) | One short file per verified assumption. |
+| [Design](docs/design/logo.md) | The logo: its reference SVG, shapes and colours. |
 | [Tasks](task.md) | Delivery phases, in order, and their status. |
 
 ## Open questions
@@ -53,6 +54,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | The document index names the logo's design document (T121). |
 | 2026-12-10 | Changed | Keyboard and mouse input, the settings window and the window modes are in scope for version 1, as the owner asked. Keyboard and mouse were out of scope before. |
 | 2026-12-10 | Added | Packages for Windows and Linux are in scope for version 1, as the owner decided. |
 | 2026-12-10 | Created | Purpose, users, scope and document index, taken from the owner's handover of 10 December 2026. |

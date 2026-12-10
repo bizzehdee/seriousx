@@ -15,7 +15,7 @@ The tasks are listed in the order the owner chose: the flow first, the acceptanc
 - [x] T81: Stream view: the video with the latency overlay, a control that ends the session, and the reason when a session ends. [Spec](../specs/spec-TASK-81.md) [Summary](../summaries/summary-TASK-81.md)
 - [x] T82: Sign-out control that deletes the stored refresh token and returns to the sign-in screen. [Spec](../specs/spec-TASK-82.md) [Summary](../summaries/summary-TASK-82.md)
 - [x] T83: The name "SeriousX" in the title of every window. [Spec](../specs/spec-TASK-83.md) [Summary](../summaries/summary-TASK-83.md)
-- [ ] T121: Loading screen: from the moment the window opens until the first picture of the console, the window shows the app's logo, the name "SeriousX", "Loading" and a spinner, in place of the blank window of today. No logo exists yet; the owner provides or approves one. It can show the stage of T118 beneath.
+- [x] T121: Loading screen: from the moment the window opens until the first picture of the console, the window shows the app's logo, the name "SeriousX", "Loading" and a spinner, in place of the blank window of today. No logo exists yet; the owner provides or approves one. It can show the stage of T118 beneath. [Spec](../specs/spec-TASK-121.md) [Summary](../summaries/summary-TASK-121.md)
 - [ ] T118: Session progress in the UI: each stage of a session start (starting, ready, connecting, connected) with how long it took, and the reason when a stage fails, as `seriousx session` and `seriousx record` print them.
 - [ ] T117: Recording in the stream view: a control that starts and stops writing the console's video to an H.264 file that the user names, as `seriousx record` does. An existing file is never overwritten.
 - [ ] T110: Window modes: windowed, and a borderless window that fills the screen. F11 switches between the two.
@@ -37,7 +37,6 @@ The tasks are listed in the order the owner chose: the flow first, the acceptanc
 
 ## Open questions
 
-- The app's logo for the loading screen (T121): none exists yet. The owner provides or approves one.
 - Whether exclusive full screen is wanted as a third mode beside the borderless window. The owner decides.
 - Which options the settings window holds. Proposed: input device, key bindings, window mode, present mode, decoder and renderer. The owner decides.
 - Where the name of a title comes from. T113 gathers the evidence; a request to a Microsoft service that the client does not use yet needs the owner's decision.
@@ -46,6 +45,8 @@ The tasks are listed in the order the owner chose: the flow first, the acceptanc
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T121 done: the loading screen with the logo. |
+| 2026-12-10 | Changed | The logo's open question is closed: the owner chose a circle, red and green, with "SX" (T121). |
 | 2026-12-10 | Changed | T83 done: the title, and the application name on Linux. |
 | 2026-12-10 | Changed | T82 done: the sign-out control on the console picker. |
 | 2026-12-10 | Changed | T81 done: the "End session" bar and the reason a session ended. |

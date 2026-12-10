@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use seriousx_auth::{AuthError, AuthState};
 use seriousx_signalling::ConsoleList;
 
-use crate::{platform_output::is_openable, stored_sign_in::StoredSignInError};
+use crate::{loading, platform_output::is_openable, stored_sign_in::StoredSignInError};
 
 /// How large the sign-in code is drawn, in points: readable from across a
 /// room.
@@ -295,10 +295,11 @@ pub(crate) fn minutes_left(expires_at: SystemTime, now: SystemTime) -> String {
 pub(crate) fn show(ui: &mut egui::Ui, screen: &UiScreen, auth: &AuthState) -> Option<Action> {
     let mut action = None;
     egui::CentralPanel::default().show(ui, |ui| match screen {
-        UiScreen::Checking => {
-            ui.heading("SeriousX");
-            ui.label("Checking the stored sign-in");
-        }
+        UiScreen::Checking => loading::show(ui, None),
+        UiScreen::Consoles {
+            stage: PickerStage::Starting(entry),
+            ..
+        } => loading::show(ui, Some(&entry.name)),
         UiScreen::SigningOut => {
             ui.heading("SeriousX");
             ui.label("Signing out");
@@ -311,20 +312,17 @@ pub(crate) fn show(ui: &mut egui::Ui, screen: &UiScreen, auth: &AuthState) -> Op
             ui.add_space(12.0);
             action = show_sign_in(ui, *stage, auth);
         }
+        // A session that starts shows the loading screen, above.
         UiScreen::Consoles { ended, stage } => {
             ui.heading("Consoles");
             ui.add_space(12.0);
-            if let (Some(Ended::Failed(reason)), false) =
-                (ended, matches!(stage, PickerStage::Starting(_)))
-            {
+            if let Some(Ended::Failed(reason)) = ended {
                 ui.label(*reason);
                 ui.add_space(8.0);
             }
             action = show_picker(ui, stage);
-            if !matches!(stage, PickerStage::Starting(_)) {
-                ui.add_space(24.0);
-                action = sign_out_control(ui).or(action);
-            }
+            ui.add_space(24.0);
+            action = sign_out_control(ui).or(action);
         }
     });
     action
@@ -374,10 +372,8 @@ fn show_picker(ui: &mut egui::Ui, stage: &PickerStage) -> Option<Action> {
             }
             chosen
         }
-        PickerStage::Starting(entry) => {
-            ui.label(format!("Starting a session on {}", entry.name));
-            None
-        }
+        // Drawn as the loading screen by `show`.
+        PickerStage::Starting(_) => None,
         PickerStage::Failed(reason) => {
             ui.label(*reason);
             ui.add_space(12.0);

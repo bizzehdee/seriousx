@@ -85,3 +85,11 @@
 - Expected: Each combination acts as on a controller connected to the console.
 - Reproduce: In a game, hold the left trigger and press X.
 - Diagnosis: Candidates are: (1) X and Y arrive swapped: `xpad` reports X as `BTN_X`, which Linux defines as `BTN_NORTH`, and `gilrs` with no SDL mapping gives that code to `Button::North`, which the client sends as Y; (2) the game does nothing with X while the left trigger is held; (3) the pad does not report X while a trigger is pressed; (4) the client loses a button change that arrives while a trigger is moving. Candidate 1 is confirmed, so 2 to 4 are ruled out as the cause: a probe saw the owner's X press as `Button::North` (code 307, `BTN_X`, which Linux defines as `BTN_NORTH`) and Y as `Button::West` (code 308), so left trigger with X reached the console as left trigger with Y. The swap comes from `gilrs`'s driver mapping, which names the codes by position, against `xpad`, which uses them for X and Y. The PlayStation drivers report by position, so a swap for every pad that `gilrs` maps by driver would swap theirs. The owner chose to fix it with T120's remapping rather than in the mapping.
+
+### B9: A session that the console or the service ends shows no reason
+- Reported: 2026-12-10, found by the agent while working on T121.
+- Status: open
+- Observed: In `run_live`, a session that the streaming service ends (a keepalive answer of `Ended`) or whose connection the console closes ends the loop without an error, as "End session" and a closed window do. T81's `run_screens` takes every session that ended without an error as ended by the user, so the picker shows no reason.
+- Expected: The picker says that the console or the streaming service ended the session.
+- Reproduce: Not reproduced; read from the code. Start a session from `seriousx` and turn the console off, or let the service end the session.
+- Diagnosis: Read from `crates/app/src/live_session.rs` (the main loop's `Keepalive::Ended` branch and `stream.closed`) and T81's mapping in `crates/app/src/play.rs`. Not run.
