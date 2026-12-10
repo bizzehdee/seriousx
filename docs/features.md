@@ -16,11 +16,11 @@ Status: done (M4): live video shows in the window on Windows and on Linux, decod
 
 ### Audio stream
 The client decodes Opus audio and plays it in sync with the video.
-Status: done on Windows (M5): the console's sound plays on the default output device, 40 ms behind the picture, with clock drift corrected; in sync over the owner's 10-minute run. Linux is not tested.
+Status: done on Windows (M5): the console's sound plays on the default output device, 40 ms behind the picture, with clock drift corrected; in sync over the owner's 10-minute run. On Linux the sound played and the owner found it fine in a session of about 6 minutes on 2026-12-10; the 10-minute sync run was not repeated there.
 
 ### Gamepad input and rumble
 The client sends each gamepad state change to the console on the input data channel and plays rumble that the console sends back. Design: [Protocol](protocol.md).
-Status: in progress (M6): gamepad input and rumble work on Windows; Linux is not tested.
+Status: in progress (M6): gamepad input and rumble work on Windows and on Linux. On Linux, checked by the owner on 2026-12-10, the sticks, buttons and rumble work, but only while the client follows the controller: with some keyboards plugged in it follows the keyboard instead (bug B3, fixed by T109). On both systems the guide button reaches the console only as View and Menu held together (bugs B2 and B4).
 
 ### Keyboard and mouse input
 The client sends keyboard and mouse input to the console. A setting chooses the input device: one of the connected controllers, or keyboard and mouse. Without the setting, the client follows the first connected device that has the A button, the Start button and both sticks. Design: [Protocol](protocol.md).
@@ -94,6 +94,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Audio stream and Gamepad input and rumble: the owner's checks on Linux. |
 | 2026-12-10 | Changed | Keyboard and mouse input: the device followed when no input device is set. |
 | 2026-12-10 | Changed | Video stream and Latency overlay: done on Linux too. |
 | 2026-12-10 | Changed | Gamepad input and rumble: working on Windows. |
