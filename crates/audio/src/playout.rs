@@ -2,19 +2,81 @@ use std::collections::VecDeque;
 
 use crate::{CHANNELS, SAMPLE_RATE};
 
-/// How much waits before playing starts, in samples for each channel: 40 ms.
+/// How much waits before playing starts, and the level that playing keeps,
+/// in samples for each channel: 40 ms. The sound trails the picture by
+/// this much.
 const START_LEVEL: usize = SAMPLE_RATE as usize / 25;
 /// The most that may wait, in samples for each channel: 200 ms. More would
 /// put the sound behind the picture.
 const MAX_LEVEL: usize = SAMPLE_RATE as usize / 5;
+/// The furthest the playback rate moves from the device's: 0.5 %, which
+/// cannot be heard as a change of pitch.
+const MAX_RATE_OFFSET: f64 = 0.005;
+/// How strongly the rate follows the level's error: 10 ms too much plays
+/// 0.5 % fast.
+const RATE_GAIN: f64 = 0.5;
+/// The time over which the level is smoothed, so that the gaps between
+/// packets do not move the rate: one second of samples.
+const SMOOTHING: f64 = SAMPLE_RATE as f64;
+
+/// What the playout buffer is doing, for the overlay.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayoutStats {
+    /// Samples for each channel that wait, smoothed.
+    pub level: f64,
+    /// Samples of the console's clock played for each sample of the
+    /// device's clock.
+    pub rate: f64,
+    /// Times that the buffer ran dry after playing started.
+    pub underruns: u64,
+    /// Samples for each channel dropped because too much waited.
+    pub dropped: u64,
+}
 
 /// The samples waiting to be played, interleaved left and right.
-#[derive(Debug, Default)]
+///
+/// It keeps its level at 40 ms by playing slightly faster or slower than
+/// the device's rate, which corrects the drift between the console's
+/// clock and the device's. The samples between are found by linear
+/// interpolation, so none is dropped or repeated.
+#[derive(Debug)]
 pub struct Playout {
     samples: VecDeque<f32>,
     playing: bool,
-    /// Samples for each channel dropped because too much waited.
     dropped: u64,
+    underruns: u64,
+    /// The level, smoothed, in samples for each channel.
+    smoothed: f64,
+    rate: f64,
+    /// How far playing is between the first two waiting frames, from 0 to 1.
+    position: f64,
+}
+
+impl Default for Playout {
+    fn default() -> Self {
+        Self {
+            samples: VecDeque::new(),
+            playing: false,
+            dropped: 0,
+            underruns: 0,
+            smoothed: 0.0,
+            rate: 1.0,
+            position: 0.0,
+        }
+    }
+}
+
+impl PlayoutStats {
+    /// The overlay's line: the smoothed level in milliseconds and the
+    /// playback rate's distance from the device's.
+    pub fn line(&self) -> String {
+        format!(
+            "{:<8}{:>6.1} ms {:+.2} %",
+            "audio",
+            self.level * 1000.0 / f64::from(SAMPLE_RATE),
+            (self.rate - 1.0) * 100.0
+        )
+    }
 }
 
 impl Playout {
@@ -32,23 +94,57 @@ impl Playout {
     /// right on the first two, silence on any others, and silence while too
     /// little waits.
     pub fn fill(&mut self, output: &mut [f32], device_channels: usize) {
-        if !self.playing && self.samples.len() >= START_LEVEL * CHANNELS {
+        let device_channels = device_channels.max(1);
+        if !self.playing && self.level() >= START_LEVEL {
             self.playing = true;
+            self.smoothed = self.level() as f64;
+            self.position = 0.0;
         }
-        for frame in output.chunks_mut(device_channels.max(1)) {
-            let pair = if self.playing && self.samples.len() >= CHANNELS {
-                [self.samples.pop_front(), self.samples.pop_front()]
-            } else {
-                self.playing = false;
-                [None, None]
-            };
+        if self.playing {
+            self.adjust_rate(output.len() / device_channels);
+        }
+        for frame in output.chunks_mut(device_channels) {
+            let pair = self.next_pair();
             for (channel, sample) in frame.iter_mut().enumerate() {
                 *sample = match channel {
-                    0 | 1 => pair[channel].unwrap_or(0.0).clamp(-1.0, 1.0),
+                    0 | 1 => pair[channel].clamp(-1.0, 1.0),
                     _ => 0.0,
                 };
             }
         }
+    }
+
+    /// Moves the smoothed level towards the level, and the rate with the
+    /// smoothed level's distance from the start level.
+    fn adjust_rate(&mut self, frames: usize) {
+        let weight = (frames as f64 / SMOOTHING).min(1.0);
+        self.smoothed += weight * (self.level() as f64 - self.smoothed);
+        let error = (self.smoothed - START_LEVEL as f64) / f64::from(SAMPLE_RATE);
+        self.rate = 1.0 + (RATE_GAIN * error).clamp(-MAX_RATE_OFFSET, MAX_RATE_OFFSET);
+    }
+
+    /// The next left and right sample, between the first two waiting
+    /// frames; silence when fewer than two wait.
+    fn next_pair(&mut self) -> [f32; 2] {
+        if !self.playing || self.level() < 2 {
+            if self.playing {
+                self.playing = false;
+                self.underruns += 1;
+            }
+            return [0.0, 0.0];
+        }
+        let position = self.position as f32;
+        let pair = [0, 1].map(|channel| {
+            let first = self.samples[channel];
+            let second = self.samples[CHANNELS + channel];
+            first + (second - first) * position
+        });
+        self.position += self.rate;
+        while self.position >= 1.0 && self.level() >= 1 {
+            self.samples.drain(..CHANNELS);
+            self.position -= 1.0;
+        }
+        pair
     }
 
     /// Samples for each channel that wait.
@@ -59,6 +155,15 @@ impl Playout {
     /// Samples for each channel dropped so far because too much waited.
     pub fn dropped(&self) -> u64 {
         self.dropped
+    }
+
+    pub fn stats(&self) -> PlayoutStats {
+        PlayoutStats {
+            level: self.smoothed,
+            rate: self.rate,
+            underruns: self.underruns,
+            dropped: self.dropped,
+        }
     }
 }
 
@@ -139,6 +244,113 @@ mod tests {
         playout.fill(&mut output, 3);
 
         assert_eq!(output, [0.001, -0.001, 0.0, 0.002, -0.002, 0.0]);
+    }
+
+    /// Plays for `seconds` while a source fills the buffer `speed` times as
+    /// fast as the device plays, in packets of 20 ms. Gives the smoothed
+    /// level, which the rate holds, for each 10 ms of the last second, and
+    /// the final statistics.
+    fn run_with_drift(speed: f64, seconds: usize) -> (Vec<f64>, PlayoutStats) {
+        let mut playout = Playout::default();
+        let packet = [0.1f32; 960 * CHANNELS];
+        let mut owed = 960.0 * 2.0;
+        let mut output = vec![0.0; 480 * 2];
+        let mut last_second = Vec::new();
+        let steps = seconds * 100;
+        for step in 0..steps {
+            while owed >= 960.0 {
+                playout.push(&packet);
+                owed -= 960.0;
+            }
+            playout.fill(&mut output, 2);
+            owed += 480.0 * speed;
+            if step >= steps - 100 {
+                last_second.push(playout.stats().level);
+            }
+        }
+        (last_second, playout.stats())
+    }
+
+    fn mean(levels: &[f64]) -> f64 {
+        levels.iter().sum::<f64>() / levels.len() as f64
+    }
+
+    /// 10 ms, in samples for each channel.
+    const TEN_MS: f64 = SAMPLE_RATE as f64 / 100.0;
+
+    #[test]
+    fn fed_and_played_at_one_rate_the_level_stays_at_the_start_level() {
+        let (levels, stats) = run_with_drift(1.0, 60);
+
+        assert!(
+            (mean(&levels) - START_LEVEL as f64).abs() < TEN_MS,
+            "{}",
+            mean(&levels)
+        );
+        assert!((stats.rate - 1.0).abs() < 0.001, "{}", stats.rate);
+        assert_eq!((stats.underruns, stats.dropped), (0, 0));
+    }
+
+    #[test]
+    fn a_source_that_runs_fast_does_not_fill_the_buffer() {
+        let (levels, stats) = run_with_drift(1.004, 60);
+
+        assert!(
+            (mean(&levels) - START_LEVEL as f64).abs() < TEN_MS,
+            "{}",
+            mean(&levels)
+        );
+        assert!(stats.rate > 1.0, "{}", stats.rate);
+        assert_eq!(stats.dropped, 0);
+    }
+
+    #[test]
+    fn a_source_that_runs_slow_does_not_run_the_buffer_dry() {
+        let (levels, stats) = run_with_drift(0.996, 60);
+
+        assert!(
+            (mean(&levels) - START_LEVEL as f64).abs() < TEN_MS,
+            "{}",
+            mean(&levels)
+        );
+        assert!(stats.rate < 1.0, "{}", stats.rate);
+        assert_eq!(stats.underruns, 0);
+    }
+
+    #[test]
+    fn without_correction_the_same_drift_would_reach_the_limit() {
+        // The two tests above do not pass by accident: 0.4 % of a minute is
+        // more than the room between the start level and the limit, and
+        // more than the start level that would run dry.
+        let excess = 0.004 * 60.0 * SAMPLE_RATE as f64;
+
+        assert!(excess > START_LEVEL as f64);
+
+        assert!(excess > (MAX_LEVEL - START_LEVEL) as f64);
+    }
+
+    #[test]
+    fn a_steady_signal_is_unchanged_by_a_changed_rate() {
+        let mut playout = Playout::default();
+        playout.push(&[0.25, -0.5].repeat(MAX_LEVEL));
+        let mut output = vec![0.0; 2000];
+
+        playout.fill(&mut output, 2);
+
+        assert!(playout.stats().rate > 1.0);
+        assert!(output.chunks(2).all(|frame| frame == [0.25, -0.5]));
+    }
+
+    #[test]
+    fn the_overlay_line_gives_the_level_and_the_rate() {
+        let stats = PlayoutStats {
+            level: 1968.0,
+            rate: 1.0012,
+            underruns: 0,
+            dropped: 0,
+        };
+
+        assert_eq!(stats.line(), "audio     41.0 ms +0.12 %");
     }
 
     #[test]

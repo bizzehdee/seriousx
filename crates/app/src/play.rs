@@ -393,6 +393,9 @@ impl Screen {
                 self.renderer.present(picture)?;
                 if let Some(summary) = self.meter.record(received_at, decoded_at, Instant::now()) {
                     self.delay_lines = summary.lines();
+                    if let Some(sound) = &self.sound {
+                        self.delay_lines.push(sound.output.stats().line());
+                    }
                 }
                 self.update_overlay();
                 Ok(Wants::Nothing)

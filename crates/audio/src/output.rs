@@ -5,7 +5,7 @@ use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 
-use crate::{AudioBlock, Playout, SAMPLE_RATE};
+use crate::{AudioBlock, Playout, PlayoutStats, SAMPLE_RATE};
 
 /// The output device could not be opened.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -103,6 +103,14 @@ impl AudioOutput {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(&block.samples);
+    }
+
+    /// What the playout buffer is doing.
+    pub fn stats(&self) -> PlayoutStats {
+        self.playout
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .stats()
     }
 
     /// Samples for each channel that wait to be played.

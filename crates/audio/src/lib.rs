@@ -6,4 +6,4 @@ mod playout;
 
 pub use decoder::{AudioBlock, AudioDecodeError, AudioDecoder, CHANNELS, SAMPLE_RATE};
 pub use output::{AudioOutput, AudioOutputError};
-pub use playout::Playout;
+pub use playout::{Playout, PlayoutStats};
