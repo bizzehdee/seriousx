@@ -1,10 +1,11 @@
-//! The `play` subcommand: a window that shows the video of a console, or
-//! the test pattern.
+//! The window: for the `play` subcommand, the video of a console or the
+//! test pattern; for the UI, its screens.
 //!
-//! The window thread handles only window events. A stream thread holds the
-//! GPU set-up, the decoder, the renderer and the network, so that each
+//! The window thread handles only window events, and turns them into `egui`
+//! input. A draw thread, started when the window opens, holds the GPU
+//! set-up, the decoder, the renderer, the UI and the network, so that each
 //! frame goes from the transport to the decoder to the renderer with no
-//! queue between them.
+//! queue between them (docs/decisions/m7-ui-structure.md).
 
 use std::{
     error::Error,
@@ -20,8 +21,8 @@ use std::{
 use seriousx_audio::{AudioDecoder, AudioOutput};
 use seriousx_auth::TokenManager;
 use seriousx_core::{
-    EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, Overlay, PresentMode, RenderError,
-    Renderer, TransportError,
+    EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, PresentMode, RenderError, Renderer,
+    TransportError,
 };
 use seriousx_input::{DeviceChoice, GamepadChange, Gamepads, KeyboardMouseInput, Rumble};
 use seriousx_pipeline::{
@@ -44,9 +45,12 @@ use winit::{
 };
 
 use crate::{
+    delay_overlay,
     keyboard_mouse_window::WindowKeyboardMouse,
     live_session::{self, FrameSink, GamepadChannel, LiveError, LiveOptions, Wants},
+    screens::{self, UiScreen},
     stored_sign_in::{self, StoredSignInError},
+    ui_draw::{self, UiDraw},
 };
 
 /// The decoder that ignores its input, and so needs no console.
@@ -128,11 +132,30 @@ pub enum PlayError {
 
 /// Opens the window and shows the video until the window is closed.
 pub fn play(options: PlayOptions, sign_in: SignIn) -> Result<(), PlayError> {
+    run_window(options, sign_in, Mode::Play)
+}
+
+/// Opens the UI: the window checks the stored sign-in and shows the
+/// screen that follows from it.
+pub fn open_ui(options: PlayOptions, sign_in: SignIn) -> Result<(), PlayError> {
+    run_window(options, sign_in, Mode::Screens)
+}
+
+/// What the window is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// The `play` subcommand: straight to a session, or the test pattern.
+    Play,
+    /// The UI's screens.
+    Screens,
+}
+
+fn run_window(options: PlayOptions, sign_in: SignIn, mode: Mode) -> Result<(), PlayError> {
     let event_loop = EventLoop::<Ended>::with_user_event()
         .build()
         .map_err(PlayError::EventLoop)?;
     let mut app = PlayWindow {
-        start: Some((options, sign_in)),
+        start: Some((options, sign_in, mode)),
         proxy: event_loop.create_proxy(),
         window: None,
         state: Arc::new(WindowState::default()),
@@ -140,6 +163,7 @@ pub fn play(options: PlayOptions, sign_in: SignIn) -> Result<(), PlayError> {
         worker: None,
         error: None,
         keyboard_mouse: None,
+        egui: None,
     };
     event_loop.run_app(&mut app).map_err(PlayError::EventLoop)?;
     if let Some(worker) = app.worker.take() {
@@ -154,7 +178,7 @@ pub fn play(options: PlayOptions, sign_in: SignIn) -> Result<(), PlayError> {
 struct Ended(Result<(), PlayError>);
 
 struct PlayWindow {
-    start: Option<(PlayOptions, SignIn)>,
+    start: Option<(PlayOptions, SignIn, Mode)>,
     proxy: EventLoopProxy<Ended>,
     window: Option<Arc<Window>>,
     state: Arc<WindowState>,
@@ -163,11 +187,19 @@ struct PlayWindow {
     error: Option<PlayError>,
     /// The keyboard and mouse, when the input device setting chooses them.
     keyboard_mouse: Option<WindowKeyboardMouse>,
+    /// The window's input for the UI, and the way to the draw thread.
+    egui: Option<EguiInput>,
+}
+
+/// Turns the window's events into `egui` input for the draw thread.
+struct EguiInput {
+    state: egui_winit::State,
+    to_draw: mpsc::UnboundedSender<egui::RawInput>,
 }
 
 impl PlayWindow {
     fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<(), PlayError> {
-        let Some((options, sign_in)) = self.start.take() else {
+        let Some((options, sign_in, mode)) = self.start.take() else {
             return Ok(());
         };
         let attributes = Window::default_attributes()
@@ -188,6 +220,19 @@ impl PlayWindow {
         let surface = instance
             .create_surface(Arc::clone(&window))
             .map_err(PlayError::Surface)?;
+        let context = ui_draw::new_context();
+        let (to_draw, inputs) = mpsc::unbounded_channel();
+        self.egui = Some(EguiInput {
+            state: egui_winit::State::new(
+                context.clone(),
+                egui::ViewportId::ROOT,
+                window.as_ref(),
+                Some(window.scale_factor() as f32),
+                None,
+                None,
+            ),
+            to_draw,
+        });
         let (stop, stopped) = oneshot::channel();
         let keyboard_mouse = (options.input == DeviceChoice::KeyboardMouse).then(|| {
             let (sender, receiver) = mpsc::unbounded_channel();
@@ -203,13 +248,16 @@ impl PlayWindow {
             sign_in,
             stopped,
             keyboard_mouse,
+            mode,
+            context,
+            inputs,
         };
         let guard = EndGuard {
             proxy: Some(self.proxy.clone()),
         };
         self.worker = Some(
             std::thread::Builder::new()
-                .name("seriousx stream".to_owned())
+                .name("seriousx draw".to_owned())
                 .spawn(move || guard.send(worker.run()))
                 .map_err(PlayError::Runtime)?,
         );
@@ -228,6 +276,36 @@ impl ApplicationHandler<Ended> for PlayWindow {
     }
 
     fn window_event(&mut self, _event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        let repaint = match (&mut self.egui, &self.window) {
+            (Some(egui), Some(window)) => egui.state.on_window_event(window, &event).repaint,
+            _ => false,
+        };
+        self.handle(event);
+        // After `handle`, so that the draw thread sees the window's new size
+        // and scale with the input.
+        if repaint && let (Some(egui), Some(window)) = (&mut self.egui, &self.window) {
+            // The draw thread has gone when the window is closing.
+            let _ = egui.to_draw.send(egui.state.take_egui_input(window));
+        }
+    }
+
+    fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        if let (DeviceEvent::MouseMotion { delta }, Some(input)) = (event, &mut self.keyboard_mouse)
+        {
+            input.motion(delta);
+        }
+    }
+
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, Ended(result): Ended) {
+        if let Err(error) = result {
+            self.error = Some(error);
+        }
+        event_loop.exit();
+    }
+}
+
+impl PlayWindow {
+    fn handle(&mut self, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => {
                 // The stream thread stops the session and then reports its
@@ -268,20 +346,6 @@ impl ApplicationHandler<Ended> for PlayWindow {
             _ => {}
         }
     }
-
-    fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
-        if let (DeviceEvent::MouseMotion { delta }, Some(input)) = (event, &mut self.keyboard_mouse)
-        {
-            input.motion(delta);
-        }
-    }
-
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, Ended(result): Ended) {
-        if let Err(error) = result {
-            self.error = Some(error);
-        }
-        event_loop.exit();
-    }
 }
 
 /// Sends the stream thread's result to the window thread, also when the
@@ -319,6 +383,11 @@ struct Stream {
     stopped: oneshot::Receiver<()>,
     /// The window's keyboard and mouse changes, when they are chosen.
     keyboard_mouse: Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
+    mode: Mode,
+    /// The UI's context, shared with the window thread's `egui` input.
+    context: egui::Context,
+    /// The window's input for the UI.
+    inputs: mpsc::UnboundedReceiver<egui::RawInput>,
 }
 
 impl Stream {
@@ -332,9 +401,12 @@ impl Stream {
             sign_in,
             stopped,
             keyboard_mouse,
+            mode,
+            context,
+            inputs,
         } = self;
         let test_pattern = options.decoder.as_deref() == Some(TEST_PATTERN);
-        let signed_in = if test_pattern {
+        let signed_in = if mode == Mode::Play && test_pattern {
             None
         } else {
             Some(sign_in().map_err(PlayError::Setup)?)
@@ -355,12 +427,15 @@ impl Stream {
             .ok_or(PlayError::StreamThreadLost)?;
 
         let gfx = runtime.block_on(seriousx_pipeline::create_graphics(instance, Some(surface)))?;
-        let mut screen = Screen::new(gfx, &options, window, state)?;
+        let mut screen = Screen::new(gfx, &options, window, state, context, inputs)?;
 
-        match signed_in {
-            None => runtime.block_on(feed_test_pattern(&mut screen, stopped))?,
-            Some(signed_in) => {
-                show_console(&signed_in, &options, &mut screen, stopped, keyboard_mouse)?;
+        match (mode, &signed_in) {
+            (Mode::Screens, Some(signed_in)) => {
+                runtime.block_on(run_screens(signed_in, &mut screen, stopped))?;
+            }
+            (_, None) => runtime.block_on(feed_test_pattern(&mut screen, stopped))?,
+            (Mode::Play, Some(signed_in)) => {
+                show_console(signed_in, &options, &mut screen, stopped, keyboard_mouse)?;
             }
         }
         Ok(())
@@ -378,8 +453,10 @@ struct Screen {
     meter: DelayMeter,
     /// The overlay's lines from the last summary of the meter.
     delay_lines: Vec<String>,
-    /// What the renderer was last given, so that it is told only of a change.
-    overlay: Overlay,
+    /// The UI, drawn over each frame through the renderer's paint hook.
+    ui: UiDraw,
+    /// The window's input for the UI.
+    inputs: mpsc::UnboundedReceiver<egui::RawInput>,
     /// The console's sound, once `open_sound` has run and the device opened.
     sound: Option<Sound>,
     // Dropped last: the decoder and the renderer use its device and
@@ -393,6 +470,8 @@ impl Screen {
         options: &PlayOptions,
         window: Arc<Window>,
         state: Arc<WindowState>,
+        context: egui::Context,
+        inputs: mpsc::UnboundedReceiver<egui::RawInput>,
     ) -> Result<Self, PlayError> {
         let decoder = RecoveringDecoder::select(&gfx, options.decoder.as_deref())?;
         let (renderer_name, renderer) = seriousx_pipeline::select_renderer(
@@ -404,8 +483,9 @@ impl Screen {
             decoder = decoder.name(),
             renderer = renderer_name,
             present_mode = ?options.present_mode,
-            "playing"
+            "decoder and renderer selected"
         );
+        let ui = UiDraw::new(context, &gfx.device, renderer.target_format());
         Ok(Self {
             window,
             decoder,
@@ -415,7 +495,8 @@ impl Screen {
             awaiting_keyframe: false,
             meter: DelayMeter::new(),
             delay_lines: Vec::new(),
-            overlay: Overlay::default(),
+            ui,
+            inputs,
             sound: None,
             _gfx: gfx,
         })
@@ -423,24 +504,20 @@ impl Screen {
 
     /// Decodes one frame and shows the picture it gives.
     fn show(&mut self, frame: EncodedVideoFrame) -> Result<Wants, StreamFault> {
-        let size = self.state.size.load(Ordering::Relaxed);
-        if size != self.shown_size {
-            self.shown_size = size;
-            self.renderer.resize(unpack(size));
-        }
+        let size = self.follow_size();
         match self.decoder.submit(&frame)? {
             Decoded::Picture(picture) => {
                 self.awaiting_keyframe = false;
                 let (received_at, decoded_at) = (picture.received_at, picture.decoded_at);
+                self.run_ui(size, |ui, lines| delay_overlay::show(ui, lines));
                 self.window.pre_present_notify();
-                self.renderer.present(picture)?;
+                self.renderer.present(picture, self.ui.painter())?;
                 if let Some(summary) = self.meter.record(received_at, decoded_at, Instant::now()) {
                     self.delay_lines = summary.lines();
                     if let Some(sound) = &self.sound {
                         self.delay_lines.push(sound.output.stats().line());
                     }
                 }
-                self.update_overlay();
                 Ok(Wants::Nothing)
             }
             Decoded::Nothing => Ok(Wants::Nothing),
@@ -459,20 +536,44 @@ impl Screen {
 }
 
 impl Screen {
-    /// Gives the renderer the delay lines, or none while the overlay is
-    /// hidden, when that or the window's scale has changed.
-    fn update_overlay(&mut self) {
-        let overlay = Overlay {
-            lines: if self.state.overlay_shown.load(Ordering::Relaxed) {
-                self.delay_lines.clone()
-            } else {
-                Vec::new()
-            },
-            scale: self.state.scale(),
+    /// Tells the renderer of a new size of the window. Gives the size.
+    fn follow_size(&mut self) -> (u32, u32) {
+        let size = self.state.size.load(Ordering::Relaxed);
+        if size != self.shown_size {
+            self.shown_size = size;
+            self.renderer.resize(unpack(size));
+        }
+        unpack(size)
+    }
+
+    /// Runs the UI with the input that has arrived, for a frame of `size`.
+    /// `draw` gets the delay lines, or none while the overlay is hidden.
+    fn run_ui(&mut self, size: (u32, u32), mut draw: impl FnMut(&mut egui::Ui, &[String])) {
+        while let Ok(input) = self.inputs.try_recv() {
+            self.ui.add_input(input);
+        }
+        let lines: &[String] = if self.state.overlay_shown.load(Ordering::Relaxed) {
+            &self.delay_lines
+        } else {
+            &[]
         };
-        if overlay != self.overlay {
-            self.overlay = overlay.clone();
-            self.renderer.set_overlay(overlay);
+        self.ui.run(size, self.state.scale(), |ui| draw(ui, lines));
+    }
+
+    /// Draws `shown` in a window with no video.
+    fn draw_screen(&mut self, shown: &UiScreen) -> Result<(), RenderError> {
+        let size = self.follow_size();
+        self.run_ui(size, |ui, _| screens::show(ui, shown));
+        self.window.pre_present_notify();
+        self.renderer.redraw(self.ui.painter())
+    }
+
+    /// Waits for the window's next input for the UI, and keeps it. Never
+    /// ends once the window thread has gone.
+    async fn next_input(&mut self) {
+        match self.inputs.recv().await {
+            Some(input) => self.ui.add_input(input),
+            None => std::future::pending().await,
         }
     }
 }
@@ -532,6 +633,38 @@ impl Sound {
 
 /// Feeds the test pattern one empty frame at each tick until the window
 /// closes. A tick that was missed is not made up.
+/// Checks the stored sign-in and shows the screen that follows, until the
+/// window closes.
+async fn run_screens(
+    signed_in: &SignedIn,
+    screen: &mut Screen,
+    stopped: oneshot::Receiver<()>,
+) -> Result<(), PlayError> {
+    let mut shown = UiScreen::Checking;
+    screen.draw_screen(&shown).map_err(StreamFault::from)?;
+    let check = stored_sign_in::use_stored_sign_in(&signed_in.manager);
+    tokio::pin!(check);
+    tokio::pin!(stopped);
+    let mut checked = false;
+    loop {
+        tokio::select! {
+            // A closed window, or a window thread that has gone.
+            _ = &mut stopped => return Ok(()),
+            result = &mut check, if !checked => {
+                checked = true;
+                match &result {
+                    Ok(()) => tracing::info!("the stored sign-in works"),
+                    Err(StoredSignInError::Missing) => tracing::info!("no sign-in is stored"),
+                    Err(error) => tracing::warn!(%error, "the stored sign-in cannot be used"),
+                }
+                shown = screens::first_screen(&result);
+            }
+            () = screen.next_input() => {}
+        }
+        screen.draw_screen(&shown).map_err(StreamFault::from)?;
+    }
+}
+
 async fn feed_test_pattern(
     screen: &mut Screen,
     stopped: oneshot::Receiver<()>,

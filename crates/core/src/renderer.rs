@@ -1,4 +1,4 @@
-use crate::{Overlay, RenderError, VideoFrame};
+use crate::{RenderError, VideoFrame};
 
 /// Shows pictures in the window.
 pub trait Renderer {
@@ -6,12 +6,46 @@ pub trait Renderer {
     /// renderer takes those.
     fn accepts_gpu_frames(&self) -> bool;
 
-    fn present(&mut self, frame: VideoFrame) -> Result<(), RenderError>;
+    /// Draws `frame`, then `over` on top of it, and shows the result.
+    fn present(&mut self, frame: VideoFrame, over: &mut dyn OverPainter)
+    -> Result<(), RenderError>;
+
+    /// Draws black, then `over` on top of it, and shows the result: for a
+    /// window that shows no video.
+    fn redraw(&mut self, over: &mut dyn OverPainter) -> Result<(), RenderError>;
+
+    /// The format of the targets that an [`OverPainter`] is given.
+    fn target_format(&self) -> wgpu::TextureFormat;
 
     /// `size` is the new width and height of the window's surface in
     /// pixels.
     fn resize(&mut self, size: (u32, u32));
+}
 
-    /// The text to draw over the video from the next frame on.
-    fn set_overlay(&mut self, overlay: Overlay);
+/// One frame of a renderer, after the renderer has drawn into it.
+pub struct PaintTarget<'a> {
+    pub device: &'a wgpu::Device,
+    pub queue: &'a wgpu::Queue,
+    /// The frame's encoder, submitted after the painter returns.
+    pub encoder: &'a mut wgpu::CommandEncoder,
+    pub view: &'a wgpu::TextureView,
+    /// Width and height in pixels.
+    pub size: (u32, u32),
+}
+
+/// Paints over what a renderer has drawn, in the same frame: the UI.
+pub trait OverPainter {
+    /// Records the painting into `target.encoder`. Gives the command
+    /// buffers that must be submitted before the encoder.
+    fn paint(&mut self, target: PaintTarget<'_>) -> Vec<wgpu::CommandBuffer>;
+}
+
+/// Paints nothing.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoPainter;
+
+impl OverPainter for NoPainter {
+    fn paint(&mut self, _target: PaintTarget<'_>) -> Vec<wgpu::CommandBuffer> {
+        Vec::new()
+    }
 }

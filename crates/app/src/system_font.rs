@@ -1,4 +1,4 @@
-//! A monospace font of the operating system, for the overlay. The client
+//! A monospace font of the operating system, for the UI. The client
 //! bundles no font.
 
 use std::{

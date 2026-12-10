@@ -129,6 +129,16 @@ impl Nv12Painter {
         self.record_pass(encoder, target, target_size, picture);
     }
 
+    /// Records a pass that only clears `target` to black.
+    pub fn clear(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        target_size: (u32, u32),
+    ) {
+        self.record_pass(encoder, target, target_size, None);
+    }
+
     /// Records the same pass for a picture in GPU memory. Its views must
     /// belong to the device that made this painter.
     pub fn draw_gpu_picture(

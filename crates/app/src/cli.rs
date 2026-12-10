@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand, ValueEnum};
 use seriousx_auth::{AuthClient, AuthError, Endpoints, StoreError, TokenManager};
 use seriousx_core::PresentMode;
 use seriousx_input::{DeviceChoice, GamepadError, controller_names};
@@ -41,6 +41,8 @@ const DEFAULT_RECORD_SECS: u64 = 10;
 const MAX_RECORD_SECS: u64 = 3600;
 
 /// SeriousX: a native Xbox Remote Play client.
+///
+/// Without a command, the window of the UI opens.
 #[derive(Debug, Parser)]
 #[command(name = "seriousx", version)]
 pub struct Cli {
@@ -49,7 +51,7 @@ pub struct Cli {
     /// They hold no token, session description or network address.
     #[arg(long, global = true)]
     pub verbose: bool,
-    /// The command to run.
+    /// The command to run. Without one, the UI opens.
     #[command(subcommand)]
     pub command: Option<Command>,
 }
@@ -353,7 +355,7 @@ pub fn run(cli: Cli) -> ExitCode {
             )
             .map_err(CliError::from)
         }),
-        None => Cli::command().print_help().map_err(CliError::Output),
+        None => run_ui(),
     };
 
     match result {
@@ -573,6 +575,29 @@ fn start_signed_in_with(
     let client = SignallingClient::new(Arc::clone(&manager))
         .map_err(|error| CliError::Setup(Box::new(error)))?;
     Ok((manager, client, runtime))
+}
+
+/// Opens the UI with the default configuration file, or the built-in
+/// settings without one.
+fn run_ui() -> Result<(), CliError> {
+    let config = load_config(None)?;
+    let options = PlayOptions {
+        timeout: Duration::from_secs(DEFAULT_SESSION_TIMEOUT_SECS),
+        input: input_choice(None, &config),
+        ..PlayOptions::default()
+    };
+    play::open_ui(
+        options,
+        Box::new(move || {
+            let (manager, client, runtime) = start_signed_in_with(config)?;
+            Ok(SignedIn {
+                manager,
+                client,
+                runtime,
+            })
+        }),
+    )
+    .map_err(CliError::from)
 }
 
 fn run_controllers() -> Result<(), CliError> {
@@ -919,6 +944,18 @@ mod tests {
         let cli = Cli::try_parse_from(["seriousx"]).unwrap();
 
         assert_eq!(cli.command, None);
+    }
+
+    #[test]
+    fn help_is_still_printed_with_the_option() {
+        let error = Cli::try_parse_from(["seriousx", "--help"]).unwrap_err();
+
+        assert_eq!(error.kind(), clap::error::ErrorKind::DisplayHelp);
+        assert!(
+            error
+                .to_string()
+                .contains("Without a command, the window of the UI opens.")
+        );
     }
 
     #[test]

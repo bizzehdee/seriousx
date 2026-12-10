@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use seriousx_core::{
-    FrameData, GraphicsContext, Overlay, PresentMode, RenderError, Renderer, Unsupported,
-    VideoFrame,
+    FrameData, GraphicsContext, OverPainter, PaintTarget, PresentMode, RenderError, Renderer,
+    Unsupported, VideoFrame,
 };
 
-use crate::{Nv12Painter, overlay_painter::OverlayPainter, present_mode_choice, system_font};
+use crate::{Nv12Painter, present_mode_choice};
 
 /// Presents frames in system memory on the window's surface.
 ///
@@ -18,8 +18,6 @@ pub struct WgpuRenderer {
     config: wgpu::SurfaceConfiguration,
     configured: bool,
     painter: Nv12Painter,
-    /// Absent when the system has no font for it.
-    overlay: Option<OverlayPainter>,
 }
 
 impl WgpuRenderer {
@@ -64,24 +62,11 @@ impl WgpuRenderer {
             },
         };
         tracing::debug!(?format, present_mode = ?mode, "renderer ready");
-        let overlay = match system_font::load_monospace_font() {
-            Some((path, font)) => {
-                tracing::debug!(font = %path.display(), "overlay font found");
-                Some(OverlayPainter::new(&gfx.device, target_format, Some(font)))
-            }
-            None => {
-                tracing::warn!(
-                    "the system has no monospace font that the overlay knows; the overlay is off"
-                );
-                None
-            }
-        };
         Ok(Self {
             device: gfx.device.clone(),
             queue: gfx.queue.clone(),
             surface,
             painter: Nv12Painter::new(&gfx.device, target_format),
-            overlay,
             config,
             configured: false,
         })
@@ -94,56 +79,19 @@ impl WgpuRenderer {
         }
     }
 
-    fn draw_and_present(&mut self, texture: wgpu::SurfaceTexture, picture: &FrameData) {
-        let view = texture.texture.create_view(&wgpu::TextureViewDescriptor {
-            format: Some(self.config.format.remove_srgb_suffix()),
-            ..Default::default()
-        });
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let target_size = (self.config.width, self.config.height);
-        match picture {
-            FrameData::Cpu(_) => self.painter.draw(&mut encoder, &view, target_size),
-            FrameData::Gpu(gpu) => {
-                self.painter
-                    .draw_gpu_picture(&self.device, &mut encoder, &view, target_size, gpu);
-            }
-        }
-        let before = match &mut self.overlay {
-            Some(overlay) => {
-                overlay.draw(&self.device, &self.queue, &mut encoder, &view, target_size)
-            }
-            None => Vec::new(),
-        };
-        self.queue
-            .submit(before.into_iter().chain([encoder.finish()]));
-        self.queue.present(texture);
-    }
-}
-
-impl Renderer for WgpuRenderer {
-    /// True: the renderer draws on the shared device, which holds every
-    /// decoder's pictures.
-    fn accepts_gpu_frames(&self) -> bool {
-        true
-    }
-
-    fn present(&mut self, frame: VideoFrame) -> Result<(), RenderError> {
-        check_device(&self.device, &frame.data)?;
-        if !self.configured {
-            tracing::debug!("frame dropped: the window has no area");
-            return Ok(());
-        }
-        if let FrameData::Cpu(picture) = &frame.data {
-            self.painter.upload(&self.device, &self.queue, picture);
-        }
+    /// Draws `picture`, or black without one, and `over`, on the surface's
+    /// next texture, and shows it.
+    fn show(
+        &mut self,
+        picture: Option<&FrameData>,
+        over: &mut dyn OverPainter,
+    ) -> Result<(), RenderError> {
         match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(texture) => {
-                self.draw_and_present(texture, &frame.data);
+                self.draw_and_present(texture, picture, over);
             }
             wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
-                self.draw_and_present(texture, &frame.data);
+                self.draw_and_present(texture, picture, over);
                 self.configure();
             }
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
@@ -162,16 +110,96 @@ impl Renderer for WgpuRenderer {
         Ok(())
     }
 
+    fn draw_and_present(
+        &mut self,
+        texture: wgpu::SurfaceTexture,
+        picture: Option<&FrameData>,
+        over: &mut dyn OverPainter,
+    ) {
+        let view = texture.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.target_format()),
+            ..Default::default()
+        });
+        draw_frame(
+            &self.device,
+            &self.queue,
+            &self.painter,
+            &view,
+            (self.config.width, self.config.height),
+            picture,
+            over,
+        );
+        self.queue.present(texture);
+    }
+}
+
+/// Records and submits one frame into `view`: `picture`, or black without
+/// one, then `over`.
+fn draw_frame(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    painter: &Nv12Painter,
+    view: &wgpu::TextureView,
+    size: (u32, u32),
+    picture: Option<&FrameData>,
+    over: &mut dyn OverPainter,
+) {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    match picture {
+        None => painter.clear(&mut encoder, view, size),
+        Some(FrameData::Cpu(_)) => painter.draw(&mut encoder, view, size),
+        Some(FrameData::Gpu(gpu)) => {
+            painter.draw_gpu_picture(device, &mut encoder, view, size, gpu);
+        }
+    }
+    let before = over.paint(PaintTarget {
+        device,
+        queue,
+        encoder: &mut encoder,
+        view,
+        size,
+    });
+    queue.submit(before.into_iter().chain([encoder.finish()]));
+}
+
+impl Renderer for WgpuRenderer {
+    /// True: the renderer draws on the shared device, which holds every
+    /// decoder's pictures.
+    fn accepts_gpu_frames(&self) -> bool {
+        true
+    }
+
+    fn present(
+        &mut self,
+        frame: VideoFrame,
+        over: &mut dyn OverPainter,
+    ) -> Result<(), RenderError> {
+        check_device(&self.device, &frame.data)?;
+        if !self.configured {
+            tracing::debug!("frame dropped: the window has no area");
+            return Ok(());
+        }
+        if let FrameData::Cpu(picture) = &frame.data {
+            self.painter.upload(&self.device, &self.queue, picture);
+        }
+        self.show(Some(&frame.data), over)
+    }
+
+    fn redraw(&mut self, over: &mut dyn OverPainter) -> Result<(), RenderError> {
+        if !self.configured {
+            return Ok(());
+        }
+        self.show(None, over)
+    }
+
+    fn target_format(&self) -> wgpu::TextureFormat {
+        self.config.format.remove_srgb_suffix()
+    }
+
     fn resize(&mut self, (width, height): (u32, u32)) {
         self.config.width = width;
         self.config.height = height;
         self.configure();
-    }
-
-    fn set_overlay(&mut self, overlay: Overlay) {
-        if let Some(painter) = &mut self.overlay {
-            painter.set(overlay);
-        }
     }
 }
 
@@ -188,6 +216,66 @@ mod tests {
     use seriousx_core::{GpuTexture, Nv12Planes, graphics_without_gpu};
 
     use super::*;
+
+    /// A painter that records the size of each target it is given.
+    #[derive(Default)]
+    struct Recording {
+        sizes: Vec<(u32, u32)>,
+    }
+
+    impl OverPainter for Recording {
+        fn paint(&mut self, target: PaintTarget<'_>) -> Vec<wgpu::CommandBuffer> {
+            self.sizes.push(target.size);
+            Vec::new()
+        }
+    }
+
+    fn target(device: &wgpu::Device, (width, height): (u32, u32)) -> wgpu::TextureView {
+        device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default())
+    }
+
+    #[tokio::test]
+    async fn the_painter_paints_once_over_black_and_over_each_picture() {
+        let gfx = graphics_without_gpu().await;
+        let mut painter = Nv12Painter::new(&gfx.device, wgpu::TextureFormat::Rgba8Unorm);
+        let planes = Nv12Planes::new((2, 2), vec![16; 4], vec![128; 2]).unwrap();
+        painter.upload(&gfx.device, &gfx.queue, &planes);
+        let gpu = gpu_picture(&gfx.device);
+        let view = target(&gfx.device, (64, 36));
+        let mut over = Recording::default();
+        let scope = gfx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+
+        for picture in [None, Some(&FrameData::Cpu(planes.clone())), Some(&gpu)] {
+            draw_frame(
+                &gfx.device,
+                &gfx.queue,
+                &painter,
+                &view,
+                (64, 36),
+                picture,
+                &mut over,
+            );
+        }
+
+        let error = scope.pop().await;
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(over.sizes, [(64, 36); 3]);
+    }
 
     fn gpu_picture(device: &wgpu::Device) -> FrameData {
         let view = |format| {

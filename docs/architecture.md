@@ -76,9 +76,18 @@ pub trait VideoDecoder {
 
 pub trait Renderer {
     fn accepts_gpu_frames(&self) -> bool;
-    fn present(&mut self, frame: VideoFrame) -> Result<(), RenderError>;
+    /// Draws the frame, then `over` on top of it.
+    fn present(&mut self, frame: VideoFrame, over: &mut dyn OverPainter) -> Result<(), RenderError>;
+    /// Draws black, then `over`: a window with no video.
+    fn redraw(&mut self, over: &mut dyn OverPainter) -> Result<(), RenderError>;
+    fn target_format(&self) -> wgpu::TextureFormat;
     fn resize(&mut self, size: (u32, u32));
-    fn set_overlay(&mut self, overlay: Overlay);
+}
+
+/// The paint hook: `app` paints its UI into the renderer's frame.
+pub trait OverPainter {
+    /// Records into `target.encoder`; gives the command buffers to submit first.
+    fn paint(&mut self, target: PaintTarget<'_>) -> Vec<wgpu::CommandBuffer>;
 }
 
 pub trait DecoderBackend {
@@ -166,6 +175,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Core interfaces: `Renderer` takes an `OverPainter`, has `redraw` and `target_format`, and no longer `set_overlay`; the overlay is part of `app`'s UI. |
 | 2026-12-10 | Added | Threads of the UI: the draw thread draws every screen, as the owner decided for phase 8. |
 | 2026-12-10 | Changed | Core interfaces: `Renderer::set_overlay`, the text drawn over the video. |
 | 2026-12-10 | Changed | Rule 1 allows `wgpu` types in `core`, as the owner decided. A frame takes its size from its data. Device creation follows `gpu-video` 0.5.0. |
