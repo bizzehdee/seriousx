@@ -23,6 +23,8 @@ Six tests are new.
 
 None.
 
+The owner's run of 2026-12-10 did not report on rumble.
+
 ## Not verified
 
 - A gamepad rumbling: the owner's run in a game that rumbles.

@@ -18,11 +18,12 @@ Run on 2026-12-10 on Windows, each with exit code 0: `cargo fmt --all --check`, 
 
 Four tests are new, of the mapping with made-up readings.
 
+By the owner on Windows, 2026-12-10, after `seriousx play` with a controller connected to the PC: "Controller works".
+
 ## Deviations from the spec
 
 None.
 
 ## Not verified
 
-- A real gamepad: none was read. The owner's run shows it.
-- The stick Y direction on Linux; on Windows `gilrs` passes on Windows.Gaming.Input's values, where up is positive.
+- The stick Y direction: the owner reported that the controller works, not each axis; on Linux it is not checked.

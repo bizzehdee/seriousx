@@ -17,10 +17,11 @@ Run on 2026-12-10 on Windows, each with exit code 0: `cargo fmt --all --check`, 
 
 Six tests are new. The layout test's bytes were worked out by hand from `packet.ts`.
 
+By the owner on Windows, 2026-12-10, after `seriousx play` with a controller connected to the PC: "Controller works".
+
 ## Deviations from the spec
 
 None.
 
 ## Not verified
 
-- That the console takes the packets: the owner's run of T75.

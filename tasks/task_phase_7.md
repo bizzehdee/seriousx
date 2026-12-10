@@ -31,6 +31,7 @@ Read the gamepad. Send input packets. Handle rumble. This phase delivers [Gamepa
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | The owner's first run with a controller: it works. T73 to T76 stay open until the Linux checks pass. |
 | 2026-12-10 | Changed | T72 done: `gilrs`, as the owner decided. |
 | 2026-12-10 | Added | T107 to T109 and T115: keyboard and mouse input and the choice of the input device, as the owner asked, with two done conditions and one open question. |
 | 2026-12-10 | Added | Tasks T72 to T77 drafted. |

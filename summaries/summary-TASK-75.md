@@ -19,11 +19,12 @@ Run on 2026-12-10 on Windows, each with exit code 0: `cargo fmt --all --check`, 
 
 Two tests are new. The tests of `record` that use `run_live` pass no gamepad.
 
+By the owner on Windows, 2026-12-10, after `seriousx play` with a controller connected to the PC: "Controller works".
+
 ## Deviations from the spec
 
 None.
 
 ## Not verified
 
-- The console's answer to the gamepad: the owner's run. If the console ignores input without frame metadata, the client adds it, as the owner decided.
 - Whether Windows.Gaming.Input gives input while the window is not in front.

@@ -52,3 +52,4 @@ The owner decided on 2026-12-10:
 - **`gilrs` 0.11.2**, `gilrs = "=0.11.2"`, with its default features. It replaces SDL3, which the stack named first. Rumble reaches the two main motors; the trigger motors get none.
 - **The owner installs `libudev-dev`** in WSL and on the Linux target machine; the CI runners get it in T66's way.
 - **Each change of the gamepad's state is sent at once**, as [Protocol](../protocol.md) says, not with the metadata of the next shown frame as the reference does. If the console turns out to ignore input packets without metadata, the client adds it.
+- Found on 2026-12-10, from the owner's first run: the console answers input packets sent without frame metadata.
