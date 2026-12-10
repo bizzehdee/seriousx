@@ -7,6 +7,15 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[dependencies]
+gpu-video.workspace = true
+seriousx-core.workspace = true
+wgpu.workspace = true
+
+[dev-dependencies]
+seriousx-core = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
+
 # Empty on purpose: a backend crate does not inherit the workspace lint that
 # forbids unsafe code (docs/architecture.md, dependency rule 5).
 [lints]
