@@ -7,7 +7,7 @@ Implement the device code flow, the token chain, `TokenManager` and `CredentialS
 ## Tasks
 
 - [x] T5: Decision record for the current `xal` release: its version, licence, maintenance state, and the steps of the token chain it covers. This is the desk check for assumption A3. [Spec](../specs/spec-TASK-5.md) [Summary](../summaries/summary-TASK-5.md)
-- [ ] T6: A token type in `auth` whose value cannot appear in debug output, a log or an error message.
+- [x] T6: A token type in `auth` whose value cannot appear in debug output, a log or an error message. [Spec](../specs/spec-TASK-6.md) [Summary](../summaries/summary-TASK-6.md)
 - [ ] T7: Configuration that supplies the client ID, so that no code path holds it (risk K1).
 - [ ] T8: Device code flow: request a code, report `AuthState::AwaitingUser` with the URL, code and expiry, and poll until the sign-in completes, fails or expires.
 - [ ] T9: Xbox token chain, ported from `xal-node` with its `NOTICE` entry: the user token from the Microsoft access token, then the XSTS token for a relying party, which gives the web token.
