@@ -3,7 +3,9 @@
 
 mod support;
 
-use std::{collections::VecDeque, future::pending, sync::Arc, time::Duration, time::Instant};
+use std::{
+    cell::RefCell, collections::VecDeque, future::pending, sync::Arc, time::Duration, time::Instant,
+};
 
 use serde_json::{Value, json};
 use seriousx_app::{
@@ -145,6 +147,7 @@ fn options(duration: Duration, interval: Duration) -> RecordOptions<'static> {
         duration,
         keepalive_interval: interval,
         keyframe_interval: interval,
+        console_messages: None,
     }
 }
 
@@ -289,6 +292,43 @@ async fn the_handshake_is_sent_on_the_three_channels() {
     assert_eq!(recorded.transport.sent_on(Channel::Control).len(), 3);
     assert_eq!(recorded.transport.sent_on(Channel::Input).len(), 1);
     assert!(recorded.transport.sent_on(Channel::Chat).is_empty());
+}
+
+#[tokio::test]
+async fn each_message_of_the_console_on_the_message_channel_is_given_to_the_capture() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let title = br#"{"type":"Message","target":"/streaming/properties/titleinfo","content":"{}"}"#;
+    let mut events = stream();
+    events.push(TransportEvent::ChannelMessage {
+        channel: Channel::Control,
+        data: b"not for the capture".to_vec(),
+    });
+    events.push(TransportEvent::ChannelMessage {
+        channel: Channel::Message,
+        data: title.to_vec(),
+    });
+    let captured = RefCell::new(Vec::new());
+    let capture = |message: &[u8]| captured.borrow_mut().push(message.to_vec());
+
+    let recorded = record(
+        &server,
+        Scripted::new(events, true),
+        &RecordOptions {
+            console_messages: Some(&capture),
+            ..options(LONG, LONG)
+        },
+    )
+    .await;
+
+    recorded.result.unwrap();
+    assert_eq!(
+        *captured.borrow(),
+        [ACK.as_bytes().to_vec(), title.to_vec()]
+    );
+    // The content of a message is in no line of the output.
+    assert!(!recorded.out.contains("titleinfo"));
 }
 
 #[tokio::test]

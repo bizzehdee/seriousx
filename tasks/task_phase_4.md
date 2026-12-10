@@ -21,6 +21,7 @@ Exchange the SDP and the ICE candidates with the streaming server. Connect WebRT
 - [x] T44: Recorded SDP answer and ICE responses with every token and network address removed, as fixtures for the tests. Needs the owner.
 - [x] T45: Decision records for assumptions A4 and A5 against the real console, and for A10 with the measured stream bitrate. Needs the owner.
 - [x] T46: Acceptance run: `ffplay` plays the file and shows the console screen. Needs the owner.
+- [ ] T105: `seriousx record --capture` also saves each message that the console sends on the `message` channel, and a record of the shape of the `titleinfo` and `showlayoutv2` messages. The record needs a run by the owner.
 
 ## Done when
 
@@ -34,6 +35,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | T105, as the owner asked: the capture of the console's messages. Its code exists; its record needs one run by the owner. |
 | 2026-12-10 | Changed | T44 done: the fixtures of the recorded replies, and their tests. Every task of the phase is done. |
 | 2026-12-10 | Changed | T44: the capture option exists. The fixtures need one more run by the owner. |
 | 2026-12-10 | Changed | T46 done: the owner played the recorded file in VLC, not `ffplay`. T44 is the open task of the phase. |

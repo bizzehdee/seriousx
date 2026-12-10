@@ -123,10 +123,12 @@ pub enum Command {
             value_parser = clap::value_parser!(u64).range(1..=MAX_SESSION_TIMEOUT_SECS)
         )]
         timeout: u64,
-        /// A new folder for the console's raw replies while connecting: its
-        /// session description and its network addresses. It must not exist.
+        /// A new folder for what the console sends besides video: its session
+        /// description and network addresses while connecting, and each message
+        /// on the message channel. It must not exist.
         ///
-        /// For recording test fixtures. Keep the folder private.
+        /// For recording test fixtures. The files hold network addresses and can
+        /// name what the console is running. Keep the folder private.
         #[arg(long, value_name = "FOLDER")]
         capture: Option<PathBuf>,
         /// The configuration file to read in place of the default one. Without a
@@ -218,6 +220,7 @@ pub fn run(cli: Cli) -> ExitCode {
                 duration: Duration::from_secs(seconds),
                 keepalive_interval: KEEPALIVE_INTERVAL,
                 keyframe_interval: KEYFRAME_INTERVAL,
+                console_messages: None,
             },
             config.as_deref(),
         ),
@@ -337,6 +340,13 @@ fn run_record(
             Some(capture) => client.with_reply_capture(capture.sink()),
             None => client,
         };
+        let save_message = capture
+            .as_ref()
+            .map(|capture| |message: &[u8]| capture.save_message(message));
+        let options = RecordOptions {
+            console_messages: save_message.as_ref().map(|save| save as &dyn Fn(&[u8])),
+            ..*options
+        };
         runtime.block_on(async {
             stored_sign_in::use_stored_sign_in(&manager).await?;
             let mut transport = WebRtcTransport::new()
@@ -345,7 +355,7 @@ fn run_record(
             record::run_record(
                 &client,
                 &mut transport,
-                options,
+                &options,
                 &mut frames,
                 &mut io::stdout().lock(),
             )
@@ -378,11 +388,23 @@ fn run_record(
     if let Some(capture) = capture {
         let folder = capture.folder().display().to_string();
         match capture.finish() {
-            Ok(0) => writeln!(out, "No reply was captured. The folder {folder} is empty.")?,
-            Ok(saved) => writeln!(
-                out,
-                "Replies captured: {saved}, in {folder}. They hold network addresses. Keep them private."
-            )?,
+            Ok(saved) if saved.files == 0 => {
+                writeln!(out, "Nothing was captured. The folder {folder} is empty.")?;
+            }
+            Ok(saved) => {
+                writeln!(
+                    out,
+                    "Files captured: {}, in {folder}. They hold network addresses and can name what the console is running. Keep them private.",
+                    saved.files
+                )?;
+                if saved.messages_left_out > 0 {
+                    writeln!(
+                        out,
+                        "Console messages not saved, beyond the limit of one run: {}.",
+                        saved.messages_left_out
+                    )?;
+                }
+            }
             // A recording that failed is the error to report.
             Err(error) if result.is_ok() => return Err(CliError::Capture(error)),
             Err(_) => {}

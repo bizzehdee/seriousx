@@ -18,10 +18,35 @@ const FOLDER_MODE: u32 = 0o700;
 #[cfg(unix)]
 const FILE_MODE: u32 = 0o600;
 
+/// The most messages of the console that one run saves, so that a console
+/// cannot fill the disk.
+const MAX_MESSAGES: usize = 100;
+
 #[derive(Default)]
 struct State {
-    saved: usize,
+    saved: Saved,
+    messages: usize,
     failure: Option<io::Error>,
+}
+
+impl State {
+    fn note(&mut self, result: io::Result<()>) {
+        match result {
+            Ok(()) => self.saved.files += 1,
+            Err(error) => {
+                self.failure.get_or_insert(error);
+            }
+        }
+    }
+}
+
+/// What a run saved.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Saved {
+    /// The number of files written.
+    pub files: usize,
+    /// The number of console messages that came after the limit of one run.
+    pub messages_left_out: usize,
 }
 
 /// A new folder that receives one file for each captured reply.
@@ -55,18 +80,30 @@ impl Capture {
         let state = Arc::clone(&self.state);
         move |name, body| {
             let result = save(&folder.join(format!("{name}.json")), body);
-            let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
-            match result {
-                Ok(()) => state.saved += 1,
-                Err(error) => {
-                    state.failure.get_or_insert(error);
-                }
-            }
+            state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .note(result);
         }
     }
 
-    /// The number of replies saved, or the first failure.
-    pub fn finish(self) -> io::Result<usize> {
+    /// Saves a message of the console as the file `message-<number>.json`,
+    /// numbered in arrival order. A message after the limit of one run is
+    /// counted and not saved.
+    pub fn save_message(&self, body: &[u8]) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.messages == MAX_MESSAGES {
+            state.saved.messages_left_out += 1;
+            return;
+        }
+        state.messages += 1;
+        let name = format!("message-{:03}.json", state.messages);
+        let result = save(&self.folder.join(name), body);
+        state.note(result);
+    }
+
+    /// What was saved, or the first failure.
+    pub fn finish(self) -> io::Result<Saved> {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         match state.failure.take() {
             Some(error) => Err(error),
@@ -134,7 +171,7 @@ mod tests {
         sink("ice-candidates", b"[]");
 
         assert_eq!(capture.folder(), path.0);
-        assert_eq!(capture.finish().unwrap(), 2);
+        assert_eq!(capture.finish().unwrap().files, 2);
         assert_eq!(
             fs::read(path.0.join("sdp-answer.json")).unwrap(),
             br#"{"exchangeResponse":"{}"}"#
@@ -174,11 +211,55 @@ mod tests {
     }
 
     #[test]
+    fn the_messages_of_the_console_are_numbered_in_arrival_order() {
+        let path = NewPath::new("messages");
+        let capture = Capture::create(&path.0).unwrap();
+
+        capture.save_message(b"first");
+        capture.sink()("sdp-answer", b"{}");
+        capture.save_message(b"second");
+
+        assert_eq!(
+            capture.finish().unwrap(),
+            Saved {
+                files: 3,
+                messages_left_out: 0
+            }
+        );
+        assert_eq!(fs::read(path.0.join("message-001.json")).unwrap(), b"first");
+        assert_eq!(
+            fs::read(path.0.join("message-002.json")).unwrap(),
+            b"second"
+        );
+    }
+
+    #[test]
+    fn the_messages_after_the_limit_of_one_run_are_counted_and_not_saved() {
+        let path = NewPath::new("limit");
+        let capture = Capture::create(&path.0).unwrap();
+
+        for _ in 0..MAX_MESSAGES + 2 {
+            capture.save_message(b"{}");
+        }
+
+        assert_eq!(
+            capture.finish().unwrap(),
+            Saved {
+                files: MAX_MESSAGES,
+                messages_left_out: 2
+            }
+        );
+        assert_eq!(fs::read_dir(&path.0).unwrap().count(), MAX_MESSAGES);
+        assert!(path.0.join("message-100.json").exists());
+        assert!(!path.0.join("message-101.json").exists());
+    }
+
+    #[test]
     fn a_run_without_a_reply_saves_nothing() {
         let path = NewPath::new("nothing");
         let capture = Capture::create(&path.0).unwrap();
 
-        assert_eq!(capture.finish().unwrap(), 0);
+        assert_eq!(capture.finish().unwrap(), Saved::default());
         assert_eq!(fs::read_dir(&path.0).unwrap().count(), 0);
     }
 

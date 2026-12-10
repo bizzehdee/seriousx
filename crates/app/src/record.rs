@@ -12,7 +12,11 @@ use seriousx_transport::{Handshake, keyframe_request};
 
 use crate::session::{self, SessionError};
 
+/// Receives a message of the console, as it arrived.
+pub type MessageCapture<'a> = &'a dyn Fn(&[u8]);
+
 /// What the caller chooses for one recording.
+#[derive(Clone, Copy)]
 pub struct RecordOptions<'a> {
     /// The name or the server ID of the console. Without it the account
     /// must have one console.
@@ -26,6 +30,10 @@ pub struct RecordOptions<'a> {
     pub keepalive_interval: Duration,
     /// The time between two keyframe requests.
     pub keyframe_interval: Duration,
+    /// Receives each message that the console sends on the message channel,
+    /// as it arrived. A message can name what the console is running, so the
+    /// function must keep it private.
+    pub console_messages: Option<MessageCapture<'a>>,
 }
 
 /// The subcommand could not record.
@@ -72,6 +80,7 @@ struct Written {
 /// The state of one recording: the handshake and the file.
 struct Recorder<'a, W> {
     handshake: Handshake,
+    console_messages: Option<MessageCapture<'a>>,
     frames: &'a mut W,
     written: Written,
     connected: bool,
@@ -87,6 +96,14 @@ impl<W: Write> Recorder<'_, W> {
         self.handshake.handle(transport, &event, Instant::now())?;
         match event {
             TransportEvent::Connected => self.connected = true,
+            TransportEvent::ChannelMessage {
+                channel: Channel::Message,
+                data,
+            } => {
+                if let Some(capture) = self.console_messages {
+                    capture(&data);
+                }
+            }
             TransportEvent::VideoFrame(frame) => {
                 self.frames
                     .write_all(&frame.data)
@@ -166,6 +183,7 @@ async fn record<T: Transport>(
 
     let mut recorder = Recorder {
         handshake: Handshake::new(Instant::now()),
+        console_messages: options.console_messages,
         frames,
         written: Written::default(),
         connected: false,
