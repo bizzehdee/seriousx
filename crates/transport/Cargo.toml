@@ -1,0 +1,11 @@
+[package]
+name = "seriousx-transport"
+description = "WebRTC transport, H.264 frame assembly and data channels for SeriousX."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

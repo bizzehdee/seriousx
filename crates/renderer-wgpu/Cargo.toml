@@ -1,0 +1,12 @@
+[package]
+name = "seriousx-renderer-wgpu"
+description = "wgpu renderer backend for SeriousX."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Empty on purpose: a backend crate does not inherit the workspace lint that
+# forbids unsafe code (docs/architecture.md, dependency rule 5).
+[lints]

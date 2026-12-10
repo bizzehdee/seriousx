@@ -1,0 +1,11 @@
+[package]
+name = "seriousx-core"
+description = "Traits, the VideoFrame type and error types shared by every SeriousX crate."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

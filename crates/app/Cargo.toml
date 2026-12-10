@@ -1,0 +1,15 @@
+[package]
+name = "seriousx-app"
+description = "The SeriousX application: window, UI and wiring."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "seriousx"
+path = "src/main.rs"
+
+[lints]
+workspace = true

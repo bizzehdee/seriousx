@@ -1,0 +1,11 @@
+[package]
+name = "seriousx-auth"
+description = "Microsoft device code sign-in, the Xbox token chain and credential storage for SeriousX."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
