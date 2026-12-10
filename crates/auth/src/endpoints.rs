@@ -4,7 +4,11 @@ use std::net::IpAddr;
 
 use reqwest::Url;
 
+use crate::error::Service;
+
 const MICROSOFT_LOGIN: &str = "https://login.microsoftonline.com";
+const XBOX_USER_AUTH: &str = "https://user.auth.xboxlive.com";
+const XBOX_XSTS: &str = "https://xsts.auth.xboxlive.com";
 
 /// The base URL of each sign-in service.
 ///
@@ -13,6 +17,8 @@ const MICROSOFT_LOGIN: &str = "https://login.microsoftonline.com";
 #[derive(Debug, Clone)]
 pub struct Endpoints {
     microsoft_login: Url,
+    xbox_user_auth: Url,
+    xbox_xsts: Url,
 }
 
 /// A replacement base URL was rejected.
@@ -23,22 +29,42 @@ pub struct InvalidEndpoint;
 impl Endpoints {
     /// Returns the production endpoints.
     pub fn production() -> Self {
+        let parse =
+            |base_url| Url::parse(base_url).expect("a production URL constant is a valid URL");
         Self {
-            microsoft_login: Url::parse(MICROSOFT_LOGIN)
-                .expect("the production URL constant is a valid URL"),
+            microsoft_login: parse(MICROSOFT_LOGIN),
+            xbox_user_auth: parse(XBOX_USER_AUTH),
+            xbox_xsts: parse(XBOX_XSTS),
         }
     }
 
-    /// Replaces the base URL of the Microsoft sign-in service.
-    pub fn with_microsoft_login(mut self, base_url: &str) -> Result<Self, InvalidEndpoint> {
-        self.microsoft_login = checked(base_url)?;
+    /// Replaces the base URL of one service.
+    pub fn with_base_url(
+        mut self,
+        service: Service,
+        base_url: &str,
+    ) -> Result<Self, InvalidEndpoint> {
+        *self.base_url_mut(service) = checked(base_url)?;
         Ok(self)
     }
 
-    pub(crate) fn microsoft_login(&self, path: &str) -> Url {
-        let mut url = self.microsoft_login.clone();
+    pub(crate) fn url(&self, service: Service, path: &str) -> Url {
+        let mut url = match service {
+            Service::MicrosoftLogin => &self.microsoft_login,
+            Service::XboxUserAuth => &self.xbox_user_auth,
+            Service::XboxXsts => &self.xbox_xsts,
+        }
+        .clone();
         url.set_path(path);
         url
+    }
+
+    fn base_url_mut(&mut self, service: Service) -> &mut Url {
+        match service {
+            Service::MicrosoftLogin => &mut self.microsoft_login,
+            Service::XboxUserAuth => &mut self.xbox_user_auth,
+            Service::XboxXsts => &mut self.xbox_xsts,
+        }
     }
 }
 
@@ -73,7 +99,7 @@ mod tests {
         ] {
             assert!(
                 Endpoints::production()
-                    .with_microsoft_login(base_url)
+                    .with_base_url(Service::MicrosoftLogin, base_url)
                     .is_ok(),
                 "{base_url}"
             );
@@ -85,7 +111,7 @@ mod tests {
         for base_url in ["http://login.example.test", "ftp://127.0.0.1", "not a url"] {
             assert_eq!(
                 Endpoints::production()
-                    .with_microsoft_login(base_url)
+                    .with_base_url(Service::MicrosoftLogin, base_url)
                     .unwrap_err(),
                 InvalidEndpoint,
                 "{base_url}"
@@ -94,8 +120,21 @@ mod tests {
     }
 
     #[test]
+    fn every_production_base_url_is_https() {
+        let endpoints = Endpoints::production();
+        for service in [
+            Service::MicrosoftLogin,
+            Service::XboxUserAuth,
+            Service::XboxXsts,
+        ] {
+            assert_eq!(endpoints.url(service, "/").scheme(), "https", "{service}");
+        }
+    }
+
+    #[test]
     fn joins_a_path_to_the_base_url() {
-        let url = Endpoints::production().microsoft_login("/consumers/oauth2/v2.0/token");
+        let url =
+            Endpoints::production().url(Service::MicrosoftLogin, "/consumers/oauth2/v2.0/token");
 
         assert_eq!(
             url.as_str(),

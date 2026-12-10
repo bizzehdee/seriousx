@@ -149,7 +149,7 @@ impl AuthClient {
     pub async fn request_device_code(&self) -> Result<DeviceCode, AuthError> {
         let request = self
             .http
-            .post(self.endpoints.microsoft_login(DEVICE_CODE_PATH))
+            .post(self.endpoints.url(SERVICE, DEVICE_CODE_PATH))
             .form(&[("client_id", self.client_id.as_str()), ("scope", SCOPE)]);
 
         let response: DeviceCodeResponse =
@@ -186,7 +186,7 @@ impl AuthClient {
 
             let request = self
                 .http
-                .post(self.endpoints.microsoft_login(TOKEN_PATH))
+                .post(self.endpoints.url(SERVICE, TOKEN_PATH))
                 .form(&[
                     ("grant_type", DEVICE_CODE_GRANT),
                     ("client_id", self.client_id.as_str()),

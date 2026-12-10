@@ -8,6 +8,8 @@ mod error;
 mod http;
 mod secret;
 mod state;
+mod timestamp;
+mod xbox;
 
 pub use client::AuthClient;
 pub use client_id::{ClientId, InvalidClientId};
@@ -16,3 +18,4 @@ pub use endpoints::{Endpoints, InvalidEndpoint};
 pub use error::{AuthError, Service};
 pub use secret::{EmptySecret, Secret};
 pub use state::AuthState;
+pub use xbox::{RelyingParty, XboxToken};

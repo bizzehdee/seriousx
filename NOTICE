@@ -9,3 +9,9 @@ project, its licence and the source file.
    Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
    Source file: src/msal.ts (doDeviceCodeAuth, doPollForDeviceCodeAuth)
    Ported to:   crates/auth/src/device_code.rs
+
+2. Xbox user token request and XSTS token request
+   Project:     xal-node (https://github.com/unknownskl/xal-node)
+   Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
+   Source file: src/msal.ts (doXstsAuthentication, doXstsAuthorization)
+   Ported to:   crates/auth/src/xbox.rs

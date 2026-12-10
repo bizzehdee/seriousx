@@ -7,7 +7,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use seriousx_auth::{AuthClient, AuthError, AuthState, ClientId, Endpoints};
+use seriousx_auth::{AuthClient, AuthError, AuthState, ClientId, Endpoints, Service};
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{body_string_contains, method, path},
@@ -24,7 +24,7 @@ const TOKEN_PATH: &str = "/consumers/oauth2/v2.0/token";
 
 fn client(server: &MockServer) -> AuthClient {
     let endpoints = Endpoints::production()
-        .with_microsoft_login(&server.uri())
+        .with_base_url(Service::MicrosoftLogin, &server.uri())
         .unwrap();
     AuthClient::new(ClientId::new(CLIENT_ID).unwrap(), endpoints).unwrap()
 }
