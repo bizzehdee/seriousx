@@ -22,7 +22,7 @@ use crate::{
     config::{self, ConfigError},
     consoles::{self, ConsolesError},
     logging,
-    play::{self, PlayError, PlayOptions},
+    play::{self, PlayError, PlayOptions, SignedIn},
     record::{self, RecordError, RecordOptions},
     session::{self, SessionError},
     sign_in::{self, SignInError},
@@ -138,11 +138,25 @@ pub enum Command {
         #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
     },
-    /// Open a window that shows the video.
+    /// Open a window that shows the video of a console.
     ///
-    /// Until the live stream is built, only `--decoder=test-pattern` plays. It
-    /// needs no sign-in and no console.
+    /// Uses the stored sign-in. Run `sign-in` first. Closing the window ends the
+    /// session. With `--decoder=test-pattern` it shows the test pattern and needs
+    /// no sign-in and no console.
     Play {
+        /// The console: its name or its server ID, as `consoles` prints them.
+        /// Not needed when the account has one console.
+        #[arg(long, value_name = "NAME_OR_ID")]
+        console: Option<String>,
+        /// How many seconds to wait for the session to be ready, and for each
+        /// answer of the console while connecting.
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = DEFAULT_SESSION_TIMEOUT_SECS,
+            value_parser = clap::value_parser!(u64).range(1..=MAX_SESSION_TIMEOUT_SECS)
+        )]
+        timeout: u64,
         /// The only decoder to try, by name. Without it, the client selects one.
         #[arg(long, value_name = "NAME")]
         decoder: Option<String>,
@@ -152,6 +166,10 @@ pub enum Command {
         /// How finished pictures reach the display.
         #[arg(long, value_name = "MODE", value_enum, default_value_t = PresentModeArg::NoTearing)]
         present_mode: PresentModeArg,
+        /// The configuration file to read in place of the default one. Without a
+        /// configuration file, the built-in settings apply.
+        #[arg(long, value_name = "PATH")]
+        config: Option<PathBuf>,
     },
 }
 
@@ -270,14 +288,29 @@ pub fn run(cli: Cli) -> ExitCode {
             config.as_deref(),
         ),
         Some(Command::Play {
+            console,
+            timeout,
             decoder,
             renderer,
             present_mode,
-        }) => play::play(PlayOptions {
-            decoder,
-            renderer,
-            present_mode: present_mode.into(),
-        })
+            config,
+        }) => play::play(
+            PlayOptions {
+                decoder,
+                renderer,
+                present_mode: present_mode.into(),
+                console,
+                timeout: Duration::from_secs(timeout),
+            },
+            Box::new(move || {
+                let (manager, client, runtime) = start_signed_in(config.as_deref())?;
+                Ok(SignedIn {
+                    manager,
+                    client,
+                    runtime,
+                })
+            }),
+        )
         .map_err(CliError::from),
         None => Cli::command().print_help().map_err(CliError::Output),
     };
@@ -538,9 +571,39 @@ mod tests {
         assert_eq!(
             cli.command,
             Some(Command::Play {
+                console: None,
+                timeout: DEFAULT_SESSION_TIMEOUT_SECS,
                 decoder: Some("test-pattern".to_owned()),
                 renderer: Some("wgpu".to_owned()),
                 present_mode: PresentModeArg::Immediate,
+                config: None,
+            })
+        );
+    }
+
+    #[test]
+    fn play_takes_a_console_a_timeout_and_a_configuration_path() {
+        let cli = Cli::try_parse_from([
+            "seriousx",
+            "play",
+            "--console",
+            "Some console",
+            "--timeout",
+            "90",
+            "--config",
+            "some.toml",
+        ])
+        .unwrap();
+
+        assert_eq!(
+            cli.command,
+            Some(Command::Play {
+                console: Some("Some console".to_owned()),
+                timeout: 90,
+                decoder: None,
+                renderer: None,
+                present_mode: PresentModeArg::NoTearing,
+                config: Some(PathBuf::from("some.toml")),
             })
         );
     }
@@ -552,9 +615,12 @@ mod tests {
         assert_eq!(
             cli.command,
             Some(Command::Play {
+                console: None,
+                timeout: DEFAULT_SESSION_TIMEOUT_SECS,
                 decoder: None,
                 renderer: None,
                 present_mode: PresentModeArg::NoTearing,
+                config: None,
             })
         );
         assert_eq!(

@@ -7,28 +7,32 @@ use seriousx_core::GraphicsContext;
 /// The texts come from `wgpu` and name no private value.
 #[derive(Debug, thiserror::Error)]
 pub enum GraphicsError {
-    #[error("the window gives no surface to draw on: {0}")]
-    Surface(String),
     #[error("no GPU can present to the window: {0}")]
     NoAdapter(String),
     #[error("the GPU device failed: {0}")]
     Device(String),
 }
 
-/// Sets up the GPU that every decoder and renderer shares.
+/// The `wgpu` instance that the window's surface and the shared GPU come
+/// from.
+///
+/// The caller makes the surface from it, on the thread that owns the
+/// window: some window systems give a window's handle on that thread only.
+pub fn create_instance() -> wgpu::Instance {
+    wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())
+}
+
+/// Sets up the GPU that every decoder and renderer shares, from `instance`
+/// and the window's surface made from it.
 ///
 /// It takes the first adapter that can present to the window and decode
 /// video, and otherwise the best adapter that can present to the window.
 /// Without a window, any adapter can present.
 pub async fn create_graphics(
-    window: Option<wgpu::SurfaceTarget<'static>>,
+    instance: wgpu::Instance,
+    surface: Option<wgpu::Surface<'static>>,
 ) -> Result<GraphicsContext, GraphicsError> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let surface = window
-        .map(|window| instance.create_surface(window))
-        .transpose()
-        .map_err(|error| GraphicsError::Surface(error.to_string()))?
-        .map(Arc::new);
+    let surface = surface.map(Arc::new);
 
     #[cfg(feature = "gpu-video")]
     if let Some((adapter, device, queue)) = video_device(&instance, surface.as_deref()).await {
@@ -96,7 +100,9 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs a GPU with Vulkan Video; run with --ignored"]
     async fn on_a_gpu_with_vulkan_video_the_context_decodes_video() {
-        let gfx = create_graphics(None).await.expect("a GPU is set up");
+        let gfx = create_graphics(create_instance(), None)
+            .await
+            .expect("a GPU is set up");
 
         assert!(gfx.surface.is_none());
         assert!(

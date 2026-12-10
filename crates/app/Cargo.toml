@@ -16,7 +16,7 @@ seriousx-pipeline.workspace = true
 seriousx-signalling.workspace = true
 seriousx-transport.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "time"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

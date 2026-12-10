@@ -9,6 +9,7 @@ use std::{
 
 use serde_json::{Value, json};
 use seriousx_app::{
+    live_session::{FrameSink, LiveError, LiveOptions, run_live},
     record::{RecordError, RecordOptions, run_record},
     session::SessionError,
 };
@@ -479,4 +480,99 @@ async fn an_account_without_a_console_starts_no_session() {
         RecordError::Session(SessionError::NoConsole)
     ));
     assert_eq!(recorded.out, "");
+}
+
+/// Keeps each frame, and fails on the one numbered `fails_at`.
+struct Collecting {
+    frames: Vec<Vec<u8>>,
+    fails_at: Option<usize>,
+}
+
+impl FrameSink for Collecting {
+    type Error = std::io::Error;
+
+    fn take(&mut self, frame: EncodedVideoFrame) -> Result<(), std::io::Error> {
+        if self.fails_at == Some(self.frames.len()) {
+            return Err(std::io::Error::other("the screen is gone"));
+        }
+        self.frames.push(frame.data.to_vec());
+        Ok(())
+    }
+}
+
+fn live_options() -> LiveOptions<'static> {
+    LiveOptions {
+        console: None,
+        timeout: Duration::from_secs(5),
+        keepalive_interval: LONG,
+        keyframe_interval: LONG,
+        console_messages: None,
+        connected_note: "Connected.",
+    }
+}
+
+#[tokio::test]
+async fn a_sink_takes_each_frame_until_the_caller_ends_the_session() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let mut transport = Scripted::new(stream(), false);
+    let mut sink = Collecting {
+        frames: Vec::new(),
+        fails_at: None,
+    };
+    let mut out = Vec::new();
+
+    let received = run_live(
+        &client,
+        &mut transport,
+        &live_options(),
+        &mut sink,
+        tokio::time::sleep(SHORT),
+        &mut out,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(sink.frames, [FRAME_ONE.to_vec(), FRAME_TWO.to_vec()]);
+    assert_eq!(received.frames, 2);
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "Starting a session on Living room.\n\
+         The session is ready. Connecting to the console.\n\
+         Connected.\n\
+         The session is stopped.\n"
+    );
+}
+
+#[tokio::test]
+async fn a_sink_that_fails_ends_the_session_and_the_session_is_stopped() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let mut transport = Scripted::new(stream(), false);
+    let mut sink = Collecting {
+        frames: Vec::new(),
+        fails_at: Some(0),
+    };
+    let mut out = Vec::new();
+
+    let result = run_live(
+        &client,
+        &mut transport,
+        &live_options(),
+        &mut sink,
+        tokio::time::sleep(LONG),
+        &mut out,
+    )
+    .await;
+
+    assert!(matches!(result, Err(LiveError::Frames(_))));
+    assert!(
+        String::from_utf8(out)
+            .unwrap()
+            .ends_with("The session is stopped.\n")
+    );
 }
