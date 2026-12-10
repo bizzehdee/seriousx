@@ -18,7 +18,7 @@ The client is written in Rust. One crate is selected per layer. Versions were co
 | Video decode | [`gpu-video`](https://docs.rs/crate/gpu-video/latest) 0.5.0 | H.264 decode through Vulkan Video. Returns frames as `wgpu` textures in NV12 format. Frames stay in GPU memory. |
 | Render | `wgpu` 30 on its Vulkan backend | Required by `gpu-video` 0.5.0, which does not accept `wgpu` 31. Also supports DirectX 12, Metal and OpenGL for future fallbacks. |
 | Window | `winit` 0.30 | Standard window crate for `wgpu` and `egui`. The newer 0.31 is a beta, and `egui` 0.38 needs 0.30. |
-| UI | `egui` 0.38 | Sign-in screen, console picker, overlay. |
+| UI | `egui` 0.38 | Sign-in screen, console picker, overlay. The overlay uses a monospace font of the system; no font is bundled, as the owner decided. |
 | Audio | `opus`, `cpal` | Opus decode and audio output on all platforms. |
 | Gamepad | SDL3 gamepad subsystem | Gamepad state and rumble on all platforms. Use `gilrs` instead if SDL3 conflicts with `winit`. |
 
@@ -42,6 +42,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | UI: the overlay's font comes from the system. |
 | 2026-12-10 | Changed | The owner approved the decode, render, window and UI crates. `wgpu` is a dependency of `core`. |
 | 2026-12-10 | Changed | Decode, render, window and UI: the versions that work together, and how the device is created, from the desk check. |
 | 2026-12-10 | Changed | Logging: the `tracing-subscriber` pin, and which messages the binary writes. |

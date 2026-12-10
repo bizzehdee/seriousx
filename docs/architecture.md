@@ -74,6 +74,7 @@ pub trait Renderer {
     fn accepts_gpu_frames(&self) -> bool;
     fn present(&mut self, frame: VideoFrame) -> Result<(), RenderError>;
     fn resize(&mut self, size: (u32, u32));
+    fn set_overlay(&mut self, overlay: Overlay);
 }
 
 pub trait DecoderBackend {
@@ -161,6 +162,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Core interfaces: `Renderer::set_overlay`, the text drawn over the video. |
 | 2026-12-10 | Changed | Rule 1 allows `wgpu` types in `core`, as the owner decided. A frame takes its size from its data. Device creation follows `gpu-video` 0.5.0. |
 | 2026-12-10 | Changed | Dependency rule 6: `signalling` depends on `core` for the candidate type. |
 | 2026-12-10 | Changed | Core interfaces: the `Transport` trait. |
