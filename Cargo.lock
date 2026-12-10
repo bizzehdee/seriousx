@@ -1803,6 +1803,7 @@ dependencies = [
  "serde",
  "serde_json",
  "seriousx-auth",
+ "seriousx-signalling",
  "thiserror",
  "tokio",
  "toml",

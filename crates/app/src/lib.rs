@@ -2,8 +2,10 @@
 
 pub mod cli;
 pub mod config;
+pub mod consoles;
 pub mod sign_in;
 pub mod sign_out;
 pub mod store;
+pub mod stored_sign_in;
 mod user_dirs;
 mod utc_time;

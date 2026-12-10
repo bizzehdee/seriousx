@@ -11,12 +11,16 @@ use std::{
 
 use clap::{CommandFactory, Parser, Subcommand};
 use seriousx_auth::{AuthClient, AuthError, Endpoints, StoreError, TokenManager};
+use seriousx_signalling::SignallingClient;
+use tokio::runtime::Runtime;
 
 use crate::{
     config::{self, ConfigError},
+    consoles::{self, ConsolesError},
     sign_in::{self, SignInError},
     sign_out::{self, SignOutError},
-    store,
+    store::{self, OpenedStore},
+    stored_sign_in::{self, StoredSignInError},
 };
 
 /// SeriousX: a native Xbox Remote Play client.
@@ -42,6 +46,15 @@ pub enum Command {
     },
     /// Delete the stored sign-in. Needs no configuration file.
     SignOut,
+    /// List the consoles on the account.
+    ///
+    /// Uses the stored sign-in. Run `sign-in` first.
+    Consoles {
+        /// The configuration file to read in place of the default one. Without a
+        /// configuration file, the built-in settings apply.
+        #[arg(long, value_name = "PATH")]
+        config: Option<PathBuf>,
+    },
 }
 
 /// A command failed.
@@ -62,6 +75,15 @@ pub enum CliError {
     /// The sign-out failed.
     #[error(transparent)]
     SignOut(#[from] SignOutError),
+    /// The stored sign-in could not be used.
+    #[error(transparent)]
+    StoredSignIn(#[from] StoredSignInError),
+    /// The console list failed.
+    #[error(transparent)]
+    Consoles(#[from] ConsolesError),
+    /// The output could not be written.
+    #[error("the output could not be written")]
+    Output(#[from] io::Error),
 }
 
 impl From<AuthError> for CliError {
@@ -75,9 +97,8 @@ pub fn run(cli: Cli) -> ExitCode {
     let result = match cli.command {
         Some(Command::SignIn { config }) => run_sign_in(config.as_deref()),
         Some(Command::SignOut) => run_sign_out(),
-        None => Cli::command()
-            .print_help()
-            .map_err(|error| CliError::SignIn(SignInError::Output(error))),
+        Some(Command::Consoles { config }) => run_consoles(config.as_deref()),
+        None => Cli::command().print_help().map_err(CliError::Output),
     };
 
     match result {
@@ -90,23 +111,40 @@ pub fn run(cli: Cli) -> ExitCode {
     }
 }
 
-fn run_sign_in(config_path: Option<&Path>) -> Result<(), CliError> {
+/// What every subcommand that calls a service starts from.
+struct Start {
+    client: AuthClient,
+    store: OpenedStore,
+    runtime: Runtime,
+}
+
+fn start(config_path: Option<&Path>) -> Result<Start, CliError> {
     let config = match config_path {
         // A file that the user named must exist.
         Some(path) => config::load(path)?,
         None => config::load_default()?,
     };
     let client = AuthClient::new(config.auth.client_id, Endpoints::production())?;
-
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|error| CliError::Setup(Box::new(error)))?;
-    let opened = store::open_store()?;
-    opened
-        .write_notice(&mut io::stdout().lock())
-        .map_err(SignInError::Output)?;
-    let manager = TokenManager::new(client, opened.store, Arc::new(SystemTime::now));
+    let store = store::open_store()?;
+    Ok(Start {
+        client,
+        store,
+        runtime,
+    })
+}
+
+fn run_sign_in(config_path: Option<&Path>) -> Result<(), CliError> {
+    let Start {
+        client,
+        store,
+        runtime,
+    } = start(config_path)?;
+    store.write_notice(&mut io::stdout().lock())?;
+    let manager = TokenManager::new(client, store.store, Arc::new(SystemTime::now));
     runtime.block_on(sign_in::sign_in(
         &manager,
         tokio::time::sleep,
@@ -114,6 +152,26 @@ fn run_sign_in(config_path: Option<&Path>) -> Result<(), CliError> {
         &mut io::stdout().lock(),
     ))?;
     Ok(())
+}
+
+fn run_consoles(config_path: Option<&Path>) -> Result<(), CliError> {
+    let Start {
+        client,
+        store,
+        runtime,
+    } = start(config_path)?;
+    let manager = Arc::new(TokenManager::new(
+        client,
+        store.store,
+        Arc::new(SystemTime::now),
+    ));
+    let client = SignallingClient::new(Arc::clone(&manager))
+        .map_err(|error| CliError::Setup(Box::new(error)))?;
+    runtime.block_on(async {
+        stored_sign_in::use_stored_sign_in(&manager).await?;
+        consoles::list_consoles(&client, &mut io::stdout().lock()).await?;
+        Ok(())
+    })
 }
 
 fn run_sign_out() -> Result<(), CliError> {
@@ -157,6 +215,20 @@ mod tests {
         assert_eq!(cli.command, Some(Command::SignOut));
 
         assert!(Cli::try_parse_from(["seriousx", "sign-out", "--config", "some.toml"]).is_err());
+    }
+
+    #[test]
+    fn consoles_takes_an_optional_configuration_path() {
+        let cli = Cli::try_parse_from(["seriousx", "consoles"]).unwrap();
+        assert_eq!(cli.command, Some(Command::Consoles { config: None }));
+
+        let cli = Cli::try_parse_from(["seriousx", "consoles", "--config", "some.toml"]).unwrap();
+        assert_eq!(
+            cli.command,
+            Some(Command::Consoles {
+                config: Some(PathBuf::from("some.toml"))
+            })
+        );
     }
 
     #[test]

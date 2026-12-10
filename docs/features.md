@@ -49,7 +49,9 @@ Subcommands of the `seriousx` binary, for work before the UI exists. They sign i
 
 `seriousx sign-out` exists. It deletes the stored sign-in. It needs no configuration file and no network.
 
-On a Linux system with no credential store, both subcommands use a file that only the user can open, and `sign-in` says so.
+`seriousx consoles` exists. It uses the stored sign-in and prints each console on the account with its name, server ID, type and power state. Without a stored sign-in it says to run `sign-in`. `--config <path>` works as for `sign-in`.
+
+On a Linux system with no credential store, the subcommands use a file that only the user can open, and `sign-in` says so.
 Status: planned (M1 to M3).
 
 ### Packages
@@ -64,6 +66,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | The `consoles` subcommand of the command-line tool. |
 | 2026-12-10 | Changed | `sign-in` needs no configuration file: the client ID has a built-in default. |
 | 2026-12-10 | Changed | The subcommands use a file for the sign-in on a Linux system with no credential store. |
 | 2026-12-10 | Added | The `sign-out` subcommand of the command-line tool. |

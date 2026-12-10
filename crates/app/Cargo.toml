@@ -11,6 +11,7 @@ publish.workspace = true
 clap.workspace = true
 serde.workspace = true
 seriousx-auth.workspace = true
+seriousx-signalling.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "time"] }
 toml.workspace = true
