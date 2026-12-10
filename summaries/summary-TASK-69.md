@@ -1,6 +1,6 @@
 # T69 summary: audio output through `cpal`
 
-Spec: [spec-TASK-69](../specs/spec-TASK-69.md). Code finished on 2026-12-10. Commit `de38d6f`. The owner has not heard the sound yet, so the task is not ticked.
+Spec: [spec-TASK-69](../specs/spec-TASK-69.md). Finished on 2026-12-10. Commit `de38d6f`.
 
 ## What was done
 
@@ -21,11 +21,12 @@ Run on 2026-12-10, each with exit code 0: `cargo fmt --all --check`, `cargo clip
 
 Nine tests are new, one of them ignored by default. `cargo test -p seriousx-audio -- --ignored` passed on Windows: the default output device opened and took samples. The Linux build is the first with `cpal`; it uses the `pkg-config` and `libasound2-dev` that the owner installed.
 
+By the owner on Windows, 2026-12-10, after `seriousx play`: "Sound plays fine".
+
 ## Deviations from the spec
 
 - The spec said that by hand the log names the device's format. The ignored test opened the device without a log, so the format used on this machine was not seen.
 
 ## Not verified
 
-- The console's sound. The owner runs `seriousx play`.
 - Opening a device on Linux: only the build and the tests without a device ran in WSL.
