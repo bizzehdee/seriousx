@@ -39,7 +39,7 @@ The token names come from [`xal-node`](https://unknownskl.github.io/xal-node/doc
 | `TokenManager` | Returns a valid token for each service. Refreshes a token before it expires. |
 | `CredentialStore` trait | Saves, loads and deletes the refresh token. |
 
-`CredentialStore` has two implementations: `keyring` as the default, and a file that only the user can read as the fallback. Some Linux systems have no Secret Service.
+`CredentialStore` has two implementations: `KeyringStore` (the operating system's credential store, through `keyring-core`) as the default, and a file that only the user can read as the fallback. Some Linux systems have no Secret Service.
 
 ## Rules
 
@@ -61,6 +61,7 @@ None. The unverified assumptions about sign-in (A1 to A3) are in [Risks](risks.m
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | The default `CredentialStore` is named `KeyringStore` and uses `keyring-core`. |
 | 2026-12-10 | Changed | Polling follows the interval and the stop conditions that Microsoft documents, not the one-second retry of the reference. |
 | 2026-12-10 | Changed | The client ports every request of the chain from `xal-node` and does not use `xal`. |
 | 2026-12-10 | Created | Sign-in flow, tokens, `auth` crate structure and rules from the owner's handover. |

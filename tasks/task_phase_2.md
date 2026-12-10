@@ -15,7 +15,7 @@ Implement the device code flow, the token chain, `TokenManager` and `CredentialS
 - [x] T11: `seriousx` subcommand that signs in and prints the expiry time of each token, and never a token. [Spec](../specs/spec-TASK-11.md) [Summary](../summaries/summary-TASK-11.md)
 - [x] T12: Decision records for assumptions A1, A2 and A3, from the owner's first sign-in with the subcommand. Needs the owner. [Spec](../specs/spec-TASK-12.md) [Summary](../summaries/summary-TASK-12.md)
 - [ ] T13: Recorded sign-in and token responses with every token removed, as fixtures for the `auth` tests. Needs the owner's sign-in from T12.
-- [ ] T14: `CredentialStore` trait and its `keyring` implementation: save, load and delete the refresh token.
+- [x] T14: `CredentialStore` trait and its `keyring` implementation: save, load and delete the refresh token. [Spec](../specs/spec-TASK-14.md) [Summary](../summaries/summary-TASK-14.md)
 - [ ] T15: `CredentialStore` file implementation that only the user can read, used when the system has no credential store.
 - [ ] T16: MSAL token request, ported from `xal-node`, with its `NOTICE` entry.
 - [ ] T17: `TokenManager`: return a valid token for each service, and refresh a token before it expires.

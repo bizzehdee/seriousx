@@ -2,10 +2,12 @@
 
 mod client;
 mod client_id;
+mod credential_store;
 mod device_code;
 mod endpoints;
 mod error;
 mod http;
+mod keyring_store;
 mod secret;
 mod state;
 mod streaming;
@@ -14,9 +16,11 @@ mod xbox;
 
 pub use client::AuthClient;
 pub use client_id::{ClientId, InvalidClientId};
+pub use credential_store::{CredentialStore, StoreError};
 pub use device_code::{DeviceCode, MicrosoftTokens};
 pub use endpoints::{Endpoints, InvalidEndpoint};
 pub use error::{AuthError, Service};
+pub use keyring_store::KeyringStore;
 pub use secret::{EmptySecret, Secret};
 pub use state::AuthState;
 pub use streaming::{Region, StreamingToken};

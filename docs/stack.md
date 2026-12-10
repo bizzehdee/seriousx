@@ -12,7 +12,7 @@ The client is written in Rust. One crate is selected per layer. Versions were co
 | Command line | `clap` | Subcommands and options of the `seriousx` binary. |
 | Logging | `tracing`, with `tracing-subscriber` in the binary | Structured logs. |
 | Tests | `wiremock` (development only) | A local HTTP server, so that tests run the real request code. |
-| Credential storage | `keyring` | Secret Service on Linux, Credential Manager on Windows, Keychain on macOS. |
+| Credential storage | `keyring-core`, with `windows-native-keyring-store` and `zbus-secret-service-keyring-store` | Credential Manager on Windows, Secret Service on Linux. The `keyring` crate wraps the same three crates but cannot set the persistence of a Windows credential. |
 | Signalling | Own crate | No maintained Rust crate exists. Port the logic from `xbox-xcloud-player`. |
 | Transport (WebRTC) | [`str0m`](https://docs.rs/crate/str0m/latest) | Sans-IO design. No internal threads or queues, so the client controls all timing. Supports data channels with a fixed ID and a custom protocol string. |
 | Video decode | [`gpu-video`](https://docs.rs/crate/gpu-video/latest) 0.5.0 | H.264 decode through Vulkan Video. Returns frames as `wgpu` textures in NV12 format. Frames stay in GPU memory. |
@@ -41,5 +41,6 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Credential storage uses `keyring-core` and the two store crates directly, as the owner decided, so that the Windows credential stays on the machine. |
 | 2026-12-10 | Changed | Sign-in uses own code in place of `xal`, and the table gains the crates the owner approved for serialisation, errors, configuration, command line, logging and tests. |
 | 2026-12-10 | Created | The crate selected for each layer, taken from the owner's handover. |
