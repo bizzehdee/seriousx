@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
 use seriousx_core::{
-    FrameData, GraphicsContext, PresentMode, RenderError, Renderer, Unsupported, VideoFrame,
+    FrameData, GraphicsContext, Overlay, PresentMode, RenderError, Renderer, Unsupported,
+    VideoFrame,
 };
 
-use crate::{Nv12Painter, present_mode_choice};
+use crate::{Nv12Painter, overlay_painter::OverlayPainter, present_mode_choice, system_font};
 
 /// Presents frames in system memory on the window's surface.
 ///
@@ -17,6 +18,8 @@ pub struct WgpuRenderer {
     config: wgpu::SurfaceConfiguration,
     configured: bool,
     painter: Nv12Painter,
+    /// Absent when the system has no font for it.
+    overlay: Option<OverlayPainter>,
 }
 
 impl WgpuRenderer {
@@ -61,11 +64,24 @@ impl WgpuRenderer {
             },
         };
         tracing::debug!(?format, present_mode = ?mode, "renderer ready");
+        let overlay = match system_font::load_monospace_font() {
+            Some((path, font)) => {
+                tracing::debug!(font = %path.display(), "overlay font found");
+                Some(OverlayPainter::new(&gfx.device, target_format, Some(font)))
+            }
+            None => {
+                tracing::warn!(
+                    "the system has no monospace font that the overlay knows; the overlay is off"
+                );
+                None
+            }
+        };
         Ok(Self {
             device: gfx.device.clone(),
             queue: gfx.queue.clone(),
             surface,
             painter: Nv12Painter::new(&gfx.device, target_format),
+            overlay,
             config,
             configured: false,
         })
@@ -94,7 +110,14 @@ impl WgpuRenderer {
                     .draw_gpu_picture(&self.device, &mut encoder, &view, target_size, gpu);
             }
         }
-        self.queue.submit([encoder.finish()]);
+        let before = match &mut self.overlay {
+            Some(overlay) => {
+                overlay.draw(&self.device, &self.queue, &mut encoder, &view, target_size)
+            }
+            None => Vec::new(),
+        };
+        self.queue
+            .submit(before.into_iter().chain([encoder.finish()]));
         self.queue.present(texture);
     }
 }
@@ -143,6 +166,12 @@ impl Renderer for WgpuRenderer {
         self.config.width = width;
         self.config.height = height;
         self.configure();
+    }
+
+    fn set_overlay(&mut self, overlay: Overlay) {
+        if let Some(painter) = &mut self.overlay {
+            painter.set(overlay);
+        }
     }
 }
 

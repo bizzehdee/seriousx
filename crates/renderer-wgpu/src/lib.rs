@@ -6,8 +6,10 @@
 mod backend;
 mod fit;
 mod nv12_painter;
+mod overlay_painter;
 mod present_mode_choice;
 mod renderer;
+mod system_font;
 
 pub use backend::WgpuRendererBackend;
 pub use fit::{Viewport, fit};

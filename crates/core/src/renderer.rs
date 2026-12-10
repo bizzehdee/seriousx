@@ -1,4 +1,4 @@
-use crate::{RenderError, VideoFrame};
+use crate::{Overlay, RenderError, VideoFrame};
 
 /// Shows pictures in the window.
 pub trait Renderer {
@@ -11,4 +11,7 @@ pub trait Renderer {
     /// `size` is the new width and height of the window's surface in
     /// pixels.
     fn resize(&mut self, size: (u32, u32));
+
+    /// The text to draw over the video from the next frame on.
+    fn set_overlay(&mut self, overlay: Overlay);
 }

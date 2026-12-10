@@ -11,7 +11,7 @@ use std::{
     io::{self, Write},
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     thread::JoinHandle,
     time::{Duration, Instant},
@@ -19,9 +19,11 @@ use std::{
 
 use seriousx_auth::TokenManager;
 use seriousx_core::{
-    EncodedVideoFrame, GraphicsContext, PresentMode, RenderError, Renderer, TransportError,
+    EncodedVideoFrame, GraphicsContext, Overlay, PresentMode, RenderError, Renderer, TransportError,
 };
-use seriousx_pipeline::{Decoded, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError};
+use seriousx_pipeline::{
+    Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
+};
 use seriousx_signalling::{KEEPALIVE_INTERVAL, SignallingClient};
 use seriousx_transport::{KEYFRAME_INTERVAL, WebRtcTransport};
 use tokio::{runtime::Runtime, sync::oneshot};
@@ -29,8 +31,9 @@ use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
     error::{EventLoopError, OsError},
-    event::WindowEvent,
+    event::{ElementState, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    keyboard::{KeyCode, PhysicalKey},
     window::{Window, WindowId},
 };
 
@@ -42,6 +45,8 @@ use crate::{
 /// The decoder that ignores its input, and so needs no console.
 const TEST_PATTERN: &str = "test-pattern";
 const WINDOW_TITLE: &str = "SeriousX";
+/// Hides and shows the delay overlay.
+const OVERLAY_KEY: KeyCode = KeyCode::F3;
 const WINDOW_SIZE: LogicalSize<f64> = LogicalSize::new(1280.0, 720.0);
 /// The rate at which the test pattern is fed: 60 frames per second.
 const TEST_FRAME_INTERVAL: Duration = Duration::from_nanos(16_666_667);
@@ -121,7 +126,7 @@ pub fn play(options: PlayOptions, sign_in: SignIn) -> Result<(), PlayError> {
         start: Some((options, sign_in)),
         proxy: event_loop.create_proxy(),
         window: None,
-        size: Arc::new(AtomicU64::new(0)),
+        state: Arc::new(WindowState::default()),
         stop: None,
         worker: None,
         error: None,
@@ -142,9 +147,7 @@ struct PlayWindow {
     start: Option<(PlayOptions, SignIn)>,
     proxy: EventLoopProxy<Ended>,
     window: Option<Arc<Window>>,
-    /// The window's size, written by the window thread and read by the
-    /// stream thread before each frame.
-    size: Arc<AtomicU64>,
+    state: Arc<WindowState>,
     stop: Option<oneshot::Sender<()>>,
     worker: Option<JoinHandle<()>>,
     error: Option<PlayError>,
@@ -164,8 +167,9 @@ impl PlayWindow {
                 .map_err(PlayError::Window)?,
         );
         let inner = window.inner_size();
-        self.size
-            .store(pack(inner.width, inner.height), Ordering::Relaxed);
+        self.state.set_size(inner.width, inner.height);
+        self.state.set_scale(window.scale_factor());
+        self.state.overlay_shown.store(true, Ordering::Relaxed);
         // Made here: on Windows, `winit` gives the window's handle only on
         // the window's own thread.
         let instance = seriousx_pipeline::create_instance();
@@ -177,7 +181,7 @@ impl PlayWindow {
             window: Arc::clone(&window),
             instance,
             surface,
-            size: Arc::clone(&self.size),
+            state: Arc::clone(&self.state),
             options,
             sign_in,
             stopped,
@@ -217,9 +221,17 @@ impl ApplicationHandler<Ended> for PlayWindow {
                     window.set_visible(false);
                 }
             }
-            WindowEvent::Resized(size) => self
-                .size
-                .store(pack(size.width, size.height), Ordering::Relaxed),
+            WindowEvent::Resized(size) => self.state.set_size(size.width, size.height),
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.state.set_scale(scale_factor);
+            }
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed
+                    && !event.repeat
+                    && event.physical_key == PhysicalKey::Code(OVERLAY_KEY) =>
+            {
+                self.state.overlay_shown.fetch_xor(true, Ordering::Relaxed);
+            }
             _ => {}
         }
     }
@@ -261,7 +273,7 @@ struct Stream {
     window: Arc<Window>,
     instance: wgpu::Instance,
     surface: wgpu::Surface<'static>,
-    size: Arc<AtomicU64>,
+    state: Arc<WindowState>,
     options: PlayOptions,
     sign_in: SignIn,
     stopped: oneshot::Receiver<()>,
@@ -273,7 +285,7 @@ impl Stream {
             window,
             instance,
             surface,
-            size,
+            state,
             options,
             sign_in,
             stopped,
@@ -300,7 +312,7 @@ impl Stream {
             .ok_or(PlayError::StreamThreadLost)?;
 
         let gfx = runtime.block_on(seriousx_pipeline::create_graphics(instance, Some(surface)))?;
-        let mut screen = Screen::new(gfx, &options, window, size)?;
+        let mut screen = Screen::new(gfx, &options, window, state)?;
 
         match signed_in {
             None => runtime.block_on(feed_test_pattern(&mut screen, stopped))?,
@@ -315,9 +327,14 @@ struct Screen {
     window: Arc<Window>,
     decoder: RecoveringDecoder,
     renderer: Box<dyn Renderer>,
-    size: Arc<AtomicU64>,
+    state: Arc<WindowState>,
     shown_size: u64,
     awaiting_keyframe: bool,
+    meter: DelayMeter,
+    /// The overlay's lines from the last summary of the meter.
+    delay_lines: Vec<String>,
+    /// What the renderer was last given, so that it is told only of a change.
+    overlay: Overlay,
     // Dropped last: the decoder and the renderer use its device and
     // surface.
     _gfx: GraphicsContext,
@@ -328,7 +345,7 @@ impl Screen {
         gfx: GraphicsContext,
         options: &PlayOptions,
         window: Arc<Window>,
-        size: Arc<AtomicU64>,
+        state: Arc<WindowState>,
     ) -> Result<Self, PlayError> {
         let decoder = RecoveringDecoder::select(&gfx, options.decoder.as_deref())?;
         let (renderer_name, renderer) = seriousx_pipeline::select_renderer(
@@ -346,16 +363,19 @@ impl Screen {
             window,
             decoder,
             renderer,
-            size,
+            state,
             shown_size: 0,
             awaiting_keyframe: false,
+            meter: DelayMeter::new(),
+            delay_lines: Vec::new(),
+            overlay: Overlay::default(),
             _gfx: gfx,
         })
     }
 
     /// Decodes one frame and shows the picture it gives.
     fn show(&mut self, frame: EncodedVideoFrame) -> Result<Wants, StreamFault> {
-        let size = self.size.load(Ordering::Relaxed);
+        let size = self.state.size.load(Ordering::Relaxed);
         if size != self.shown_size {
             self.shown_size = size;
             self.renderer.resize(unpack(size));
@@ -363,8 +383,13 @@ impl Screen {
         match self.decoder.submit(&frame)? {
             Decoded::Picture(picture) => {
                 self.awaiting_keyframe = false;
+                let (received_at, decoded_at) = (picture.received_at, picture.decoded_at);
                 self.window.pre_present_notify();
                 self.renderer.present(picture)?;
+                if let Some(summary) = self.meter.record(received_at, decoded_at, Instant::now()) {
+                    self.delay_lines = summary.lines();
+                }
+                self.update_overlay();
                 Ok(Wants::Nothing)
             }
             Decoded::Nothing => Ok(Wants::Nothing),
@@ -378,6 +403,25 @@ impl Screen {
                 }
                 Ok(Wants::Keyframe)
             }
+        }
+    }
+}
+
+impl Screen {
+    /// Gives the renderer the delay lines, or none while the overlay is
+    /// hidden, when that or the window's scale has changed.
+    fn update_overlay(&mut self) {
+        let overlay = Overlay {
+            lines: if self.state.overlay_shown.load(Ordering::Relaxed) {
+                self.delay_lines.clone()
+            } else {
+                Vec::new()
+            },
+            scale: self.state.scale(),
+        };
+        if overlay != self.overlay {
+            self.overlay = overlay.clone();
+            self.renderer.set_overlay(overlay);
         }
     }
 }
@@ -455,6 +499,32 @@ fn show_console(
         .map_err(|error| PlayError::Live(LiveError::Output(error)))?;
         Ok(())
     })
+}
+
+/// What the window thread tells the stream thread, which reads it before
+/// each frame.
+#[derive(Debug, Default)]
+struct WindowState {
+    /// The window's width and height, packed.
+    size: AtomicU64,
+    /// The window's scale, as the bits of an `f32`.
+    scale: AtomicU32,
+    overlay_shown: AtomicBool,
+}
+
+impl WindowState {
+    fn set_size(&self, width: u32, height: u32) {
+        self.size.store(pack(width, height), Ordering::Relaxed);
+    }
+
+    fn set_scale(&self, scale: f64) {
+        self.scale
+            .store((scale as f32).to_bits(), Ordering::Relaxed);
+    }
+
+    fn scale(&self) -> f32 {
+        f32::from_bits(self.scale.load(Ordering::Relaxed))
+    }
 }
 
 fn pack(width: u32, height: u32) -> u64 {
