@@ -16,7 +16,7 @@ Status: in progress (M4): live video shows in the window on Windows, with decode
 
 ### Audio stream
 The client decodes Opus audio and plays it in sync with the video.
-Status: planned (M5).
+Status: in progress (M5): the console's sound is decoded and played on the default output device; sync with the video is not built.
 
 ### Gamepad input and rumble
 The client sends each gamepad state change to the console on the input data channel and plays rumble that the console sends back. Design: [Protocol](protocol.md).
@@ -94,6 +94,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Audio stream: decode and output exist. |
 | 2026-12-10 | Changed | Command-line tool: the choice among several consoles in the terminal. |
 | 2026-12-10 | Changed | Latency overlay: done on Windows, from the owner's run. |
 | 2026-12-10 | Changed | Latency overlay: built, with a font of the system and F3. |
