@@ -7,9 +7,9 @@ Read the gamepad. Send input packets. Handle rumble. This phase delivers [Gamepa
 ## Tasks
 
 - [x] T72: Decision record for the gamepad library: whether the SDL3 gamepad subsystem works beside `winit` or `gilrs` replaces it, with the version and licence of the library chosen.
-- [ ] T73: Gamepad state in `input`: the buttons, sticks and triggers of the connected gamepad, and its connect and disconnect events.
-- [ ] T74: Input packet encoding, ported from the reference code, with its `NOTICE` entry.
-- [ ] T75: Input send: one packet on the input channel at each gamepad state change, without waiting for a video frame.
+- [x] T73: Gamepad state in `input`: the buttons, sticks and triggers of the connected gamepad, and its connect and disconnect events.
+- [x] T74: Input packet encoding, ported from the reference code, with its `NOTICE` entry.
+- [x] T75: Input send: one packet on the input channel at each gamepad state change, without waiting for a video frame.
 - [ ] T76: Rumble: decode the rumble messages from the console, ported from the reference code with its `NOTICE` entry, and play them on the gamepad.
 - [ ] T77: Acceptance run: the owner navigates the console dashboard and plays a game with a controller. Needs the owner.
 - [ ] T107: Decision record for keyboard and mouse input: what the reference code sends in its keyboard and mouse frames on the input channel, whether a console acts on them, and, when it does not, how keys and the mouse map to a gamepad. The check against the console needs the owner.
@@ -31,6 +31,7 @@ Read the gamepad. Send input packets. Handle rumble. This phase delivers [Gamepa
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T73 to T75 done: the Linux checks passed and the owner played with a controller. T76 waits for rumble in a game. |
 | 2026-12-10 | Changed | The owner's first run with a controller: it works. T73 to T76 stay open until the Linux checks pass. |
 | 2026-12-10 | Changed | T72 done: `gilrs`, as the owner decided. |
 | 2026-12-10 | Added | T107 to T109 and T115: keyboard and mouse input and the choice of the input device, as the owner asked, with two done conditions and one open question. |

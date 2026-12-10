@@ -1,6 +1,6 @@
 # T73 summary: gamepad state in `input`
 
-Spec: [spec-TASK-73](../specs/spec-TASK-73.md). Code finished on 2026-12-10. Commit `246bc27`.
+Spec: [spec-TASK-73](../specs/spec-TASK-73.md). Finished on 2026-12-10. Commit `246bc27`.
 
 ## What was done
 
@@ -10,7 +10,7 @@ Spec: [spec-TASK-73](../specs/spec-TASK-73.md). Code finished on 2026-12-10. Com
 
 ## Checks
 
-Run on 2026-12-10 on Windows, each with exit code 0: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo build --workspace --all-targets --locked`, `cargo test --workspace --locked`. The Linux checks wait for `libudev-dev` in WSL, which `gilrs` needs; the task stays open until they pass.
+Run on 2026-12-10 on Windows, each with exit code 0: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo build --workspace --all-targets --locked`, `cargo test --workspace --locked`. On Linux (WSL) the same four commands passed on 2026-12-10, once the owner had installed `libudev-dev`: 384 tests, none failed, on commit `7a270b2`.
 
 | Machine | Tests passed | Failed |
 |---|---|---|
