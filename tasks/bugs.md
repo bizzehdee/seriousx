@@ -56,3 +56,12 @@
 - Spec: [spec-BUG-5](../specs/spec-BUG-5.md)
 - Summary: [summary-BUG-5](../summaries/summary-BUG-5.md)
 - Checked after the fix, 2026-12-10: the ignored test passed on a new 1,090-frame recording made on Linux, decoding every frame with no keyframe request. The recording had two different sequence parameter sets; whether they declared different sizes was not checked. The recording was deleted after the run.
+
+### B6: The console does nothing with the mouse
+- Reported: 2026-12-10, by the owner, after T108. The console supports a mouse and has a settings screen for it.
+- Status: open
+- Observed: With `play --input-device "keyboard and mouse"` on Linux, the keyboard works on the dashboard, and a click holds the pointer in the window, but the console shows no pointer and nothing reacts to the mouse's movement or buttons. The same in the T107 experiment.
+- Expected: The console acts on the mouse as it does on a mouse connected to it.
+- Reproduce: Run `seriousx play --input-device "keyboard and mouse"`, click in the window, move the mouse and click its buttons.
+- Diagnosis: Open. Candidates: (1) the dashboard has no pointer even with a mouse plugged into the console, so the dashboard cannot show the fault; (2) the console needs the client to declare a mouse, for example in `/streaming/characteristics/clientdevicecapabilities`, which the client and the reference send empty; (3) the mouse frames' content is wrong: the relative byte, the scale of the movement, or the button bits; (4) the device attached at index 1 with `gamepadChanged` is taken as a gamepad, whose mouse frames are dropped; (5) Remote Play does not pass a mouse on to the console at all.
+- Spec: [spec-BUG-6](../specs/spec-BUG-6.md)
