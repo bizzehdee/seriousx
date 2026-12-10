@@ -9,7 +9,9 @@ use std::{
 
 use serde_json::{Value, json};
 use seriousx_app::{
-    live_session::{Ending, FrameSink, GamepadChannel, LiveError, LiveOptions, Wants, run_live},
+    live_session::{
+        Ending, FrameSink, GamepadChannel, LiveError, LiveOptions, Stage, Wants, run_live,
+    },
     record::{RecordError, RecordOptions, run_record},
     session::SessionError,
 };
@@ -592,6 +594,51 @@ async fn ending_of(transport: Scripted, keepalive: Option<ResponseTemplate>) -> 
     .await
     .unwrap()
     .ending
+}
+
+/// A sink that notes the stages of the session start.
+#[derive(Default)]
+struct Staged {
+    stages: Vec<Stage>,
+}
+
+impl FrameSink for Staged {
+    type Error = std::io::Error;
+
+    fn take(&mut self, _: EncodedVideoFrame) -> Result<Wants, std::io::Error> {
+        Ok(Wants::Nothing)
+    }
+
+    fn stage(&mut self, stage: Stage) {
+        self.stages.push(stage);
+    }
+}
+
+#[tokio::test]
+async fn a_sink_is_told_each_stage_of_the_start_in_order() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let mut transport = Scripted::new(stream(), true);
+    let mut sink = Staged::default();
+
+    run_live(
+        &client,
+        &mut transport,
+        &live_options(),
+        &mut sink,
+        None,
+        std::future::pending(),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        sink.stages,
+        [Stage::Starting, Stage::Connecting, Stage::Connected]
+    );
 }
 
 #[tokio::test]

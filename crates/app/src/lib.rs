@@ -19,6 +19,7 @@ pub mod record;
 mod screens;
 pub mod session;
 mod session_end;
+mod session_progress;
 pub mod sign_in;
 pub mod sign_out;
 pub mod store;

@@ -67,6 +67,23 @@ pub trait FrameSink {
     fn waiting(&mut self) -> Result<bool, Self::Error> {
         Ok(false)
     }
+
+    /// Called as each stage of the session start begins. A sink that shows
+    /// no progress ignores it.
+    fn stage(&mut self, stage: Stage) {
+        let _ = stage;
+    }
+}
+
+/// A stage of a session start, as the command line prints it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    /// The session is requested, and the client waits until it is ready.
+    Starting,
+    /// The session is ready, and the client connects to the console.
+    Connecting,
+    /// The connection to the console is up.
+    Connected,
 }
 
 /// Runs `work`, and meanwhile lets `sink` redraw while it waits.
@@ -272,6 +289,7 @@ pub async fn run_live<T: Transport, S: FrameSink>(
     let console = session::choose_or_ask(&list.consoles, options.console, options.ask_console)?;
     writeln!(out, "Starting a session on {}.", console.name())?;
     out.flush()?;
+    sink.stage(Stage::Starting);
     let session = while_waiting(sink, client.start_session(console))
         .await?
         .map_err(SessionError::Start)?;
@@ -335,6 +353,7 @@ async fn stream<T: Transport, S: FrameSink>(
     .map_err(SessionError::NotReady)?;
     writeln!(out, "The session is ready. Connecting to the console.")?;
     out.flush()?;
+    sink.stage(Stage::Connecting);
     while_waiting(sink, negotiate(client, transport, session, options.timeout)).await??;
 
     let started = Instant::now();
@@ -409,6 +428,7 @@ async fn stream<T: Transport, S: FrameSink>(
         if stream.connected && !announced {
             writeln!(out, "{}", options.connected_note)?;
             out.flush()?;
+            stream.sink.stage(Stage::Connected);
             announced = true;
         }
     }

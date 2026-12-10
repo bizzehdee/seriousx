@@ -17,8 +17,9 @@ const NAME_SIZE: f32 = 32.0;
 const CONTENT_HEIGHT: f32 = 260.0;
 
 /// Draws the loading screen in `ui`, with `detail` in small type beneath,
-/// such as the console that a session starts on.
-pub(crate) fn show(ui: &mut egui::Ui, detail: Option<&str>) {
+/// such as the console that a session starts on, and the lines of the
+/// session's `progress` beneath that.
+pub(crate) fn show(ui: &mut egui::Ui, detail: Option<&str>, progress: &[String]) {
     ui.vertical_centered(|ui| {
         ui.add_space(((ui.available_height() - CONTENT_HEIGHT) / 2.0).max(0.0));
         let (rect, _) =
@@ -33,6 +34,12 @@ pub(crate) fn show(ui: &mut egui::Ui, detail: Option<&str>) {
         if let Some(detail) = detail {
             ui.add_space(8.0);
             ui.label(egui::RichText::new(detail).small());
+        }
+        if !progress.is_empty() {
+            ui.add_space(8.0);
+        }
+        for line in progress {
+            ui.label(egui::RichText::new(line).small().weak());
         }
     });
 }

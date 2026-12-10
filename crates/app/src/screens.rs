@@ -34,13 +34,17 @@ pub(crate) enum UiScreen {
 }
 
 /// How a session that the picker started ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Ended {
     /// The user ended it.
     ByUser,
-    /// It failed, or the console or the streaming service ended it, for
-    /// this reason.
-    WithReason(&'static str),
+    /// It failed, or the console or the streaming service ended it.
+    WithReason {
+        /// Why, in one sentence.
+        reason: &'static str,
+        /// The stage that a failed start had reached, and how long it ran.
+        stage: Option<String>,
+    },
 }
 
 /// The console picker at `stage`, after a session that ended as `ended`.
@@ -243,7 +247,7 @@ pub(crate) fn after_action(screen: &UiScreen, action: Action) -> (UiScreen, Opti
                 stage: PickerStage::Failed(_),
             },
             Action::TryAgain,
-        ) => listing(*ended),
+        ) => listing(ended.clone()),
         (UiScreen::Consoles { stage, .. }, Action::SignOut)
             if !matches!(stage, PickerStage::Starting(_)) =>
         {
@@ -296,11 +300,11 @@ pub(crate) fn minutes_left(expires_at: SystemTime, now: SystemTime) -> String {
 pub(crate) fn show(ui: &mut egui::Ui, screen: &UiScreen, auth: &AuthState) -> Option<Action> {
     let mut action = None;
     egui::CentralPanel::default().show(ui, |ui| match screen {
-        UiScreen::Checking => loading::show(ui, None),
+        UiScreen::Checking => loading::show(ui, None, &[]),
         UiScreen::Consoles {
             stage: PickerStage::Starting(entry),
             ..
-        } => loading::show(ui, Some(&entry.name)),
+        } => loading::show(ui, Some(&entry.name), &[]),
         UiScreen::SigningOut => {
             ui.heading("SeriousX");
             ui.label("Signing out");
@@ -317,8 +321,11 @@ pub(crate) fn show(ui: &mut egui::Ui, screen: &UiScreen, auth: &AuthState) -> Op
         UiScreen::Consoles { ended, stage } => {
             ui.heading("Consoles");
             ui.add_space(12.0);
-            if let Some(Ended::WithReason(reason)) = ended {
-                ui.label(*reason);
+            if let Some(Ended::WithReason { reason, stage }) = ended {
+                ui.label(match stage {
+                    Some(stage) => format!("{reason} ({stage})"),
+                    None => (*reason).to_owned(),
+                });
                 ui.add_space(8.0);
             }
             action = show_picker(ui, stage);
@@ -640,7 +647,10 @@ mod tests {
         assert_eq!(after_action(&choosing, Action::Choose(2)), (choosing, None));
     }
 
-    const LOST: Ended = Ended::WithReason("The connection to the console failed.");
+    const LOST: Ended = Ended::WithReason {
+        reason: "The connection to the console failed.",
+        stage: None,
+    };
 
     #[test]
     fn try_again_lists_the_consoles_again() {
@@ -677,7 +687,7 @@ mod tests {
 
         for ended in [Ended::ByUser, LOST] {
             assert_eq!(
-                after_list::<()>(Some(ended), &Ok(only.clone())),
+                after_list::<()>(Some(ended.clone()), &Ok(only.clone())),
                 (
                     picker(Some(ended), PickerStage::Choosing(only.clone())),
                     None

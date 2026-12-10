@@ -49,12 +49,15 @@ use winit::{
 use crate::{
     delay_overlay,
     keyboard_mouse_window::WindowKeyboardMouse,
-    live_session::{self, FrameSink, GamepadChannel, LiveError, LiveOptions, Received, Wants},
+    live_session::{
+        self, FrameSink, GamepadChannel, LiveError, LiveOptions, Received, Stage, Wants,
+    },
     loading,
     platform_output::{self, SystemClipboard},
     screens::{self, Action, ConsoleEntry, Ended, Job, SignInStage, UiScreen},
     session::AskConsole,
     session_end,
+    session_progress::Progress,
     stored_sign_in::{self, StoredSignInError},
     stream_bar::StreamBar,
     ui_draw::{self, UiDraw},
@@ -533,6 +536,8 @@ struct Screen {
     /// Whether the session has shown a picture, which ends the loading
     /// screen.
     picture_shown: bool,
+    /// The stages that the session's start has reached.
+    progress: Progress,
     // Dropped last: the decoder and the renderer use its device and
     // surface.
     _gfx: GraphicsContext,
@@ -580,6 +585,7 @@ impl Screen {
             bar: None,
             loading_detail: None,
             picture_shown: false,
+            progress: Progress::default(),
             _gfx: gfx,
         })
     }
@@ -681,8 +687,10 @@ impl Screen {
     fn draw_loading(&mut self) -> Result<(), RenderError> {
         let size = self.follow_size();
         let detail = self.loading_detail.clone();
+        let progress = self.progress.lines(Instant::now());
         self.run_ui(size, |ui, _| {
-            egui::CentralPanel::default().show(ui, |ui| loading::show(ui, detail.as_deref()));
+            egui::CentralPanel::default()
+                .show(ui, |ui| loading::show(ui, detail.as_deref(), &progress));
         });
         self.window.pre_present_notify();
         self.renderer.redraw(self.ui.painter())
@@ -710,6 +718,10 @@ impl FrameSink for Screen {
             sound.play(&packet);
         }
         Ok(())
+    }
+
+    fn stage(&mut self, stage: Stage) {
+        self.progress.begin(stage, Instant::now());
     }
 
     fn waiting(&mut self) -> Result<bool, StreamFault> {
@@ -864,12 +876,25 @@ async fn run_screens(
                                 ending = ?received.ending,
                                 "the session ended"
                             );
-                            session_end::after_stream(received.ending)
-                                .map_or(Ended::ByUser, Ended::WithReason)
+                            session_end::after_stream(received.ending).map_or(
+                                Ended::ByUser,
+                                |reason| Ended::WithReason {
+                                    reason,
+                                    stage: None,
+                                },
+                            )
                         }
                         Err(error) => {
                             tracing::warn!(%error, "the session failed");
-                            Ended::WithReason(session_end::reason(&error))
+                            // The stage that a start had reached when it
+                            // failed, before the first picture.
+                            let stage = (!screen.picture_shown)
+                                .then(|| screen.progress.current(Instant::now()))
+                                .flatten();
+                            Ended::WithReason {
+                                reason: session_end::reason(&error),
+                                stage,
+                            }
                         }
                     };
                     (shown, next_job) = screens::after_session(ended);
@@ -947,7 +972,7 @@ fn after_step(shown: &UiScreen, step: Step) -> (UiScreen, Option<Job>, Option<De
                 Err(error) => tracing::warn!(%error, "the consoles could not be listed"),
             }
             let ended = match shown {
-                UiScreen::Consoles { ended, .. } => *ended,
+                UiScreen::Consoles { ended, .. } => ended.clone(),
                 _ => None,
             };
             let (next, job) = screens::after_list(ended, &result);
@@ -1090,6 +1115,7 @@ async fn stream_console(
     };
     screen.sound = Sound::open();
     screen.picture_shown = false;
+    screen.progress = Progress::default();
     let (mut gamepad, reader) = gamepad_reader(options.input.clone());
     gamepad.keyboard_mouse = keyboard_mouse.take();
     let received = live_session::run_live(
