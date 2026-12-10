@@ -20,3 +20,12 @@
 - On Linux the kernel reports the button as `BTN_MODE`, which `gilrs` maps; not tested.
 - Decision, 2026-12-10, by the owner: no new code; View and Menu together stay the way to press the guide button on Windows. The bug closes once the owner has seen that they open the console's guide.
 - Closed, 2026-12-10: the owner pressed View and Menu together in `seriousx play`, and the console's guide opened. So the console takes the Nexus bit, which rules out candidate 3.
+
+### B3: The controller gives no input on Linux when a keyboard also reports itself as a joystick
+- Reported: 2026-12-10, by the owner, during the first `seriousx play` run on Linux: "gamepad doesnt seem to be giving input". Video and sound worked.
+- Status: open
+- Observed: On Linux, with a PDP Wired Controller for Xbox Series X and a Keychron K10 keyboard on USB, the controller's presses and stick moves have no effect in the session. The log shows `gamepad connected gamepad=Keychron Keychron K10 Version 2 System Control`.
+- Expected: The controller drives the console, as it does on Windows.
+- Reproduce: On Linux, connect an Xbox controller and a keyboard whose System Control interface udev tags as a joystick (`/dev/input/by-id/*-if02-event-joystick`), then run `seriousx play`.
+- Diagnosis: Candidates were (1) the system does not see the controller, (2) its event device is not readable, (3) `gilrs` does not treat it as a gamepad, (4) the client follows another device, (5) input is read but never reaches the console. Candidate 1 is ruled out: the kernel lists it as "Generic X-Box pad". Candidate 2 is ruled out: its event device is readable by the user. Candidate 3 is ruled out: `gilrs` 0.11.2 lists it, with a driver mapping and force feedback. Candidate 4 is confirmed: a probe built against `gilrs` 0.11.2 lists the keyboard's System Control interface first and the controller second. `Gamepads::new` follows the first gamepad listed (`crates/input/src/gamepads.rs`), and a gamepad that connects later is ignored while one is followed. The keyboard interface has no South button, no Start button and no stick axes; the controller has all of them. Candidate 5 is not tested.
+- Decision, 2026-12-10, by the owner: no fix now; the choice of the followed device is made in T109 (phase 7). Until then, a workaround: start `seriousx play` with the keyboard unplugged, then plug it back in. A gamepad that connects while one is followed is ignored, so the controller stays followed.
