@@ -98,8 +98,15 @@ impl Reply {
     /// Decodes the body of a successful response, and reports any other
     /// status as an error.
     pub fn success_json<T: DeserializeOwned>(&self) -> Result<T, AuthError> {
+        self.require_success()?;
+        self.json()
+    }
+
+    /// Reports a status that is not a success as an error, for a response
+    /// whose body is not read.
+    pub fn require_success(&self) -> Result<(), AuthError> {
         if self.status.is_success() {
-            self.json()
+            Ok(())
         } else {
             Err(AuthError::UnexpectedStatus {
                 service: self.service,

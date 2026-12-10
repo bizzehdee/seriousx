@@ -1,6 +1,7 @@
 //! Console list, session start, and SDP and ICE exchange with the xHome streaming service.
 
 mod client;
+mod connect;
 mod console;
 mod device_info;
 mod error;

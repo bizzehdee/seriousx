@@ -23,6 +23,7 @@ const STATE_SUFFIX: &str = "/state";
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 const READY: &str = "Provisioned";
+const WANTS_TOKEN: &str = "ReadyToConnect";
 const FAILED: &str = "Failed";
 const MAX_STATE_BYTES: usize = 64;
 const MAX_REASON_BYTES: usize = 512;
@@ -45,6 +46,8 @@ struct ErrorDetails {
 
 enum State {
     Ready,
+    /// The session waits for the MSAL token.
+    WantsToken,
     Failed {
         code: Option<String>,
         message: Option<String>,
@@ -60,6 +63,7 @@ impl State {
         }
         Ok(match response.state.as_str() {
             READY => State::Ready,
+            WANTS_TOKEN => State::WantsToken,
             FAILED => {
                 let details = response.error_details;
                 State::Failed {
@@ -89,8 +93,9 @@ impl SignallingClient {
     /// Waits until `session` is ready for the connection.
     ///
     /// Asks for the state of the session until the service reports that it
-    /// is ready or that it failed, or until `timeout` has passed. `sleep`
-    /// and `now` are parameters so that a test needs no real wait.
+    /// is ready or that it failed, or until `timeout` has passed. Sends the
+    /// MSAL token when the session asks for it, one time. `sleep` and `now`
+    /// are parameters so that a test needs no real wait.
     pub async fn wait_until_ready<S, F>(
         &self,
         session: &Session,
@@ -104,6 +109,7 @@ impl SignallingClient {
     {
         let path = format!("{}{STATE_SUFFIX}", session.path());
         let start = now();
+        let mut token_sent = false;
         loop {
             let last_state = match self.state(&path).await? {
                 State::Ready => {
@@ -112,6 +118,13 @@ impl SignallingClient {
                 }
                 State::Failed { code, message } => {
                     return Err(SignallingError::SessionFailed { code, message });
+                }
+                State::WantsToken => {
+                    if !token_sent {
+                        self.send_msal_token(session).await?;
+                        token_sent = true;
+                    }
+                    WANTS_TOKEN.to_owned()
                 }
                 State::Pending(name) => name,
             };

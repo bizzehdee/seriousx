@@ -75,3 +75,13 @@ project, its licence and the source file.
    Licence:     MIT, Copyright (c) 2019 UnknownSKL (Jim Kroon)
    Source file: packages/desktop/main/helpers/streammanager.ts (monitorSession)
    Ported to:   crates/signalling/src/wait.rs
+
+11. MSAL token delivery request
+   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
+   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
+                The repository holds no licence file at the commit used,
+                a6511a645736f4988f77323284c6f0f36bf93aef.
+   Source file: src/lib/stream.ts (sendMSALAuth),
+                src/example/stream.ts (onReadyToConnect)
+   Ported to:   crates/signalling/src/connect.rs,
+                crates/signalling/src/wait.rs

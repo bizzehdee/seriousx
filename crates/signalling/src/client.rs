@@ -59,6 +59,11 @@ impl SignallingClient {
         Ok(self)
     }
 
+    /// The source of the tokens.
+    pub(crate) fn tokens(&self) -> &TokenManager {
+        &self.tokens
+    }
+
     /// Sends `request` with a valid streaming token and gives the response
     /// to `read`.
     ///
