@@ -12,7 +12,7 @@ Status: planned (M2).
 
 ### Video stream
 The client receives H.264 video over WebRTC, decodes it on the GPU, and presents each frame immediately. Design: [Architecture](architecture.md).
-Status: in progress (M4): live video shows in the window on Windows, with decoder recovery; the overlay is not built, and Linux is not tested.
+Status: done (M4): live video shows in the window on Windows and on Linux, decoded on the GPU, with decoder recovery. On Linux it was seen by the owner on 2026-12-10, on the AMD GPU of the target machine.
 
 ### Audio stream
 The client decodes Opus audio and plays it in sync with the video.
@@ -40,7 +40,7 @@ Status: in progress: the keyframe request and the decoder recovery exist (M4); r
 
 ### Latency overlay
 An overlay in the stream view shows the delay per stage, from "frame received" to "frame presented".
-Status: done on Windows (M4): drawn with a monospace font of the system, seen by the owner; F3 hides and shows it. Linux is not tested.
+Status: done (M4): drawn with a monospace font of the system, seen by the owner on Windows and on Linux; F3 hides and shows it. The figures measured on Linux are in [the delay record](decisions/m4-delay-per-stage.md).
 
 ### User interface
 A sign-in screen, a console picker, a stream view with recording and the progress of a session start, a settings window, and sign-out. A loading screen with the logo, the name and a spinner shows until the console's first picture. Every user action of the command-line tool has an equivalent in the UI. Every frontend shows the name "SeriousX".
@@ -94,6 +94,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Video stream and Latency overlay: done on Linux too. |
 | 2026-12-10 | Changed | Gamepad input and rumble: working on Windows. |
 | 2026-12-10 | Changed | Audio stream: done on Windows, from the owner's 10-minute run. |
 | 2026-12-10 | Changed | User interface: a loading screen until the first picture, as the owner asked. |

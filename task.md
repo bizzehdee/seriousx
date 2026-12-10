@@ -10,7 +10,7 @@ Phase `n` is milestone `M(n-1)` of the owner's handover. The plan documents refe
 | 2 | M1 Sign-in: device code flow, token chain and credential storage. | in progress | [Phase 2](tasks/task_phase_2.md) |
 | 3 | M2 Signalling: console list and session start. | in progress | [Phase 3](tasks/task_phase_3.md) |
 | 4 | M3 Transport without a window: WebRTC connection and H.264 frames written to a file. | done | [Phase 4](tasks/task_phase_4.md) |
-| 5 | M4 Decode and render: live video in a window on Linux. | in progress | [Phase 5](tasks/task_phase_5.md) |
+| 5 | M4 Decode and render: live video in a window on Linux. | done | [Phase 5](tasks/task_phase_5.md) |
 | 6 | M5 Audio: Opus audio in sync with the video. | in progress | [Phase 6](tasks/task_phase_6.md) |
 | 7 | M6 Input: gamepad, keyboard and mouse input, and rumble. | in progress | [Phase 7](tasks/task_phase_7.md) |
 | 8 | M7 UI: sign-in screen, console picker, stream view, settings window, window modes and sign-out. | planned | [Phase 8](tasks/task_phase_8.md) |
@@ -23,6 +23,7 @@ Bugs: [tasks/bugs.md](tasks/bugs.md)
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Phase 5 is done: T63 and T64 passed on Linux. |
 | 2026-12-10 | Changed | Phase 7 is in progress. |
 | 2026-12-10 | Changed | Phase 6 is in progress. |
 | 2026-12-10 | Changed | The goals of phases 7 and 8 name the features the owner added. |

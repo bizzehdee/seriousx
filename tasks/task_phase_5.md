@@ -23,7 +23,7 @@ Implement the `core` traits, `pipeline`, `decoder-gpu-video`, `decoder-test-patt
 - [x] T61: Recovery in `pipeline`: after a decoder error, build the next candidate or rebuild the same decoder one time, request a keyframe, and end the session with a reason when recovery fails.
 - [x] T62: Latency overlay: the delay per stage from "frame received" to "frame presented", drawn with `egui`.
 - [x] T63: Decision record for assumption A7 on the Linux target machine: whether `gpu-video` returns each frame immediately. Needs the owner. [Spec](../specs/spec-TASK-63.md) [Summary](../summaries/summary-TASK-63.md)
-- [ ] T64: Acceptance run on Linux, and the report of the measured delay per stage. Needs the owner.
+- [x] T64: Acceptance run on Linux, and the report of the measured delay per stage. Needs the owner. [Spec](../specs/spec-TASK-64.md) [Summary](../summaries/summary-TASK-64.md)
 - [x] T116: Console choice in the terminal: when the account lists more than one console and `--console` is absent, `play`, `record` and `session` print a numbered list of the consoles with their power state and ask which one to use. Without a terminal to ask in, they end with the present message that names `--console`.
 
 ## Done when
