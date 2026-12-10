@@ -1,6 +1,8 @@
 use std::fmt;
 
-use seriousx_core::{GraphicsContext, PresentMode, Renderer, Unsupported, VideoDecoder};
+use seriousx_core::{
+    DecoderBackend, GraphicsContext, PresentMode, Renderer, Unsupported, VideoDecoder,
+};
 
 use crate::candidates::{self, Candidate};
 
@@ -41,8 +43,20 @@ pub fn select_decoder(
     gfx: &GraphicsContext,
     wanted: Option<&str>,
 ) -> Result<(&'static str, Box<dyn VideoDecoder>), SelectionError> {
+    let candidates = candidates::decoders();
+    let (index, decoder) = select_decoder_from(gfx, &candidates, wanted)?;
+    Ok((candidates[index].backend.name(), decoder))
+}
+
+/// As `select_decoder`, from a list of candidates, and with the position
+/// of the selected one in the list.
+pub(crate) fn select_decoder_from(
+    gfx: &GraphicsContext,
+    candidates: &[Candidate<dyn DecoderBackend>],
+    wanted: Option<&str>,
+) -> Result<(usize, Box<dyn VideoDecoder>), SelectionError> {
     pick(
-        candidates::decoders(),
+        candidates,
         wanted,
         |backend| backend.name(),
         |backend| backend.probe(gfx),
@@ -60,8 +74,9 @@ pub fn select_renderer(
     wanted: Option<&str>,
     present_mode: PresentMode,
 ) -> Result<(&'static str, Box<dyn Renderer>), SelectionError> {
+    let candidates = candidates::renderers(present_mode);
     pick(
-        candidates::renderers(present_mode),
+        &candidates,
         wanted,
         |backend| backend.name(),
         |backend| backend.probe(gfx),
@@ -70,6 +85,7 @@ pub fn select_renderer(
         Failure::Unknown { name, known } => SelectionError::UnknownRenderer { name, known },
         Failure::NoneWorks(passed) => SelectionError::NoRenderer(passed),
     })
+    .map(|(index, renderer)| (candidates[index].backend.name(), renderer))
 }
 
 enum Failure {
@@ -77,14 +93,14 @@ enum Failure {
     NoneWorks(Vec<PassedOver>),
 }
 
-/// Probes the candidates in order and returns the first that works. Each
-/// one that does not work is logged with its reason.
+/// Probes the candidates in order and returns the first that works, with
+/// its position. Each one that does not work is logged with its reason.
 fn pick<B: ?Sized, T>(
-    candidates: Vec<Candidate<B>>,
+    candidates: &[Candidate<B>],
     wanted: Option<&str>,
     name_of: impl Fn(&B) -> &'static str,
     probe: impl Fn(&B) -> Result<T, Unsupported>,
-) -> Result<(&'static str, T), Failure> {
+) -> Result<(usize, T), Failure> {
     if let Some(wanted) = wanted
         && !candidates.iter().any(|c| name_of(&c.backend) == wanted)
     {
@@ -95,19 +111,15 @@ fn pick<B: ?Sized, T>(
         });
     }
     let mut passed_over = Vec::new();
-    for candidate in &candidates {
+    for (index, candidate) in candidates.iter().enumerate() {
         let name = name_of(&candidate.backend);
-        let tried = match wanted {
-            Some(wanted) => name == wanted,
-            None => !candidate.override_only,
-        };
-        if !tried {
+        if !candidate.is_tried(name, wanted) {
             continue;
         }
         match probe(&candidate.backend) {
             Ok(selected) => {
                 tracing::info!(backend = name, "backend selected");
-                return Ok((name, selected));
+                return Ok((index, selected));
             }
             Err(unsupported) => {
                 tracing::info!(backend = name, reason = %unsupported, "backend passed over");

@@ -9,6 +9,18 @@ pub(crate) struct Candidate<B: ?Sized> {
     pub(crate) override_only: bool,
 }
 
+impl<B: ?Sized> Candidate<B> {
+    /// Whether the selection tries this candidate, whose name is `name`.
+    /// `wanted` names the only backend to try. Without it, a backend meant
+    /// for overrides only is not tried.
+    pub(crate) fn is_tried(&self, name: &str, wanted: Option<&str>) -> bool {
+        match wanted {
+            Some(wanted) => name == wanted,
+            None => !self.override_only,
+        }
+    }
+}
+
 pub(crate) fn decoders() -> Vec<Candidate<dyn DecoderBackend>> {
     vec![
         #[cfg(feature = "gpu-video")]
