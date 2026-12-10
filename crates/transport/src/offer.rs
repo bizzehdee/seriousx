@@ -19,6 +19,8 @@ pub(crate) struct Offered {
     pub(crate) pending: SdpPendingOffer,
     /// The video section, for keyframe requests and to tell video from audio.
     pub(crate) video: Mid,
+    /// The audio section.
+    pub(crate) audio: Mid,
 }
 
 /// The configuration of the connection: H.264 is the only video codec and
@@ -35,7 +37,7 @@ pub(crate) fn rtc_config() -> RtcConfig {
 pub(crate) fn write_offer(rtc: &mut Rtc) -> Result<Offered, TransportError> {
     let mut changes = rtc.sdp_api();
     // The reference offers to send audio, for voice chat, and sends none.
-    changes.add_media(MediaKind::Audio, Direction::SendRecv, None, None, None);
+    let audio = changes.add_media(MediaKind::Audio, Direction::SendRecv, None, None, None);
     let video = changes.add_media(MediaKind::Video, Direction::RecvOnly, None, None, None);
     for channel in Channel::ALL {
         changes.add_channel_with_config(ChannelConfig {
@@ -52,6 +54,7 @@ pub(crate) fn write_offer(rtc: &mut Rtc) -> Result<Offered, TransportError> {
         offer,
         pending,
         video,
+        audio,
     })
 }
 

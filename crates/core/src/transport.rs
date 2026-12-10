@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use crate::{Channel, EncodedVideoFrame, IceCandidate, TransportError};
+use crate::{Channel, EncodedAudioPacket, EncodedVideoFrame, IceCandidate, TransportError};
 
 /// What a transport reports to its caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,6 +13,8 @@ pub enum TransportEvent {
     ChannelMessage { channel: Channel, data: Vec<u8> },
     /// One complete video frame arrived.
     VideoFrame(EncodedVideoFrame),
+    /// One audio packet arrived.
+    AudioPacket(EncodedAudioPacket),
     /// The connection ended. No further event follows.
     Closed,
 }

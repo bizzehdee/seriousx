@@ -3,6 +3,7 @@
 mod channel;
 mod decode_error;
 mod decoder_backend;
+mod encoded_audio;
 mod encoded_frame;
 mod frame_data;
 mod gpu_texture;
@@ -25,6 +26,7 @@ mod video_frame;
 pub use channel::Channel;
 pub use decode_error::DecodeError;
 pub use decoder_backend::DecoderBackend;
+pub use encoded_audio::EncodedAudioPacket;
 pub use encoded_frame::EncodedVideoFrame;
 pub use frame_data::FrameData;
 pub use gpu_texture::GpuTexture;

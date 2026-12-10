@@ -11,7 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use seriousx_core::{Channel, EncodedVideoFrame, IceCandidate, Transport, TransportEvent};
+use seriousx_core::{
+    Channel, EncodedAudioPacket, EncodedVideoFrame, IceCandidate, Transport, TransportEvent,
+};
 use seriousx_transport::WebRtcTransport;
 use str0m::{
     Candidate, Event, Input, Output, Rtc,
@@ -48,12 +50,20 @@ fn frame() -> Vec<u8> {
     frame
 }
 
+/// A made-up Opus packet: the transport does not read its content.
+const AUDIO_PACKET: &[u8] = &[0xfc, 0xff, 0xfe, 1, 2, 3, 4, 5];
+/// The first RTP time of the audio, on its 48 kHz clock.
+const FIRST_AUDIO_TIMESTAMP: u64 = 4800;
+/// 20 ms of audio at 48 kHz.
+const AUDIO_STEP: u64 = 960;
+
 struct Console {
     rtc: Rtc,
     socket: UdpSocket,
     address: SocketAddr,
     buffer: Vec<u8>,
     video: Option<Mid>,
+    audio: Option<Mid>,
     connected: bool,
     /// Label, protocol string and ordering of each channel that opened.
     opened: Vec<(String, String, bool)>,
@@ -85,6 +95,7 @@ impl Console {
             address,
             buffer: vec![0; 2000],
             video: None,
+            audio: None,
             connected: false,
             opened: Vec::new(),
             labels: HashMap::new(),
@@ -142,6 +153,9 @@ impl Console {
             Event::MediaAdded(media) if media.kind == MediaKind::Video => {
                 self.video = Some(media.mid);
             }
+            Event::MediaAdded(media) if media.kind == MediaKind::Audio => {
+                self.audio = Some(media.mid);
+            }
             Event::ChannelOpen(id, label) => {
                 let mut channel = self.rtc.channel(id).unwrap();
                 let config = channel.config().unwrap().clone();
@@ -174,8 +188,26 @@ impl Console {
             Frequency::NINETY_KHZ,
         );
         writer.write(pt, Instant::now(), time, frame()).unwrap();
+        self.send_audio();
         self.frames_sent += 1;
         self.last_frame = Instant::now();
+    }
+
+    fn send_audio(&mut self) {
+        let Some(audio) = self.audio else { return };
+        let writer = self.rtc.writer(audio).unwrap();
+        let pt = writer
+            .payload_params()
+            .find(|params| params.spec().codec == Codec::Opus)
+            .unwrap()
+            .pt();
+        let time = MediaTime::new(
+            FIRST_AUDIO_TIMESTAMP + self.frames_sent * AUDIO_STEP,
+            Frequency::FORTY_EIGHT_KHZ,
+        );
+        writer
+            .write(pt, Instant::now(), time, AUDIO_PACKET.to_vec())
+            .unwrap();
     }
 }
 
@@ -185,10 +217,11 @@ struct Seen {
     open: Vec<Channel>,
     messages: Vec<(Channel, Vec<u8>)>,
     frame: Option<EncodedVideoFrame>,
+    audio: Option<EncodedAudioPacket>,
 }
 
 #[tokio::test]
-async fn the_client_connects_opens_its_channels_and_receives_a_frame() {
+async fn the_client_connects_opens_its_channels_and_receives_a_frame_and_audio() {
     let started = Instant::now();
     let mut transport = WebRtcTransport::with_local_address(LOOPBACK).await.unwrap();
     let offer = transport.create_offer().unwrap();
@@ -234,6 +267,9 @@ async fn the_client_connects_opens_its_channels_and_receives_a_frame() {
                             seen.frame = Some(frame);
                         }
                     }
+                    TransportEvent::AudioPacket(packet) => {
+                        seen.audio.get_or_insert(packet);
+                    }
                     TransportEvent::Closed => panic!("the connection closed"),
                 },
                 () = console.step() => {}
@@ -241,7 +277,8 @@ async fn the_client_connects_opens_its_channels_and_receives_a_frame() {
             let client_done = seen.connected
                 && seen.open.len() == Channel::ALL.len()
                 && !seen.messages.is_empty()
-                && seen.frame.is_some();
+                && seen.frame.is_some()
+                && seen.audio.is_some();
             if client_done && !console.received.is_empty() && console.keyframe_requests > 0 {
                 break;
             }
@@ -275,6 +312,12 @@ async fn the_client_connects_opens_its_channels_and_receives_a_frame() {
     assert_eq!((received.timestamp - FIRST_TIMESTAMP) % TIMESTAMP_STEP, 0);
     assert!(received.received_at >= started);
     assert!(received.received_at <= Instant::now());
+
+    let audio = seen.audio.expect("an audio packet arrived");
+    assert_eq!(&audio.data[..], AUDIO_PACKET);
+    assert!(audio.timestamp >= FIRST_AUDIO_TIMESTAMP);
+    assert_eq!((audio.timestamp - FIRST_AUDIO_TIMESTAMP) % AUDIO_STEP, 0);
+    assert!(audio.received_at >= started);
 }
 
 #[tokio::test]

@@ -7,7 +7,8 @@ use std::{
 };
 
 use seriousx_core::{
-    Channel, EncodedVideoFrame, IceCandidate, Transport, TransportError, TransportEvent,
+    Channel, EncodedAudioPacket, EncodedVideoFrame, IceCandidate, Transport, TransportError,
+    TransportEvent,
 };
 use str0m::{
     Candidate, Event, IceConnectionState, Input, Output, Rtc,
@@ -32,6 +33,7 @@ const RECEIVE_BUFFER_BYTES: usize = 2000;
 struct Negotiation {
     pending: Option<SdpPendingOffer>,
     video: Mid,
+    audio: Mid,
     /// The section that the client's candidate is sent under.
     first_mid: String,
     username_fragment: String,
@@ -122,24 +124,34 @@ impl WebRtcTransport {
                 }
                 None
             }
-            Event::MediaData(data) => self.video_frame(data),
+            Event::MediaData(data) => self.media(data),
             _ => None,
         }
     }
 
-    /// One depacketised frame of the video section. `str0m` releases it
-    /// while it handles the packet that completes it, so the arrival time
-    /// of the newest packet is the arrival time of the frame's last packet.
-    fn video_frame(&self, data: MediaData) -> Option<TransportEvent> {
-        let video = self.negotiation.as_ref()?.video;
-        (data.mid == video).then(|| {
-            TransportEvent::VideoFrame(EncodedVideoFrame {
+    /// One depacketised frame of the video section, or one packet of the
+    /// audio section. `str0m` releases a frame while it handles the packet
+    /// that completes it, so the arrival time of the newest packet is the
+    /// arrival time of the frame's last packet.
+    fn media(&self, data: MediaData) -> Option<TransportEvent> {
+        let negotiation = self.negotiation.as_ref()?;
+        if data.mid == negotiation.video {
+            Some(TransportEvent::VideoFrame(EncodedVideoFrame {
                 data: data.data,
                 timestamp: data.time.numer(),
                 received_at: self.received_at,
                 contiguous: data.contiguous,
-            })
-        })
+            }))
+        } else if data.mid == negotiation.audio {
+            Some(TransportEvent::AudioPacket(EncodedAudioPacket {
+                data: data.data,
+                timestamp: data.time.numer(),
+                received_at: self.received_at,
+                contiguous: data.contiguous,
+            }))
+        } else {
+            None
+        }
     }
 
     fn channel_id(&self, channel: Channel) -> Option<ChannelId> {
@@ -166,6 +178,7 @@ impl Transport for WebRtcTransport {
         self.negotiation = Some(Negotiation {
             pending: Some(offered.pending),
             video: offered.video,
+            audio: offered.audio,
             first_mid,
             username_fragment: self.rtc.direct_api().local_ice_credentials().ufrag,
         });
