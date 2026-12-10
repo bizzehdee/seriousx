@@ -9,7 +9,7 @@ Create the workspace and all crates as empty shells, as laid out in [Architectur
 - [x] T1: Cargo workspace with eleven empty crate shells. [Spec](../specs/spec-TASK-1.md) [Summary](../summaries/summary-TASK-1.md)
 - [ ] T2: Automated build on Linux and Windows that runs build, test, `clippy` and `rustfmt`, started by hand only. [Spec](../specs/spec-TASK-2.md) The spec's push and pull-request triggers were replaced by a manual trigger on the owner's instruction of 2026-12-10; the summary must record this deviation.
 - [x] T3: Record of the Vulkan Video extensions on the Windows target machine. [Spec](../specs/spec-TASK-3.md) [Summary](../summaries/summary-TASK-3.md)
-- [ ] T4: Record of the Vulkan Video extensions on the Linux target machine. The owner must run `vulkaninfo` on that machine.
+- [x] T4: Record of the Vulkan Video extensions on the Linux target machine. The owner must run `vulkaninfo` on that machine. [Spec](../specs/spec-TASK-4.md) [Summary](../summaries/summary-TASK-4.md)
 
 ## Done when
 

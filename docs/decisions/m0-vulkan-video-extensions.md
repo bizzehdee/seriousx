@@ -25,4 +25,19 @@ What this means for later milestones:
 
 ## Linux target machine
 
-Pending. The owner must run `vulkaninfo` on the Linux target machine (task T4 in [Phase 1](../../tasks/task_phase_1.md)).
+Checked on 2026-12-10 with `vulkaninfo` and `vulkaninfo --summary`, run on the machine by the code agent (task T4 in [Phase 1](../../tasks/task_phase_1.md)). System: Ubuntu 26.04.1 LTS. Vulkan instance version: 1.4.341.
+
+| Device | Type | Driver | `VK_KHR_video_queue` | `VK_KHR_video_maintenance1` | `VK_KHR_video_decode_queue` | `VK_KHR_video_decode_h264` |
+|---|---|---|---|---|---|---|
+| AMD Radeon RX 6750 XT (RADV NAVI22) | discrete | Mesa RADV 26.2.4 | revision 8 | revision 1 | revision 8 | revision 9 |
+| llvmpipe (LLVM 22.1.2) | CPU | Mesa llvmpipe 26.2.4 | absent | absent | absent | absent |
+
+The AMD GPU has a queue family whose only flag is `QUEUE_VIDEO_DECODE_BIT_KHR`, and its codec operations include `VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR`. The driver also exposes `VK_KHR_video_maintenance2`, `VK_KHR_video_decode_h265` and `VK_KHR_video_decode_av1`, which the client does not need.
+
+**Result: confirmed on the AMD GPU.** llvmpipe is a software renderer and has no video extensions; it is not a decode target.
+
+What this means for later milestones:
+
+- The AMD GPU is enumerated first, so on this machine the first adapter can decode. Whether `gpu-video` decodes on it, and gives each frame at once, is assumption A7, verified in T63.
+
+`vulkaninfo` printed two loader warnings: the driver of a selected device does not export `vkGetPhysicalDeviceDisplayPlanePropertiesKHR` and `vkGetPhysicalDeviceDisplayPropertiesKHR`. The warnings do not name the device. The run still exited with code 0. Both functions concern direct display output, which the client does not use.
