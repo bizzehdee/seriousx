@@ -30,7 +30,7 @@ use seriousx_input::{DeviceChoice, GamepadChange, Gamepads, KeyboardMouseInput, 
 use seriousx_pipeline::{
     Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
 };
-use seriousx_signalling::{KEEPALIVE_INTERVAL, SignallingClient};
+use seriousx_signalling::{KEEPALIVE_INTERVAL, SignallingClient, SignallingError};
 use seriousx_transport::{KEYFRAME_INTERVAL, WebRtcTransport};
 use tokio::{
     runtime::Runtime,
@@ -49,9 +49,10 @@ use winit::{
 use crate::{
     delay_overlay,
     keyboard_mouse_window::WindowKeyboardMouse,
-    live_session::{self, FrameSink, GamepadChannel, LiveError, LiveOptions, Wants},
+    live_session::{self, FrameSink, GamepadChannel, LiveError, LiveOptions, Received, Wants},
     platform_output::{self, SystemClipboard},
-    screens::{self, Action, Job, SignInStage, UiScreen},
+    screens::{self, Action, ConsoleEntry, Job, SignInStage, UiScreen},
+    session::AskConsole,
     stored_sign_in::{self, StoredSignInError},
     ui_draw::{self, UiDraw},
 };
@@ -461,7 +462,13 @@ impl Stream {
 
         match (mode, &signed_in) {
             (Mode::Screens, Some(signed_in)) => {
-                runtime.block_on(run_screens(signed_in, &mut screen, stopped))?;
+                runtime.block_on(run_screens(
+                    signed_in,
+                    &options,
+                    &mut screen,
+                    stopped,
+                    keyboard_mouse,
+                ))?;
             }
             (_, None) => runtime.block_on(feed_test_pattern(&mut screen, stopped))?,
             (Mode::Play, Some(signed_in)) => {
@@ -695,49 +702,92 @@ enum Step {
     Checked(Result<(), StoredSignInError>),
     Requested(Result<DeviceCode, AuthError>),
     Waited(Result<(), AuthError>),
+    Listed(Result<Vec<ConsoleEntry>, SignallingError>),
 }
 
 /// A running job of the screens.
 type Work<'a> = Pin<Box<dyn Future<Output = Step> + 'a>>;
 
-/// Checks the stored sign-in and shows the screens that follow, until the
-/// window closes. One job runs at a time, beside the window's input.
+/// Checks the stored sign-in and shows the screens that follow, and the
+/// sessions started from them, until the window closes. One job runs at a
+/// time, beside the window's input; a session holds the window until it
+/// ends.
 async fn run_screens(
     signed_in: &SignedIn,
+    options: &PlayOptions,
     screen: &mut Screen,
     stopped: oneshot::Receiver<()>,
+    mut keyboard_mouse: Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
 ) -> Result<(), PlayError> {
     let manager = signed_in.manager.as_ref();
     let mut shown = UiScreen::Checking;
     let mut work: Option<Work<'_>> = Some(Box::pin(async {
         Step::Checked(stored_sign_in::use_stored_sign_in(manager).await)
     }));
+    let mut next_job: Option<Job> = None;
+    let mut code: Option<DeviceCode> = None;
     let mut redraw = tokio::time::interval(SCREEN_REDRAW);
     tokio::pin!(stopped);
     loop {
+        if let Some(job) = next_job.take() {
+            match job {
+                Job::StartSession(console) => {
+                    screen
+                        .draw_screen(&shown, &manager.state())
+                        .map_err(StreamFault::from)?;
+                    let mut closed = false;
+                    let ended = stream_console(
+                        signed_in,
+                        options,
+                        Some(&console.server_id),
+                        None,
+                        screen,
+                        async {
+                            // A closed window, or a window thread that has gone.
+                            let _ = (&mut stopped).await;
+                            closed = true;
+                        },
+                        &mut keyboard_mouse,
+                    )
+                    .await;
+                    if closed {
+                        return Ok(());
+                    }
+                    match ended {
+                        Ok(received) => tracing::info!(
+                            frames = received.frames,
+                            after_gap = received.after_gap,
+                            "the session ended"
+                        ),
+                        Err(error) => tracing::warn!(%error, "the session failed"),
+                    }
+                    (shown, next_job) = screens::after_session();
+                    continue;
+                }
+                job => work = Some(start_job(signed_in, job, code.take())),
+            }
+        }
         let mut action = screen
             .draw_screen(&shown, &manager.state())
             .map_err(StreamFault::from)?;
         while let Some(done) = action {
-            let (next, job) = screens::after_action(&shown, done);
-            shown = next;
-            if let Some(job) = job {
-                work = Some(start_job(manager, job, None));
+            (shown, next_job) = screens::after_action(&shown, done);
+            if next_job.is_some() {
+                break;
             }
             action = screen
                 .draw_screen(&shown, &manager.state())
                 .map_err(StreamFault::from)?;
+        }
+        if next_job.is_some() {
+            continue;
         }
         tokio::select! {
             // A closed window, or a window thread that has gone.
             _ = &mut stopped => return Ok(()),
             step = next_step(&mut work) => {
                 work = None;
-                let (next, job, code) = after_step(&shown, step);
-                shown = next;
-                if let Some(job) = job {
-                    work = Some(start_job(manager, job, code));
-                }
+                (shown, next_job, code) = after_step(&shown, step);
             }
             () = screen.next_input() => {}
             _ = redraw.tick(), if matches!(shown, UiScreen::SignIn { stage: SignInStage::Waiting, .. }) => {}
@@ -746,7 +796,8 @@ async fn run_screens(
 }
 
 /// The screen and the job after `step`, with the device code that a wait
-/// for the user needs. Logs the outcome, never the code.
+/// for the user needs. Logs the outcome, never the code or a console's
+/// name.
 fn after_step(shown: &UiScreen, step: Step) -> (UiScreen, Option<Job>, Option<DeviceCode>) {
     let note = match shown {
         UiScreen::SignIn { note, .. } => *note,
@@ -774,14 +825,24 @@ fn after_step(shown: &UiScreen, step: Step) -> (UiScreen, Option<Job>, Option<De
                 Ok(()) => tracing::info!("signed in"),
                 Err(error) => tracing::warn!(%error, "the sign-in did not complete"),
             }
-            (screens::after_wait(note, &result), None, None)
+            let (next, job) = screens::after_wait(note, &result);
+            (next, job, None)
+        }
+        Step::Listed(result) => {
+            match &result {
+                Ok(entries) => tracing::info!(consoles = entries.len(), "consoles listed"),
+                Err(error) => tracing::warn!(%error, "the consoles could not be listed"),
+            }
+            let (next, job) = screens::after_list(&result);
+            (next, job, None)
         }
     }
 }
 
-/// Starts `job`. A wait for the user takes `code`; without one, it ends at
-/// once as a failure.
-fn start_job(manager: &TokenManager, job: Job, code: Option<DeviceCode>) -> Work<'_> {
+/// Starts `job`, which is not a session. A wait for the user takes `code`;
+/// without one, it ends at once as a failure.
+fn start_job(signed_in: &SignedIn, job: Job, code: Option<DeviceCode>) -> Work<'_> {
+    let manager = signed_in.manager.as_ref();
     match job {
         Job::RequestCode => Box::pin(async { Step::Requested(manager.start_sign_in().await) }),
         Job::WaitForUser => Box::pin(async move {
@@ -789,6 +850,17 @@ fn start_job(manager: &TokenManager, job: Job, code: Option<DeviceCode>) -> Work
                 Some(code) => manager.complete_sign_in(&code, tokio::time::sleep).await,
                 None => Err(AuthError::NotSignedIn),
             })
+        }),
+        // `run_screens` runs a session itself and never passes one here;
+        // were it passed, the consoles are listed again.
+        Job::ListConsoles | Job::StartSession(_) => Box::pin(async {
+            Step::Listed(
+                signed_in
+                    .client
+                    .consoles()
+                    .await
+                    .map(|list| screens::entries(&list)),
+            )
         }),
     }
 }
@@ -825,57 +897,84 @@ async fn feed_test_pattern(
 }
 
 /// Signs in, starts a session, and shows the console's video until the
-/// window closes or the session ends.
+/// window closes or the session ends: the `play` subcommand.
 fn show_console(
     signed_in: &SignedIn,
     options: &PlayOptions,
     screen: &mut Screen,
     stopped: oneshot::Receiver<()>,
-    keyboard_mouse: Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
+    mut keyboard_mouse: Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
 ) -> Result<(), PlayError> {
     signed_in.runtime.block_on(async {
         stored_sign_in::use_stored_sign_in(&signed_in.manager).await?;
-        let mut transport = WebRtcTransport::new().await.map_err(PlayError::Transport)?;
-        let live = LiveOptions {
-            console: options.console.as_deref(),
-            ask_console: Some(&crate::console_prompt::ask_in_terminal),
-            timeout: options.timeout,
-            keepalive_interval: KEEPALIVE_INTERVAL,
-            keyframe_interval: KEYFRAME_INTERVAL,
-            console_messages: None,
-            connected_note: "Connected. Close the window to end the session.",
-        };
-        screen.sound = Sound::open();
-        let (mut gamepad, reader) = gamepad_reader(options.input.clone());
-        gamepad.keyboard_mouse = keyboard_mouse;
-        let mut out = io::stdout();
-        let received = live_session::run_live(
-            &signed_in.client,
-            &mut transport,
-            &live,
+        let received = stream_console(
+            signed_in,
+            options,
+            options.console.as_deref(),
+            Some(&crate::console_prompt::ask_in_terminal),
             screen,
-            Some(&mut gamepad),
             async {
                 // A closed window, or a window thread that has gone.
                 let _ = stopped.await;
             },
-            &mut out,
+            &mut keyboard_mouse,
         )
-        .await;
-        // The reader ends within its poll time once its receiver is gone.
-        drop(gamepad);
-        if let Some(reader) = reader {
-            let _ = reader.join();
-        }
-        let received = received?;
+        .await?;
         writeln!(
-            out,
+            io::stdout(),
             "Frames received: {} ({} after a gap in the stream).",
-            received.frames, received.after_gap
+            received.frames,
+            received.after_gap
         )
         .map_err(|error| PlayError::Live(LiveError::Output(error)))?;
         Ok(())
     })
+}
+
+/// Starts a session on `console`, or as `ask` chooses, and shows it until
+/// `until` ends or the session does. The keyboard and mouse receiver is
+/// lent to the session and given back.
+async fn stream_console(
+    signed_in: &SignedIn,
+    options: &PlayOptions,
+    console: Option<&str>,
+    ask: Option<AskConsole<'_>>,
+    screen: &mut Screen,
+    until: impl Future<Output = ()>,
+    keyboard_mouse: &mut Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
+) -> Result<Received, PlayError> {
+    let mut transport = WebRtcTransport::new().await.map_err(PlayError::Transport)?;
+    let live = LiveOptions {
+        console,
+        ask_console: ask,
+        timeout: options.timeout,
+        keepalive_interval: KEEPALIVE_INTERVAL,
+        keyframe_interval: KEYFRAME_INTERVAL,
+        console_messages: None,
+        connected_note: "Connected. Close the window to end the session.",
+    };
+    screen.sound = Sound::open();
+    let (mut gamepad, reader) = gamepad_reader(options.input.clone());
+    gamepad.keyboard_mouse = keyboard_mouse.take();
+    let received = live_session::run_live(
+        &signed_in.client,
+        &mut transport,
+        &live,
+        screen,
+        Some(&mut gamepad),
+        until,
+        &mut io::stdout(),
+    )
+    .await;
+    *keyboard_mouse = gamepad.keyboard_mouse.take();
+    // The reader ends within its poll time once its receiver is gone.
+    drop(gamepad);
+    if let Some(reader) = reader {
+        let _ = reader.join();
+    }
+    // The console's sound stops with the session.
+    screen.sound = None;
+    Ok(received?)
 }
 
 /// What the window thread tells the stream thread, which reads it before

@@ -277,7 +277,7 @@ async fn stream<T: Transport, S: FrameSink>(
     call: &Call<'_>,
     transport: &mut T,
     sink: &mut S,
-    mut gamepad: Option<&mut GamepadChannel>,
+    gamepad: Option<&mut GamepadChannel>,
     until: impl Future<Output = ()>,
     out: &mut impl Write,
 ) -> Result<Received, LiveError<S::Error>> {
@@ -296,9 +296,13 @@ async fn stream<T: Transport, S: FrameSink>(
 
     let started = Instant::now();
     let mut link = GamepadLink::new(started);
-    let mut keyboard_mouse = gamepad
-        .as_mut()
-        .and_then(|channel| channel.keyboard_mouse.take());
+    let rumble = gamepad.as_ref().map(|channel| channel.rumble.clone());
+    // Borrowed field by field, so that both receivers stay in the channel
+    // for the next session.
+    let (mut changes, mut keyboard_mouse) = match gamepad {
+        Some(channel) => (Some(&mut channel.changes), channel.keyboard_mouse.as_mut()),
+        None => (None, None),
+    };
     let mut stream = Stream {
         handshake: Handshake::new(started),
         console_messages: options.console_messages,
@@ -308,7 +312,7 @@ async fn stream<T: Transport, S: FrameSink>(
         closed: false,
         last_keyframe_request: None,
         asked: false,
-        rumble: gamepad.as_ref().map(|channel| channel.rumble.clone()),
+        rumble,
     };
     let start = tokio::time::Instant::now();
     tokio::pin!(until);
@@ -340,7 +344,7 @@ async fn stream<T: Transport, S: FrameSink>(
                     break;
                 }
             }
-            Some(change) = next_change(&mut gamepad) => link.change(change),
+            Some(change) = next_change(&mut changes) => link.change(change),
             Some(input) = next_keyboard_mouse(&mut keyboard_mouse) => link.keyboard_mouse(input),
             _ = keyframe.tick(), if stream.handshake.is_complete() => {
                 stream.request_keyframe(transport, Instant::now())?;
@@ -366,9 +370,11 @@ async fn stream<T: Transport, S: FrameSink>(
 
 /// The next change of the gamepad, or never when there is no gamepad or
 /// its reader has gone.
-async fn next_change(gamepad: &mut Option<&mut GamepadChannel>) -> Option<GamepadChange> {
-    match gamepad {
-        Some(channel) => match channel.changes.recv().await {
+async fn next_change(
+    changes: &mut Option<&mut UnboundedReceiver<GamepadChange>>,
+) -> Option<GamepadChange> {
+    match changes {
+        Some(changes) => match changes.recv().await {
             Some(change) => Some(change),
             None => std::future::pending().await,
         },
@@ -379,7 +385,7 @@ async fn next_change(gamepad: &mut Option<&mut GamepadChannel>) -> Option<Gamepa
 /// The next change of the keyboard or the mouse, or never when they are not
 /// chosen or the window has gone.
 async fn next_keyboard_mouse(
-    changes: &mut Option<UnboundedReceiver<KeyboardMouseInput>>,
+    changes: &mut Option<&mut UnboundedReceiver<KeyboardMouseInput>>,
 ) -> Option<KeyboardMouseInput> {
     match changes {
         Some(changes) => match changes.recv().await {

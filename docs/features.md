@@ -50,7 +50,8 @@ A sign-in screen, a console picker, a stream view with recording and the progres
 `seriousx` with no subcommand opens the UI's window. It checks the stored sign-in, showing "Checking the stored sign-in", and then shows the console picker when the stored sign-in works, and the sign-in screen otherwise, with the reason when a stored sign-in no longer works or could not be used. Design: [UI decision record](decisions/m7-ui-structure.md).
 
 The sign-in screen asks Microsoft for a code as soon as it shows, and shows the web address and the code in large type, with the minutes the code still works. A click on the address opens it in the system's browser, when it is an `https` address; "Copy the code" puts the code on the clipboard. The address and the code are never logged. After a sign-in it shows the console picker. When the sign-in fails, it shows why (the code expired, the sign-in was declined, Microsoft could not be reached, or the sign-in failed) and a "Get a new code" button.
-Status: in progress (M7): the start-up flow (T78) and the sign-in screen (T79); the console picker shows only its heading until T80.
+The console picker asks the streaming service for the consoles on the account and lists each by its name, with its power state as the service reports it. With one console, a session starts on it at once; with several, the user chooses one with the mouse, or with Tab and Enter. When the list cannot be had or is empty, the picker says why and offers "Try again". The session runs in the same window, showing "Starting a session on <name>" until the console's first picture, with the controller or the keyboard and mouse that the configuration chooses. When the session ends with the window open, the picker lists the consoles again.
+Status: in progress (M7): the start-up flow (T78), the sign-in screen (T79 and T124) and the console picker (T80).
 
 ### Window modes
 The stream window runs windowed, or as a borderless window that fills the screen. F11 switches between the two.
@@ -102,6 +103,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | User interface: the console picker, and a session started from it in the same window (T80). |
 | 2026-12-10 | Changed | Gamepad input: X and Y arrive swapped on an `xpad` pad with no SDL mapping (B8), left for T120. |
 | 2026-12-10 | Changed | Gamepad input: the triggers of a Linux pad that `gilrs` has no SDL mapping for are read from its axes (B7). |
 | 2026-12-10 | Changed | User interface: the sign-in address opens in the browser, and a button copies the code (T124). |

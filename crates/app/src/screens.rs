@@ -4,6 +4,7 @@
 use std::time::{Duration, SystemTime};
 
 use seriousx_auth::{AuthError, AuthState};
+use seriousx_signalling::ConsoleList;
 
 use crate::{platform_output::is_openable, stored_sign_in::StoredSignInError};
 
@@ -23,7 +24,40 @@ pub(crate) enum UiScreen {
         stage: SignInStage,
     },
     /// The console picker.
-    Consoles,
+    Consoles(PickerStage),
+}
+
+/// A console as the picker shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ConsoleEntry {
+    pub(crate) name: String,
+    pub(crate) server_id: String,
+    pub(crate) power_state: String,
+}
+
+/// The consoles of `list`, in its order.
+pub(crate) fn entries(list: &ConsoleList) -> Vec<ConsoleEntry> {
+    list.consoles
+        .iter()
+        .map(|console| ConsoleEntry {
+            name: console.name().to_owned(),
+            server_id: console.server_id().to_owned(),
+            power_state: console.power_state().to_owned(),
+        })
+        .collect()
+}
+
+/// How far the console picker has gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PickerStage {
+    /// The consoles are being asked for.
+    Listing,
+    /// The user is to choose one of these.
+    Choosing(Vec<ConsoleEntry>),
+    /// A session is starting, or running, on this console.
+    Starting(ConsoleEntry),
+    /// The consoles could not be listed, for this reason.
+    Failed(&'static str),
 }
 
 /// How far the sign-in has gone.
@@ -39,12 +73,16 @@ pub(crate) enum SignInStage {
 }
 
 /// The work that a screen needs next.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Job {
     /// Ask Microsoft for a sign-in code.
     RequestCode,
     /// Wait until the user has entered the code.
     WaitForUser,
+    /// Ask the streaming service for the consoles on the account.
+    ListConsoles,
+    /// Start a session on this console and show it, until it ends.
+    StartSession(ConsoleEntry),
 }
 
 /// What the user did on a screen.
@@ -52,12 +90,59 @@ pub(crate) enum Job {
 pub(crate) enum Action {
     /// Asked for a new sign-in code.
     NewCode,
+    /// Chose the console at this place in the list.
+    Choose(usize),
+    /// Asked for the consoles again.
+    TryAgain,
+}
+
+/// The console picker, about to ask for the consoles.
+fn listing() -> (UiScreen, Option<Job>) {
+    (
+        UiScreen::Consoles(PickerStage::Listing),
+        Some(Job::ListConsoles),
+    )
+}
+
+/// The screen and the job after the consoles were asked for.
+pub(crate) fn after_list<E>(result: &Result<Vec<ConsoleEntry>, E>) -> (UiScreen, Option<Job>) {
+    match result {
+        Ok(entries) => match entries.as_slice() {
+            [] => (
+                UiScreen::Consoles(PickerStage::Failed(
+                    "The streaming service lists no console for the account.",
+                )),
+                None,
+            ),
+            [only] => starting(only),
+            _ => (
+                UiScreen::Consoles(PickerStage::Choosing(entries.clone())),
+                None,
+            ),
+        },
+        Err(_) => (
+            UiScreen::Consoles(PickerStage::Failed("The consoles could not be listed.")),
+            None,
+        ),
+    }
+}
+
+/// The screen and the job after a session ended with the window open.
+pub(crate) fn after_session() -> (UiScreen, Option<Job>) {
+    listing()
+}
+
+fn starting(entry: &ConsoleEntry) -> (UiScreen, Option<Job>) {
+    (
+        UiScreen::Consoles(PickerStage::Starting(entry.clone())),
+        Some(Job::StartSession(entry.clone())),
+    )
 }
 
 /// The screen and the job after the check of the stored sign-in.
 pub(crate) fn after_check(check: &Result<(), StoredSignInError>) -> (UiScreen, Option<Job>) {
     let note = match check {
-        Ok(()) => return (UiScreen::Consoles, None),
+        Ok(()) => return listing(),
         Err(StoredSignInError::Missing) => None,
         Err(StoredSignInError::Rejected) => Some("The stored sign-in no longer works."),
         Err(StoredSignInError::Auth(_)) => Some("The stored sign-in could not be used."),
@@ -82,11 +167,14 @@ pub(crate) fn after_request<T>(
     }
 }
 
-/// The screen after the wait for the user.
-pub(crate) fn after_wait(note: Option<&'static str>, result: &Result<(), AuthError>) -> UiScreen {
+/// The screen and the job after the wait for the user.
+pub(crate) fn after_wait(
+    note: Option<&'static str>,
+    result: &Result<(), AuthError>,
+) -> (UiScreen, Option<Job>) {
     match result {
-        Ok(()) => UiScreen::Consoles,
-        Err(error) => failed(note, error),
+        Ok(()) => listing(),
+        Err(error) => (failed(note, error), None),
     }
 }
 
@@ -100,6 +188,13 @@ pub(crate) fn after_action(screen: &UiScreen, action: Action) -> (UiScreen, Opti
             },
             Action::NewCode,
         ) => requesting(*note),
+        (UiScreen::Consoles(PickerStage::Choosing(entries)), Action::Choose(index)) => {
+            match entries.get(index) {
+                Some(entry) => starting(entry),
+                None => (screen.clone(), None),
+            }
+        }
+        (UiScreen::Consoles(PickerStage::Failed(_)), Action::TryAgain) => listing(),
         _ => (screen.clone(), None),
     }
 }
@@ -159,11 +254,45 @@ pub(crate) fn show(ui: &mut egui::Ui, screen: &UiScreen, auth: &AuthState) -> Op
             ui.add_space(12.0);
             action = show_sign_in(ui, *stage, auth);
         }
-        UiScreen::Consoles => {
+        UiScreen::Consoles(stage) => {
             ui.heading("Consoles");
+            ui.add_space(12.0);
+            action = show_picker(ui, stage);
         }
     });
     action
+}
+
+fn show_picker(ui: &mut egui::Ui, stage: &PickerStage) -> Option<Action> {
+    match stage {
+        PickerStage::Listing => {
+            ui.label("Asking for the consoles on the account");
+            None
+        }
+        PickerStage::Choosing(entries) => {
+            ui.label("Choose a console.");
+            ui.add_space(8.0);
+            let mut chosen = None;
+            for (index, entry) in entries.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    if ui.button(&entry.name).clicked() {
+                        chosen = Some(Action::Choose(index));
+                    }
+                    ui.label(&entry.power_state);
+                });
+            }
+            chosen
+        }
+        PickerStage::Starting(entry) => {
+            ui.label(format!("Starting a session on {}", entry.name));
+            None
+        }
+        PickerStage::Failed(reason) => {
+            ui.label(*reason);
+            ui.add_space(12.0);
+            ui.button("Try again").clicked().then_some(Action::TryAgain)
+        }
+    }
 }
 
 fn show_sign_in(ui: &mut egui::Ui, stage: SignInStage, auth: &AuthState) -> Option<Action> {
@@ -229,7 +358,13 @@ mod tests {
 
     #[test]
     fn a_stored_sign_in_that_works_leads_to_the_consoles() {
-        assert_eq!(after_check(&Ok(())), (UiScreen::Consoles, None));
+        assert_eq!(
+            after_check(&Ok(())),
+            (
+                UiScreen::Consoles(PickerStage::Listing),
+                Some(Job::ListConsoles)
+            )
+        );
     }
 
     #[test]
@@ -279,12 +414,21 @@ mod tests {
 
     #[test]
     fn a_sign_in_leads_to_the_consoles_and_a_failure_to_its_reason() {
-        assert_eq!(after_wait(None, &Ok(())), UiScreen::Consoles);
+        assert_eq!(
+            after_wait(None, &Ok(())),
+            (
+                UiScreen::Consoles(PickerStage::Listing),
+                Some(Job::ListConsoles)
+            )
+        );
         assert_eq!(
             after_wait(None, &Err(AuthError::SignInExpired)),
-            sign_in(
-                None,
-                SignInStage::Failed("The code expired before the sign-in.")
+            (
+                sign_in(
+                    None,
+                    SignInStage::Failed("The code expired before the sign-in.")
+                ),
+                None
             )
         );
     }
@@ -339,5 +483,84 @@ mod tests {
             minutes_left(now, now + Duration::from_secs(5)),
             "The code works for less than a minute."
         );
+    }
+
+    fn entry(name: &str) -> ConsoleEntry {
+        ConsoleEntry {
+            name: name.to_owned(),
+            server_id: format!("{name}-id"),
+            power_state: "On".to_owned(),
+        }
+    }
+
+    #[test]
+    fn one_console_is_started_without_asking() {
+        let only = entry("Lounge");
+
+        assert_eq!(
+            after_list::<()>(&Ok(vec![only.clone()])),
+            (
+                UiScreen::Consoles(PickerStage::Starting(only.clone())),
+                Some(Job::StartSession(only))
+            )
+        );
+    }
+
+    #[test]
+    fn several_consoles_are_shown_to_choose_from() {
+        let list = vec![entry("Lounge"), entry("Study")];
+
+        assert_eq!(
+            after_list::<()>(&Ok(list.clone())),
+            (UiScreen::Consoles(PickerStage::Choosing(list)), None)
+        );
+    }
+
+    #[test]
+    fn no_console_or_a_failed_request_shows_its_reason() {
+        assert_eq!(
+            after_list::<()>(&Ok(Vec::new())),
+            (
+                UiScreen::Consoles(PickerStage::Failed(
+                    "The streaming service lists no console for the account."
+                )),
+                None
+            )
+        );
+        assert_eq!(
+            after_list::<()>(&Err(())),
+            (
+                UiScreen::Consoles(PickerStage::Failed("The consoles could not be listed.")),
+                None
+            )
+        );
+    }
+
+    #[test]
+    fn the_chosen_console_is_started() {
+        let study = entry("Study");
+        let choosing =
+            UiScreen::Consoles(PickerStage::Choosing(vec![entry("Lounge"), study.clone()]));
+
+        assert_eq!(
+            after_action(&choosing, Action::Choose(1)),
+            (
+                UiScreen::Consoles(PickerStage::Starting(study.clone())),
+                Some(Job::StartSession(study))
+            )
+        );
+        assert_eq!(after_action(&choosing, Action::Choose(2)), (choosing, None));
+    }
+
+    #[test]
+    fn try_again_and_the_end_of_a_session_list_the_consoles_again() {
+        let listing = (
+            UiScreen::Consoles(PickerStage::Listing),
+            Some(Job::ListConsoles),
+        );
+        let failed = UiScreen::Consoles(PickerStage::Failed("The consoles could not be listed."));
+
+        assert_eq!(after_action(&failed, Action::TryAgain), listing);
+        assert_eq!(after_session(), listing);
     }
 }
