@@ -17,6 +17,8 @@ use crate::decode_error::decode_error;
 pub struct GpuVideoDecoder {
     decoder: WgpuTexturesDecoderH264,
     pictures: Receiver<OutputFrame<VideoTexture>>,
+    /// The shared device, which holds the decoded pictures.
+    device: wgpu::Device,
     ready: Option<VideoFrame>,
     /// Set once the decoder has held a frame, so that the warning is
     /// written once.
@@ -25,7 +27,8 @@ pub struct GpuVideoDecoder {
 
 impl GpuVideoDecoder {
     pub(crate) fn new(
-        device: &gpu_video::VideoDevice,
+        video_device: &gpu_video::VideoDevice,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) -> Result<Self, gpu_video::VideoDecoderError> {
         let (sender, pictures) = mpsc::channel();
@@ -36,12 +39,13 @@ impl GpuVideoDecoder {
         // The receiver lives as long as the decoder, which owns this
         // callback, so a send cannot fail while the callback runs.
         let decoder =
-            device.create_wgpu_textures_decoder_h264(queue, parameters, move |picture| {
+            video_device.create_wgpu_textures_decoder_h264(queue, parameters, move |picture| {
                 let _ = sender.send(picture);
             })?;
         Ok(Self {
             decoder,
             pictures,
+            device: device.clone(),
             ready: None,
             held_a_frame: false,
         })
@@ -81,7 +85,7 @@ impl VideoDecoder for GpuVideoDecoder {
                         "pictures dropped for a newer one"
                     );
                 }
-                self.ready = Some(video_frame(picture, frame.received_at));
+                self.ready = Some(video_frame(picture, &self.device, frame.received_at));
             }
             None if !self.held_a_frame => {
                 self.held_a_frame = true;
@@ -97,12 +101,17 @@ impl VideoDecoder for GpuVideoDecoder {
     }
 }
 
-fn video_frame(picture: OutputFrame<VideoTexture>, received_at: Instant) -> VideoFrame {
+fn video_frame(
+    picture: OutputFrame<VideoTexture>,
+    device: &wgpu::Device,
+    received_at: Instant,
+) -> VideoFrame {
     let texture = picture.data;
     let gpu = GpuTexture {
         size: (texture.width(), texture.height()),
         y: texture.y_plane().create_view(Some("luma")),
         uv: texture.uv_plane().create_view(Some("chroma")),
+        device: device.clone(),
     };
     VideoFrame {
         data: FrameData::Gpu(gpu),

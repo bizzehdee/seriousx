@@ -78,7 +78,7 @@ impl WgpuRenderer {
         }
     }
 
-    fn draw_and_present(&mut self, texture: wgpu::SurfaceTexture) {
+    fn draw_and_present(&mut self, texture: wgpu::SurfaceTexture, picture: &FrameData) {
         let view = texture.texture.create_view(&wgpu::TextureViewDescriptor {
             format: Some(self.config.format.remove_srgb_suffix()),
             ..Default::default()
@@ -86,31 +86,41 @@ impl WgpuRenderer {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        self.painter
-            .draw(&mut encoder, &view, (self.config.width, self.config.height));
+        let target_size = (self.config.width, self.config.height);
+        match picture {
+            FrameData::Cpu(_) => self.painter.draw(&mut encoder, &view, target_size),
+            FrameData::Gpu(gpu) => {
+                self.painter
+                    .draw_gpu_picture(&self.device, &mut encoder, &view, target_size, gpu);
+            }
+        }
         self.queue.submit([encoder.finish()]);
         self.queue.present(texture);
     }
 }
 
 impl Renderer for WgpuRenderer {
+    /// True: the renderer draws on the shared device, which holds every
+    /// decoder's pictures.
     fn accepts_gpu_frames(&self) -> bool {
-        false
+        true
     }
 
     fn present(&mut self, frame: VideoFrame) -> Result<(), RenderError> {
-        let FrameData::Cpu(picture) = &frame.data else {
-            return Err(RenderError::GpuFrameNotAccepted);
-        };
+        check_device(&self.device, &frame.data)?;
         if !self.configured {
             tracing::debug!("frame dropped: the window has no area");
             return Ok(());
         }
-        self.painter.upload(&self.device, &self.queue, picture);
+        if let FrameData::Cpu(picture) = &frame.data {
+            self.painter.upload(&self.device, &self.queue, picture);
+        }
         match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(texture) => self.draw_and_present(texture),
+            wgpu::CurrentSurfaceTexture::Success(texture) => {
+                self.draw_and_present(texture, &frame.data);
+            }
             wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
-                self.draw_and_present(texture);
+                self.draw_and_present(texture, &frame.data);
                 self.configure();
             }
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
@@ -133,5 +143,79 @@ impl Renderer for WgpuRenderer {
         self.config.width = width;
         self.config.height = height;
         self.configure();
+    }
+}
+
+/// A picture in GPU memory can be drawn only on the device that holds it.
+fn check_device(own: &wgpu::Device, picture: &FrameData) -> Result<(), RenderError> {
+    match picture {
+        FrameData::Gpu(gpu) if gpu.device != *own => Err(RenderError::GpuFrameNotAccepted),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use seriousx_core::{GpuTexture, Nv12Planes, graphics_without_gpu};
+
+    use super::*;
+
+    fn gpu_picture(device: &wgpu::Device) -> FrameData {
+        let view = |format| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: None,
+                    size: wgpu::Extent3d {
+                        width: 2,
+                        height: 2,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        FrameData::Gpu(GpuTexture {
+            size: (2, 2),
+            y: view(wgpu::TextureFormat::R8Unorm),
+            uv: view(wgpu::TextureFormat::Rg8Unorm),
+            device: device.clone(),
+        })
+    }
+
+    #[tokio::test]
+    async fn a_picture_on_the_own_device_is_taken() {
+        let gfx = graphics_without_gpu().await;
+
+        assert_eq!(check_device(&gfx.device, &gpu_picture(&gfx.device)), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn a_picture_on_another_device_is_refused() {
+        // From the same instance: `wgpu` tells devices apart by an index that
+        // each instance counts on its own.
+        let own = graphics_without_gpu().await;
+        let (other, _queue) = own
+            .adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .expect("the noop adapter gives a second device");
+
+        assert_eq!(
+            check_device(&own.device, &gpu_picture(&other)),
+            Err(RenderError::GpuFrameNotAccepted)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_picture_in_system_memory_is_always_taken() {
+        let gfx = graphics_without_gpu().await;
+        let planes = Nv12Planes::new((2, 2), vec![16; 4], vec![128; 2]).unwrap();
+
+        assert_eq!(check_device(&gfx.device, &FrameData::Cpu(planes)), Ok(()));
     }
 }

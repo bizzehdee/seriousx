@@ -17,11 +17,11 @@ impl DecoderBackend for GpuVideoBackend {
     }
 
     fn probe(&self, gfx: &GraphicsContext) -> Result<Box<dyn VideoDecoder>, Unsupported> {
-        let device = gfx
+        let video_device = gfx
             .device
             .video()
             .map_err(|_| Unsupported::new("the GPU device was not created for video decode"))?;
-        let decoder = GpuVideoDecoder::new(&device, &gfx.queue)
+        let decoder = GpuVideoDecoder::new(&video_device, &gfx.device, &gfx.queue)
             .map_err(|error| Unsupported::new(format!("the decoder could not start: {error}")))?;
         Ok(Box::new(decoder))
     }

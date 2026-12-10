@@ -73,6 +73,7 @@ mod tests {
             size: (6, 4),
             y: plane(&device, (6, 4), wgpu::TextureFormat::R8Unorm),
             uv: plane(&device, (3, 2), wgpu::TextureFormat::Rg8Unorm),
+            device,
         };
 
         assert_eq!(frame(FrameData::Gpu(texture)).size(), (6, 4));

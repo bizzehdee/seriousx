@@ -1,11 +1,12 @@
-use seriousx_core::Nv12Planes;
+use seriousx_core::{GpuTexture, Nv12Planes};
 
 use crate::fit;
 
-/// Draws NV12 pictures from system memory into a target of one format.
+/// Draws NV12 pictures into a target of one format, from system memory or
+/// from GPU memory.
 ///
-/// It keeps one texture for each plane and makes new ones only when the
-/// picture size changes.
+/// For pictures from system memory it keeps one texture for each plane and
+/// makes new ones only when the picture size changes.
 pub struct Nv12Painter {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
@@ -121,6 +122,39 @@ impl Nv12Painter {
         target: &wgpu::TextureView,
         target_size: (u32, u32),
     ) {
+        let picture = self
+            .planes
+            .as_ref()
+            .map(|planes| (&planes.bind_group, planes.size));
+        self.record_pass(encoder, target, target_size, picture);
+    }
+
+    /// Records the same pass for a picture in GPU memory. Its views must
+    /// belong to the device that made this painter.
+    pub fn draw_gpu_picture(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        target_size: (u32, u32),
+        picture: &GpuTexture,
+    ) {
+        let bind_group = self.bind_planes(device, &picture.y, &picture.uv);
+        self.record_pass(
+            encoder,
+            target,
+            target_size,
+            Some((&bind_group, picture.size)),
+        );
+    }
+
+    fn record_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        target_size: (u32, u32),
+        picture: Option<(&wgpu::BindGroup, (u32, u32))>,
+    ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("nv12 painter"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -137,12 +171,12 @@ impl Nv12Painter {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        let Some(planes) = &self.planes else {
+        let Some((bind_group, size)) = picture else {
             return;
         };
-        let viewport = fit(planes.size, target_size);
+        let viewport = fit(size, target_size);
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &planes.bind_group, &[]);
+        pass.set_bind_group(0, bind_group, &[]);
         pass.set_viewport(
             viewport.x,
             viewport.y,
@@ -154,6 +188,32 @@ impl Nv12Painter {
         pass.draw(0..3, 0..1);
     }
 
+    fn bind_planes(
+        &self,
+        device: &wgpu::Device,
+        y: &wgpu::TextureView,
+        uv: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("nv12 planes"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(y),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(uv),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        })
+    }
+
     fn create_planes(&self, device: &wgpu::Device, picture: &Nv12Planes) -> PlaneTextures {
         let y = plane_texture(device, "luma", picture.size(), wgpu::TextureFormat::R8Unorm);
         let uv = plane_texture(
@@ -162,28 +222,11 @@ impl Nv12Painter {
             picture.chroma_size(),
             wgpu::TextureFormat::Rg8Unorm,
         );
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("nv12 planes"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &y.create_view(&wgpu::TextureViewDescriptor::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &uv.create_view(&wgpu::TextureViewDescriptor::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-            ],
-        });
+        let bind_group = self.bind_planes(
+            device,
+            &y.create_view(&wgpu::TextureViewDescriptor::default()),
+            &uv.create_view(&wgpu::TextureViewDescriptor::default()),
+        );
         PlaneTextures {
             size: picture.size(),
             y,
@@ -289,6 +332,63 @@ mod tests {
             gfx.queue.submit([encoder.finish()]);
         }
         (target, scope.pop().await)
+    }
+
+    /// Puts a picture in plane textures of its own, as a decoder does, and
+    /// draws it from their views into a target of `target_size`.
+    async fn paint_gpu_picture(
+        gfx: &GraphicsContext,
+        picture: &Nv12Planes,
+        target_size: (u32, u32),
+    ) -> (wgpu::Texture, Option<wgpu::Error>) {
+        let scope = gfx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let (width, height) = picture.size();
+        let (chroma_width, chroma_height) = picture.chroma_size();
+        let y = plane_texture(
+            &gfx.device,
+            "luma",
+            picture.size(),
+            wgpu::TextureFormat::R8Unorm,
+        );
+        let uv = plane_texture(
+            &gfx.device,
+            "chroma",
+            picture.chroma_size(),
+            wgpu::TextureFormat::Rg8Unorm,
+        );
+        write_plane(&gfx.queue, &y, picture.y(), width, (width, height));
+        write_plane(
+            &gfx.queue,
+            &uv,
+            picture.uv(),
+            chroma_width * 2,
+            (chroma_width, chroma_height),
+        );
+        let gpu = GpuTexture {
+            size: picture.size(),
+            y: y.create_view(&wgpu::TextureViewDescriptor::default()),
+            uv: uv.create_view(&wgpu::TextureViewDescriptor::default()),
+            device: gfx.device.clone(),
+        };
+        let painter = Nv12Painter::new(&gfx.device, TARGET_FORMAT);
+        let target = target(&gfx.device, target_size);
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = gfx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        painter.draw_gpu_picture(&gfx.device, &mut encoder, &view, target_size, &gpu);
+        gfx.queue.submit([encoder.finish()]);
+        (target, scope.pop().await)
+    }
+
+    #[tokio::test]
+    async fn a_picture_in_gpu_memory_passes_validation() {
+        let gfx = graphics_without_gpu().await;
+        let picture = uniform_picture((6, 4), (235, 128, 128));
+
+        let (_, error) = paint_gpu_picture(&gfx, &picture, (12, 4)).await;
+
+        assert!(error.is_none(), "{error:?}");
     }
 
     #[tokio::test]
@@ -418,12 +518,17 @@ mod tests {
 
         for (name, nv12, rgba) in colours {
             let picture = uniform_picture((4, 4), nv12);
-            let (target, error) = paint(&gfx, &[picture], (8, 4)).await;
-            assert!(error.is_none(), "{error:?}");
-            let pixels = read_pixels(&gfx, &target).await;
+            let from_memory = paint(&gfx, std::slice::from_ref(&picture), (8, 4)).await;
+            let from_gpu = paint_gpu_picture(&gfx, &picture, (8, 4)).await;
 
-            assert_close(pixels[2 * 8 + 4], rgba, name);
-            assert_close(pixels[2 * 8], [0, 0, 0, 255], "the bar beside the picture");
+            for (path, (target, error)) in
+                [("system memory", from_memory), ("GPU memory", from_gpu)]
+            {
+                assert!(error.is_none(), "{path}: {error:?}");
+                let pixels = read_pixels(&gfx, &target).await;
+                assert_close(pixels[2 * 8 + 4], rgba, &format!("{name} from {path}"));
+                assert_close(pixels[2 * 8], [0, 0, 0, 255], "the bar beside the picture");
+            }
         }
     }
 }
