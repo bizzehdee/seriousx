@@ -1,0 +1,23 @@
+# References
+
+| Project | Use |
+|---|---|
+| [`unknownskl/xbox-xcloud-player`](https://github.com/unknownskl/xbox-xcloud-player) | Source of truth for signalling, data channels and input packets. MIT licence. |
+| [`unknownskl/xal-node`](https://github.com/unknownskl/xal-node) | Source of truth for the streaming token and the MSAL token. MIT licence. [API documentation](https://unknownskl.github.io/xal-node/docs/api). |
+| [`unknownskl/greenlight`](https://github.com/unknownskl/greenlight) | A working client that uses both libraries. Use it to compare behaviour. |
+| [`OpenXbox/xal-rs`](https://github.com/OpenXbox/xal-rs) | The `xal` crate. [Documentation](https://docs.rs/xal). |
+| [`OpenXbox/xcloud-rs`](https://github.com/OpenXbox/xcloud-rs) | Rust experiments with the streaming API and a WebRTC test client. Last updated in August 2025. Reference only. |
+| [`nafields/stratix`](https://github.com/nafields/stratix) | Native Swift client for tvOS. It shows that a client without a browser runtime works. |
+| [`str0m`](https://docs.rs/crate/str0m/latest) | Transport crate. |
+| [`gpu-video`](https://docs.rs/crate/gpu-video/latest) | First decoder crate. |
+| [`cros-codecs`](https://docs.rs/crate/cros-codecs/latest) | Future libva decoder on Linux. |
+
+## Open questions
+
+None.
+
+## Revision history
+
+| Date | Change | Summary |
+|---|---|---|
+| 2026-12-10 | Created | The nine reference projects from the owner's handover. |

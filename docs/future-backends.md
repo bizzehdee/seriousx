@@ -1,0 +1,45 @@
+# Future backends and platforms
+
+None of this work is part of version 1. The version 1 design must allow each item as a new crate.
+
+## Decoders
+
+| Backend | Platforms | Frame output | Build when |
+|---|---|---|---|
+| libva through [`cros-codecs`](https://docs.rs/crate/cros-codecs/latest) | Linux | `Cpu` first, DMA-BUF later | A Linux driver has no Vulkan Video. |
+| FFmpeg (VA-API on Linux, D3D11VA on Windows) | Linux, Windows | `Cpu` first | libva also fails on Linux, or `gpu-video` fails on Windows. |
+| VideoToolbox | macOS | `Cpu` first, IOSurface later | macOS work starts. `gpu-video` may already cover this. |
+| Software H.264 | All | `Cpu` | No hardware decoder works. Last option. |
+
+## Renderers
+
+| Backend | Platforms | Build when |
+|---|---|---|
+| `wgpu` on DirectX 12, Metal or OpenGL | All | Vulkan is not available on a device. The same renderer code runs with `Cpu` frames. |
+| Software or SDL3 renderer | All | No GPU backend works. Last option. |
+
+## macOS
+
+- Apple provides no Vulkan driver. `wgpu` uses Metal on macOS.
+- The `gpu-video` documentation states that the crate should work on macOS. This is not tested.
+- Three rules keep macOS possible: keep the `VideoDecoder` trait, keep platform-specific code inside backend and packaging crates, and use no Linux-only crate in shared code.
+
+## Zero-copy for fallback decoders
+
+A fallback decoder starts with `FrameData::Cpu`. A 1080p NV12 frame is about 3 MB. Add a zero-copy variant per platform only after a measurement shows a useful gain.
+
+## Notes on the fallback crates
+
+- `cros-codecs` is at version 0.0.6. Support for systems other than Linux is a stated non-goal of that crate.
+- libva also exists on Windows, as a layer on top of Direct3D 12. It gives no benefit there, so FFmpeg is the Windows fallback.
+- FFmpeg uses the LGPL licence. The owner must check the licence terms before distribution.
+
+## Open questions
+
+None.
+
+## Revision history
+
+| Date | Change | Summary |
+|---|---|---|
+| 2026-12-10 | Created | Planned decoders, renderers and macOS notes from the owner's handover. |

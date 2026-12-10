@@ -1,0 +1,54 @@
+# SeriousX: project plan
+
+## Purpose
+
+A person who owns an Xbox console wants to play it from a Linux or Windows PC. Existing open-source clients use Electron, and some third-party apps have changed between free and paid. SeriousX is a native Xbox Remote Play client written in Rust. It streams games from the user's own console, with no browser runtime, no dependency on third-party apps, and the lowest possible added delay. Microsoft names the Remote Play service "xHome".
+
+## Users
+
+- **Console owner.** Has an Xbox console and a Microsoft account that is signed in on that console. Needs to sign in one time, select a console, start a session, and play with a gamepad with video, audio and rumble.
+
+## Scope
+
+**In scope for version 1**
+
+- Sign-in with a Microsoft account.
+- List the consoles on the account and start a session.
+- Video, audio, gamepad input and rumble.
+- A minimal UI: sign-in screen, console picker, stream view, latency overlay.
+
+**Out of scope for version 1**
+
+- Xbox Cloud Gaming (xCloud).
+- macOS. It comes later, when the owner has a Mac to test with.
+- Fallback decoders and fallback renderers. They are planned, not built. See [Future backends](docs/future-backends.md).
+- Touch controls, keyboard and mouse mapping, voice chat, friends list.
+
+## Documents
+
+| Document | Covers |
+|---|---|
+| [Features](docs/features.md) | Every feature, what it does, and its status. |
+| [Stack](docs/stack.md) | The crate selected for each layer, and why. |
+| [Data](docs/data.md) | The tokens and other data the client holds, and where each is stored. |
+| [Integrations](docs/integrations.md) | The Microsoft and Xbox systems the client calls. |
+| [Constraints](docs/constraints.md) | The fixed requirements R1 to R11, the project name and the licence. |
+| [Architecture](docs/architecture.md) | Workspace layout, dependency rules, core interfaces, backend selection and recovery. |
+| [Authentication](docs/authentication.md) | The sign-in flow, the tokens, and the structure of the `auth` crate. |
+| [Protocol](docs/protocol.md) | The session flow, media, data channels and input. |
+| [Risks](docs/risks.md) | The unverified assumptions A1 to A10 and the known risks K1 to K5. |
+| [Future backends](docs/future-backends.md) | Decoders, renderers and platforms planned after version 1. |
+| [Working rules](docs/working-rules.md) | The rules the code agent follows, and the steps that need the owner. |
+| [References](docs/references.md) | The open-source projects used as sources of truth. |
+| [Decisions](docs/decisions/) | One short file per verified assumption. |
+| [Tasks](task.md) | Delivery phases, in order, and their status. |
+
+## Open questions
+
+None.
+
+## Revision history
+
+| Date | Change | Summary |
+|---|---|---|
+| 2026-12-10 | Created | Purpose, users, scope and document index, taken from the owner's handover of 10 December 2026. |

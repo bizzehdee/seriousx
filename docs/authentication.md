@@ -1,0 +1,64 @@
+# Authentication
+
+The user signs in one time with the Microsoft account that is signed in on the console. The client uses the device code flow, so it needs no embedded browser and never sees the password.
+
+## First start
+
+1. The client finds no stored refresh token. It shows the sign-in screen.
+2. The client requests a device code from Microsoft.
+3. The client shows a URL and a short code. A QR code of the URL is optional.
+4. The user opens the URL on any device, enters the code and signs in.
+5. The client polls Microsoft until the sign-in completes. It receives an access token and a refresh token.
+6. The client runs the Xbox token chain.
+7. The client saves the refresh token in the credential store.
+8. The client shows the console list.
+
+## Later starts
+
+1. The client loads the refresh token.
+2. The client refreshes silently and runs the token chain.
+3. The client shows the console list.
+
+If the refresh fails, the client shows the sign-in screen again.
+
+## Tokens the client needs
+
+| Token | Purpose | When to request |
+|---|---|---|
+| Web token | Calls to the Xbox web APIs, for example the console list. | After sign-in. |
+| Streaming token (xHome) | Access to the streaming API. | After sign-in. |
+| MSAL token | Sent to the streaming service to log in on the console. It expires within 15 minutes. | Immediately before each session start. |
+
+The token names come from [`xal-node`](https://unknownskl.github.io/xal-node/docs/api), the TypeScript library that Greenlight uses. `xal` covers the chain up to the XSTS token. Port the last exchange (XSTS token to streaming token) from `xal-node`.
+
+## Structure of the `auth` crate
+
+| Part | Responsibility |
+|---|---|
+| `AuthState` | `SignedOut`, `AwaitingUser { url, code, expires_at }`, `SignedIn`, `Failed`. The UI displays this state and nothing more. |
+| `TokenManager` | Returns a valid token for each service. Refreshes a token before it expires. |
+| `CredentialStore` trait | Saves, loads and deletes the refresh token. |
+
+`CredentialStore` has two implementations: `keyring` as the default, and a file that only the user can read as the fallback. Some Linux systems have no Secret Service.
+
+## Rules
+
+1. Store only the refresh token. Derive every other token from it.
+2. Never write a token to a log, an error message or a test fixture.
+3. On an HTTP 401 response, refresh one time and retry one time. If that fails, set `AuthState` to `SignedOut`.
+4. "Sign out" deletes the stored refresh token.
+
+## Console settings the user must enable
+
+- "Enable remote features" must be on.
+- The power mode must be "Sleep". Otherwise the client cannot wake the console.
+
+## Open questions
+
+None. The unverified assumptions about sign-in (A1 to A3) are in [Risks](risks.md).
+
+## Revision history
+
+| Date | Change | Summary |
+|---|---|---|
+| 2026-12-10 | Created | Sign-in flow, tokens, `auth` crate structure and rules from the owner's handover. |

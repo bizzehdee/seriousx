@@ -1,0 +1,61 @@
+# Features
+
+Milestone labels (M0 to M9) are defined in [Tasks](../task.md).
+
+### Sign-in and sign-out
+The user signs in one time with the Microsoft device code flow. Later starts refresh silently. "Sign out" deletes the stored refresh token. Design: [Authentication](authentication.md).
+Status: planned (M1, UI in M7).
+
+### Console list and session start
+The client lists the consoles on the account and starts a Remote Play session on the selected console. Design: [Protocol](protocol.md).
+Status: planned (M2).
+
+### Video stream
+The client receives H.264 video over WebRTC, decodes it on the GPU, and presents each frame immediately. Design: [Architecture](architecture.md).
+Status: planned (M3, M4).
+
+### Audio stream
+The client decodes Opus audio and plays it in sync with the video.
+Status: planned (M5).
+
+### Gamepad input and rumble
+The client sends each gamepad state change to the console on the input data channel and plays rumble that the console sends back. Design: [Protocol](protocol.md).
+Status: planned (M6).
+
+### Backend selection and manual override
+At startup the client selects one decoder and one renderer from a candidate list. `--decoder=<name>` and `--renderer=<name>` override the selection. Design: [Architecture](architecture.md).
+Status: planned (M4).
+
+### Test-pattern decoder
+A decoder that ignores its input and returns moving NV12 frames in system memory. It tests the renderer and backend selection without a console. Design: [Architecture](architecture.md).
+Status: planned (M4).
+
+### Stream recovery
+After a decoder error the client rebuilds the decoder and asks the console for a new keyframe. The client also reconnects a dropped session. Design: [Architecture](architecture.md).
+Status: planned (keyframe request path in M4, reconnect and error messages in M9).
+
+### Latency overlay
+An overlay in the stream view shows the delay per stage, from "frame received" to "frame presented".
+Status: planned (M4).
+
+### User interface
+A sign-in screen, a console picker, a stream view and sign-out. Every frontend shows the name "SeriousX".
+Status: planned (M7).
+
+### Command-line tool
+A tool for work before the UI exists. It signs in and prints token expiry times (never the tokens), lists consoles, reports a ready session, and writes received H.264 frames to a file.
+Status: planned (M1 to M3).
+
+### Windows package
+A packaged client for Windows that behaves the same as the Linux client.
+Status: planned (M8).
+
+## Open questions
+
+None.
+
+## Revision history
+
+| Date | Change | Summary |
+|---|---|---|
+| 2026-12-10 | Created | Twelve features taken from the scope, design and milestones of the owner's handover. |

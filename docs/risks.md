@@ -1,0 +1,38 @@
+# Risks
+
+## Unverified assumptions
+
+No item in this table has been tested. Verify each one when its milestone starts. Record the result in [`docs/decisions/`](decisions/).
+
+| # | Assumption | Verify in | If it is false |
+|---|---|---|---|
+| A1 | The device code flow works with the client ID in use, and its tokens produce a streaming token. | M1 | Use the redirect flow. The user copies the final URL into the client by hand. |
+| A2 | A self-registered app ID cannot obtain a streaming token, so the client must use the client ID of an official app. | M1 | Use a self-registered app ID. This removes risk K1. |
+| A3 | `xal` covers the token chain up to the XSTS token on the current Xbox services. | M1 | Port the missing steps from `xal-node`, or use the maintained fork of `xal` from the Xodus project. |
+| A4 | `str0m` accepts the console's SDP and ICE candidates, and recovers lost packets (NACK and RTX). | M3 | Replace the transport behind its trait. Candidates: `rtc` (webrtc-rs), `rustrtc`. |
+| A5 | `str0m` can set the fixed ID and protocol string of each data channel. Its test suite shows this, but not with a console. | M3 | Same as A4. |
+| A6 | The data channel IDs and protocol strings in [Protocol](protocol.md) are current. | M3 | Take the values from the current `xbox-xcloud-player` source. |
+| A7 | `gpu-video` returns each frame immediately. It contains a frame sorter that could hold frames. | M4 | Configure or bypass the sorter. Each held frame adds about 16 ms at 60 frames per second. |
+| A8 | `gpu-video` works on the Windows target with the installed GPU driver. | M8 | Build the FFmpeg fallback decoder for Windows earlier than planned. |
+| A9 | The client can wake a console that is in Sleep mode. | M2 | Document that the console must be on. |
+| A10 | A Remote Play stream needs about 1 to 3 MB per second. This is an estimate. | M3 | No design change. Record the measured value. |
+
+## Known risks
+
+| # | Risk | Response |
+|---|---|---|
+| K1 | The client depends on the client ID of an official app. Microsoft can block that use. | Keep the client ID in configuration, not in code paths. Verify A2. |
+| K2 | The streaming API is private. Microsoft can change it without notice. | Keep all API details inside `signalling` and `auth`. Keep recorded responses as tests. |
+| K3 | `xal` states that it is unofficial and that Microsoft does not endorse it. An unofficial client may conflict with the Xbox terms of service. | The owner must check the terms before any distribution. This is the owner's decision, not the agent's. |
+| K4 | `gpu-video` is at version 0.5.0 and is partly documented. `xal` is at 0.1.3. | Pin exact versions. Wrap each crate behind the project's own traits. |
+| K5 | Vulkan Video support depends on the GPU driver. Some drivers do not expose it. | Run the `vulkaninfo` check in M0. Build a fallback decoder when a real device fails. |
+
+## Open questions
+
+None.
+
+## Revision history
+
+| Date | Change | Summary |
+|---|---|---|
+| 2026-12-10 | Created | Assumptions A1 to A10 and risks K1 to K5 from the owner's handover. |

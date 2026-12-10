@@ -1,0 +1,48 @@
+# Signalling and streaming protocol
+
+Remote Play uses WebRTC. Sign-in and session setup go through Microsoft servers. Video and audio travel directly between the console and the client.
+
+Microsoft does not document this API. The source of truth is the code of [`xbox-xcloud-player`](https://github.com/unknownskl/xbox-xcloud-player) (MIT licence). Read the current source for every endpoint, header, message format and packet layout. Do not rely on this document for exact values.
+
+## Expected session flow
+
+1. Request the console list with the web token.
+2. Send a "play" request for the selected console to the xHome streaming server.
+3. Poll the session state until the session is ready.
+4. Send the MSAL token when the session state asks for it.
+5. Create a WebRTC offer that includes the data channels. Send the SDP. Receive the SDP answer.
+6. Exchange ICE candidates.
+7. Wait for the connection and for the data channels to open.
+8. Complete the handshake on the control channel and the input channel.
+9. Send keepalive requests at the interval that the reference code uses.
+
+## Media
+
+- Video: H.264.
+- Audio: Opus.
+
+## Data channels
+
+The console expects data channels with fixed IDs and protocol strings. The values below come from the [Greenlight wiki](https://github.com/unknownskl/greenlight/wiki/WebRTC). The wiki marks itself as outdated, so confirm each value in the current source.
+
+| Channel | ID | Protocol string | Purpose |
+|---|---|---|---|
+| `input` | 3 | `1.0` | Gamepad state to the console. Rumble from the console. |
+| `control` | 4 | `controlV1` | Session control, for example keyframe requests. |
+| `message` | 5 | `messageV1` | JSON messages between client and console. |
+| `chat` | 6 | `chatV1` | Voice chat. Out of scope for version 1. |
+
+## Input
+
+- Port the binary input packet format from the reference code.
+- Send a packet when the gamepad state changes. Do not wait for the next video frame.
+
+## Open questions
+
+None. The unverified assumptions about the protocol (A4 to A6, A9, A10) are in [Risks](risks.md).
+
+## Revision history
+
+| Date | Change | Summary |
+|---|---|---|
+| 2026-12-10 | Created | Session flow, media, data channels and input rules from the owner's handover. |

@@ -1,0 +1,41 @@
+# Working rules
+
+## Rules for the code agent
+
+1. Do not change a requirement (R1 to R11 in [Constraints](constraints.md)) without asking the owner.
+2. Complete the milestones in order. Do not start UI work before M3 is done.
+3. Verify each assumption (A1 to A10 in [Risks](risks.md)) when its milestone starts. Write one short file per result in [`docs/decisions/`](decisions/).
+4. Read the current source of the projects in [References](references.md) for every protocol detail. Do not write an endpoint, header or packet format from memory.
+5. Check the current version and API of each crate before use. Pin exact versions in `Cargo.toml`.
+6. Never write a token to a log, a test fixture, a commit or an error message.
+7. Stop and ask the owner when a step needs the Microsoft account, the console or a target machine.
+8. Add an entry to `NOTICE` for each piece of logic ported from an open-source project. Include the project name, the licence and the source file.
+9. Keep unsafe code inside backend crates. Add a comment that states why each unsafe block is correct.
+10. Keep the builds for Linux and Windows passing after every milestone.
+11. Report the measured delay per stage at the end of M4, M8 and M9.
+
+## Automated build
+
+During development the automated build runs only when a person starts it by hand. It does not run on a push or on a pull request, because GitHub Actions minutes cost money. The owner decides when this changes.
+
+To satisfy rule 10, start one run at the end of each milestone and record its result in the task summary.
+
+## Steps that need the owner
+
+The agent cannot sign in to a Microsoft account and has no console. Stop and ask the owner at these points:
+
+- M0: run `vulkaninfo` on each target machine that the agent cannot reach.
+- M1: complete the device code sign-in.
+- M2 to M9: run each acceptance test against the real console.
+
+Write unit tests against recorded responses with all tokens removed, so that most work can continue without the console.
+
+## Open questions
+
+None.
+
+## Revision history
+
+| Date | Change | Summary |
+|---|---|---|
+| 2026-12-10 | Created | The eleven agent rules and the owner steps from the owner's handover, and the owner's decision that the automated build runs only by hand during development. |

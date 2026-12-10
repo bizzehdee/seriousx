@@ -1,0 +1,153 @@
+# Architecture
+
+## Workspace layout
+
+The project is one Cargo workspace at the repository root. Each backend is its own crate behind a Cargo feature.
+
+```
+Cargo.toml
+NOTICE                      attribution for ported code
+docs/decisions/             one short file per verified assumption
+crates/
+  core/                     traits, VideoFrame, errors
+  auth/                     device code flow, token chain, credential store
+  signalling/               console list, session start, SDP and ICE exchange
+  transport/                WebRTC, frame assembly, data channels
+  input/                    gamepad state, input packets, rumble
+  audio/                    Opus decode, audio output
+  pipeline/                 backend selection, fallback, keyframe recovery
+  decoder-gpu-video/        first decoder backend
+  decoder-test-pattern/     generates NV12 frames in system memory
+  renderer-wgpu/            first renderer backend
+  app/                      window, UI, wiring
+```
+
+Each package is named `seriousx-<directory>`, for example `seriousx-core`. The `app` package builds the binary `seriousx`.
+
+## Dependency rules
+
+1. `core` contains no platform-specific code and no backend dependency.
+2. A backend crate depends on `core` only.
+3. `pipeline` is the only crate that knows the list of backends.
+4. `app` contains no sign-in logic and no decoder logic. It displays state and forwards user actions.
+5. Unsafe code is allowed only inside backend crates.
+
+A future backend is one new crate plus one new entry in the candidate list in `pipeline`.
+
+## Data path during a stream
+
+1. `transport` receives packets and assembles one complete H.264 frame.
+2. `transport` gives the frame and its timestamp to the active decoder.
+3. The decoder returns a `VideoFrame`.
+4. The renderer presents the `VideoFrame` immediately.
+5. `input` reads the gamepad and sends each change on the input data channel immediately.
+
+Steps 1 to 4 should run without a queue between them. Each queue adds delay.
+
+## Core interfaces
+
+Two rules make backends replaceable: every decoder takes the same input, and every renderer accepts one common frame format.
+
+```rust
+pub enum FrameData {
+    /// Common format. Every renderer must accept it.
+    Cpu(Nv12Planes),
+    /// Zero-copy. Valid only when decoder and renderer share one GPU device.
+    Gpu(GpuTexture),
+    // Future: DmaBuf, D3D11Texture, IoSurface
+}
+
+pub struct VideoFrame {
+    pub data: FrameData,
+    pub size: (u32, u32),
+    pub received_at: Instant, // last packet of the frame arrived
+    pub decoded_at: Instant,  // decoder finished
+}
+
+pub trait VideoDecoder {
+    /// `h264_frame` is one complete frame in Annex B format.
+    fn submit(&mut self, h264_frame: &[u8], timestamp: u64) -> Result<(), DecodeError>;
+    fn next_frame(&mut self) -> Option<VideoFrame>;
+}
+
+pub trait Renderer {
+    fn accepts_gpu_frames(&self) -> bool;
+    fn present(&mut self, frame: VideoFrame) -> Result<(), RenderError>;
+    fn resize(&mut self, size: (u32, u32));
+}
+
+pub trait DecoderBackend {
+    fn name(&self) -> &'static str;
+    /// Returns a decoder, or `Unsupported` with a reason for the log.
+    fn probe(&self, gfx: &GraphicsContext) -> Result<Box<dyn VideoDecoder>, Unsupported>;
+}
+
+pub trait RendererBackend {
+    fn name(&self) -> &'static str;
+    fn probe(&self, gfx: &GraphicsContext) -> Result<Box<dyn Renderer>, Unsupported>;
+}
+```
+
+This outline shows intent. The agent may adjust names and signatures. The rules below are fixed.
+
+1. No decoder reads network packets. The transport assembles frames.
+2. Every renderer accepts `FrameData::Cpu`. So any decoder works with any renderer.
+3. `FrameData::Gpu` is an optimisation. The renderer uses it only when `accepts_gpu_frames` is true.
+4. Every frame carries both timestamps. The overlay uses them to show the delay per stage. The same measurement compares all backends.
+5. A decoder error must report whether a new keyframe is required.
+6. Define a matching trait for the transport, so that `str0m` can be replaced.
+
+## Test-pattern decoder
+
+Build `decoder-test-pattern` in the first version. It ignores its input and returns moving NV12 frames in system memory. It needs no extra library.
+
+- It proves that the renderer handles `FrameData::Cpu`.
+- It proves that backend selection and the manual override work.
+- It lets the agent test the renderer without a console.
+
+## Backend selection and fallback
+
+The `pipeline` crate selects one decoder and one renderer at startup. Version 1 has one real pair, but the selection code must be complete.
+
+### Who owns the GPU device
+
+`gpu-video` creates the `wgpu` device itself. A fallback decoder does not. So no crate may assume who owns the device. `pipeline` creates a `GraphicsContext` first and passes it to every backend.
+
+### Startup order
+
+1. Try to create `GraphicsContext` through `gpu-video`. Success gives Vulkan with video decode.
+2. If step 1 fails, create a plain `wgpu` device on any available backend.
+3. Call `probe` on each decoder backend in the candidate order. Use the first one that succeeds.
+4. Call `probe` on each renderer backend in the candidate order. Use the first one that succeeds.
+5. Write the selected pair and every `Unsupported` reason to the log.
+
+### Candidate order in version 1
+
+| Order | Decoder | Renderer |
+|---|---|---|
+| 1 | `decoder-gpu-video` | `renderer-wgpu` |
+| 2 | `decoder-test-pattern` (only when selected by override) | `renderer-wgpu` |
+
+### Manual override
+
+Provide `--decoder=<name>` and `--renderer=<name>` options. They are required to test a fallback on hardware that supports the default.
+
+### Recovery during a stream
+
+1. A decoder returns an error.
+2. `pipeline` destroys that decoder.
+3. `pipeline` builds the next candidate. If no candidate remains, it rebuilds the same decoder one time.
+4. `pipeline` asks the console for a new keyframe through the transport.
+5. If recovery fails, the client ends the session and shows the reason.
+
+The keyframe request path must exist in version 1, even with one decoder.
+
+## Open questions
+
+None.
+
+## Revision history
+
+| Date | Change | Summary |
+|---|---|---|
+| 2026-12-10 | Created | Workspace layout, dependency rules, core interfaces and backend selection from the owner's handover, with packages named `seriousx-<directory>`. |
