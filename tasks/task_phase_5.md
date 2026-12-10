@@ -19,8 +19,8 @@ Implement the `core` traits, `pipeline`, `decoder-gpu-video`, `decoder-test-patt
 - [x] T57: `decoder-gpu-video`: decode H.264 frames to `FrameData::Gpu`.
 - [x] T58: `renderer-wgpu`: present a `FrameData::Gpu` frame, and return true from `accepts_gpu_frames` only when the decoder and the renderer share one GPU device.
 - [x] T59: Live video path: each frame goes from `transport` to the decoder to the renderer with no queue between them.
-- [ ] T60: Keyframe request: `transport` asks the console for a new keyframe on the control channel.
-- [ ] T61: Recovery in `pipeline`: after a decoder error, build the next candidate or rebuild the same decoder one time, request a keyframe, and end the session with a reason when recovery fails.
+- [x] T60: Keyframe request: `transport` asks the console for a new keyframe on the control channel.
+- [x] T61: Recovery in `pipeline`: after a decoder error, build the next candidate or rebuild the same decoder one time, request a keyframe, and end the session with a reason when recovery fails.
 - [ ] T62: Latency overlay: the delay per stage from "frame received" to "frame presented", drawn with `egui`.
 - [ ] T63: Decision record for assumption A7 on the Linux target machine: whether `gpu-video` returns each frame immediately. Needs the owner.
 - [ ] T64: Acceptance run on Linux, and the report of the measured delay per stage. Needs the owner.
@@ -41,6 +41,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T60 and T61 done: the keyframe request on demand and decoder recovery. |
 | 2026-12-10 | Changed | T59 done: the owner saw the console's screen in the play window. |
 | 2026-12-10 | Added | T116: the choice of a console in the terminal, as the owner asked. |
 | 2026-12-10 | Changed | T58 done: pictures in GPU memory are shown. |

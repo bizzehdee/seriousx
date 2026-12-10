@@ -12,7 +12,7 @@ Status: planned (M2).
 
 ### Video stream
 The client receives H.264 video over WebRTC, decodes it on the GPU, and presents each frame immediately. Design: [Architecture](architecture.md).
-Status: in progress (M4): live video shows in the window on Windows; recovery and the overlay are not built, and Linux is not tested.
+Status: in progress (M4): live video shows in the window on Windows, with decoder recovery; the overlay is not built, and Linux is not tested.
 
 ### Audio stream
 The client decodes Opus audio and plays it in sync with the video.
@@ -36,7 +36,7 @@ Status: done (M4).
 
 ### Stream recovery
 After a decoder error the client rebuilds the decoder and asks the console for a new keyframe. The client also reconnects a dropped session. Design: [Architecture](architecture.md).
-Status: planned (keyframe request path in M4, reconnect and error messages in M9).
+Status: in progress: the keyframe request and the decoder recovery exist (M4); reconnect and error messages are planned (M9).
 
 ### Latency overlay
 An overlay in the stream view shows the delay per stage, from "frame received" to "frame presented".
@@ -92,6 +92,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Stream recovery: the keyframe request on demand and decoder recovery exist. |
 | 2026-12-10 | Changed | Video stream: live video shows in the window, from the owner's run on Windows. |
 | 2026-12-10 | Changed | `seriousx play` shows the console's video, with `--console`, `--timeout` and `--config`. |
 | 2026-12-10 | Changed | User interface: recording, session progress and the settings window, and a UI equivalent for every user action of the command line, as the owner asked. |
