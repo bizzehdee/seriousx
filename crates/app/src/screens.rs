@@ -23,6 +23,8 @@ pub(crate) enum UiScreen {
         note: Option<&'static str>,
         stage: SignInStage,
     },
+    /// The user is being signed out.
+    SigningOut,
     /// The console picker.
     Consoles {
         /// How the last session ended; none before the first session.
@@ -101,6 +103,8 @@ pub(crate) enum Job {
     ListConsoles,
     /// Start a session on this console and show it, until it ends.
     StartSession(ConsoleEntry),
+    /// Drop every token and delete the stored sign-in.
+    SignOut,
 }
 
 /// What the user did on a screen.
@@ -112,6 +116,17 @@ pub(crate) enum Action {
     Choose(usize),
     /// Asked for the consoles again.
     TryAgain,
+    /// Confirmed that the user signs out.
+    SignOut,
+}
+
+/// The note on the sign-in screen when the stored sign-in could not be
+/// deleted.
+const NOT_DELETED: &str = "The stored sign-in could not be deleted. It is still stored, and the next start signs in with it.";
+
+/// The screen and the job after the sign-out.
+pub(crate) fn after_sign_out<E>(result: &Result<(), E>) -> (UiScreen, Option<Job>) {
+    requesting(result.as_ref().err().map(|_| NOT_DELETED))
 }
 
 /// The console picker, about to ask for the consoles, after a session
@@ -228,6 +243,11 @@ pub(crate) fn after_action(screen: &UiScreen, action: Action) -> (UiScreen, Opti
             },
             Action::TryAgain,
         ) => listing(*ended),
+        (UiScreen::Consoles { stage, .. }, Action::SignOut)
+            if !matches!(stage, PickerStage::Starting(_)) =>
+        {
+            (UiScreen::SigningOut, Some(Job::SignOut))
+        }
         _ => (screen.clone(), None),
     }
 }
@@ -279,6 +299,10 @@ pub(crate) fn show(ui: &mut egui::Ui, screen: &UiScreen, auth: &AuthState) -> Op
             ui.heading("SeriousX");
             ui.label("Checking the stored sign-in");
         }
+        UiScreen::SigningOut => {
+            ui.heading("SeriousX");
+            ui.label("Signing out");
+        }
         UiScreen::SignIn { note, stage } => {
             ui.heading("Sign in");
             if let Some(note) = note {
@@ -297,6 +321,34 @@ pub(crate) fn show(ui: &mut egui::Ui, screen: &UiScreen, auth: &AuthState) -> Op
                 ui.add_space(8.0);
             }
             action = show_picker(ui, stage);
+            if !matches!(stage, PickerStage::Starting(_)) {
+                ui.add_space(24.0);
+                action = sign_out_control(ui).or(action);
+            }
+        }
+    });
+    action
+}
+
+/// A "Sign out" button that asks first, in its place, and gives the
+/// action only when the user confirms.
+fn sign_out_control(ui: &mut egui::Ui) -> Option<Action> {
+    let id = egui::Id::unique("sign-out asked");
+    let asked = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);
+    if !asked {
+        if ui.button("Sign out").clicked() {
+            ui.data_mut(|data| data.insert_temp(id, true));
+        }
+        return None;
+    }
+    ui.label("Sign out? The next sign-in needs a code.");
+    let mut action = None;
+    ui.horizontal(|ui| {
+        if ui.button("Sign out").clicked() {
+            action = Some(Action::SignOut);
+        }
+        if ui.button("Cancel").clicked() || action.is_some() {
+            ui.data_mut(|data| data.insert_temp(id, false));
         }
     });
     action
@@ -663,6 +715,45 @@ mod tests {
             (
                 picker(None, PickerStage::Starting(lounge.clone())),
                 Some(Job::StartSession(lounge))
+            )
+        );
+    }
+
+    #[test]
+    fn sign_out_is_offered_on_the_picker_but_not_while_a_session_starts() {
+        let lounge = entry("Lounge");
+        let signing_out = (UiScreen::SigningOut, Some(Job::SignOut));
+
+        for stage in [
+            PickerStage::Listing,
+            PickerStage::Choosing(vec![lounge.clone()]),
+            PickerStage::Failed("The consoles could not be listed."),
+        ] {
+            assert_eq!(
+                after_action(&picker(Some(LOST), stage), Action::SignOut),
+                signing_out
+            );
+        }
+
+        let starting = picker(None, PickerStage::Starting(lounge));
+        assert_eq!(
+            after_action(&starting, Action::SignOut),
+            (starting.clone(), None)
+        );
+    }
+
+    #[test]
+    fn after_the_sign_out_a_new_code_is_asked_for() {
+        assert_eq!(after_sign_out::<()>(&Ok(())), requesting(None));
+    }
+
+    #[test]
+    fn a_sign_in_that_could_not_be_deleted_is_noted() {
+        assert_eq!(
+            after_sign_out(&Err(())),
+            (
+                sign_in(Some(NOT_DELETED), SignInStage::Requesting),
+                Some(Job::RequestCode)
             )
         );
     }

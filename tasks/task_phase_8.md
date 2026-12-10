@@ -13,7 +13,7 @@ The tasks are listed in the order the owner chose: the flow first, the acceptanc
 - [x] T124: Sign-in link and code: the sign-in screen's address opens in the system's browser when clicked, and a button copies the code to the clipboard, as the owner asked after T79. Dependencies in the [desk check](../docs/decisions/m7-link-and-clipboard-desk-check.md). [Spec](../specs/spec-TASK-124.md) [Summary](../summaries/summary-TASK-124.md)
 - [x] T80: Console picker: the list of consoles with their power state, and a session start on the selected console. With more than one console the user selects one; with one console it is selected without asking. [Spec](../specs/spec-TASK-80.md) [Summary](../summaries/summary-TASK-80.md)
 - [x] T81: Stream view: the video with the latency overlay, a control that ends the session, and the reason when a session ends. [Spec](../specs/spec-TASK-81.md) [Summary](../summaries/summary-TASK-81.md)
-- [ ] T82: Sign-out control that deletes the stored refresh token and returns to the sign-in screen.
+- [x] T82: Sign-out control that deletes the stored refresh token and returns to the sign-in screen. [Spec](../specs/spec-TASK-82.md) [Summary](../summaries/summary-TASK-82.md)
 - [ ] T83: The name "SeriousX" in the title of every window.
 - [ ] T121: Loading screen: from the moment the window opens until the first picture of the console, the window shows the app's logo, the name "SeriousX", "Loading" and a spinner, in place of the blank window of today. No logo exists yet; the owner provides or approves one. It can show the stage of T118 beneath.
 - [ ] T118: Session progress in the UI: each stage of a session start (starting, ready, connecting, connected) with how long it took, and the reason when a stage fails, as `seriousx session` and `seriousx record` print them.
@@ -46,6 +46,7 @@ The tasks are listed in the order the owner chose: the flow first, the acceptanc
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T82 done: the sign-out control on the console picker. |
 | 2026-12-10 | Changed | T81 done: the "End session" bar and the reason a session ended. |
 | 2026-12-10 | Changed | T80 done: the console picker, and sessions started from it in the same window. |
 | 2026-12-10 | Changed | T124 done: the sign-in link opens in the browser and the code can be copied. |

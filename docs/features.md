@@ -4,7 +4,7 @@ Milestone labels (M0 to M9) are defined in [Tasks](../task.md).
 
 ### Sign-in and sign-out
 The user signs in one time with the Microsoft device code flow. Later starts refresh silently. "Sign out" deletes the stored refresh token. Design: [Authentication](authentication.md).
-Status: planned (M1, UI in M7).
+Status: in progress (M1, UI in M7): `seriousx sign-in` and `seriousx sign-out`, and in the window the sign-in screen (T79) and the sign-out control (T82).
 
 ### Console list and session start
 The client lists the consoles on the account and starts a Remote Play session on the selected console. When the account has more than one console, the user chooses one: in the terminal, or in the console picker of the UI. Design: [Protocol](protocol.md).
@@ -51,7 +51,8 @@ A sign-in screen, a console picker, a stream view with recording and the progres
 
 The sign-in screen asks Microsoft for a code as soon as it shows, and shows the web address and the code in large type, with the minutes the code still works. A click on the address opens it in the system's browser, when it is an `https` address; "Copy the code" puts the code on the clipboard. The address and the code are never logged. After a sign-in it shows the console picker. When the sign-in fails, it shows why (the code expired, the sign-in was declined, Microsoft could not be reached, or the sign-in failed) and a "Get a new code" button.
 The console picker asks the streaming service for the consoles on the account and lists each by its name, with its power state as the service reports it. With one console, a session starts on it at once; with several, the user chooses one with the mouse, or with Tab and Enter. When the list cannot be had or is empty, the picker says why and offers "Try again". The session runs in the same window, showing "Starting a session on <name>" until the console's first picture, with the controller or the keyboard and mouse that the configuration chooses. In the session, moving the mouse over the video shows a bar at the top with "End session"; it hides a few seconds after the mouse stops, and never shows while keyboard and mouse hold the pointer for the console. A click on "End session" is not sent to the console. When the session ends with the window open, the picker lists the consoles again and starts none, also when there is one; when the session failed, one plain line above the list says why, and the log holds the error.
-Status: in progress (M7): the start-up flow (T78), the sign-in screen (T79 and T124), the console picker (T80) and the stream view (T81).
+Below the console list, "Sign out" asks "Sign out? The next sign-in needs a code." with "Sign out" and "Cancel"; confirmed, it drops every token the client holds, deletes the stored sign-in, and shows the sign-in screen with a new code. When the stored sign-in cannot be deleted, the sign-in screen says that it is still stored and that the next start signs in with it. It is not offered while a session starts or runs.
+Status: in progress (M7): the start-up flow (T78), the sign-in screen (T79 and T124), the console picker (T80), the stream view (T81) and the sign-out control (T82).
 
 ### Window modes
 The stream window runs windowed, or as a borderless window that fills the screen. F11 switches between the two.
@@ -103,6 +104,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | User interface: the sign-out control on the console picker, which asks first (T82). |
 | 2026-12-10 | Changed | User interface: the stream view's "End session" bar, and the reason a session ended on the picker (T81). |
 | 2026-12-10 | Changed | User interface: the console picker, and a session started from it in the same window (T80). |
 | 2026-12-10 | Changed | Gamepad input: X and Y arrive swapped on an `xpad` pad with no SDL mapping (B8), left for T120. |

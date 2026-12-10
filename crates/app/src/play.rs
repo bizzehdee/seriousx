@@ -745,6 +745,7 @@ enum Step {
     Requested(Result<DeviceCode, AuthError>),
     Waited(Result<(), AuthError>),
     Listed(Result<Vec<ConsoleEntry>, SignallingError>),
+    SignedOut(Result<(), AuthError>),
 }
 
 /// A running job of the screens.
@@ -897,6 +898,17 @@ fn after_step(shown: &UiScreen, step: Step) -> (UiScreen, Option<Job>, Option<De
             let (next, job) = screens::after_list(ended, &result);
             (next, job, None)
         }
+        Step::SignedOut(result) => {
+            match &result {
+                Ok(()) => tracing::info!("signed out"),
+                Err(error) => tracing::warn!(
+                    %error,
+                    "signed out of this run; the stored sign-in could not be deleted"
+                ),
+            }
+            let (next, job) = screens::after_sign_out(&result);
+            (next, job, None)
+        }
     }
 }
 
@@ -912,6 +924,7 @@ fn start_job(signed_in: &SignedIn, job: Job, code: Option<DeviceCode>) -> Work<'
                 None => Err(AuthError::NotSignedIn),
             })
         }),
+        Job::SignOut => Box::pin(async { Step::SignedOut(manager.sign_out().await) }),
         // `run_screens` runs a session itself and never passes one here;
         // were it passed, the consoles are listed again.
         Job::ListConsoles | Job::StartSession(_) => Box::pin(async {
