@@ -5,6 +5,7 @@ pub mod cli;
 pub mod config;
 pub mod consoles;
 mod frame_clock;
+pub mod live_session;
 pub mod logging;
 pub mod play;
 pub mod record;

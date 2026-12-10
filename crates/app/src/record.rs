@@ -3,17 +3,18 @@
 
 use std::{
     io::{self, Write},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
-use seriousx_core::{Channel, Transport, TransportError, TransportEvent};
-use seriousx_signalling::{Keepalive, Session, SignallingClient, SignallingError};
-use seriousx_transport::{Handshake, keyframe_request};
+use seriousx_core::{EncodedVideoFrame, Transport, TransportError};
+use seriousx_signalling::{SignallingClient, SignallingError};
 
-use crate::session::{self, SessionError};
+use crate::{
+    live_session::{self, FrameSink, LiveError, LiveOptions, Received},
+    session::SessionError,
+};
 
-/// Receives a message of the console, as it arrived.
-pub type MessageCapture<'a> = &'a dyn Fn(&[u8]);
+pub use crate::live_session::MessageCapture;
 
 /// What the caller chooses for one recording.
 #[derive(Clone, Copy)]
@@ -63,61 +64,33 @@ pub enum RecordError {
     Output(#[from] io::Error),
 }
 
+impl From<LiveError<io::Error>> for RecordError {
+    fn from(error: LiveError<io::Error>) -> Self {
+        match error {
+            LiveError::Session(error) => RecordError::Session(error),
+            LiveError::Signalling(error) => RecordError::Signalling(error),
+            LiveError::Transport(error) => RecordError::Transport(error),
+            LiveError::NoCandidate => RecordError::NoCandidate,
+            LiveError::Frames(error) => RecordError::Frames(error),
+            LiveError::Output(error) => RecordError::Output(error),
+        }
+    }
+}
+
 /// A data rate over less time than this says nothing about the stream.
 const MIN_RATE_SPAN: Duration = Duration::from_secs(1);
 
 /// What was written to the file.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-struct Written {
-    frames: u64,
-    bytes: u64,
-    /// Frames that followed a gap in the stream.
-    after_gap: u64,
-    first: Option<Instant>,
-    last: Option<Instant>,
-}
+type Written = Received;
 
-/// The state of one recording: the handshake and the file.
-struct Recorder<'a, W> {
-    handshake: Handshake,
-    console_messages: Option<MessageCapture<'a>>,
-    frames: &'a mut W,
-    written: Written,
-    connected: bool,
-    closed: bool,
-}
+/// Writes each frame to the video file, in Annex B form.
+struct VideoFile<'a, W>(&'a mut W);
 
-impl<W: Write> Recorder<'_, W> {
-    fn on_event<T: Transport>(
-        &mut self,
-        transport: &mut T,
-        event: TransportEvent,
-    ) -> Result<(), RecordError> {
-        self.handshake.handle(transport, &event, Instant::now())?;
-        match event {
-            TransportEvent::Connected => self.connected = true,
-            TransportEvent::ChannelMessage {
-                channel: Channel::Message,
-                data,
-            } => {
-                if let Some(capture) = self.console_messages {
-                    capture(&data);
-                }
-            }
-            TransportEvent::VideoFrame(frame) => {
-                self.frames
-                    .write_all(&frame.data)
-                    .map_err(RecordError::Frames)?;
-                self.written.frames += 1;
-                self.written.bytes += frame.data.len() as u64;
-                self.written.after_gap += u64::from(!frame.contiguous);
-                self.written.first.get_or_insert(frame.received_at);
-                self.written.last = Some(frame.received_at);
-            }
-            TransportEvent::Closed => self.closed = true,
-            _ => {}
-        }
-        Ok(())
+impl<W: Write> FrameSink for VideoFile<'_, W> {
+    type Error = io::Error;
+
+    fn take(&mut self, frame: EncodedVideoFrame) -> Result<(), io::Error> {
+        self.0.write_all(&frame.data)
     }
 }
 
@@ -134,147 +107,31 @@ pub async fn run_record<T: Transport>(
     frames: &mut impl Write,
     out: &mut impl Write,
 ) -> Result<(), RecordError> {
-    let list = client.consoles().await.map_err(SessionError::Consoles)?;
-    let console = session::choose(&list.consoles, options.console)?;
-    writeln!(out, "Starting a session on {}.", console.name())?;
-    out.flush()?;
-    let session = client
-        .start_session(console)
-        .await
-        .map_err(SessionError::Start)?;
-
-    let recorded = record(client, transport, &session, options, frames, out).await;
-    let stopped = client.stop_session(session).await;
-    writeln!(
+    let connected_note = format!(
+        "Connected. Recording for up to {} seconds.",
+        options.duration.as_secs()
+    );
+    let live = LiveOptions {
+        console: options.console,
+        timeout: options.timeout,
+        keepalive_interval: options.keepalive_interval,
+        keyframe_interval: options.keyframe_interval,
+        console_messages: options.console_messages,
+        connected_note: &connected_note,
+    };
+    let mut file = VideoFile(frames);
+    let written = live_session::run_live(
+        client,
+        transport,
+        &live,
+        &mut file,
+        tokio::time::sleep(options.duration),
         out,
-        "{}",
-        match stopped {
-            Ok(()) => "The session is stopped.",
-            Err(_) => "The session could not be stopped.",
-        }
-    )?;
-
-    // A recording that failed is the error to report, also when the stop
-    // failed as well.
-    let written = recorded?;
-    stopped.map_err(SessionError::Stop)?;
+    )
+    .await?;
     report(out, &written)?;
     if written.frames == 0 {
         return Err(RecordError::NoVideo);
-    }
-    Ok(())
-}
-
-async fn record<T: Transport>(
-    client: &SignallingClient,
-    transport: &mut T,
-    session: &Session,
-    options: &RecordOptions<'_>,
-    frames: &mut impl Write,
-    out: &mut impl Write,
-) -> Result<Written, RecordError> {
-    client
-        .wait_until_ready(session, options.timeout, tokio::time::sleep, Instant::now)
-        .await
-        .map_err(SessionError::NotReady)?;
-    writeln!(out, "The session is ready. Connecting to the console.")?;
-    out.flush()?;
-    negotiate(client, transport, session, options.timeout).await?;
-
-    let mut recorder = Recorder {
-        handshake: Handshake::new(Instant::now()),
-        console_messages: options.console_messages,
-        frames,
-        written: Written::default(),
-        connected: false,
-        closed: false,
-    };
-    let start = tokio::time::Instant::now();
-    let end = tokio::time::sleep_until(start + options.duration);
-    tokio::pin!(end);
-    let mut keepalive = tokio::time::interval_at(
-        start + options.keepalive_interval,
-        options.keepalive_interval,
-    );
-    let mut keyframe =
-        tokio::time::interval_at(start + options.keyframe_interval, options.keyframe_interval);
-    let mut announced = false;
-
-    while !recorder.closed {
-        tokio::select! {
-            event = transport.next_event() => recorder.on_event(transport, event?)?,
-            () = &mut end => break,
-            _ = keepalive.tick() => {
-                // The transport is read while the request runs, so that no
-                // video packet waits in the socket for the round trip.
-                let call = client.send_keepalive(session);
-                tokio::pin!(call);
-                let outcome = loop {
-                    tokio::select! {
-                        outcome = &mut call => break outcome,
-                        event = transport.next_event() => recorder.on_event(transport, event?)?,
-                    }
-                };
-                if outcome.map_err(RecordError::Signalling)? == Keepalive::Ended {
-                    writeln!(out, "The streaming service ended the session.")?;
-                    break;
-                }
-            }
-            _ = keyframe.tick(), if recorder.handshake.is_complete() => {
-                transport.send(Channel::Control, &keyframe_request())?;
-            }
-        }
-        if recorder.connected && !announced {
-            writeln!(
-                out,
-                "Connected. Recording for up to {} seconds.",
-                options.duration.as_secs()
-            )?;
-            out.flush()?;
-            announced = true;
-        }
-    }
-    if recorder.closed {
-        writeln!(out, "The connection to the console ended.")?;
-    }
-    Ok(recorder.written)
-}
-
-/// Exchanges the offer and the candidates with the console.
-async fn negotiate<T: Transport>(
-    client: &SignallingClient,
-    transport: &mut T,
-    session: &Session,
-    timeout: Duration,
-) -> Result<(), RecordError> {
-    let offer = transport.create_offer()?;
-    let answer = client
-        .exchange_sdp(session, &offer, timeout, tokio::time::sleep, Instant::now)
-        .await
-        .map_err(RecordError::Signalling)?;
-    transport.accept_answer(&answer)?;
-
-    let candidates = client
-        .exchange_ice(
-            session,
-            &transport.local_candidates(),
-            timeout,
-            tokio::time::sleep,
-            Instant::now,
-        )
-        .await
-        .map_err(RecordError::Signalling)?;
-    let mut usable = 0;
-    for candidate in &candidates {
-        // One candidate that cannot be read must not end the connection:
-        // another may work.
-        match transport.add_remote_candidate(candidate) {
-            Ok(()) => usable += 1,
-            Err(_) => tracing::warn!("a candidate of the console was not accepted"),
-        }
-    }
-    if usable == 0 {
-        return Err(RecordError::NoCandidate);
     }
     Ok(())
 }
@@ -308,6 +165,8 @@ fn report(out: &mut impl Write, written: &Written) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
 
     fn report_text(written: &Written) -> String {
