@@ -59,6 +59,24 @@ impl WindowMode {
         }
     }
 
+    /// The mode as a number, for an atomic.
+    pub(crate) fn index(self) -> u8 {
+        match self {
+            Self::Windowed => 0,
+            Self::FillScreen => 1,
+            Self::Exclusive => 2,
+        }
+    }
+
+    /// The mode of `index`; windowed for any other number.
+    pub(crate) fn from_index(index: u8) -> Self {
+        match index {
+            1 => Self::FillScreen,
+            2 => Self::Exclusive,
+            _ => Self::Windowed,
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             Self::Windowed => "windowed",
@@ -182,9 +200,29 @@ impl ModeSwitch {
         }
     }
 
+    /// The window's mode.
+    pub(crate) fn mode(&self) -> WindowMode {
+        self.mode
+    }
+
+    /// Whether the platform offers exclusive full screen.
+    pub(crate) fn exclusive_offered(&self) -> bool {
+        self.exclusive_offered
+    }
+
     /// Gives `window` the next mode, and remembers it.
     pub(crate) fn switch(&mut self, window: &Window) {
-        self.mode = self.mode.next(self.exclusive_offered);
+        self.set(self.mode.next(self.exclusive_offered), window);
+    }
+
+    /// Gives `window` `mode`, as it is used on this platform, and
+    /// remembers it. Nothing changes when it has that mode.
+    pub(crate) fn set(&mut self, mode: WindowMode, window: &Window) {
+        let mode = mode.offered(self.exclusive_offered);
+        if mode == self.mode {
+            return;
+        }
+        self.mode = mode;
         window.set_fullscreen(fullscreen(self.mode, window));
         tracing::info!(mode = self.mode.name(), "the window mode changed");
         if let Some(path) = &self.path

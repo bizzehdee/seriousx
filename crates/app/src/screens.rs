@@ -1,6 +1,7 @@
 //! The screens that the window shows before a session, and the steps that
 //! lead from one to the next.
 
+use crate::settings_screen::{SettingsAction, SettingsDraft};
 use std::time::{Duration, SystemTime};
 
 use seriousx_auth::{AuthError, AuthState};
@@ -28,6 +29,12 @@ pub(crate) enum UiScreen {
     /// The console picker.
     Consoles {
         /// How the last session ended; none before the first session.
+        ended: Option<Ended>,
+        stage: PickerStage,
+    },
+    /// The settings, opened from the picker, which it returns to.
+    Settings {
+        draft: Box<SettingsDraft>,
         ended: Option<Ended>,
         stage: PickerStage,
     },
@@ -113,7 +120,7 @@ pub(crate) enum Job {
 }
 
 /// What the user did on a screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Action {
     /// Asked for a new sign-in code.
     NewCode,
@@ -123,6 +130,10 @@ pub(crate) enum Action {
     TryAgain,
     /// Confirmed that the user signs out.
     SignOut,
+    /// Asked for the settings.
+    OpenSettings,
+    /// Did this on the settings screen.
+    Settings(SettingsAction),
 }
 
 /// The note on the sign-in screen when the stored sign-in could not be
@@ -253,7 +264,80 @@ pub(crate) fn after_action(screen: &UiScreen, action: Action) -> (UiScreen, Opti
         {
             (UiScreen::SigningOut, Some(Job::SignOut))
         }
+        (UiScreen::Settings { ended, stage, .. }, Action::Settings(SettingsAction::Cancel)) => (
+            UiScreen::Consoles {
+                ended: ended.clone(),
+                stage: stage.clone(),
+            },
+            None,
+        ),
+        (UiScreen::Settings { .. }, Action::Settings(SettingsAction::Refused(failure))) => {
+            (after_save(screen, Err(failure)), None)
+        }
         _ => (screen.clone(), None),
+    }
+}
+
+/// The settings screen with `draft`, opened from the picker on `screen`;
+/// any other screen stays.
+pub(crate) fn open_settings(screen: &UiScreen, draft: SettingsDraft) -> UiScreen {
+    match screen {
+        UiScreen::Consoles { ended, stage } if !matches!(stage, PickerStage::Starting(_)) => {
+            UiScreen::Settings {
+                draft: Box::new(draft),
+                ended: ended.clone(),
+                stage: stage.clone(),
+            }
+        }
+        _ => screen.clone(),
+    }
+}
+
+/// The screen after the folder chooser gave `path` for the settings on
+/// `screen`; any other screen stays.
+pub(crate) fn after_pick(screen: &UiScreen, path: &std::path::Path) -> UiScreen {
+    match screen {
+        UiScreen::Settings {
+            draft,
+            ended,
+            stage,
+        } => {
+            let mut draft = draft.clone();
+            draft.take_folder(path);
+            UiScreen::Settings {
+                draft,
+                ended: ended.clone(),
+                stage: stage.clone(),
+            }
+        }
+        _ => screen.clone(),
+    }
+}
+
+/// The screen after the settings on `screen` were saved, or were not for
+/// the reason given: the picker, or the settings with the reason.
+pub(crate) fn after_save(screen: &UiScreen, result: Result<(), &'static str>) -> UiScreen {
+    match (screen, result) {
+        (UiScreen::Settings { ended, stage, .. }, Ok(())) => UiScreen::Consoles {
+            ended: ended.clone(),
+            stage: stage.clone(),
+        },
+        (
+            UiScreen::Settings {
+                draft,
+                ended,
+                stage,
+            },
+            Err(failure),
+        ) => UiScreen::Settings {
+            draft: Box::new(SettingsDraft {
+                failure: Some(failure),
+                ..(**draft).clone()
+            }),
+            ended: ended.clone(),
+            stage: stage.clone(),
+        },
+        _ => screen.clone(),
     }
 }
 
@@ -297,7 +381,7 @@ pub(crate) fn minutes_left(expires_at: SystemTime, now: SystemTime) -> String {
 
 /// Draws `screen` over the whole window. `auth` is the sign-in state, for
 /// the address and the code. Gives what the user did, if anything.
-pub(crate) fn show(ui: &mut egui::Ui, screen: &UiScreen, auth: &AuthState) -> Option<Action> {
+pub(crate) fn show(ui: &mut egui::Ui, screen: &mut UiScreen, auth: &AuthState) -> Option<Action> {
     let mut action = None;
     egui::CentralPanel::default().show(ui, |ui| match screen {
         UiScreen::Checking => loading::show(ui, None, &[]),
@@ -330,8 +414,14 @@ pub(crate) fn show(ui: &mut egui::Ui, screen: &UiScreen, auth: &AuthState) -> Op
             }
             action = show_picker(ui, stage);
             ui.add_space(24.0);
-            action = sign_out_control(ui).or(action);
+            ui.horizontal(|ui| {
+                if ui.button("Settings").clicked() {
+                    action = Some(Action::OpenSettings);
+                }
+                action = sign_out_control(ui).or(action.take());
+            });
         }
+        UiScreen::Settings { draft, .. } => action = draft.show(ui).map(Action::Settings),
     });
     action
 }
@@ -763,5 +853,85 @@ mod tests {
                 Some(Job::RequestCode)
             )
         );
+    }
+
+    fn draft() -> SettingsDraft {
+        SettingsDraft::new(
+            &crate::config_edit::Settings::default(),
+            crate::settings_screen::Offered {
+                controllers: Vec::new(),
+                window_mode: crate::window_mode::WindowMode::Windowed,
+                exclusive_offered: false,
+                decoders: Vec::new(),
+                renderers: Vec::new(),
+            },
+        )
+    }
+
+    fn settings_over(ended: Option<Ended>, stage: PickerStage) -> UiScreen {
+        UiScreen::Settings {
+            draft: Box::new(draft()),
+            ended,
+            stage,
+        }
+    }
+
+    #[test]
+    fn the_settings_open_from_the_picker_but_not_while_a_session_starts() {
+        let choosing = picker(Some(LOST), PickerStage::Choosing(vec![entry("Lounge")]));
+        let starting = picker(None, PickerStage::Starting(entry("Lounge")));
+
+        assert_eq!(
+            open_settings(&choosing, draft()),
+            settings_over(Some(LOST), PickerStage::Choosing(vec![entry("Lounge")]))
+        );
+        assert_eq!(open_settings(&starting, draft()), starting);
+    }
+
+    #[test]
+    fn cancel_and_a_save_return_to_the_picker_as_it_was() {
+        let settings = settings_over(Some(LOST), PickerStage::Choosing(vec![entry("Lounge")]));
+        let picker = picker(Some(LOST), PickerStage::Choosing(vec![entry("Lounge")]));
+
+        assert_eq!(
+            after_action(&settings, Action::Settings(SettingsAction::Cancel)),
+            (picker.clone(), None)
+        );
+        assert_eq!(after_save(&settings, Ok(())), picker);
+    }
+
+    #[test]
+    fn a_refused_or_failed_save_keeps_the_settings_with_the_reason() {
+        let settings = settings_over(None, PickerStage::Listing);
+        let with = |failure| UiScreen::Settings {
+            draft: Box::new(SettingsDraft {
+                failure: Some(failure),
+                ..draft()
+            }),
+            ended: None,
+            stage: PickerStage::Listing,
+        };
+
+        assert_eq!(
+            after_action(&settings, Action::Settings(SettingsAction::Refused("No."))),
+            (with("No."), None)
+        );
+        assert_eq!(
+            after_save(&settings, Err("The settings could not be saved.")),
+            with("The settings could not be saved.")
+        );
+    }
+
+    #[test]
+    fn a_chosen_folder_fills_the_settings_but_not_another_screen() {
+        let settings = settings_over(None, PickerStage::Listing);
+        let picker = picker(None, PickerStage::Listing);
+        let folder = if cfg!(windows) { "C:/clips" } else { "/clips" };
+
+        match after_pick(&settings, std::path::Path::new(folder)) {
+            UiScreen::Settings { draft, .. } => assert_eq!(draft.folder, folder),
+            other => panic!("the settings closed: {other:?}"),
+        }
+        assert_eq!(after_pick(&picker, std::path::Path::new(folder)), picker);
     }
 }

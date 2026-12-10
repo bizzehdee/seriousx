@@ -18,6 +18,7 @@ use seriousx_signalling::{KEEPALIVE_INTERVAL, SignallingClient};
 use seriousx_transport::{KEYFRAME_INTERVAL, WebRtcTransport};
 use tokio::runtime::Runtime;
 
+use crate::settings_screen::InputPick;
 use crate::{
     capture::Capture,
     config::{self, Config, ConfigError, InputDeviceName, InputDeviceNameError},
@@ -165,15 +166,18 @@ pub enum Command {
             value_parser = clap::value_parser!(u64).range(1..=MAX_SESSION_TIMEOUT_SECS)
         )]
         timeout: u64,
-        /// The only decoder to try, by name. Without it, the client selects one.
+        /// The only decoder to try, by name. Replaces `decoder` of the
+        /// configuration file. Without either, the client selects one.
         #[arg(long, value_name = "NAME")]
         decoder: Option<String>,
-        /// The only renderer to try, by name. Without it, the client selects one.
+        /// The only renderer to try, by name. Replaces `renderer` of the
+        /// configuration file. Without either, the client selects one.
         #[arg(long, value_name = "NAME")]
         renderer: Option<String>,
-        /// How finished pictures reach the display.
-        #[arg(long, value_name = "MODE", value_enum, default_value_t = PresentModeArg::NoTearing)]
-        present_mode: PresentModeArg,
+        /// How finished pictures reach the display. Replaces `present_mode`
+        /// of the configuration file. Without either, no-tearing.
+        #[arg(long, value_name = "MODE", value_enum)]
+        present_mode: Option<PresentModeArg>,
         /// The controller to follow, by its name as `controllers` prints it,
         /// or "keyboard and mouse" to send the window's keyboard and mouse.
         /// Replaces `input_device` of the configuration file. Without either,
@@ -194,16 +198,42 @@ fn parse_input_device(name: &str) -> Result<InputDeviceName, InputDeviceNameErro
 /// The controller to follow: the option's, else the configuration's, else
 /// the first controller.
 fn input_choice(option: Option<InputDeviceName>, config: &Config) -> DeviceChoice {
-    option.or_else(|| config.input.input_device.clone()).map_or(
-        DeviceChoice::FirstController,
-        |name| {
-            if name.as_str() == DeviceChoice::KEYBOARD_MOUSE_NAME {
-                DeviceChoice::KeyboardMouse
-            } else {
-                DeviceChoice::Named(name.into_string())
-            }
-        },
-    )
+    let name = option.or_else(|| config.input.input_device.clone());
+    InputPick::of(name.as_ref().map(InputDeviceName::as_str)).choice()
+}
+
+/// The video options that the command line gives.
+#[derive(Debug, Default)]
+struct Overrides {
+    decoder: Option<String>,
+    renderer: Option<String>,
+    present_mode: Option<PresentModeArg>,
+}
+
+/// The decoder, the renderer, the present mode and the recordings folder:
+/// each from the command line, else the configuration file, else the
+/// default.
+fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
+    let video = &config.video;
+    PlayOptions {
+        decoder: overrides
+            .decoder
+            .or_else(|| video.decoder.as_ref().map(|name| name.as_str().to_owned())),
+        renderer: overrides
+            .renderer
+            .or_else(|| video.renderer.as_ref().map(|name| name.as_str().to_owned())),
+        present_mode: overrides
+            .present_mode
+            .map(PresentMode::from)
+            .or_else(|| video.present_mode.map(PresentMode::from))
+            .unwrap_or_default(),
+        recordings_folder: config
+            .recording
+            .folder
+            .as_ref()
+            .map(|folder| folder.path().to_owned()),
+        ..PlayOptions::default()
+    }
 }
 
 /// The values of `--present-mode`.
@@ -337,12 +367,17 @@ pub fn run(cli: Cli) -> ExitCode {
             let input = input_choice(input_device, &config);
             play::play(
                 PlayOptions {
-                    decoder,
-                    renderer,
-                    present_mode: present_mode.into(),
                     console,
                     timeout: Duration::from_secs(timeout),
                     input,
+                    ..video_options(
+                        Overrides {
+                            decoder,
+                            renderer,
+                            present_mode,
+                        },
+                        &config,
+                    )
                 },
                 Box::new(move || {
                     let (manager, client, runtime) = start_signed_in_with(config)?;
@@ -584,7 +619,7 @@ fn run_ui() -> Result<(), CliError> {
     let options = PlayOptions {
         timeout: Duration::from_secs(DEFAULT_SESSION_TIMEOUT_SECS),
         input: input_choice(None, &config),
-        ..PlayOptions::default()
+        ..video_options(Overrides::default(), &config)
     };
     play::open_ui(
         options,
@@ -629,6 +664,13 @@ mod tests {
 
     use super::*;
 
+    /// A whole path on this platform, as text that needs no escaping in TOML.
+    const CLIPS: &str = if cfg!(windows) {
+        "C:/data/clips"
+    } else {
+        "/data/clips"
+    };
+
     #[test]
     fn sign_in_takes_a_configuration_path() {
         let cli = Cli::try_parse_from(["seriousx", "sign-in", "--config", "some.toml"]).unwrap();
@@ -661,7 +703,7 @@ mod tests {
                 timeout: DEFAULT_SESSION_TIMEOUT_SECS,
                 decoder: Some("test-pattern".to_owned()),
                 renderer: Some("wgpu".to_owned()),
-                present_mode: PresentModeArg::Immediate,
+                present_mode: Some(PresentModeArg::Immediate),
                 input_device: None,
                 config: None,
             })
@@ -689,7 +731,7 @@ mod tests {
                 timeout: 90,
                 decoder: None,
                 renderer: None,
-                present_mode: PresentModeArg::NoTearing,
+                present_mode: None,
                 input_device: None,
                 config: Some(PathBuf::from("some.toml")),
             })
@@ -707,7 +749,7 @@ mod tests {
                 timeout: DEFAULT_SESSION_TIMEOUT_SECS,
                 decoder: None,
                 renderer: None,
-                present_mode: PresentModeArg::NoTearing,
+                present_mode: None,
                 input_device: None,
                 config: None,
             })
@@ -989,5 +1031,51 @@ mod tests {
             String::from_utf8(text).unwrap(),
             "Error: the command could not start\n  caused by: the cause\n"
         );
+    }
+
+    fn config_from(text: &str) -> Config {
+        toml::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn the_file_gives_the_video_options_and_the_recordings_folder() {
+        let config = config_from(&format!(
+            "[video]\ndecoder = \"gpu-video\"\nrenderer = \"wgpu\"\npresent_mode = \"vsync\"\n[recording]\nfolder = \"{CLIPS}\"\n"
+        ));
+
+        let options = video_options(Overrides::default(), &config);
+
+        assert_eq!(options.decoder.as_deref(), Some("gpu-video"));
+        assert_eq!(options.renderer.as_deref(), Some("wgpu"));
+        assert_eq!(options.present_mode, PresentMode::Vsync);
+        assert_eq!(options.recordings_folder, Some(PathBuf::from(CLIPS)));
+    }
+
+    #[test]
+    fn the_command_line_replaces_the_files_video_options() {
+        let config = config_from("[video]\ndecoder = \"gpu-video\"\npresent_mode = \"vsync\"\n");
+
+        let options = video_options(
+            Overrides {
+                decoder: Some("test-pattern".to_owned()),
+                renderer: Some("wgpu".to_owned()),
+                present_mode: Some(PresentModeArg::Immediate),
+            },
+            &config,
+        );
+
+        assert_eq!(options.decoder.as_deref(), Some("test-pattern"));
+        assert_eq!(options.renderer.as_deref(), Some("wgpu"));
+        assert_eq!(options.present_mode, PresentMode::Immediate);
+    }
+
+    #[test]
+    fn without_either_the_defaults_apply() {
+        let options = video_options(Overrides::default(), &Config::default());
+
+        assert_eq!(options.decoder, None);
+        assert_eq!(options.renderer, None);
+        assert_eq!(options.present_mode, PresentMode::NoTearing);
+        assert_eq!(options.recordings_folder, None);
     }
 }

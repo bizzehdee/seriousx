@@ -8,6 +8,7 @@ use std::{
 
 use serde::Deserialize;
 use seriousx_auth::ClientId;
+use seriousx_core::PresentMode;
 
 use crate::user_dirs::user_config_dir;
 
@@ -16,6 +17,8 @@ const FILE_NAME: &str = "seriousx.toml";
 const MAX_FILE_BYTES: u64 = 64 * 1024;
 /// The longest controller name that `input_device` takes, in bytes.
 const MAX_INPUT_DEVICE_BYTES: usize = 256;
+/// The longest decoder or renderer name that the file takes, in bytes.
+const MAX_BACKEND_NAME_BYTES: usize = 64;
 
 /// The client ID that sign-in uses when the configuration names none.
 ///
@@ -35,6 +38,139 @@ pub struct Config {
     /// The `[input]` table.
     #[serde(default)]
     pub input: InputSection,
+    /// The `[video]` table.
+    #[serde(default)]
+    pub video: VideoSection,
+    /// The `[recording]` table.
+    #[serde(default)]
+    pub recording: RecordingSection,
+}
+
+/// The `[video]` table of the configuration file.
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct VideoSection {
+    /// The only decoder to try. Without it, the selection decides.
+    #[serde(default)]
+    pub decoder: Option<BackendName>,
+    /// The only renderer to try. Without it, the selection decides.
+    #[serde(default)]
+    pub renderer: Option<BackendName>,
+    /// How finished pictures reach the display. Without it, no tearing.
+    #[serde(default)]
+    pub present_mode: Option<PresentModeSetting>,
+}
+
+/// The name of a decoder or a renderer in the file.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "String")]
+pub struct BackendName(String);
+
+/// Why a decoder or renderer name was refused.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[error("a decoder or renderer name is empty or longer than {MAX_BACKEND_NAME_BYTES} bytes")]
+pub struct BackendNameError;
+
+impl BackendName {
+    pub fn new(name: impl Into<String>) -> Result<Self, BackendNameError> {
+        let name = name.into();
+        if (1..=MAX_BACKEND_NAME_BYTES).contains(&name.len()) {
+            Ok(Self(name))
+        } else {
+            Err(BackendNameError)
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for BackendName {
+    type Error = BackendNameError;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        Self::new(name)
+    }
+}
+
+/// The present mode as the file names it.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum PresentModeSetting {
+    NoTearing,
+    Vsync,
+    Mailbox,
+    Immediate,
+}
+
+impl PresentModeSetting {
+    /// Every value, in the order the settings window lists them.
+    pub const ALL: [Self; 4] = [Self::NoTearing, Self::Vsync, Self::Mailbox, Self::Immediate];
+
+    /// The value as the file holds it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::NoTearing => "no-tearing",
+            Self::Vsync => "vsync",
+            Self::Mailbox => "mailbox",
+            Self::Immediate => "immediate",
+        }
+    }
+}
+
+impl From<PresentModeSetting> for PresentMode {
+    fn from(setting: PresentModeSetting) -> Self {
+        match setting {
+            PresentModeSetting::NoTearing => PresentMode::NoTearing,
+            PresentModeSetting::Vsync => PresentMode::Vsync,
+            PresentModeSetting::Mailbox => PresentMode::Mailbox,
+            PresentModeSetting::Immediate => PresentMode::Immediate,
+        }
+    }
+}
+
+/// The `[recording]` table of the configuration file.
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RecordingSection {
+    /// The folder of a recording's default name. Without it, the Videos
+    /// folder.
+    #[serde(default)]
+    pub folder: Option<RecordingFolder>,
+}
+
+/// A folder for recordings: a whole path.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "String")]
+pub struct RecordingFolder(PathBuf);
+
+/// Why a recordings folder was refused.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[error("the recordings folder must be a whole path")]
+pub struct RecordingFolderError;
+
+impl RecordingFolder {
+    pub fn new(path: impl Into<PathBuf>) -> Result<Self, RecordingFolderError> {
+        let path = path.into();
+        if path.is_absolute() {
+            Ok(Self(path))
+        } else {
+            Err(RecordingFolderError)
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for RecordingFolder {
+    type Error = RecordingFolderError;
+
+    fn try_from(path: String) -> Result<Self, Self::Error> {
+        Self::new(path)
+    }
 }
 
 /// The `[input]` table of the configuration file.
@@ -209,6 +345,13 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A whole path on this platform, as text that needs no escaping in TOML.
+    const CLIPS: &str = if cfg!(windows) {
+        "C:/data/clips"
+    } else {
+        "/data/clips"
+    };
 
     /// A directory under the system temporary directory, removed on drop.
     struct TempDir(PathBuf);
@@ -398,6 +541,63 @@ mod tests {
         // configuration directory, so only the tail is asserted.
         if let Ok(path) = default_path() {
             assert!(path.ends_with(Path::new(APP_DIR).join(FILE_NAME)));
+        }
+    }
+
+    #[test]
+    fn loads_the_video_and_recording_tables() {
+        let file = TempDir::new("t111-video");
+        let path = file.file_with(
+            &format!("[video]\ndecoder = \"gpu-video\"\nrenderer = \"wgpu\"\npresent_mode = \"mailbox\"\n\n[recording]\nfolder = \"{CLIPS}\"\n")
+        );
+
+        let config = load(&path).unwrap();
+
+        assert_eq!(config.video.decoder.unwrap().as_str(), "gpu-video");
+        assert_eq!(config.video.renderer.unwrap().as_str(), "wgpu");
+        assert_eq!(config.video.present_mode, Some(PresentModeSetting::Mailbox));
+        assert_eq!(config.recording.folder.unwrap().path(), Path::new(CLIPS));
+    }
+
+    #[test]
+    fn a_file_without_the_new_tables_gives_no_values() {
+        let config = load(&TempDir::new("t111-no-video").file_with("")).unwrap();
+
+        assert_eq!(config.video, VideoSection::default());
+        assert_eq!(config.recording, RecordingSection::default());
+    }
+
+    #[test]
+    fn bad_video_and_recording_values_are_refused() {
+        for (name, content) in [
+            ("relative", "[recording]\nfolder = \"clips\"\n"),
+            ("mode", "[video]\npresent_mode = \"fast\"\n"),
+            ("empty", "[video]\ndecoder = \"\"\n"),
+            (
+                "long",
+                &format!("[video]\nrenderer = \"{}\"\n", "r".repeat(65)),
+            ),
+            ("unknown", "[video]\nscale = 2\n"),
+        ] {
+            let file = TempDir::new(&format!("t111-bad-{name}"));
+
+            assert!(
+                matches!(
+                    load(&file.file_with(content)),
+                    Err(ConfigError::Invalid { .. })
+                ),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_present_mode_has_its_name_in_the_file() {
+        for setting in PresentModeSetting::ALL {
+            let text = format!("[video]\npresent_mode = \"{}\"\n", setting.name());
+            let config: Config = toml::from_str(&text).unwrap();
+
+            assert_eq!(config.video.present_mode, Some(setting));
         }
     }
 }

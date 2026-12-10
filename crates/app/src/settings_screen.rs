@@ -1,0 +1,441 @@
+//! The settings screen: the client's options, changed and saved from the
+//! console picker. The file and the window are changed by the caller.
+
+use std::path::{Path, PathBuf};
+
+use seriousx_input::DeviceChoice;
+
+use crate::{config::PresentModeSetting, config_edit::Settings, window_mode::WindowMode};
+
+/// The widest a value's list is drawn, in points.
+const VALUE_WIDTH: f32 = 320.0;
+
+/// The line beside the options that apply only at the next start.
+const AT_NEXT_START: &str =
+    "The decoder, the renderer and the present mode apply when SeriousX next starts.";
+
+/// Which input the client follows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum InputPick {
+    FirstController,
+    KeyboardMouse,
+    /// A controller by its name.
+    Named(String),
+}
+
+impl InputPick {
+    /// The pick that the stored `input_device` names.
+    pub(crate) fn of(name: Option<&str>) -> Self {
+        match name {
+            None => Self::FirstController,
+            Some(DeviceChoice::KEYBOARD_MOUSE_NAME) => Self::KeyboardMouse,
+            Some(name) => Self::Named(name.to_owned()),
+        }
+    }
+
+    /// The `input_device` that stores this pick.
+    fn stored(&self) -> Option<String> {
+        match self {
+            Self::FirstController => None,
+            Self::KeyboardMouse => Some(DeviceChoice::KEYBOARD_MOUSE_NAME.to_owned()),
+            Self::Named(name) => Some(name.clone()),
+        }
+    }
+
+    /// The device that the session follows for this pick.
+    pub(crate) fn choice(&self) -> DeviceChoice {
+        match self {
+            Self::FirstController => DeviceChoice::FirstController,
+            Self::KeyboardMouse => DeviceChoice::KeyboardMouse,
+            Self::Named(name) => DeviceChoice::Named(name.clone()),
+        }
+    }
+}
+
+/// The options as the screen shows and changes them, and what it lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SettingsDraft {
+    pub(crate) input: InputPick,
+    /// The controllers connected when the screen opened.
+    pub(crate) controllers: Vec<String>,
+    pub(crate) window_mode: WindowMode,
+    pub(crate) exclusive_offered: bool,
+    pub(crate) decoder: Option<String>,
+    pub(crate) decoders: Vec<&'static str>,
+    pub(crate) renderer: Option<String>,
+    pub(crate) renderers: Vec<&'static str>,
+    pub(crate) present_mode: PresentModeSetting,
+    /// The recordings folder as typed; empty for the Videos folder.
+    pub(crate) folder: String,
+    /// Why the last save failed.
+    pub(crate) failure: Option<&'static str>,
+}
+
+/// What the user asked of the screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SettingsAction {
+    /// Save these options and this window mode.
+    Save(Settings, WindowMode),
+    /// Why the options cannot be saved as they are.
+    Refused(&'static str),
+    /// Choose the recordings folder in the system's folder chooser.
+    PickFolder,
+    Cancel,
+}
+
+/// What the screen lists besides the stored options.
+pub(crate) struct Offered {
+    pub(crate) controllers: Vec<String>,
+    pub(crate) window_mode: WindowMode,
+    pub(crate) exclusive_offered: bool,
+    pub(crate) decoders: Vec<&'static str>,
+    pub(crate) renderers: Vec<&'static str>,
+}
+
+impl SettingsDraft {
+    /// The draft of the stored `settings`.
+    pub(crate) fn new(settings: &Settings, offered: Offered) -> Self {
+        Self {
+            input: InputPick::of(settings.input_device.as_deref()),
+            controllers: offered.controllers,
+            window_mode: offered.window_mode,
+            exclusive_offered: offered.exclusive_offered,
+            decoder: settings.decoder.clone(),
+            decoders: offered.decoders,
+            renderer: settings.renderer.clone(),
+            renderers: offered.renderers,
+            present_mode: settings
+                .present_mode
+                .unwrap_or(PresentModeSetting::NoTearing),
+            folder: settings
+                .recordings_folder
+                .as_ref()
+                .map(|folder| folder.display().to_string())
+                .unwrap_or_default(),
+            failure: None,
+        }
+    }
+
+    /// The options to save, or why not; `is_dir` tells whether a folder
+    /// exists.
+    pub(crate) fn settings(
+        &self,
+        is_dir: impl Fn(&Path) -> bool,
+    ) -> Result<Settings, &'static str> {
+        let folder = self.folder.trim();
+        let recordings_folder = if folder.is_empty() {
+            None
+        } else {
+            let path = PathBuf::from(folder);
+            if !path.is_absolute() {
+                return Err("Name the recordings folder with its whole path.");
+            }
+            if !is_dir(&path) {
+                return Err("The recordings folder does not exist.");
+            }
+            Some(path)
+        };
+        Ok(Settings {
+            input_device: self.input.stored(),
+            decoder: self.decoder.clone(),
+            renderer: self.renderer.clone(),
+            present_mode: Some(self.present_mode),
+            recordings_folder,
+        })
+    }
+
+    /// Takes `path`, chosen in the folder chooser, as the recordings
+    /// folder; a name that is not text is refused, as the file needs text.
+    pub(crate) fn take_folder(&mut self, path: &Path) {
+        match path.to_str() {
+            Some(text) => {
+                self.folder = text.to_owned();
+                self.failure = None;
+            }
+            None => self.failure = Some("The recordings folder's name cannot be stored."),
+        }
+    }
+
+    /// Where the folder chooser opens: the typed folder when it is a whole
+    /// path, else none.
+    pub(crate) fn folder_to_open(&self) -> Option<PathBuf> {
+        let path = PathBuf::from(self.folder.trim());
+        path.is_absolute().then_some(path)
+    }
+
+    /// Draws the screen in `ui`. Gives what the user asked.
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui) -> Option<SettingsAction> {
+        ui.heading("Settings");
+        ui.add_space(12.0);
+        let mut picked = false;
+        egui::Grid::new(egui::Id::unique("settings"))
+            .num_columns(2)
+            .spacing([16.0, 10.0])
+            .show(ui, |ui| {
+                self.input_row(ui);
+                self.window_mode_row(ui);
+                backend_row(ui, "Decoder", &mut self.decoder, &self.decoders);
+                backend_row(ui, "Renderer", &mut self.renderer, &self.renderers);
+                self.present_mode_row(ui);
+                ui.label("Recordings folder");
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.folder)
+                            .hint_text("The Videos folder")
+                            .desired_width(VALUE_WIDTH),
+                    );
+                    if ui.button("Select folder").clicked() {
+                        picked = true;
+                    }
+                });
+                ui.end_row();
+            });
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new(AT_NEXT_START).small());
+        if let Some(failure) = self.failure {
+            ui.add_space(8.0);
+            ui.label(failure);
+        }
+        ui.add_space(12.0);
+        let mut action = picked.then_some(SettingsAction::PickFolder);
+        ui.horizontal(|ui| {
+            if ui.button("Save").clicked() {
+                action = Some(match self.settings(Path::is_dir) {
+                    Ok(settings) => SettingsAction::Save(settings, self.window_mode),
+                    Err(failure) => SettingsAction::Refused(failure),
+                });
+            }
+            if ui.button("Cancel").clicked() {
+                action = Some(SettingsAction::Cancel);
+            }
+        });
+        action
+    }
+
+    fn input_row(&mut self, ui: &mut egui::Ui) {
+        ui.label("Input device");
+        let mut picks = vec![
+            (InputPick::FirstController, "First controller".to_owned()),
+            (InputPick::KeyboardMouse, "Keyboard and mouse".to_owned()),
+        ];
+        picks.extend(
+            self.controllers
+                .iter()
+                .map(|name| (InputPick::Named(name.clone()), name.clone())),
+        );
+        if let InputPick::Named(name) = &self.input
+            && !self.controllers.contains(name)
+        {
+            picks.push((self.input.clone(), format!("{name} (not connected)")));
+        }
+        let shown = picks
+            .iter()
+            .find(|(pick, _)| *pick == self.input)
+            .map(|(_, text)| text.clone())
+            .unwrap_or_default();
+        egui::ComboBox::from_id_salt("input device")
+            .width(VALUE_WIDTH)
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for (pick, text) in picks {
+                    ui.selectable_value(&mut self.input, pick, text);
+                }
+            });
+        ui.end_row();
+    }
+
+    fn window_mode_row(&mut self, ui: &mut egui::Ui) {
+        ui.label("Window mode");
+        let mut modes = vec![
+            (WindowMode::Windowed, "Windowed"),
+            (WindowMode::FillScreen, "Fill the screen"),
+        ];
+        if self.exclusive_offered {
+            modes.push((WindowMode::Exclusive, "Exclusive full screen"));
+        }
+        let shown = modes
+            .iter()
+            .find(|(mode, _)| *mode == self.window_mode)
+            .map_or("", |(_, text)| text);
+        egui::ComboBox::from_id_salt("window mode")
+            .width(VALUE_WIDTH)
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for (mode, text) in modes {
+                    ui.selectable_value(&mut self.window_mode, mode, text);
+                }
+            });
+        ui.end_row();
+    }
+
+    fn present_mode_row(&mut self, ui: &mut egui::Ui) {
+        ui.label("Present mode");
+        egui::ComboBox::from_id_salt("present mode")
+            .width(VALUE_WIDTH)
+            .selected_text(present_mode_text(self.present_mode))
+            .show_ui(ui, |ui| {
+                for mode in PresentModeSetting::ALL {
+                    ui.selectable_value(&mut self.present_mode, mode, present_mode_text(mode));
+                }
+            });
+        ui.end_row();
+    }
+}
+
+/// A row that picks a backend by name, or "Automatic".
+fn backend_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    chosen: &mut Option<String>,
+    names: &[&'static str],
+) {
+    ui.label(label);
+    let shown = chosen.clone().unwrap_or_else(|| "Automatic".to_owned());
+    egui::ComboBox::from_id_salt(label)
+        .width(VALUE_WIDTH)
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(chosen, None, "Automatic");
+            for name in names {
+                ui.selectable_value(chosen, Some((*name).to_owned()), *name);
+            }
+            // A stored name that this build does not hold stays choosable.
+            if let Some(stored) = chosen.clone()
+                && !names.contains(&stored.as_str())
+            {
+                ui.selectable_value(chosen, Some(stored.clone()), stored);
+            }
+        });
+    ui.end_row();
+}
+
+/// A present mode as the screen names it, with what `--present-mode` says
+/// of it.
+fn present_mode_text(mode: PresentModeSetting) -> &'static str {
+    match mode {
+        PresentModeSetting::NoTearing => "No tearing: the newest picture at the next refresh",
+        PresentModeSetting::Vsync => "Vsync: every picture in turn",
+        PresentModeSetting::Mailbox => "Mailbox: the newest picture; older ones dropped",
+        PresentModeSetting::Immediate => "Immediate: at once; the picture can tear",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A whole path on this platform, as text that needs no escaping in TOML.
+    const CLIPS: &str = if cfg!(windows) {
+        "C:/data/clips"
+    } else {
+        "/data/clips"
+    };
+
+    fn offered() -> Offered {
+        Offered {
+            controllers: vec!["Pad A".to_owned()],
+            window_mode: WindowMode::FillScreen,
+            exclusive_offered: false,
+            decoders: vec!["gpu-video"],
+            renderers: vec!["wgpu"],
+        }
+    }
+
+    fn stored() -> Settings {
+        Settings {
+            input_device: Some("Pad B".to_owned()),
+            decoder: Some("gpu-video".to_owned()),
+            renderer: None,
+            present_mode: Some(PresentModeSetting::Mailbox),
+            recordings_folder: Some(PathBuf::from(CLIPS)),
+        }
+    }
+
+    #[test]
+    fn a_draft_of_the_stored_options_saves_them_back() {
+        let draft = SettingsDraft::new(&stored(), offered());
+
+        assert_eq!(draft.input, InputPick::Named("Pad B".to_owned()));
+        assert_eq!(draft.folder, CLIPS);
+        assert_eq!(draft.window_mode, WindowMode::FillScreen);
+        assert_eq!(draft.settings(|_| true), Ok(stored()));
+    }
+
+    #[test]
+    fn nothing_stored_gives_the_defaults() {
+        let draft = SettingsDraft::new(&Settings::default(), offered());
+
+        assert_eq!(draft.input, InputPick::FirstController);
+        assert_eq!(draft.present_mode, PresentModeSetting::NoTearing);
+        assert_eq!(
+            draft.settings(|_| true),
+            Ok(Settings {
+                present_mode: Some(PresentModeSetting::NoTearing),
+                ..Settings::default()
+            })
+        );
+    }
+
+    #[test]
+    fn the_input_picks_are_stored_as_the_file_names_them() {
+        for (stored, pick) in [
+            (None, InputPick::FirstController),
+            (Some("keyboard and mouse"), InputPick::KeyboardMouse),
+            (Some("Pad A"), InputPick::Named("Pad A".to_owned())),
+        ] {
+            assert_eq!(InputPick::of(stored), pick);
+            assert_eq!(pick.stored().as_deref(), stored);
+        }
+        assert_eq!(
+            InputPick::KeyboardMouse.choice(),
+            DeviceChoice::KeyboardMouse
+        );
+    }
+
+    #[test]
+    fn a_folder_must_be_a_whole_path_that_exists() {
+        let mut draft = SettingsDraft::new(&Settings::default(), offered());
+
+        draft.folder = "clips".to_owned();
+        assert_eq!(
+            draft.settings(|_| true),
+            Err("Name the recordings folder with its whole path.")
+        );
+        draft.folder = format!("{CLIPS}/no-such-folder");
+        assert_eq!(
+            draft.settings(|_| false),
+            Err("The recordings folder does not exist.")
+        );
+        draft.folder = "  ".to_owned();
+        assert_eq!(draft.settings(|_| false).unwrap().recordings_folder, None);
+    }
+
+    #[test]
+    fn a_chosen_folder_fills_the_field_and_clears_the_reason() {
+        let mut draft = SettingsDraft::new(&Settings::default(), offered());
+        draft.folder = "clips".to_owned();
+        draft.failure = Some("Name the recordings folder with its whole path.");
+
+        assert_eq!(draft.folder_to_open(), None);
+        draft.take_folder(Path::new(CLIPS));
+
+        assert_eq!(draft.folder, CLIPS);
+        assert_eq!(draft.failure, None);
+        assert_eq!(draft.folder_to_open(), Some(PathBuf::from(CLIPS)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_chosen_folder_whose_name_is_not_text_is_refused() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        let mut draft = SettingsDraft::new(&stored(), offered());
+
+        draft.take_folder(Path::new(OsStr::from_bytes(b"/data/\xff")));
+
+        assert_eq!(draft.folder, CLIPS);
+        assert_eq!(
+            draft.failure,
+            Some("The recordings folder's name cannot be stored.")
+        );
+    }
+}

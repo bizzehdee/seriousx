@@ -1,0 +1,323 @@
+//! Writing the settings window's options into `seriousx.toml`, which the
+//! user also edits: only the window's keys change, and every other key,
+//! comment and blank line stays ([desk check](../../../docs/decisions/m7-settings-file-desk-check.md)).
+
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::{
+    fs::{self, DirBuilder, OpenOptions},
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+use toml_edit::{DocumentMut, Item, value};
+
+use crate::config::{Config, PresentModeSetting};
+
+/// A new configuration folder and file are for the user alone.
+#[cfg(unix)]
+const FOLDER_MODE: u32 = 0o700;
+#[cfg(unix)]
+const FILE_MODE: u32 = 0o600;
+
+/// The options that the settings window stores in the file. A `None`
+/// removes its key, so that the default applies.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct Settings {
+    pub(crate) input_device: Option<String>,
+    pub(crate) decoder: Option<String>,
+    pub(crate) renderer: Option<String>,
+    pub(crate) present_mode: Option<PresentModeSetting>,
+    pub(crate) recordings_folder: Option<PathBuf>,
+}
+
+impl Settings {
+    /// The options that `config` holds.
+    pub(crate) fn of(config: &Config) -> Self {
+        Self {
+            input_device: config
+                .input
+                .input_device
+                .as_ref()
+                .map(|name| name.as_str().to_owned()),
+            decoder: config
+                .video
+                .decoder
+                .as_ref()
+                .map(|name| name.as_str().to_owned()),
+            renderer: config
+                .video
+                .renderer
+                .as_ref()
+                .map(|name| name.as_str().to_owned()),
+            present_mode: config.video.present_mode,
+            recordings_folder: config
+                .recording
+                .folder
+                .as_ref()
+                .map(|folder| folder.path().to_owned()),
+        }
+    }
+}
+
+/// Why the settings were not saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SaveError {
+    /// The file exists and could not be read or parsed, so it is kept.
+    Unreadable,
+    /// The settings would make a file that the client refuses.
+    Invalid,
+    /// The file could not be written.
+    Unwritable,
+}
+
+impl SaveError {
+    /// The line that the settings screen shows.
+    pub(crate) fn line(&self) -> &'static str {
+        match self {
+            Self::Unreadable => "The configuration file could not be read.",
+            Self::Invalid => "These settings are not valid.",
+            Self::Unwritable => "The settings could not be saved.",
+        }
+    }
+}
+
+/// Stores `settings` in the file at `path`, creating it and its folder
+/// when missing. The file is written beside and renamed over the old one,
+/// whose permissions it keeps.
+pub(crate) fn save(path: &Path, settings: &Settings) -> Result<(), SaveError> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(error) => {
+            tracing::warn!(kind = ?error.kind(), "the configuration file could not be read");
+            return Err(SaveError::Unreadable);
+        }
+    };
+    let mut document: DocumentMut = text.parse().map_err(|_| SaveError::Unreadable)?;
+    apply(&mut document, settings).ok_or(SaveError::Invalid)?;
+    let text = document.to_string();
+    // Never write a file that the next start would refuse.
+    toml::from_str::<Config>(&text).map_err(|_| SaveError::Invalid)?;
+    write(path, &text).map_err(|error| {
+        tracing::warn!(kind = ?error.kind(), "the configuration file could not be written");
+        SaveError::Unwritable
+    })
+}
+
+/// Sets or removes each key of `settings`; none when a path is not text.
+fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
+    let folder = match &settings.recordings_folder {
+        Some(folder) => Some(folder.to_str()?.to_owned()),
+        None => None,
+    };
+    set(
+        document,
+        "input",
+        "input_device",
+        settings.input_device.clone(),
+    );
+    set(document, "video", "decoder", settings.decoder.clone());
+    set(document, "video", "renderer", settings.renderer.clone());
+    set(
+        document,
+        "video",
+        "present_mode",
+        settings.present_mode.map(|mode| mode.name().to_owned()),
+    );
+    set(document, "recording", "folder", folder);
+    Some(())
+}
+
+/// Sets `key` of the table `table` to `text`, or removes it. A table that
+/// is missing is made only for a value.
+fn set(document: &mut DocumentMut, table: &str, key: &str, text: Option<String>) {
+    match text {
+        Some(text) => {
+            if document.get(table).is_none() {
+                document.insert(table, toml_edit::table());
+            }
+            document[table][key] = value(text);
+        }
+        None => {
+            if let Some(table) = document.get_mut(table).and_then(Item::as_table_like_mut) {
+                table.remove(key);
+            }
+        }
+    }
+}
+
+fn write(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        folder_builder().create(folder)?;
+    }
+    let temporary = path.with_extension("toml.new");
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    options.mode(FILE_MODE);
+    let mut file = options.open(&temporary)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    if let Ok(old) = fs::metadata(path) {
+        fs::set_permissions(&temporary, old.permissions())?;
+    }
+    fs::rename(&temporary, path)
+}
+
+#[cfg(unix)]
+fn folder_builder() -> DirBuilder {
+    let mut builder = DirBuilder::new();
+    builder.recursive(true).mode(FOLDER_MODE);
+    builder
+}
+
+#[cfg(not(unix))]
+fn folder_builder() -> DirBuilder {
+    let mut builder = DirBuilder::new();
+    builder.recursive(true);
+    builder
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A whole path on this platform, as text that needs no escaping in TOML.
+    const CLIPS: &str = if cfg!(windows) {
+        "C:/data/clips"
+    } else {
+        "/data/clips"
+    };
+
+    /// A folder in the temporary folder of the system that does not exist,
+    /// removed when this is dropped.
+    struct NewFolder(PathBuf);
+
+    impl NewFolder {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "seriousx-config-edit-{}-{name}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&path);
+            Self(path)
+        }
+
+        fn file(&self) -> PathBuf {
+            self.0.join("seriousx").join("seriousx.toml")
+        }
+
+        fn with(&self, text: &str) -> PathBuf {
+            let path = self.file();
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, text).unwrap();
+            path
+        }
+    }
+
+    impl Drop for NewFolder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn all() -> Settings {
+        Settings {
+            input_device: Some("Generic X-Box pad".to_owned()),
+            decoder: Some("gpu-video".to_owned()),
+            renderer: Some("wgpu".to_owned()),
+            present_mode: Some(PresentModeSetting::Vsync),
+            recordings_folder: Some(PathBuf::from(CLIPS)),
+        }
+    }
+
+    const HAND_WRITTEN: &str = "# My settings\n\n[auth]\n# The app's ID\nclient_id = \"00000000-0000-0000-0000-000000000000\"\n\n[input]\ninput_device = \"Old pad\" # the old one\n";
+
+    #[test]
+    fn saved_settings_load_back_and_the_comments_and_other_keys_stay() {
+        let folder = NewFolder::new("keep");
+        let path = folder.with(HAND_WRITTEN);
+
+        save(&path, &all()).unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# My settings\n\n[auth]\n# The app's ID\nclient_id = "));
+        let config = crate::config::load(&path).unwrap();
+        assert_eq!(Settings::of(&config), all());
+        assert_eq!(
+            config.auth.client_id.as_str(),
+            "00000000-0000-0000-0000-000000000000"
+        );
+    }
+
+    #[test]
+    fn a_default_removes_its_key() {
+        let folder = NewFolder::new("remove");
+        let path = folder.with(HAND_WRITTEN);
+        save(&path, &all()).unwrap();
+
+        save(&path, &Settings::default()).unwrap();
+
+        let config = crate::config::load(&path).unwrap();
+        assert_eq!(Settings::of(&config), Settings::default());
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("input_device") && !text.contains("decoder"));
+        assert!(text.contains("client_id"));
+    }
+
+    #[test]
+    fn a_missing_file_and_folder_are_made_and_no_temporary_file_is_left() {
+        let folder = NewFolder::new("new");
+        let path = folder.file();
+
+        save(&path, &all()).unwrap();
+
+        assert_eq!(Settings::of(&crate::config::load(&path).unwrap()), all());
+        let names: Vec<_> = fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["seriousx.toml"]);
+    }
+
+    #[test]
+    fn an_invalid_file_is_kept() {
+        let folder = NewFolder::new("invalid");
+        let path = folder.with("this is = = not toml");
+
+        assert_eq!(save(&path, &all()), Err(SaveError::Unreadable));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "this is = = not toml");
+    }
+
+    #[test]
+    fn settings_that_the_loader_refuses_are_not_written() {
+        let folder = NewFolder::new("refused");
+        let path = folder.with(HAND_WRITTEN);
+        let empty_decoder = Settings {
+            decoder: Some(String::new()),
+            ..all()
+        };
+
+        assert_eq!(save(&path, &empty_decoder), Err(SaveError::Invalid));
+        assert_eq!(fs::read_to_string(&path).unwrap(), HAND_WRITTEN);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_file_is_the_users_alone_and_an_old_file_keeps_its_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = NewFolder::new("mode");
+        let path = folder.file();
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+
+        save(&path, &all()).unwrap();
+        assert_eq!(mode(&path), FILE_MODE);
+        assert_eq!(mode(path.parent().unwrap()), FOLDER_MODE);
+
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+        save(&path, &Settings::default()).unwrap();
+        assert_eq!(mode(&path), 0o640);
+    }
+}

@@ -29,8 +29,8 @@ The client sends keyboard and mouse input to the console as keyboard and mouse f
 Status: done (M6) for the keyboard, seen by the owner on Linux: arrows, Enter, Escape and typing work on the dashboard, and the controller does nothing while keyboard and mouse are chosen. The mouse works in Microsoft Edge on the console, seen by the owner; the dashboard has no pointer, as with a mouse plugged into the console (bug B6). In a game that supports a mouse it is untested.
 
 ### Backend selection and manual override
-At startup the client selects one decoder and one renderer from a candidate list. `--decoder=<name>` and `--renderer=<name>` override the selection. Design: [Architecture](architecture.md).
-Status: in progress (M4): the selection, the options, the `gpu-video` decoder and the renderer for both kinds of picture exist; the live stream is not built.
+At startup the client selects one decoder and one renderer from a candidate list. `decoder` and `renderer` in the `[video]` table of `seriousx.toml`, which the settings window sets, override the selection, and `--decoder=<name>` and `--renderer=<name>` override the file. Design: [Architecture](architecture.md).
+Status: done (M4, T111): the selection, the options and the file's keys, the `gpu-video` decoder and the renderer for both kinds of picture exist, and the live stream uses them.
 
 ### Test-pattern decoder
 A decoder that ignores its input and returns moving NV12 frames in system memory. It tests the renderer and backend selection without a console. Design: [Architecture](architecture.md).
@@ -61,8 +61,8 @@ The window runs windowed, as a borderless window that fills the screen, or in ex
 Status: planned (M7).
 
 ### Settings window
-A window that shows and changes the client's options, with the key bindings and the input device among them. Controller buttons can be remapped there.
-Status: planned (M7).
+"Settings" on the console picker opens a screen with the client's options: the input device (the first controller, keyboard and mouse, or a controller by name), the window mode, the decoder and the renderer ("Automatic" or a backend of this build), the present mode, and the recordings folder (empty for the Videos folder; "Select folder" opens the system's folder chooser, [desk check](decisions/m7-folder-chooser-desk-check.md)). "Save" stores them in `seriousx.toml` (`[input] input_device`, `[video] decoder`, `renderer` and `present_mode`, `[recording] folder`), edited in place so that the user's other keys and comments stay ([desk check](decisions/m7-settings-file-desk-check.md)); the window mode goes to the state file of the window modes. A file that cannot be read is never overwritten. The input device and the recordings folder apply from the next session, the window mode at once, and the decoder, the renderer and the present mode from the next start; `seriousx play`'s options override the file. Key bindings and controller remapping come with T112 and T120.
+Status: in progress (M7): the options and their storage are done (T111); key bindings and remapping are planned.
 
 ### Title of the running game
 The window title is "SeriousX - <title>", with the game or application that the console reports in its `/streaming/properties/titleinfo` messages. The client follows each such message: the title shows its title ID at once, then its name, which the client asks of Xbox Live's title service (TitleHub) with the web token, by title ID and then by package name ([decision](decisions/m7-title-name.md)). Each name is asked once in a session. When no name is found, the title ID stays; when the session ends, the title is "SeriousX" again. The log never holds the user's XUID, the title or its name.
@@ -106,6 +106,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Settings window: the options, stored in `seriousx.toml`; backend selection: the file's keys, and the stale status corrected (T111). |
 | 2026-12-10 | Changed | User interface: the running title's name in the window title, from TitleHub (T114). |
 | 2026-12-10 | Changed | User interface: three window modes switched with F11 and remembered, with exclusive full screen as the owner chose (T110). |
 | 2026-12-10 | Changed | User interface: recording in the stream view (T117). |

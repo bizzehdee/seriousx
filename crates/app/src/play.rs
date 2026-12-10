@@ -11,10 +11,11 @@ use std::{
     error::Error,
     future::Future,
     io::{self, Write},
+    path::PathBuf,
     pin::Pin,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering},
     },
     thread::JoinHandle,
     time::{Duration, Instant, SystemTime},
@@ -47,6 +48,8 @@ use winit::{
 };
 
 use crate::{
+    config,
+    config_edit::{self, SaveError, Settings},
     delay_overlay,
     keyboard_mouse_window::WindowKeyboardMouse,
     live_session::{
@@ -60,12 +63,13 @@ use crate::{
     session::AskConsole,
     session_end,
     session_progress::Progress,
+    settings_screen::{InputPick, Offered, SettingsAction, SettingsDraft},
     stored_sign_in::{self, StoredSignInError},
     stream_bar::{BarAction, StreamBar},
     title_hub::TitleHub,
     title_info::TitleInfo,
     ui_draw::{self, UiDraw},
-    window_mode::ModeSwitch,
+    window_mode::{ModeSwitch, WindowMode},
     window_title,
 };
 
@@ -103,6 +107,9 @@ pub struct PlayOptions {
     pub timeout: Duration,
     /// Which controller to follow.
     pub input: DeviceChoice,
+    /// The folder of a recording's default name. Without it, the Videos
+    /// folder.
+    pub recordings_folder: Option<PathBuf>,
 }
 
 /// What the stored sign-in gives: the token manager, the client of the
@@ -211,6 +218,8 @@ enum ToWindow {
     /// The running title's name or ID for the window's title; none when no
     /// title is known.
     Title(Option<String>),
+    /// The window mode that the settings saved.
+    SetMode(WindowMode),
 }
 
 struct PlayWindow {
@@ -249,6 +258,7 @@ impl PlayWindow {
         );
         let modes = ModeSwitch::new(event_loop);
         modes.apply(&window);
+        self.state.set_mode(modes.mode(), modes.exclusive_offered());
         self.modes = Some(modes);
         let inner = window.inner_size();
         self.state.set_size(inner.width, inner.height);
@@ -380,6 +390,12 @@ impl ApplicationHandler<ToWindow> for PlayWindow {
                     egui.state.handle_platform_output(window, *output);
                 }
             }
+            ToWindow::SetMode(mode) => {
+                if let (Some(modes), Some(window)) = (&mut self.modes, &self.window) {
+                    modes.set(mode, window);
+                    self.state.set_mode(modes.mode(), modes.exclusive_offered());
+                }
+            }
             ToWindow::Title(title) => {
                 if let Some(window) = &self.window {
                     window.set_title(&window_title::text(title.as_deref()));
@@ -420,6 +436,7 @@ impl PlayWindow {
             {
                 if let (Some(modes), Some(window)) = (&mut self.modes, &self.window) {
                     modes.switch(window);
+                    self.state.set_mode(modes.mode(), modes.exclusive_offered());
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
@@ -708,7 +725,7 @@ impl Screen {
     /// `auth`. Gives what the user did on it, if anything.
     fn draw_screen(
         &mut self,
-        shown: &UiScreen,
+        shown: &mut UiScreen,
         auth: &AuthState,
     ) -> Result<Option<Action>, RenderError> {
         let size = self.follow_size();
@@ -807,11 +824,14 @@ struct SessionBar {
     bar: StreamBar,
     end: Option<oneshot::Sender<()>>,
     recorder: Recorder,
+    /// The recordings folder of the settings; none for the Videos folder.
+    folder: Option<PathBuf>,
 }
 
 impl SessionBar {
-    fn new(end: oneshot::Sender<()>) -> Self {
+    fn new(end: oneshot::Sender<()>, folder: Option<PathBuf>) -> Self {
         Self {
+            folder,
             bar: StreamBar::default(),
             end: Some(end),
             recorder: Recorder::default(),
@@ -824,8 +844,8 @@ impl SessionBar {
         if let Some(badge) = self.recorder.badge(now) {
             recording_badge::show(ui, &badge);
         }
-        let default_name =
-            || recording::default_name(recording::folder().as_deref(), SystemTime::now());
+        let folder = self.folder.clone().or_else(recording::folder);
+        let default_name = || recording::default_name(folder.as_deref(), SystemTime::now());
         let action = self
             .bar
             .show(ui, now, held, self.recorder.is_recording(), default_name);
@@ -836,12 +856,10 @@ impl SessionBar {
                     let _ = end.send(());
                 }
             }
-            Some(BarAction::Record(name)) => {
-                match self.recorder.start(&name, recording::folder().as_deref()) {
-                    Ok(()) => self.bar.started(),
-                    Err(failure) => self.bar.refused(failure),
-                }
-            }
+            Some(BarAction::Record(name)) => match self.recorder.start(&name, folder.as_deref()) {
+                Ok(()) => self.bar.started(),
+                Err(failure) => self.bar.refused(failure),
+            },
             Some(BarAction::StopRecording) => self.recorder.stop(),
             None => {}
         }
@@ -904,6 +922,10 @@ enum Step {
 /// A running job of the screens.
 type Work<'a> = Pin<Box<dyn Future<Output = Step> + 'a>>;
 
+/// The system's folder chooser, open for the recordings folder: the
+/// folder chosen, or none when the user closed it.
+type FolderPick = Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>>;
+
 /// Checks the stored sign-in and shows the screens that follow, and the
 /// sessions started from them, until the window closes. One job runs at a
 /// time, beside the window's input; a session holds the window until it
@@ -916,6 +938,10 @@ async fn run_screens(
     mut keyboard_mouse: Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
 ) -> Result<(), PlayError> {
     let manager = signed_in.manager.as_ref();
+    // The settings screen changes the options of the next session.
+    let mut options = options.clone();
+    let options = &mut options;
+    let mut folder_pick: Option<FolderPick> = None;
     let mut shown = UiScreen::Checking;
     let mut work: Option<Work<'_>> = Some(Box::pin(async {
         Step::Checked(stored_sign_in::use_stored_sign_in(manager).await)
@@ -930,10 +956,10 @@ async fn run_screens(
             match job {
                 Job::StartSession(console) => {
                     screen
-                        .draw_screen(&shown, &manager.state())
+                        .draw_screen(&mut shown, &manager.state())
                         .map_err(StreamFault::from)?;
                     let (end, ended_by_user) = oneshot::channel();
-                    screen.bar = Some(SessionBar::new(end));
+                    screen.bar = Some(SessionBar::new(end, options.recordings_folder.clone()));
                     // Beneath "Loading" until the first picture.
                     screen.loading_detail = Some(console.name.clone());
                     let mut closed = false;
@@ -996,15 +1022,37 @@ async fn run_screens(
             }
         }
         let mut action = screen
-            .draw_screen(&shown, &manager.state())
+            .draw_screen(&mut shown, &manager.state())
             .map_err(StreamFault::from)?;
         while let Some(done) = action {
-            (shown, next_job) = screens::after_action(&shown, done);
+            (shown, next_job) = match done {
+                Action::OpenSettings => (
+                    screens::open_settings(&shown, settings_draft(&screen.state)),
+                    None,
+                ),
+                Action::Settings(SettingsAction::PickFolder) => {
+                    // A second press while the chooser is open is ignored.
+                    if let (None, UiScreen::Settings { draft, .. }) = (&folder_pick, &shown) {
+                        tracing::info!("the folder chooser opened");
+                        folder_pick = Some(pick_folder(&screen.window, draft.folder_to_open()));
+                    }
+                    (shown.clone(), None)
+                }
+                Action::Settings(SettingsAction::Save(settings, mode)) => {
+                    let result = save_settings(&settings, options);
+                    if result.is_ok() {
+                        // The window thread has gone when the window is closing.
+                        let _ = screen.proxy.send_event(ToWindow::SetMode(mode));
+                    }
+                    (screens::after_save(&shown, result), None)
+                }
+                done => screens::after_action(&shown, done),
+            };
             if next_job.is_some() {
                 break;
             }
             action = screen
-                .draw_screen(&shown, &manager.state())
+                .draw_screen(&mut shown, &manager.state())
                 .map_err(StreamFault::from)?;
         }
         if next_job.is_some() {
@@ -1017,12 +1065,60 @@ async fn run_screens(
                 work = None;
                 (shown, next_job, code) = after_step(&shown, step);
             }
+            picked = next_pick(&mut folder_pick) => {
+                folder_pick = None;
+                // Never the path: it can hold the user's name.
+                tracing::info!(chosen = picked.is_some(), "the folder chooser closed");
+                if let Some(folder) = picked {
+                    shown = screens::after_pick(&shown, folder.path());
+                }
+            }
             () = screen.next_input() => {}
             _ = redraw.tick(), if matches!(shown, UiScreen::SignIn { stage: SignInStage::Waiting, .. }) => {}
             // The loading screen's spinner moves.
             _ = spinner.tick(), if matches!(shown, UiScreen::Checking) => {}
         }
     }
+}
+
+/// The settings screen's draft: the stored options, the window's mode,
+/// and the controllers and backends there are to choose.
+fn settings_draft(state: &WindowState) -> SettingsDraft {
+    let (settings, failure) = match config::load_default() {
+        Ok(config) => (Settings::of(&config), None),
+        Err(error) => {
+            tracing::warn!(%error, "the settings could not be read");
+            (Settings::default(), Some(SaveError::Unreadable.line()))
+        }
+    };
+    let controllers = seriousx_input::controller_names().unwrap_or_else(|error| {
+        tracing::info!(%error, "no controllers are listed in the settings");
+        Vec::new()
+    });
+    let mut draft = SettingsDraft::new(
+        &settings,
+        Offered {
+            controllers,
+            window_mode: state.mode(),
+            exclusive_offered: state.exclusive_offered.load(Ordering::Relaxed),
+            decoders: seriousx_pipeline::decoder_names(),
+            renderers: seriousx_pipeline::renderer_names(),
+        },
+    );
+    draft.failure = failure;
+    draft
+}
+
+/// Stores `settings` in the configuration file, and gives `options` the
+/// ones that apply from the next session. Gives why not, as the settings
+/// screen says it.
+fn save_settings(settings: &Settings, options: &mut PlayOptions) -> Result<(), &'static str> {
+    let path = config::default_path().map_err(|_| SaveError::Unwritable.line())?;
+    config_edit::save(&path, settings).map_err(|error| error.line())?;
+    tracing::info!("the settings were saved");
+    options.input = InputPick::of(settings.input_device.as_deref()).choice();
+    options.recordings_folder = settings.recordings_folder.clone();
+    Ok(())
 }
 
 /// The screen and the job after `step`, with the device code that a wait
@@ -1112,6 +1208,26 @@ fn start_job(signed_in: &SignedIn, job: Job, code: Option<DeviceCode>) -> Work<'
 }
 
 /// The end of the running job, or never when none runs.
+/// Waits for the folder chooser, if one is open; never ends otherwise.
+async fn next_pick(pick: &mut Option<FolderPick>) -> Option<rfd::FileHandle> {
+    match pick {
+        Some(pick) => pick.await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Opens the system's folder chooser over `window`, at `folder` or else
+/// at the Videos folder.
+fn pick_folder(window: &Window, folder: Option<PathBuf>) -> FolderPick {
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title("Recordings folder")
+        .set_parent(window);
+    if let Some(folder) = folder.or_else(recording::folder) {
+        dialog = dialog.set_directory(folder);
+    }
+    Box::pin(dialog.pick_folder())
+}
+
 async fn next_step(work: &mut Option<Work<'_>>) -> Step {
     match work {
         Some(work) => work.await,
@@ -1302,9 +1418,23 @@ struct WindowState {
     overlay_shown: AtomicBool,
     /// Whether keyboard and mouse hold the pointer for the console.
     pointer_held: AtomicBool,
+    /// The window's mode, as `WindowMode::index` gives it.
+    mode: AtomicU8,
+    /// Whether the platform offers exclusive full screen.
+    exclusive_offered: AtomicBool,
 }
 
 impl WindowState {
+    fn set_mode(&self, mode: WindowMode, exclusive_offered: bool) {
+        self.mode.store(mode.index(), Ordering::Relaxed);
+        self.exclusive_offered
+            .store(exclusive_offered, Ordering::Relaxed);
+    }
+
+    fn mode(&self) -> WindowMode {
+        WindowMode::from_index(self.mode.load(Ordering::Relaxed))
+    }
+
     fn set_size(&self, width: u32, height: u32) {
         self.size.store(pack(width, height), Ordering::Relaxed);
     }

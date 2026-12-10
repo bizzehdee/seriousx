@@ -33,6 +33,8 @@ str0m = { version = "=0.26.0", default-features = false, features = ["aws-lc-rs"
 thiserror = "=2.0.21"
 tokio = { version = "=1.54.1", default-features = false }
 toml = { version = "=1.2.3", default-features = false, features = ["std", "serde", "parse"] }
+toml_edit = { version = "=0.25.21", default-features = false, features = ["parse", "display"] }
+rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal", "wayland"] }
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "std"] }
 uuid = { version = "=1.29.3", default-features = false, features = ["std", "v4"] }

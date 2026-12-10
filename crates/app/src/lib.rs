@@ -3,6 +3,7 @@
 pub mod capture;
 pub mod cli;
 pub mod config;
+mod config_edit;
 pub mod console_prompt;
 pub mod consoles;
 pub mod controllers;
@@ -22,6 +23,7 @@ mod screens;
 pub mod session;
 mod session_end;
 mod session_progress;
+mod settings_screen;
 pub mod sign_in;
 pub mod sign_out;
 pub mod store;

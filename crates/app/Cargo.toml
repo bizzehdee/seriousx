@@ -14,6 +14,7 @@ egui.workspace = true
 egui-wgpu.workspace = true
 egui-winit.workspace = true
 reqwest.workspace = true
+rfd.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 seriousx-audio.workspace = true
@@ -26,6 +27,7 @@ seriousx-transport.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 toml.workspace = true
+toml_edit.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 wgpu.workspace = true

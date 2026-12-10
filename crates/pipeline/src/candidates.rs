@@ -47,3 +47,43 @@ pub(crate) fn renderers(present_mode: PresentMode) -> Vec<Candidate<dyn Renderer
         },
     ]
 }
+
+/// The names of the decoders that the selection tries without an
+/// override, in order.
+pub fn decoder_names() -> Vec<&'static str> {
+    decoders()
+        .iter()
+        .filter(|candidate| !candidate.override_only)
+        .map(|candidate| candidate.backend.name())
+        .collect()
+}
+
+/// The names of the renderers that the selection tries without an
+/// override, in order.
+pub fn renderer_names() -> Vec<&'static str> {
+    renderers(PresentMode::default())
+        .iter()
+        .filter(|candidate| !candidate.override_only)
+        .map(|candidate| candidate.backend.name())
+        .collect()
+}
+
+#[cfg(test)]
+mod names_tests {
+    use super::*;
+
+    #[test]
+    fn the_names_are_those_of_this_build_without_the_overrides_only() {
+        let decoders: Vec<&str> = vec![
+            #[cfg(feature = "gpu-video")]
+            "gpu-video",
+        ];
+        let renderers: Vec<&str> = vec![
+            #[cfg(feature = "renderer-wgpu")]
+            "wgpu",
+        ];
+
+        assert_eq!(decoder_names(), decoders);
+        assert_eq!(renderer_names(), renderers);
+    }
+}
