@@ -2602,6 +2602,10 @@ version = "0.1.0"
 [[package]]
 name = "seriousx-decoder-test-pattern"
 version = "0.1.0"
+dependencies = [
+ "seriousx-core",
+ "tokio",
+]
 
 [[package]]
 name = "seriousx-input"
