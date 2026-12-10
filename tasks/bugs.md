@@ -40,3 +40,11 @@
 - The same probes, run again after the owner quit Steam completely: A and B appeared in both, the guide button in neither. So candidate 2 is ruled out. Candidate 1 remains: `xpad` (kernel 7.0.0-44-generic) does not report the guide press of this controller. Not yet known: whether the controller sends the press over USB at all. A USB capture (`usbmon`) would show it, and needs root.
 - Decision, 2026-12-10, by the owner: no USB capture and no new code; View and Menu together stay the way to press the guide button on Linux, as on Windows (B2).
 - Closed, 2026-12-10: the owner held View and Menu together in `seriousx play` on Linux, and the console's guide opened.
+
+### B5: The recorded-stream test fails on a recording whose picture size changes
+- Reported: 2026-12-10, found by the code agent in T63.
+- Status: open
+- Observed: `each_frame_of_a_recording_gives_its_picture_at_once` in `crates/decoder-gpu-video/tests/recorded_stream.rs` panics with `left: (2560, 1440)`, `right: (1280, 720)` on a recording made on Linux.
+- Expected: The test passes on any recording that the console sends, including one whose picture size changes.
+- Reproduce: Run the test with `SERIOUSX_H264_SAMPLE` naming a recording that changes size, such as one whose first frames are 1280 by 720 and later ones 2560 by 1440.
+- Diagnosis: Candidates were (1) the stream changes size, (2) the decoder reports a wrong size, (3) the test's splitter cuts the stream wrongly. Candidate 1 is confirmed: the recording's sequence parameter sets declare 2560 by 1440 for frames 0 and 1, 1280 by 720 for frames 2 to 12, and 2560 by 1440 from frame 13. Candidate 2 is ruled out for the sizes seen: the decoder gave 1280 by 720 and then 2560 by 1440, in the order of the parameter sets. Candidate 3 is not tested. The test asserts that every picture has the size of the first, which a stream with a new sequence parameter set need not keep. Not known: how often the console changes size at the start of a session.

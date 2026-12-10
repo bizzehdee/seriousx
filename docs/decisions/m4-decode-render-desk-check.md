@@ -133,6 +133,8 @@ Without that field the fallback would apply: Main profile, level 5.1, 2560 by 14
 
 **Measured on Windows** (T57, 2026-12-10): on the NVIDIA GPU of the development machine, each frame of both recordings gave its picture before the next frame was submitted, with `SignalFrameEnd` after each frame. The Linux target machine is T63.
 
+**Measured on Linux** (T63, 2026-12-10): on the AMD Radeon RX 6750 XT (Mesa RADV 26.2.4) of the Linux machine, with a new recording of 1,292 frames made there. The recording changes picture size twice at its start: 2560 by 1440 for frames 0 and 1, 1280 by 720 for frames 2 to 12, and 2560 by 1440 from frame 13, read from its sequence parameter sets. The test assumes one size, so on the whole file it failed at the second size change (bug B5), after decoding both sizes without an error. On a copy that starts at frame 13, an IDR picture, all 1,279 frames gave their picture before the next frame was submitted: 2.82 s in all, 2.20 ms each, no keyframe requests. Two live sessions on the same machine, of 2,075 and 20,463 frames, never logged the decoder's warning that it held a frame. So A7 holds on a GPU on both target machines.
+
 ## What the desk cannot show
 
 - Whether a driver accepts the stream. The sequence parameter set says level 5.1; the SDP says 4.2. `gpu-video` takes the level from the sequence parameter set and the adapter reports its highest level. Not verified on any GPU.
