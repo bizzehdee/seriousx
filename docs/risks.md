@@ -4,6 +4,10 @@
 
 An item is untested until a file in [`docs/decisions/`](decisions/) records its result. Verify each one when its milestone starts.
 
+A1 holds with the reference client ID: the owner signed in on 2026-12-10 and received a streaming token. See [the first live sign-in](decisions/a1-first-sign-in.md).
+
+A2 is untested. The owner decided on 2026-12-10 to use the reference client ID for now, and no sign-in has been made with a self-registered one.
+
 A3 no longer applies: the owner decided on 2026-12-10 not to use `xal`. See [the A3 desk check](decisions/a3-xal-desk-check.md).
 
 | # | Assumption | Verify in | If it is false |
@@ -37,5 +41,6 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | A1 holds, from the owner's first live sign-in. A2 is untested by the owner's decision. |
 | 2026-12-10 | Changed | A3 no longer applies and K4 no longer names `xal`, because the owner decided not to use `xal`. |
 | 2026-12-10 | Created | Assumptions A1 to A10 and risks K1 to K5 from the owner's handover. |
