@@ -18,6 +18,34 @@ fn is_keyframe(frame: &[u8]) -> bool {
         .any(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 5)
 }
 
+/// True when a frame carries a sequence parameter set, which can set a new
+/// picture size.
+fn carries_a_sequence_parameter_set(frame: &[u8]) -> bool {
+    frame
+        .windows(4)
+        .any(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 7)
+}
+
+/// The picture size of the current sequence.
+#[derive(Debug, Default)]
+struct PictureSize(Option<(u32, u32)>);
+
+impl PictureSize {
+    /// Takes the size of the next picture. `new_sequence` says whether its
+    /// frame carried a sequence parameter set.
+    fn check(&mut self, new_sequence: bool, size: (u32, u32)) -> Result<(), String> {
+        match self.0 {
+            Some(current) if !new_sequence && current != size => Err(format!(
+                "the size changed from {current:?} to {size:?} without a new sequence"
+            )),
+            _ => {
+                self.0 = Some(size);
+                Ok(())
+            }
+        }
+    }
+}
+
 /// Splits an Annex B stream after each slice. The console sends one slice
 /// in each picture, so each part is one frame as the transport delivers it.
 fn frames(stream: &[u8]) -> Vec<&[u8]> {
@@ -82,6 +110,34 @@ fn the_splitter_cuts_after_each_slice() {
     assert_eq!(split[2], &[0, 0, 1, 0x41, 5]);
 }
 
+#[test]
+fn a_frame_with_an_sps_is_told_apart() {
+    assert!(carries_a_sequence_parameter_set(&[
+        0, 0, 0, 1, 0x67, 1, 0, 0, 1, 0x65, 3
+    ]));
+    assert!(!carries_a_sequence_parameter_set(&[0, 0, 1, 0x41, 4]));
+}
+
+#[test]
+fn a_new_sequence_may_change_the_picture_size() {
+    // The order a recording of the console showed (bug B5).
+    let mut size = PictureSize::default();
+
+    assert_eq!(size.check(true, (2560, 1440)), Ok(()));
+    assert_eq!(size.check(false, (2560, 1440)), Ok(()));
+    assert_eq!(size.check(true, (1280, 720)), Ok(()));
+    assert_eq!(size.check(false, (1280, 720)), Ok(()));
+    assert_eq!(size.check(true, (2560, 1440)), Ok(()));
+}
+
+#[test]
+fn a_frame_of_the_same_sequence_keeps_the_picture_size() {
+    let mut size = PictureSize::default();
+    size.check(true, (2560, 1440)).unwrap();
+
+    assert!(size.check(false, (1280, 720)).is_err());
+}
+
 #[tokio::test]
 #[ignore = "needs a GPU with Vulkan Video and a recorded stream; see the file's comment"]
 async fn each_frame_of_a_recording_gives_its_picture_at_once() {
@@ -97,7 +153,7 @@ async fn each_frame_of_a_recording_gives_its_picture_at_once() {
         .expect("the decoder starts on a device made for video");
 
     let frames = frames(&stream);
-    let mut size = None;
+    let mut size = PictureSize::default();
     let mut decoded = 0usize;
     let mut keyframe_requests = 0usize;
     let mut awaiting_keyframe = false;
@@ -127,7 +183,9 @@ async fn each_frame_of_a_recording_gives_its_picture_at_once() {
 
         assert!(matches!(picture.data, FrameData::Gpu(_)));
         assert_eq!(picture.received_at, received_at);
-        assert_eq!(*size.get_or_insert(picture.size()), picture.size());
+        if let Err(problem) = size.check(carries_a_sequence_parameter_set(data), picture.size()) {
+            panic!("frame {index}: {problem}");
+        }
         decoded += 1;
     }
     gfx.device
@@ -138,7 +196,7 @@ async fn each_frame_of_a_recording_gives_its_picture_at_once() {
     println!(
         "{decoded} of {} frames of {:?} decoded in {:.2} s, {:.2} ms each; {keyframe_requests} keyframe requests",
         frames.len(),
-        size.unwrap_or_default(),
+        size.0.unwrap_or_default(),
         elapsed.as_secs_f64(),
         elapsed.as_secs_f64() * 1000.0 / decoded.max(1) as f64
     );

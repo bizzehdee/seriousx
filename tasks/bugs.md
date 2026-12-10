@@ -43,8 +43,10 @@
 
 ### B5: The recorded-stream test fails on a recording whose picture size changes
 - Reported: 2026-12-10, found by the code agent in T63.
-- Status: open
+- Status: fixed
 - Observed: `each_frame_of_a_recording_gives_its_picture_at_once` in `crates/decoder-gpu-video/tests/recorded_stream.rs` panics with `left: (2560, 1440)`, `right: (1280, 720)` on a recording made on Linux.
 - Expected: The test passes on any recording that the console sends, including one whose picture size changes.
 - Reproduce: Run the test with `SERIOUSX_H264_SAMPLE` naming a recording that changes size, such as one whose first frames are 1280 by 720 and later ones 2560 by 1440.
 - Diagnosis: Candidates were (1) the stream changes size, (2) the decoder reports a wrong size, (3) the test's splitter cuts the stream wrongly. Candidate 1 is confirmed: the recording's sequence parameter sets declare 2560 by 1440 for frames 0 and 1, 1280 by 720 for frames 2 to 12, and 2560 by 1440 from frame 13. Candidate 2 is ruled out for the sizes seen: the decoder gave 1280 by 720 and then 2560 by 1440, in the order of the parameter sets. Candidate 3 is not tested. The test asserts that every picture has the size of the first, which a stream with a new sequence parameter set need not keep. Not known: how often the console changes size at the start of a session.
+- Spec: [spec-BUG-5](../specs/spec-BUG-5.md)
+- Summary: [summary-BUG-5](../summaries/summary-BUG-5.md)
