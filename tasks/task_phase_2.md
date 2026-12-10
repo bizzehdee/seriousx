@@ -6,7 +6,23 @@ Implement the device code flow, the token chain, `TokenManager` and `CredentialS
 
 ## Tasks
 
-No task is drafted yet. Draft the tasks when this phase starts.
+- [ ] T5: Decision record for the current `xal` release: its version, licence, maintenance state, and the steps of the token chain it covers. This is the desk check for assumption A3.
+- [ ] T6: A token type in `auth` whose value cannot appear in debug output, a log or an error message.
+- [ ] T7: Configuration that supplies the client ID, so that no code path holds it (risk K1).
+- [ ] T8: Device code flow: request a code, report `AuthState::AwaitingUser` with the URL, code and expiry, and poll until the sign-in completes, fails or expires.
+- [ ] T9: Xbox token chain from the Microsoft access token to the XSTS token through `xal`, which gives the web token.
+- [ ] T10: Streaming token exchange (XSTS token to xHome streaming token), ported from `xal-node`, with its `NOTICE` entry.
+- [ ] T11: `seriousx` subcommand that signs in and prints the expiry time of each token, and never a token.
+- [ ] T12: Decision records for assumptions A1, A2 and A3, from the owner's first sign-in with the subcommand. Needs the owner.
+- [ ] T13: Recorded sign-in and token responses with every token removed, as fixtures for the `auth` tests. Needs the owner's sign-in from T12.
+- [ ] T14: `CredentialStore` trait and its `keyring` implementation: save, load and delete the refresh token.
+- [ ] T15: `CredentialStore` file implementation that only the user can read, used when the system has no credential store.
+- [ ] T16: MSAL token request, ported from `xal-node`, with its `NOTICE` entry.
+- [ ] T17: `TokenManager`: return a valid token for each service, and refresh a token before it expires.
+- [ ] T18: HTTP 401 handling: refresh one time, retry one time, then set `AuthState` to `SignedOut`.
+- [ ] T19: Later start: load the stored refresh token, refresh silently, and report `SignedOut` when the refresh fails.
+- [ ] T20: Sign-out in `auth`: delete the stored refresh token and report `SignedOut`.
+- [ ] T21: Acceptance run: a second run of the subcommand obtains valid tokens with no user action. Needs the owner.
 
 ## Done when
 
@@ -20,4 +36,5 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | Tasks T5 to T21 drafted. |
 | 2026-12-10 | Created | Goal and done conditions from milestone M1 of the owner's handover. |

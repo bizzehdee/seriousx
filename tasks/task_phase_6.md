@@ -6,7 +6,13 @@ Decode Opus and play it through `cpal`. This phase delivers the [Audio stream](.
 
 ## Tasks
 
-No task is drafted yet. Draft the tasks when this phase starts.
+- [ ] T65: Decision record for the current `opus` and `cpal` releases: versions, licences, maintenance state, and the native libraries each needs on Linux and on Windows.
+- [ ] T66: Automated build: the native libraries that `audio` needs are installed on both runners.
+- [ ] T67: Audio receive in `transport`: each Opus packet with its timestamp.
+- [ ] T68: Opus decode in `audio`.
+- [ ] T69: Audio output in `audio` through `cpal`, on the default output device.
+- [ ] T70: Audio and video sync: audio stays in sync with the video, and the client corrects clock drift.
+- [ ] T71: Acceptance run: audio plays in sync with the video for 10 minutes without drift that a user can hear. Needs the owner.
 
 ## Done when
 
@@ -20,4 +26,5 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | Tasks T65 to T71 drafted. |
 | 2026-12-10 | Created | Goal and done conditions from milestone M5 of the owner's handover. |

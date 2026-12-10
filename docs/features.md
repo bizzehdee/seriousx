@@ -43,11 +43,11 @@ A sign-in screen, a console picker, a stream view and sign-out. Every frontend s
 Status: planned (M7).
 
 ### Command-line tool
-A tool for work before the UI exists. It signs in and prints token expiry times (never the tokens), lists consoles, reports a ready session, and writes received H.264 frames to a file.
+Subcommands of the `seriousx` binary, for work before the UI exists. They sign in and print token expiry times (never the tokens), list consoles, report a ready session, and write received H.264 frames to a file.
 Status: planned (M1 to M3).
 
-### Windows package
-A packaged client for Windows that behaves the same as the Linux client.
+### Packages
+On Windows: an MSI installer and a zip archive. On Linux: a Flatpak package, a deb package, an rpm package and a `tar.gz` archive.
 Status: planned (M8).
 
 ## Open questions
@@ -58,4 +58,5 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | The command-line tool is a set of subcommands of the `seriousx` binary, and "Windows package" became "Packages" with six formats for Windows and Linux, both as the owner decided. |
 | 2026-12-10 | Created | Twelve features taken from the scope, design and milestones of the owner's handover. |

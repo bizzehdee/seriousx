@@ -2,11 +2,25 @@
 
 ## Goal
 
-Connect WebRTC with `str0m`. Open the data channels. Assemble H.264 frames and write them to a file. This phase delivers the transport half of the [Video stream](../docs/features.md#video-stream). It carries the highest risk, so it must finish before any UI work. Verify assumptions A4, A5, A6 and A10 in [Risks](../docs/risks.md) when the phase starts. The owner must run the acceptance test against the real console.
+Exchange the SDP and the ICE candidates with the streaming server. Connect WebRTC with `str0m`. Open the data channels. Assemble H.264 frames and write them to a file. This phase delivers the transport half of the [Video stream](../docs/features.md#video-stream). It carries the highest risk, so it must finish before any UI work. Verify assumptions A4, A5, A6 and A10 in [Risks](../docs/risks.md) when the phase starts. The owner must run the acceptance test against the real console.
 
 ## Tasks
 
-No task is drafted yet. Draft the tasks when this phase starts.
+- [ ] T32: Decision record for the current `str0m` release: its version, licence, maintenance state, and its API for a data channel with a fixed ID and protocol string, for NACK and for RTX. This is the desk check for assumptions A4 and A5.
+- [ ] T33: Decision record for assumption A6: the data channel IDs and protocol strings in the current `xbox-xcloud-player` source, and whether the console needs the `chat` channel to be declared.
+- [ ] T34: Transport trait in `core`, so that `str0m` can be replaced.
+- [ ] T35: `str0m` transport driver: one loop that owns the UDP socket and the timers, with no queue between the socket and `str0m`.
+- [ ] T36: SDP offer with H.264 video, Opus audio and the data channels at their fixed IDs and protocol strings.
+- [ ] T37: SDP exchange in `signalling`: send the offer to the streaming server and return the answer.
+- [ ] T38: ICE exchange in `signalling`: send the client's candidates and return the console's candidates.
+- [ ] T39: Connection: apply the answer and the candidates, and report when the connection and the `input`, `control` and `message` channels are open.
+- [ ] T40: Handshake on the control channel and on the input channel, ported from the reference code, with its `NOTICE` entry.
+- [ ] T41: Keepalive requests at the interval that the reference code uses.
+- [ ] T42: H.264 frame assembly: one complete Annex B frame per video frame, with the arrival time of its last packet.
+- [ ] T43: `seriousx` subcommand that connects to a console and writes the assembled H.264 frames to a file.
+- [ ] T44: Recorded SDP answer and ICE responses with every token and network address removed, as fixtures for the tests. Needs the owner.
+- [ ] T45: Decision records for assumptions A4 and A5 against the real console, and for A10 with the measured stream bitrate. Needs the owner.
+- [ ] T46: Acceptance run: `ffplay` plays the file and shows the console screen. Needs the owner.
 
 ## Done when
 
@@ -20,4 +34,5 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Tasks T32 to T46 drafted. The phase now includes the SDP and ICE exchange, as the owner decided. |
 | 2026-12-10 | Created | Goal and done conditions from milestone M3 of the owner's handover. |

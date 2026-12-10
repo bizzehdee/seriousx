@@ -6,7 +6,24 @@ Implement the `core` traits, `pipeline`, `decoder-gpu-video`, `decoder-test-patt
 
 ## Tasks
 
-No task is drafted yet. Draft the tasks when this phase starts.
+- [ ] T47: Decision record for the current `gpu-video`, `wgpu` and `winit` releases: versions, licences, maintenance state, how `gpu-video` creates the device and selects the adapter, and how its frame sorter is configured. This is the desk check for assumption A7.
+- [ ] T48: Frame types in `core`: `FrameData`, `Nv12Planes`, `GpuTexture`, and `VideoFrame` with both timestamps.
+- [ ] T49: Error types in `core`: `DecodeError` that reports whether a new keyframe is required, `RenderError`, and `Unsupported` with a reason.
+- [ ] T50: Backend traits in `core`: `VideoDecoder`, `Renderer`, `DecoderBackend`, `RendererBackend`, and `GraphicsContext`.
+- [ ] T51: `decoder-test-pattern`: moving NV12 frames in system memory.
+- [ ] T52: Window in `app`: one `winit` window that gives the renderer a surface and reports each resize.
+- [ ] T53: `renderer-wgpu`: present a `FrameData::Cpu` frame.
+- [ ] T54: `GraphicsContext` creation in `pipeline`: through `gpu-video` first, then a plain `wgpu` device on any available backend.
+- [ ] T55: Backend selection in `pipeline`: the candidate list with one Cargo feature per backend, the probe order, and a log of the selected pair and every `Unsupported` reason.
+- [ ] T56: `--decoder=<name>` and `--renderer=<name>` options that override the selection.
+- [ ] T57: `decoder-gpu-video`: decode H.264 frames to `FrameData::Gpu`.
+- [ ] T58: `renderer-wgpu`: present a `FrameData::Gpu` frame, and return true from `accepts_gpu_frames` only when the decoder and the renderer share one GPU device.
+- [ ] T59: Live video path: each frame goes from `transport` to the decoder to the renderer with no queue between them.
+- [ ] T60: Keyframe request: `transport` asks the console for a new keyframe on the control channel.
+- [ ] T61: Recovery in `pipeline`: after a decoder error, build the next candidate or rebuild the same decoder one time, request a keyframe, and end the session with a reason when recovery fails.
+- [ ] T62: Latency overlay: the delay per stage from "frame received" to "frame presented", drawn with `egui`.
+- [ ] T63: Decision record for assumption A7 on the Linux target machine: whether `gpu-video` returns each frame immediately. Needs the owner.
+- [ ] T64: Acceptance run on Linux, and the report of the measured delay per stage. Needs the owner.
 
 ## Done when
 
@@ -23,4 +40,5 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | Tasks T47 to T64 drafted. |
 | 2026-12-10 | Created | Goal and done conditions from milestone M4 of the owner's handover. |

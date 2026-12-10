@@ -6,7 +6,13 @@ Add reconnect, keyframe recovery and error messages. Test packet loss over Wi-Fi
 
 ## Tasks
 
-No task is drafted yet. Draft the tasks when this phase starts.
+- [ ] T96: Reconnect: after the connection drops, the client restores the stream without a restart of the client.
+- [ ] T97: An option that forces a decoder error, for the recovery test.
+- [ ] T98: Keyframe recovery under packet loss: when a frame cannot be assembled or decoded, the client requests a keyframe and the picture recovers.
+- [ ] T99: Error messages: each failure of sign-in, session start, connection and backend selection shows its reason to the user.
+- [ ] T100: Packet loss test over Wi-Fi, with the result recorded in `docs/decisions/`. Needs the owner.
+- [ ] T101: Acceptance run: a 60-minute session completes, and a forced decoder error recovers without a restart. Needs the owner.
+- [ ] T102: Report of the measured delay per stage. Needs the owner.
 
 ## Done when
 
@@ -22,4 +28,5 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | Tasks T96 to T102 drafted. |
 | 2026-12-10 | Created | Goal and done conditions from milestone M9 of the owner's handover. |

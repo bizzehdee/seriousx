@@ -16,6 +16,7 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 - List the consoles on the account and start a session.
 - Video, audio, gamepad input and rumble.
 - A minimal UI: sign-in screen, console picker, stream view, latency overlay.
+- Packages for Windows and Linux. See [Features](docs/features.md#packages).
 
 **Out of scope for version 1**
 
@@ -51,4 +52,5 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | Packages for Windows and Linux are in scope for version 1, as the owner decided. |
 | 2026-12-10 | Created | Purpose, users, scope and document index, taken from the owner's handover of 10 December 2026. |
