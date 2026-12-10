@@ -2,7 +2,8 @@
 
 use std::{
     error::Error,
-    io::{self, Write},
+    fs::{self, OpenOptions},
+    io::{self, BufWriter, Write},
     path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
@@ -11,12 +12,15 @@ use std::{
 
 use clap::{CommandFactory, Parser, Subcommand};
 use seriousx_auth::{AuthClient, AuthError, Endpoints, StoreError, TokenManager};
-use seriousx_signalling::SignallingClient;
+use seriousx_signalling::{KEEPALIVE_INTERVAL, SignallingClient};
+use seriousx_transport::{KEYFRAME_INTERVAL, WebRtcTransport};
 use tokio::runtime::Runtime;
 
 use crate::{
     config::{self, ConfigError},
     consoles::{self, ConsolesError},
+    logging,
+    record::{self, RecordError, RecordOptions},
     session::{self, SessionError},
     sign_in::{self, SignInError},
     sign_out::{self, SignOutError},
@@ -27,11 +31,19 @@ use crate::{
 /// The owner's default for the wait of the `session` subcommand.
 const DEFAULT_SESSION_TIMEOUT_SECS: u64 = 60;
 const MAX_SESSION_TIMEOUT_SECS: u64 = 3600;
+/// Long enough for `ffplay` to show the screen, short enough for a small file.
+const DEFAULT_RECORD_SECS: u64 = 10;
+const MAX_RECORD_SECS: u64 = 3600;
 
 /// SeriousX: a native Xbox Remote Play client.
 #[derive(Debug, Parser)]
 #[command(name = "seriousx", version)]
 pub struct Cli {
+    /// Write the client's progress messages to standard error.
+    ///
+    /// They hold no token, session description or network address.
+    #[arg(long, global = true)]
+    pub verbose: bool,
     /// The command to run.
     #[command(subcommand)]
     pub command: Option<Command>,
@@ -81,6 +93,40 @@ pub enum Command {
         #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
     },
+    /// Connect to a console and write its video to a file.
+    ///
+    /// The file is a raw H.264 stream, which `ffplay` plays. It shows what the
+    /// console screen showed. Uses the stored sign-in. Run `sign-in` first.
+    Record {
+        /// The file to write. It must not exist.
+        #[arg(long, value_name = "PATH")]
+        output: PathBuf,
+        /// The console: its name or its server ID, as `consoles` prints them.
+        /// Not needed when the account has one console.
+        #[arg(long, value_name = "NAME_OR_ID")]
+        console: Option<String>,
+        /// How many seconds of video to write.
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = DEFAULT_RECORD_SECS,
+            value_parser = clap::value_parser!(u64).range(1..=MAX_RECORD_SECS)
+        )]
+        seconds: u64,
+        /// How many seconds to wait for the session to be ready, and for each
+        /// answer of the console while connecting.
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = DEFAULT_SESSION_TIMEOUT_SECS,
+            value_parser = clap::value_parser!(u64).range(1..=MAX_SESSION_TIMEOUT_SECS)
+        )]
+        timeout: u64,
+        /// The configuration file to read in place of the default one. Without a
+        /// configuration file, the built-in settings apply.
+        #[arg(long, value_name = "PATH")]
+        config: Option<PathBuf>,
+    },
 }
 
 /// A command failed.
@@ -110,6 +156,12 @@ pub enum CliError {
     /// The session failed.
     #[error(transparent)]
     Session(#[from] SessionError),
+    /// The recording failed.
+    #[error(transparent)]
+    Record(#[from] RecordError),
+    /// The video file could not be created.
+    #[error("the video file could not be created; it must not exist yet")]
+    VideoFile(#[source] io::Error),
     /// The output could not be written.
     #[error("the output could not be written")]
     Output(#[from] io::Error),
@@ -123,6 +175,7 @@ impl From<AuthError> for CliError {
 
 /// Runs the parsed command line and returns the exit status of the process.
 pub fn run(cli: Cli) -> ExitCode {
+    logging::init(cli.verbose);
     let result = match cli.command {
         Some(Command::SignIn { config }) => run_sign_in(config.as_deref()),
         Some(Command::SignOut) => run_sign_out(),
@@ -134,6 +187,23 @@ pub fn run(cli: Cli) -> ExitCode {
         }) => run_session(
             console.as_deref(),
             Duration::from_secs(timeout),
+            config.as_deref(),
+        ),
+        Some(Command::Record {
+            output,
+            console,
+            seconds,
+            timeout,
+            config,
+        }) => run_record(
+            &output,
+            &RecordOptions {
+                console: console.as_deref(),
+                timeout: Duration::from_secs(timeout),
+                duration: Duration::from_secs(seconds),
+                keepalive_interval: KEEPALIVE_INTERVAL,
+                keyframe_interval: KEYFRAME_INTERVAL,
+            },
             config.as_deref(),
         ),
         None => Cli::command().print_help().map_err(CliError::Output),
@@ -220,6 +290,62 @@ fn run_session(
         .await?;
         Ok(())
     })
+}
+
+fn run_record(
+    output: &Path,
+    options: &RecordOptions<'_>,
+    config_path: Option<&Path>,
+) -> Result<(), CliError> {
+    // Created before anything else, so that a path that cannot be written
+    // costs no session. An existing file is never overwritten.
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output)
+        .map_err(CliError::VideoFile)?;
+    let mut frames = BufWriter::new(file);
+
+    let result = start_signed_in(config_path).and_then(|(manager, client, runtime)| {
+        runtime.block_on(async {
+            stored_sign_in::use_stored_sign_in(&manager).await?;
+            let mut transport = WebRtcTransport::new()
+                .await
+                .map_err(RecordError::Transport)?;
+            record::run_record(
+                &client,
+                &mut transport,
+                options,
+                &mut frames,
+                &mut io::stdout().lock(),
+            )
+            .await?;
+            Ok(())
+        })
+    });
+
+    let size = frames
+        .into_inner()
+        .map_err(io::IntoInnerError::into_error)
+        .and_then(|file| file.metadata())
+        .map(|metadata| metadata.len());
+    let mut out = io::stdout().lock();
+    match (&result, size) {
+        (Ok(()), Err(error)) => return Err(RecordError::Frames(error).into()),
+        (Ok(()), Ok(_)) => writeln!(out, "The video is in {}.", output.display())?,
+        // The file is this run's own and holds nothing, so it is removed;
+        // the next run with the same path would refuse it.
+        (Err(_), Ok(0)) => {
+            let _ = fs::remove_file(output);
+        }
+        (Err(_), Ok(_)) => writeln!(
+            out,
+            "The video before the failure is in {}.",
+            output.display()
+        )?,
+        (Err(_), Err(_)) => {}
+    }
+    result
 }
 
 /// What a subcommand that needs the stored sign-in starts from.
@@ -334,6 +460,52 @@ mod tests {
                 config: Some(PathBuf::from("some.toml"))
             })
         );
+    }
+
+    #[test]
+    fn record_writes_ten_seconds_by_default_and_needs_an_output_path() {
+        let cli = Cli::try_parse_from(["seriousx", "record", "--output", "screen.h264"]).unwrap();
+
+        assert!(!cli.verbose);
+        assert_eq!(
+            cli.command,
+            Some(Command::Record {
+                output: PathBuf::from("screen.h264"),
+                console: None,
+                seconds: 10,
+                timeout: 60,
+                config: None
+            })
+        );
+        let error = Cli::try_parse_from(["seriousx", "record"]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
+    }
+
+    #[test]
+    fn a_recording_time_outside_its_limits_is_a_usage_error() {
+        for seconds in ["0", "3601", "long"] {
+            let error = Cli::try_parse_from([
+                "seriousx",
+                "record",
+                "--output",
+                "a.h264",
+                "--seconds",
+                seconds,
+            ])
+            .unwrap_err();
+
+            assert_eq!(error.kind(), ErrorKind::ValueValidation, "{seconds}");
+        }
+    }
+
+    #[test]
+    fn verbose_is_accepted_before_and_after_the_subcommand() {
+        for arguments in [
+            ["seriousx", "--verbose", "consoles"],
+            ["seriousx", "consoles", "--verbose"],
+        ] {
+            assert!(Cli::try_parse_from(arguments).unwrap().verbose);
+        }
     }
 
     #[test]

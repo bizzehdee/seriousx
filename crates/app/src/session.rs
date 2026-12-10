@@ -111,7 +111,10 @@ where
 
 /// Chooses the console that has the server ID `wanted`, or else the one
 /// console that has that name. Without `wanted`, the account's one console.
-fn choose<'a>(consoles: &'a [Console], wanted: Option<&str>) -> Result<&'a Console, SessionError> {
+pub(crate) fn choose<'a>(
+    consoles: &'a [Console],
+    wanted: Option<&str>,
+) -> Result<&'a Console, SessionError> {
     let Some(wanted) = wanted else {
         return match consoles {
             [] => Err(SessionError::NoConsole),

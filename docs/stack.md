@@ -10,7 +10,7 @@ The client is written in Rust. One crate is selected per layer. Versions were co
 | Errors | `thiserror` | Error types of each crate. |
 | Configuration file | `toml` | The user's `seriousx.toml`. See [Data](data.md). |
 | Command line | `clap` | Subcommands and options of the `seriousx` binary. |
-| Logging | `tracing`, with `tracing-subscriber` in the binary | Structured logs. |
+| Logging | `tracing`, with `tracing-subscriber` in the binary | Structured logs. `tracing-subscriber` is pinned at 0.3.23 with default features off and the features `fmt` and `std`. The binary writes the messages of the client's own crates only. |
 | Tests | `wiremock` (development only) | A local HTTP server, so that tests run the real request code. |
 | Credential storage | `keyring-core`, with `windows-native-keyring-store` and `zbus-secret-service-keyring-store` | Credential Manager on Windows, Secret Service on Linux. The `keyring` crate wraps the same three crates but cannot set the persistence of a Windows credential. |
 | Signalling | Own crate | No maintained Rust crate exists. Port the logic from `xbox-xcloud-player`. |
@@ -41,6 +41,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Logging: the `tracing-subscriber` pin, and which messages the binary writes. |
 | 2026-12-10 | Changed | Transport: `str0m` 0.26.0 with the `aws-lc-rs` feature, as the owner approved. |
 | 2026-12-10 | Changed | Credential storage uses `keyring-core` and the two store crates directly, as the owner decided, so that the Windows credential stays on the machine. |
 | 2026-12-10 | Changed | Sign-in uses own code in place of `xal`, and the table gains the crates the owner approved for serialisation, errors, configuration, command line, logging and tests. |

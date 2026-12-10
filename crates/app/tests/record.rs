@@ -1,0 +1,442 @@
+//! The recording of the `record` subcommand against a local server and a
+//! scripted transport. Every value is made up.
+
+mod support;
+
+use std::{collections::VecDeque, future::pending, sync::Arc, time::Duration, time::Instant};
+
+use serde_json::{Value, json};
+use seriousx_app::{
+    record::{RecordError, RecordOptions, run_record},
+    session::SessionError,
+};
+use seriousx_core::{
+    Channel, EncodedVideoFrame, IceCandidate, Transport, TransportError, TransportEvent,
+};
+use seriousx_transport::keyframe_request;
+use support::{
+    CONSOLES_PATH, ICE_PATH, KEEPALIVE_PATH, PLAY_PATH, SDP_PATH, SERVER_ID, SESSION_PATH,
+    assert_no_token, auth::ok, console_body, console_list_body, mount_states, signed_in_client,
+    state,
+};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{body_partial_json, method, path},
+};
+
+const OFFER: &str = "v=0\r\ns=offer\r\n";
+const ANSWER: &str = "v=0\r\ns=answer\r\n";
+const LOCAL: &str = "candidate:1 1 udp 2113937151 192.0.2.10 50000 typ host";
+const REMOTE: &str = "a=candidate:1 1 UDP 100 198.51.100.20 9002 typ host ";
+const ACK: &str = r#"{"type":"HandshakeAck","version":"messageV1","id":"x","cv":""}"#;
+const FRAME_ONE: [u8; 6] = [0, 0, 0, 1, 0x67, 1];
+const FRAME_TWO: [u8; 7] = [0, 0, 0, 1, 0x65, 2, 3];
+/// Longer than any test may take: a test that runs to this limit has failed.
+const LONG: Duration = Duration::from_secs(30);
+const SHORT: Duration = Duration::from_millis(40);
+
+/// A transport that gives the events of a script, and then either closes
+/// or stays silent.
+struct Scripted {
+    events: VecDeque<TransportEvent>,
+    closes: bool,
+    refuses_candidates: bool,
+    answer: Option<String>,
+    remote: Vec<IceCandidate>,
+    sent: Vec<(Channel, Vec<u8>)>,
+}
+
+impl Scripted {
+    fn new(events: Vec<TransportEvent>, closes: bool) -> Self {
+        Self {
+            events: events.into(),
+            closes,
+            refuses_candidates: false,
+            answer: None,
+            remote: Vec::new(),
+            sent: Vec::new(),
+        }
+    }
+
+    fn sent_on(&self, channel: Channel) -> Vec<&[u8]> {
+        self.sent
+            .iter()
+            .filter(|(sent_on, _)| *sent_on == channel)
+            .map(|(_, data)| data.as_slice())
+            .collect()
+    }
+}
+
+impl Transport for Scripted {
+    fn create_offer(&mut self) -> Result<String, TransportError> {
+        Ok(OFFER.to_owned())
+    }
+
+    fn local_candidates(&self) -> Vec<IceCandidate> {
+        vec![IceCandidate {
+            candidate: LOCAL.to_owned(),
+            sdp_mid: Some("0".to_owned()),
+            sdp_m_line_index: Some(0),
+            username_fragment: Some("abcd".to_owned()),
+        }]
+    }
+
+    fn accept_answer(&mut self, sdp: &str) -> Result<(), TransportError> {
+        self.answer = Some(sdp.to_owned());
+        Ok(())
+    }
+
+    fn add_remote_candidate(&mut self, candidate: &IceCandidate) -> Result<(), TransportError> {
+        if self.refuses_candidates {
+            return Err(TransportError::Candidate("refused by the test".to_owned()));
+        }
+        self.remote.push(candidate.clone());
+        Ok(())
+    }
+
+    async fn next_event(&mut self) -> Result<TransportEvent, TransportError> {
+        match self.events.pop_front() {
+            Some(event) => Ok(event),
+            None if self.closes => Ok(TransportEvent::Closed),
+            None => pending().await,
+        }
+    }
+
+    fn send(&mut self, channel: Channel, data: &[u8]) -> Result<(), TransportError> {
+        self.sent.push((channel, data.to_vec()));
+        Ok(())
+    }
+
+    fn request_keyframe(&mut self) -> Result<(), TransportError> {
+        Ok(())
+    }
+}
+
+fn frame(data: &[u8]) -> TransportEvent {
+    TransportEvent::VideoFrame(EncodedVideoFrame {
+        data: Arc::from(data),
+        timestamp: 3000,
+        received_at: Instant::now(),
+        contiguous: true,
+    })
+}
+
+/// What a console sends up to its first two frames.
+fn stream() -> Vec<TransportEvent> {
+    vec![
+        TransportEvent::Connected,
+        TransportEvent::ChannelOpen(Channel::Chat),
+        TransportEvent::ChannelOpen(Channel::Control),
+        TransportEvent::ChannelOpen(Channel::Input),
+        TransportEvent::ChannelOpen(Channel::Message),
+        TransportEvent::ChannelMessage {
+            channel: Channel::Message,
+            data: ACK.as_bytes().to_vec(),
+        },
+        frame(&FRAME_ONE),
+        frame(&FRAME_TWO),
+    ]
+}
+
+fn options(duration: Duration, interval: Duration) -> RecordOptions<'static> {
+    RecordOptions {
+        console: None,
+        timeout: Duration::from_secs(5),
+        duration,
+        keepalive_interval: interval,
+        keyframe_interval: interval,
+    }
+}
+
+fn reply(inner: Value) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({ "exchangeResponse": inner.to_string() }))
+}
+
+async fn mount(server: &MockServer, verb: &str, at: &str, response: ResponseTemplate, times: u64) {
+    Mock::given(method(verb))
+        .and(path(at))
+        .respond_with(response)
+        .expect(times)
+        .mount(server)
+        .await;
+}
+
+/// Mounts everything up to a ready session, and the stop that must follow.
+async fn mount_session(server: &MockServer) {
+    let consoles = [console_body("Living room", SERVER_ID)];
+    mount(
+        server,
+        "GET",
+        CONSOLES_PATH,
+        ok(console_list_body(&consoles, Value::Null)),
+        1,
+    )
+    .await;
+    Mock::given(method("POST"))
+        .and(path(PLAY_PATH))
+        .and(body_partial_json(json!({ "serverId": SERVER_ID })))
+        .respond_with(ok(json!({
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "sessionPath": &SESSION_PATH[1..],
+            "state": "Provisioning"
+        })))
+        .expect(1)
+        .mount(server)
+        .await;
+    mount_states(server, &[state("Provisioned")]).await;
+    mount(
+        server,
+        "DELETE",
+        SESSION_PATH,
+        ResponseTemplate::new(200),
+        1,
+    )
+    .await;
+}
+
+/// Mounts the exchange of the SDP and of the candidates.
+async fn mount_negotiation(server: &MockServer) {
+    Mock::given(method("POST"))
+        .and(path(SDP_PATH))
+        .and(body_partial_json(
+            json!({ "messageType": "offer", "sdp": OFFER }),
+        ))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(server)
+        .await;
+    let answer = reply(json!({ "sdp": ANSWER, "sdpType": "answer" }));
+    mount(server, "GET", SDP_PATH, answer, 1).await;
+    mount(server, "POST", ICE_PATH, ResponseTemplate::new(200), 1).await;
+    let candidates = reply(json!([{ "candidate": REMOTE, "sdpMid": "0", "sdpMLineIndex": 0 }]));
+    mount(server, "GET", ICE_PATH, candidates, 1).await;
+}
+
+async fn mount_keepalive(server: &MockServer, response: ResponseTemplate) {
+    Mock::given(method("POST"))
+        .and(path(KEEPALIVE_PATH))
+        .respond_with(response)
+        .expect(1..)
+        .mount(server)
+        .await;
+}
+
+struct Recorded {
+    result: Result<(), RecordError>,
+    transport: Scripted,
+    frames: Vec<u8>,
+    out: String,
+}
+
+async fn record(
+    server: &MockServer,
+    mut transport: Scripted,
+    options: &RecordOptions<'_>,
+) -> Recorded {
+    let (client, _) = signed_in_client(server, 1).await;
+    let mut frames = Vec::new();
+    let mut out = Vec::new();
+
+    let result = run_record(&client, &mut transport, options, &mut frames, &mut out).await;
+
+    let out = String::from_utf8(out).unwrap();
+    assert_no_token(&out);
+    for hidden in [OFFER, ANSWER, LOCAL, REMOTE.trim(), "198.51.100.20"] {
+        assert!(!out.contains(hidden), "the output holds {hidden}");
+    }
+    Recorded {
+        result,
+        transport,
+        frames,
+        out,
+    }
+}
+
+#[tokio::test]
+async fn the_frames_are_written_in_order_until_the_connection_ends() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+
+    let recorded = record(&server, Scripted::new(stream(), true), &options(LONG, LONG)).await;
+
+    recorded.result.unwrap();
+    assert_eq!(recorded.frames, [&FRAME_ONE[..], &FRAME_TWO[..]].concat());
+    assert_eq!(recorded.transport.answer.as_deref(), Some(ANSWER));
+    assert_eq!(recorded.transport.remote.len(), 1);
+    assert_eq!(recorded.transport.remote[0].candidate, REMOTE);
+    assert_eq!(
+        recorded.out,
+        "Starting a session on Living room.\n\
+         The session is ready. Connecting to the console.\n\
+         Connected. Recording for up to 30 seconds.\n\
+         The connection to the console ended.\n\
+         The session is stopped.\n\
+         Frames written: 2 (13 bytes).\n"
+    );
+}
+
+#[tokio::test]
+async fn the_handshake_is_sent_on_the_three_channels() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+
+    let recorded = record(&server, Scripted::new(stream(), true), &options(LONG, LONG)).await;
+
+    recorded.result.unwrap();
+    assert_eq!(recorded.transport.sent_on(Channel::Message).len(), 7);
+    assert_eq!(recorded.transport.sent_on(Channel::Control).len(), 3);
+    assert_eq!(recorded.transport.sent_on(Channel::Input).len(), 1);
+    assert!(recorded.transport.sent_on(Channel::Chat).is_empty());
+}
+
+#[tokio::test]
+async fn the_recording_ends_after_its_time_with_keepalives_and_keyframe_requests() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    mount_keepalive(&server, ResponseTemplate::new(200)).await;
+
+    let recorded = record(
+        &server,
+        Scripted::new(stream(), false),
+        &options(Duration::from_millis(400), SHORT),
+    )
+    .await;
+
+    recorded.result.unwrap();
+    assert_eq!(recorded.frames.len(), 13);
+    let keyframe_request = keyframe_request();
+    let requests = recorded
+        .transport
+        .sent_on(Channel::Control)
+        .into_iter()
+        .filter(|data| *data == keyframe_request.as_slice())
+        .count();
+    assert!(requests >= 1, "no keyframe request was sent");
+    assert!(
+        !recorded
+            .out
+            .contains("The connection to the console ended.")
+    );
+    assert!(recorded.out.contains("The session is stopped."));
+}
+
+#[tokio::test]
+async fn no_keyframe_is_requested_before_the_handshake_is_complete() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let events = vec![TransportEvent::Connected, frame(&FRAME_ONE)];
+
+    let recorded = record(
+        &server,
+        Scripted::new(events, false),
+        &RecordOptions {
+            keyframe_interval: SHORT,
+            ..options(Duration::from_millis(200), LONG)
+        },
+    )
+    .await;
+
+    recorded.result.unwrap();
+    assert_eq!(recorded.frames, FRAME_ONE);
+    assert!(recorded.transport.sent.is_empty());
+}
+
+#[tokio::test]
+async fn a_session_that_the_service_ended_ends_the_recording() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let ended = ResponseTemplate::new(404).set_body_json(json!({ "code": "SessionNotFound" }));
+    mount_keepalive(&server, ended).await;
+
+    let recorded = record(
+        &server,
+        Scripted::new(stream(), false),
+        &RecordOptions {
+            keepalive_interval: SHORT,
+            ..options(LONG, LONG)
+        },
+    )
+    .await;
+
+    recorded.result.unwrap();
+    assert_eq!(recorded.frames.len(), 13);
+    assert!(
+        recorded
+            .out
+            .contains("The streaming service ended the session.")
+    );
+}
+
+#[tokio::test]
+async fn a_connection_without_video_is_an_error_and_the_session_is_stopped() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let events = vec![TransportEvent::Connected];
+
+    let recorded = record(&server, Scripted::new(events, true), &options(LONG, LONG)).await;
+
+    assert!(matches!(recorded.result.unwrap_err(), RecordError::NoVideo));
+    assert!(recorded.frames.is_empty());
+    assert!(recorded.out.contains("Frames written: 0 (0 bytes)."));
+}
+
+#[tokio::test]
+async fn a_refused_offer_is_an_error_and_the_session_is_stopped() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount(&server, "POST", SDP_PATH, ResponseTemplate::new(500), 1).await;
+
+    let recorded = record(&server, Scripted::new(stream(), true), &options(LONG, LONG)).await;
+
+    assert!(matches!(
+        recorded.result.unwrap_err(),
+        RecordError::Signalling(_)
+    ));
+    assert!(recorded.transport.answer.is_none());
+    assert!(recorded.out.ends_with("The session is stopped.\n"));
+}
+
+#[tokio::test]
+async fn a_console_without_a_usable_candidate_is_an_error() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let mut transport = Scripted::new(stream(), true);
+    transport.refuses_candidates = true;
+
+    let recorded = record(&server, transport, &options(LONG, LONG)).await;
+
+    assert!(matches!(
+        recorded.result.unwrap_err(),
+        RecordError::NoCandidate
+    ));
+    assert!(recorded.frames.is_empty());
+}
+
+#[tokio::test]
+async fn an_account_without_a_console_starts_no_session() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "GET",
+        CONSOLES_PATH,
+        ok(console_list_body(&[], Value::Null)),
+        1,
+    )
+    .await;
+    mount(&server, "POST", PLAY_PATH, ResponseTemplate::new(500), 0).await;
+
+    let recorded = record(&server, Scripted::new(stream(), true), &options(LONG, LONG)).await;
+
+    assert!(matches!(
+        recorded.result.unwrap_err(),
+        RecordError::Session(SessionError::NoConsole)
+    ));
+    assert_eq!(recorded.out, "");
+}

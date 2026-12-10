@@ -3,6 +3,8 @@
 pub mod cli;
 pub mod config;
 pub mod consoles;
+pub mod logging;
+pub mod record;
 pub mod session;
 pub mod sign_in;
 pub mod sign_out;

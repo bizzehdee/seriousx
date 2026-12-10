@@ -11,10 +11,14 @@ publish.workspace = true
 clap.workspace = true
 serde.workspace = true
 seriousx-auth.workspace = true
+seriousx-core.workspace = true
 seriousx-signalling.workspace = true
+seriousx-transport.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt", "time"] }
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
 toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
