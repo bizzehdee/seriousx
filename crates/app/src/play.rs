@@ -43,7 +43,7 @@ use winit::{
     event::{DeviceEvent, DeviceId, ElementState, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     keyboard::{KeyCode, PhysicalKey},
-    window::{Window, WindowId},
+    window::{Window, WindowAttributes, WindowId},
 };
 
 use crate::{
@@ -62,6 +62,14 @@ use crate::{
 /// The decoder that ignores its input, and so needs no console.
 const TEST_PATTERN: &str = "test-pattern";
 const WINDOW_TITLE: &str = "SeriousX";
+
+/// The application ID on Wayland and the class on X11.
+#[cfg(target_os = "linux")]
+const APPLICATION_ID: &str = "SeriousX";
+
+/// The instance name on X11: the program's name.
+#[cfg(target_os = "linux")]
+const PROGRAM_NAME: &str = "seriousx";
 /// Hides and shows the delay overlay.
 const OVERLAY_KEY: KeyCode = KeyCode::F3;
 const WINDOW_SIZE: LogicalSize<f64> = LogicalSize::new(1280.0, 720.0);
@@ -217,12 +225,9 @@ impl PlayWindow {
         let Some((options, sign_in, mode)) = self.start.take() else {
             return Ok(());
         };
-        let attributes = Window::default_attributes()
-            .with_title(WINDOW_TITLE)
-            .with_inner_size(WINDOW_SIZE);
         let window = Arc::new(
             event_loop
-                .create_window(attributes)
+                .create_window(window_attributes())
                 .map_err(PlayError::Window)?,
         );
         let inner = window.inner_size();
@@ -1051,6 +1056,22 @@ async fn stream_console(
     Ok(received?)
 }
 
+/// The window's title and size, and on Linux the application name, which
+/// the desktop uses to name the window: the Wayland application ID and the
+/// X11 window class. A desktop file for the program is named after the ID.
+fn window_attributes() -> WindowAttributes {
+    let attributes = Window::default_attributes()
+        .with_title(WINDOW_TITLE)
+        .with_inner_size(WINDOW_SIZE);
+    // The Wayland and the X11 extension set the same name.
+    #[cfg(target_os = "linux")]
+    let attributes = {
+        use winit::platform::wayland::WindowAttributesExtWayland;
+        attributes.with_name(APPLICATION_ID, PROGRAM_NAME)
+    };
+    attributes
+}
+
 /// What the window thread tells the stream thread, which reads it before
 /// each frame.
 #[derive(Debug, Default)]
@@ -1145,5 +1166,10 @@ mod tests {
         for size in [(0, 0), (1280, 720), (u32::MAX, 1), (7, u32::MAX)] {
             assert_eq!(unpack(pack(size.0, size.1)), size);
         }
+    }
+
+    #[test]
+    fn the_window_is_titled_with_the_name() {
+        assert_eq!(window_attributes().title, "SeriousX");
     }
 }
