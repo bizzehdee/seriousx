@@ -14,6 +14,8 @@ A9 holds for a console in Sleep: on 2026-12-10 the session start woke the owner'
 
 A6 is false for the IDs and true for the protocol strings: the current reference source sets no data channel ID and opens each channel in-band. See [the A6 record](decisions/a6-data-channels.md).
 
+A4 and A5 hold at the desk for `str0m` 0.26.0: it has NACK and RTX for received video, and a data channel can carry a protocol string with a chosen stream ID or in-band. No check with a console has been made. See [the `str0m` desk check](decisions/m3-str0m-desk-check.md).
+
 | # | Assumption | Verify in | If it is false |
 |---|---|---|---|
 | A1 | The device code flow works with the client ID in use, and its tokens produce a streaming token. | M1 | Use the redirect flow. The user copies the final URL into the client by hand. |
@@ -45,6 +47,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | A4 and A5: desk check of `str0m` 0.26.0. |
 | 2026-12-10 | Changed | A6: the reference source has the protocol strings and no fixed data channel IDs. |
 | 2026-12-10 | Changed | A9 holds for a console in Sleep, from the owner's run. |
 | 2026-12-10 | Changed | K1: the client ID has a built-in default that the configuration file replaces, as the owner decided. |
