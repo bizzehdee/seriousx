@@ -51,6 +51,11 @@ impl Http {
         self.0.post(url)
     }
 
+    /// Starts a DELETE request.
+    pub fn delete(&self, url: Url) -> RequestBuilder {
+        self.0.delete(url)
+    }
+
     /// Sends the request and reads the response body, up to the size limit.
     ///
     /// `service` names the service in an error. No error holds the URL or

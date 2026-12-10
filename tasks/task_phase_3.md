@@ -12,7 +12,7 @@ Implement the console list and the session start, up to a ready session, as desc
 - [x] T25: Session state: poll until the session is ready, and return the reason when the session fails or times out. [Spec](../specs/spec-TASK-25.md) [Summary](../summaries/summary-TASK-25.md)
 - [x] T26: MSAL token delivery: send the MSAL token when the session state asks for it, which is before the session is ready. [Spec](../specs/spec-TASK-26.md) [Summary](../summaries/summary-TASK-26.md)
 - [x] T27: `seriousx` subcommand that lists the consoles on the account. [Spec](../specs/spec-TASK-27.md) [Summary](../summaries/summary-TASK-27.md)
-- [ ] T28: `seriousx` subcommand that starts a session on a console and reports when the session is ready.
+- [x] T28: `seriousx` subcommand that starts a session on a console and reports when the session is ready. [Spec](../specs/spec-TASK-28.md) [Summary](../summaries/summary-TASK-28.md)
 - [ ] T29: Recorded console list and session responses with every token removed, as fixtures for the `signalling` tests. Needs the owner.
 - [ ] T30: Decision record for assumption A9: whether the session start wakes a console that is in Sleep mode. Needs the owner.
 - [ ] T31: Acceptance run: the subcommands list the owner's console and report a ready session. Needs the owner.
@@ -29,6 +29,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T28 is done. The subcommand also stops the session. |
 | 2026-12-10 | Changed | T27 is done. |
 | 2026-12-10 | Changed | T26 is done. |
 | 2026-12-10 | Changed | T25 is done. |

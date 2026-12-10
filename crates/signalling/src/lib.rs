@@ -7,6 +7,7 @@ mod device_info;
 mod error;
 mod session;
 mod session_path;
+mod stop;
 mod text;
 mod wait;
 

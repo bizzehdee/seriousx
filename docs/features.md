@@ -51,6 +51,8 @@ Subcommands of the `seriousx` binary, for work before the UI exists. They sign i
 
 `seriousx consoles` exists. It uses the stored sign-in and prints each console on the account with its name, server ID, type and power state. Without a stored sign-in it says to run `sign-in`. `--config <path>` works as for `sign-in`.
 
+`seriousx session` exists. It uses the stored sign-in, starts a session on a console, sends the MSAL token when the session asks for it, reports how long the session took to be ready, and stops the session. `--console <name or server ID>` chooses the console and is not needed when the account has one. `--timeout <seconds>` sets the wait: 60 by default, 1 to 3600. A session that fails or is not ready in time is an error, and is stopped as well.
+
 On a Linux system with no credential store, the subcommands use a file that only the user can open, and `sign-in` says so.
 Status: planned (M1 to M3).
 
@@ -66,6 +68,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | The `session` subcommand of the command-line tool. |
 | 2026-12-10 | Added | The `consoles` subcommand of the command-line tool. |
 | 2026-12-10 | Changed | `sign-in` needs no configuration file: the client ID has a built-in default. |
 | 2026-12-10 | Changed | The subcommands use a file for the sign-in on a Linux system with no credential store. |

@@ -16,6 +16,8 @@ Microsoft does not document this API. The source of truth is the code of [`xbox-
 8. Complete the handshake on the control channel and the input channel.
 9. Send keepalive requests at the interval that the reference code uses.
 
+To end a session, the client sends a delete request for the path of the session.
+
 ## Media
 
 - Video: H.264.
@@ -45,5 +47,6 @@ None. The unverified assumptions about the protocol (A4 to A6, A9, A10) are in [
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | The request that ends a session. |
 | 2026-12-10 | Changed | Steps 1 to 4 follow the reference: the console list uses the streaming token, and the MSAL token is sent before the session is ready. See [the reference revision](decisions/m2-reference-revision.md). |
 | 2026-12-10 | Created | Session flow, media, data channels and input rules from the owner's handover. |

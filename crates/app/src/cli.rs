@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
-    time::SystemTime,
+    time::{Duration, Instant, SystemTime},
 };
 
 use clap::{CommandFactory, Parser, Subcommand};
@@ -17,11 +17,16 @@ use tokio::runtime::Runtime;
 use crate::{
     config::{self, ConfigError},
     consoles::{self, ConsolesError},
+    session::{self, SessionError},
     sign_in::{self, SignInError},
     sign_out::{self, SignOutError},
     store::{self, OpenedStore},
     stored_sign_in::{self, StoredSignInError},
 };
+
+/// The owner's default for the wait of the `session` subcommand.
+const DEFAULT_SESSION_TIMEOUT_SECS: u64 = 60;
+const MAX_SESSION_TIMEOUT_SECS: u64 = 3600;
 
 /// SeriousX: a native Xbox Remote Play client.
 #[derive(Debug, Parser)]
@@ -55,6 +60,27 @@ pub enum Command {
         #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
     },
+    /// Start a session on a console, report when it is ready, and stop it.
+    ///
+    /// Uses the stored sign-in. Run `sign-in` first.
+    Session {
+        /// The console: its name or its server ID, as `consoles` prints them.
+        /// Not needed when the account has one console.
+        #[arg(long, value_name = "NAME_OR_ID")]
+        console: Option<String>,
+        /// How many seconds to wait for the session to be ready.
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = DEFAULT_SESSION_TIMEOUT_SECS,
+            value_parser = clap::value_parser!(u64).range(1..=MAX_SESSION_TIMEOUT_SECS)
+        )]
+        timeout: u64,
+        /// The configuration file to read in place of the default one. Without a
+        /// configuration file, the built-in settings apply.
+        #[arg(long, value_name = "PATH")]
+        config: Option<PathBuf>,
+    },
 }
 
 /// A command failed.
@@ -81,6 +107,9 @@ pub enum CliError {
     /// The console list failed.
     #[error(transparent)]
     Consoles(#[from] ConsolesError),
+    /// The session failed.
+    #[error(transparent)]
+    Session(#[from] SessionError),
     /// The output could not be written.
     #[error("the output could not be written")]
     Output(#[from] io::Error),
@@ -98,6 +127,15 @@ pub fn run(cli: Cli) -> ExitCode {
         Some(Command::SignIn { config }) => run_sign_in(config.as_deref()),
         Some(Command::SignOut) => run_sign_out(),
         Some(Command::Consoles { config }) => run_consoles(config.as_deref()),
+        Some(Command::Session {
+            console,
+            timeout,
+            config,
+        }) => run_session(
+            console.as_deref(),
+            Duration::from_secs(timeout),
+            config.as_deref(),
+        ),
         None => Cli::command().print_help().map_err(CliError::Output),
     };
 
@@ -155,6 +193,39 @@ fn run_sign_in(config_path: Option<&Path>) -> Result<(), CliError> {
 }
 
 fn run_consoles(config_path: Option<&Path>) -> Result<(), CliError> {
+    let (manager, client, runtime) = start_signed_in(config_path)?;
+    runtime.block_on(async {
+        stored_sign_in::use_stored_sign_in(&manager).await?;
+        consoles::list_consoles(&client, &mut io::stdout().lock()).await?;
+        Ok(())
+    })
+}
+
+fn run_session(
+    console: Option<&str>,
+    timeout: Duration,
+    config_path: Option<&Path>,
+) -> Result<(), CliError> {
+    let (manager, client, runtime) = start_signed_in(config_path)?;
+    runtime.block_on(async {
+        stored_sign_in::use_stored_sign_in(&manager).await?;
+        session::run_session(
+            &client,
+            console,
+            timeout,
+            tokio::time::sleep,
+            Instant::now,
+            &mut io::stdout().lock(),
+        )
+        .await?;
+        Ok(())
+    })
+}
+
+/// What a subcommand that needs the stored sign-in starts from.
+fn start_signed_in(
+    config_path: Option<&Path>,
+) -> Result<(Arc<TokenManager>, SignallingClient, Runtime), CliError> {
     let Start {
         client,
         store,
@@ -167,11 +238,7 @@ fn run_consoles(config_path: Option<&Path>) -> Result<(), CliError> {
     ));
     let client = SignallingClient::new(Arc::clone(&manager))
         .map_err(|error| CliError::Setup(Box::new(error)))?;
-    runtime.block_on(async {
-        stored_sign_in::use_stored_sign_in(&manager).await?;
-        consoles::list_consoles(&client, &mut io::stdout().lock()).await?;
-        Ok(())
-    })
+    Ok((manager, client, runtime))
 }
 
 fn run_sign_out() -> Result<(), CliError> {
@@ -229,6 +296,57 @@ mod tests {
                 config: Some(PathBuf::from("some.toml"))
             })
         );
+    }
+
+    #[test]
+    fn session_waits_sixty_seconds_by_default_on_the_one_console() {
+        let cli = Cli::try_parse_from(["seriousx", "session"]).unwrap();
+
+        assert_eq!(
+            cli.command,
+            Some(Command::Session {
+                console: None,
+                timeout: 60,
+                config: None
+            })
+        );
+    }
+
+    #[test]
+    fn session_takes_a_console_a_timeout_and_a_configuration_path() {
+        let cli = Cli::try_parse_from([
+            "seriousx",
+            "session",
+            "--console",
+            "Living room",
+            "--timeout",
+            "120",
+            "--config",
+            "some.toml",
+        ])
+        .unwrap();
+
+        assert_eq!(
+            cli.command,
+            Some(Command::Session {
+                console: Some("Living room".to_owned()),
+                timeout: 120,
+                config: Some(PathBuf::from("some.toml"))
+            })
+        );
+    }
+
+    #[test]
+    fn a_session_timeout_outside_its_limits_is_a_usage_error() {
+        for timeout in ["0", "3601", "soon"] {
+            let error =
+                Cli::try_parse_from(["seriousx", "session", "--timeout", timeout]).unwrap_err();
+
+            assert_eq!(error.kind(), ErrorKind::ValueValidation, "{timeout}");
+        }
+        // A negative number is read as an option that does not exist.
+        assert!(Cli::try_parse_from(["seriousx", "session", "--timeout", "-1"]).is_err());
+        assert!(Cli::try_parse_from(["seriousx", "session", "--timeout", "3600"]).is_ok());
     }
 
     #[test]
