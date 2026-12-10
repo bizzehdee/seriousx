@@ -6,7 +6,7 @@ Implement the `core` traits, `pipeline`, `decoder-gpu-video`, `decoder-test-patt
 
 ## Tasks
 
-- [ ] T47: Decision record for the current `gpu-video`, `wgpu` and `winit` releases: versions, licences, maintenance state, how `gpu-video` creates the device and selects the adapter, and how its frame sorter is configured. This is the desk check for assumption A7.
+- [x] T47: Decision record for the current `gpu-video`, `wgpu` and `winit` releases: versions, licences, maintenance state, how `gpu-video` creates the device and selects the adapter, and how its frame sorter is configured. This is the desk check for assumption A7.
 - [ ] T48: Frame types in `core`: `FrameData`, `Nv12Planes`, `GpuTexture`, and `VideoFrame` with both timestamps.
 - [ ] T49: Error types in `core`: `DecodeError` that reports whether a new keyframe is required, `RenderError`, and `Unsupported` with a reason.
 - [ ] T50: Backend traits in `core`: `VideoDecoder`, `Renderer`, `DecoderBackend`, `RendererBackend`, and `GraphicsContext`.
@@ -40,5 +40,6 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T47 done: the desk check of the decode and render crates. |
 | 2026-12-10 | Added | Tasks T47 to T64 drafted. |
 | 2026-12-10 | Created | Goal and done conditions from milestone M4 of the owner's handover. |

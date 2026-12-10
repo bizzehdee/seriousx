@@ -16,16 +16,17 @@ The client is written in Rust. One crate is selected per layer. Versions were co
 | Signalling | Own crate | No maintained Rust crate exists. Port the logic from `xbox-xcloud-player`. |
 | Transport (WebRTC) | [`str0m`](https://docs.rs/crate/str0m/latest) | Sans-IO design. No internal threads or queues, so the client controls all timing. Supports data channels with a custom protocol string, opened in-band or with a fixed ID. Pinned at 0.26.0, with default features off and the `aws-lc-rs` feature; see [the desk check](decisions/m3-str0m-desk-check.md). |
 | Video decode | [`gpu-video`](https://docs.rs/crate/gpu-video/latest) 0.5.0 | H.264 decode through Vulkan Video. Returns frames as `wgpu` textures in NV12 format. Frames stay in GPU memory. |
-| Render | `wgpu` on its Vulkan backend | Required by `gpu-video`. Also supports DirectX 12, Metal and OpenGL for future fallbacks. |
-| Window | `winit` | Standard window crate for `wgpu` and `egui`. |
-| UI | `egui` | Sign-in screen, console picker, overlay. |
+| Render | `wgpu` 30 on its Vulkan backend | Required by `gpu-video` 0.5.0, which does not accept `wgpu` 31. Also supports DirectX 12, Metal and OpenGL for future fallbacks. |
+| Window | `winit` 0.30 | Standard window crate for `wgpu` and `egui`. The newer 0.31 is a beta, and `egui` 0.38 needs 0.30. |
+| UI | `egui` 0.38 | Sign-in screen, console picker, overlay. |
 | Audio | `opus`, `cpal` | Opus decode and audio output on all platforms. |
 | Gamepad | SDL3 gamepad subsystem | Gamepad state and rumble on all platforms. Use `gilrs` instead if SDL3 conflicts with `winit`. |
 
 ## Notes
 
 - `gpu-video` was named `vk-video` before. The old crate name is deprecated.
-- `gpu-video` creates the `wgpu` device itself. See [Architecture](architecture.md#backend-selection-and-fallback).
+- The `wgpu` device must be requested through `gpu-video` when `gpu-video` is to decode. The application lists the adapters and selects one itself. See [Architecture](architecture.md#backend-selection-and-fallback) and the [desk check](decisions/m4-decode-render-desk-check.md#how-the-device-is-created-and-the-adapter-selected).
+- The exact versions and features of `gpu-video`, `wgpu`, `winit` and `egui` are in the [desk check](decisions/m4-decode-render-desk-check.md#versions-that-work-together). They are not in the workspace until the owner approves them.
 - `gpu-video` requires these Vulkan extensions from the GPU driver: `VK_KHR_video_queue`, `VK_KHR_video_maintenance1`, `VK_KHR_video_decode_queue`, `VK_KHR_video_decode_h264`.
 - `str0m` was selected for low added delay, not for throughput. A Remote Play stream is small compared with the capacity of every Rust WebRTC library. Keep the transport behind a trait so that the library can be replaced.
 
@@ -41,6 +42,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Decode, render, window and UI: the versions that work together, and how the device is created, from the desk check. |
 | 2026-12-10 | Changed | Logging: the `tracing-subscriber` pin, and which messages the binary writes. |
 | 2026-12-10 | Changed | Transport: `str0m` 0.26.0 with the `aws-lc-rs` feature, as the owner approved. |
 | 2026-12-10 | Changed | Credential storage uses `keyring-core` and the two store crates directly, as the owner decided, so that the Windows credential stays on the machine. |
