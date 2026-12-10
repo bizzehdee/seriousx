@@ -43,7 +43,7 @@ An overlay in the stream view shows the delay per stage, from "frame received" t
 Status: planned (M4).
 
 ### User interface
-A sign-in screen, a console picker, a stream view and sign-out. Every frontend shows the name "SeriousX".
+A sign-in screen, a console picker, a stream view with recording and the progress of a session start, a settings window, and sign-out. Every user action of the command-line tool has an equivalent in the UI. Every frontend shows the name "SeriousX".
 Status: planned (M7).
 
 ### Window modes
@@ -92,6 +92,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | User interface: recording, session progress and the settings window, and a UI equivalent for every user action of the command line, as the owner asked. |
 | 2026-12-10 | Changed | Console list and session start: the user chooses among several consoles, as the owner asked. |
 | 2026-12-10 | Changed | Backend selection: the renderer shows pictures in GPU memory. |
 | 2026-12-10 | Changed | Backend selection: the `gpu-video` decoder exists. |

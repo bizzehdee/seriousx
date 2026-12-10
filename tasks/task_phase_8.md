@@ -18,12 +18,15 @@ Build the sign-in screen, console picker, stream view and sign-out. This phase d
 - [ ] T112: Key bindings in the settings window: the key of each action of the client, F11 among them, and the keys of the mapping that T107 decides, when it decides one.
 - [ ] T113: Decision record for the name of a title: the `/streaming/properties/titleinfo` message carries a title ID and an application ID and no name, so the record states where the reference projects get the name from.
 - [ ] T114: Window title "SeriousX - <title>": it follows each `titleinfo` message, and it is "SeriousX" alone while no title is known.
+- [ ] T117: Recording in the stream view: a control that starts and stops writing the console's video to an H.264 file that the user names, as `seriousx record` does. An existing file is never overwritten.
+- [ ] T118: Session progress in the UI: each stage of a session start (starting, ready, connecting, connected) with how long it took, and the reason when a stage fails, as `seriousx session` and `seriousx record` print them.
 
 ## Done when
 
 - A new user can go from first start to a running stream without the command line.
 - F11 switches the stream window between windowed and filling the screen.
 - An option changed in the settings window is in effect after a restart of the client.
+- Everything the command line does for a user, the UI does too: sign-in, sign-out, the console list, a session start and end, and recording.
 - The window title names the running game.
 
 ## Open questions
@@ -36,6 +39,7 @@ Build the sign-in screen, console picker, stream view and sign-out. This phase d
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | T117 and T118, and a done condition: every user action of the command line has a UI equivalent, as the owner asked. |
 | 2026-12-10 | Changed | T80: with more than one console the user selects one, as the owner asked. |
 | 2026-12-10 | Added | T110 to T114: window modes, the settings window, key bindings and the title of the running game, as the owner asked, with three done conditions and three open questions. |
 | 2026-12-10 | Added | Tasks T78 to T84 drafted. |
