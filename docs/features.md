@@ -23,7 +23,7 @@ The client sends each gamepad state change to the console on the input data chan
 Status: in progress (M6): gamepad input and rumble work on Windows; Linux is not tested.
 
 ### Keyboard and mouse input
-The client sends keyboard and mouse input to the console. A setting chooses the input device: one of the connected controllers, or keyboard and mouse. Design: [Protocol](protocol.md).
+The client sends keyboard and mouse input to the console. A setting chooses the input device: one of the connected controllers, or keyboard and mouse. Without the setting, the client follows the first connected device that has the A button, the Start button and both sticks. Design: [Protocol](protocol.md).
 Status: planned (M6).
 
 ### Backend selection and manual override
@@ -94,6 +94,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Keyboard and mouse input: the device followed when no input device is set. |
 | 2026-12-10 | Changed | Video stream and Latency overlay: done on Linux too. |
 | 2026-12-10 | Changed | Gamepad input and rumble: working on Windows. |
 | 2026-12-10 | Changed | Audio stream: done on Windows, from the owner's 10-minute run. |

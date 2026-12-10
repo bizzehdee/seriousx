@@ -14,7 +14,7 @@ Read the gamepad. Send input packets. Handle rumble. This phase delivers [Gamepa
 - [ ] T77: Acceptance run: the owner navigates the console dashboard and plays a game with a controller. Needs the owner.
 - [ ] T107: Decision record for keyboard and mouse input: what the reference code sends in its keyboard and mouse frames on the input channel, whether a console acts on them, and, when it does not, how keys and the mouse map to a gamepad. The check against the console needs the owner.
 - [ ] T108: Keyboard and mouse input in `input`, in the form that T107 decides, with a `NOTICE` entry for ported code.
-- [ ] T109: Choice of the input device: a setting that names one of the connected controllers, or keyboard and mouse. Only the chosen device's input is sent.
+- [ ] T109: Choice of the input device: a setting that names one of the connected controllers, or keyboard and mouse. Only the chosen device's input is sent. Without the setting, the client follows the first connected device that has the A button, the Start button and both sticks, so that a keyboard interface listed as a gamepad is never followed (bug B3).
 - [ ] T115: Acceptance run: the owner navigates the console dashboard with keyboard and mouse, and changes the input device. Needs the owner.
 
 ## Done when
@@ -31,6 +31,7 @@ Read the gamepad. Send input packets. Handle rumble. This phase delivers [Gamepa
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T109: the device followed when no input device is set, as the owner decided after bug B3. |
 | 2026-12-10 | Changed | T76 done: the owner felt the rumble in a game on Windows. |
 | 2026-12-10 | Changed | T73 to T75 done: the Linux checks passed and the owner played with a controller. T76 waits for rumble in a game. |
 | 2026-12-10 | Changed | The owner's first run with a controller: it works. T73 to T76 stay open until the Linux checks pass. |
