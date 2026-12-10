@@ -4,6 +4,11 @@
 // calls into Vulkan.
 #![forbid(unsafe_code)]
 
+mod backend;
+mod decode_error;
+mod decoder;
 mod video_device;
 
+pub use backend::GpuVideoBackend;
+pub use decoder::GpuVideoDecoder;
 pub use video_device::request_video_device;

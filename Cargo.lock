@@ -3370,6 +3370,7 @@ dependencies = [
  "gpu-video",
  "seriousx-core",
  "tokio",
+ "tracing",
  "wgpu",
 ]
 

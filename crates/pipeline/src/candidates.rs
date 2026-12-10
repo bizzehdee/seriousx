@@ -11,6 +11,11 @@ pub(crate) struct Candidate<B: ?Sized> {
 
 pub(crate) fn decoders() -> Vec<Candidate<dyn DecoderBackend>> {
     vec![
+        #[cfg(feature = "gpu-video")]
+        Candidate {
+            backend: Box::new(seriousx_decoder_gpu_video::GpuVideoBackend),
+            override_only: false,
+        },
         #[cfg(feature = "test-pattern")]
         Candidate {
             backend: Box::new(seriousx_decoder_test_pattern::TestPatternBackend),

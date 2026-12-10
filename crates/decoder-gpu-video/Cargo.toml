@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 gpu-video.workspace = true
 seriousx-core.workspace = true
+tracing.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]
