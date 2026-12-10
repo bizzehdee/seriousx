@@ -2814,6 +2814,8 @@ version = "0.1.0"
 dependencies = [
  "seriousx-core",
  "seriousx-decoder-gpu-video",
+ "seriousx-decoder-test-pattern",
+ "seriousx-renderer-wgpu",
  "thiserror",
  "tokio",
  "tracing",

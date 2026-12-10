@@ -37,5 +37,7 @@ zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-ru
 seriousx-auth = { path = "crates/auth" }
 seriousx-core = { path = "crates/core" }
 seriousx-decoder-gpu-video = { path = "crates/decoder-gpu-video" }
+seriousx-decoder-test-pattern = { path = "crates/decoder-test-pattern" }
 seriousx-signalling = { path = "crates/signalling" }
+seriousx-renderer-wgpu = { path = "crates/renderer-wgpu" }
 seriousx-transport = { path = "crates/transport" }

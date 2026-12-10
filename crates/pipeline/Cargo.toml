@@ -8,13 +8,19 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["gpu-video"]
+default = ["gpu-video", "test-pattern", "renderer-wgpu"]
 # Decode H.264 on the GPU through Vulkan Video.
 gpu-video = ["dep:seriousx-decoder-gpu-video"]
+# The test-pattern decoder, taken only when `--decoder` names it.
+test-pattern = ["dep:seriousx-decoder-test-pattern"]
+# Present frames through wgpu.
+renderer-wgpu = ["dep:seriousx-renderer-wgpu"]
 
 [dependencies]
 seriousx-core.workspace = true
 seriousx-decoder-gpu-video = { workspace = true, optional = true }
+seriousx-decoder-test-pattern = { workspace = true, optional = true }
+seriousx-renderer-wgpu = { workspace = true, optional = true }
 thiserror.workspace = true
 tracing.workspace = true
 wgpu.workspace = true
