@@ -6,7 +6,7 @@ mod support;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use seriousx_app::session::{SessionError, run_session};
+use seriousx_app::session::{AskConsole, SessionError, run_session};
 use seriousx_signalling::SignallingError;
 use support::{
     CONSOLES_PATH, PLAY_PATH, SERVER_ID, SESSION_PATH, STATE_PATH, TestTime, assert_no_token,
@@ -61,6 +61,16 @@ async fn run(
     wanted: Option<&str>,
     timeout: Duration,
 ) -> (Result<(), SessionError>, String) {
+    run_with(server, wanted, None, timeout).await
+}
+
+/// As `run`, with `ask` to choose among several consoles.
+async fn run_with(
+    server: &MockServer,
+    wanted: Option<&str>,
+    ask: Option<AskConsole<'_>>,
+    timeout: Duration,
+) -> (Result<(), SessionError>, String) {
     let (client, _) = signed_in_client(server, 1).await;
     let time = TestTime::new();
     let mut out = Vec::new();
@@ -68,6 +78,7 @@ async fn run(
     let result = run_session(
         &client,
         wanted,
+        ask,
         timeout,
         |duration| time.sleep(duration),
         || time.now(),
@@ -337,4 +348,67 @@ async fn a_session_that_is_not_ready_and_cannot_be_stopped_reports_the_first_fai
         out.ends_with("The session could not be stopped.\n"),
         "{out}"
     );
+}
+
+#[tokio::test]
+async fn several_consoles_with_an_answer_start_a_session_on_the_chosen_one() {
+    let server = MockServer::start().await;
+    mount_consoles(&server, &two_consoles()).await;
+    mount_play(&server, OTHER_SERVER_ID, 1).await;
+    mount_states(&server, &[state("Provisioned")]).await;
+    mount_stop(&server, 200, 1).await;
+    let offered = std::cell::Cell::new(0);
+    let ask = |consoles: &[seriousx_signalling::Console]| {
+        offered.set(consoles.len());
+        Some(1)
+    };
+
+    let (result, out) = run_with(&server, None, Some(&ask), TIMEOUT).await;
+
+    result.unwrap();
+    assert_eq!(offered.get(), 2);
+    assert!(out.starts_with("Starting a session on Bedroom.\n"), "{out}");
+}
+
+#[tokio::test]
+async fn several_consoles_without_an_answer_start_no_session() {
+    let server = MockServer::start().await;
+    mount_consoles(&server, &two_consoles()).await;
+    Mock::given(method("POST"))
+        .and(path(PLAY_PATH))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let no_answer = |_: &[seriousx_signalling::Console]| None;
+
+    let (result, out) = run_with(&server, None, Some(&no_answer), TIMEOUT).await;
+
+    let error = result.unwrap_err();
+    assert!(matches!(error, SessionError::NoChoice), "{error:?}");
+    assert_eq!(error.to_string(), "no console was chosen");
+    assert_eq!(out, "");
+}
+
+#[tokio::test]
+async fn one_console_or_a_named_one_is_taken_without_asking() {
+    let never = |_: &[seriousx_signalling::Console]| -> Option<usize> {
+        panic!("the user was asked although no choice was needed")
+    };
+    let one = MockServer::start().await;
+    mount_consoles(&one, &[console_body("Living room", SERVER_ID)]).await;
+    mount_play(&one, SERVER_ID, 1).await;
+    mount_states(&one, &[state("Provisioned")]).await;
+    mount_stop(&one, 200, 1).await;
+    let named = MockServer::start().await;
+    mount_consoles(&named, &two_consoles()).await;
+    mount_play(&named, OTHER_SERVER_ID, 1).await;
+    mount_states(&named, &[state("Provisioned")]).await;
+    mount_stop(&named, 200, 1).await;
+
+    run_with(&one, None, Some(&never), TIMEOUT).await.0.unwrap();
+    run_with(&named, Some(OTHER_SERVER_ID), Some(&never), TIMEOUT)
+        .await
+        .0
+        .unwrap();
 }

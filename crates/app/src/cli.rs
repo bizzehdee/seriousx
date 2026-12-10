@@ -20,6 +20,7 @@ use tokio::runtime::Runtime;
 use crate::{
     capture::Capture,
     config::{self, ConfigError},
+    console_prompt,
     consoles::{self, ConsolesError},
     logging,
     play::{self, PlayError, PlayOptions, SignedIn},
@@ -279,6 +280,7 @@ pub fn run(cli: Cli) -> ExitCode {
             capture.as_deref(),
             &RecordOptions {
                 console: console.as_deref(),
+                ask_console: Some(&console_prompt::ask_in_terminal),
                 timeout: Duration::from_secs(timeout),
                 duration: Duration::from_secs(seconds),
                 keepalive_interval: KEEPALIVE_INTERVAL,
@@ -388,6 +390,7 @@ fn run_session(
         session::run_session(
             &client,
             console,
+            Some(&console_prompt::ask_in_terminal),
             timeout,
             tokio::time::sleep,
             Instant::now,

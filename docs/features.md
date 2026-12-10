@@ -75,6 +75,8 @@ Subcommands of the `seriousx` binary, for work before the UI exists. They sign i
 
 `seriousx record --capture <folder>` also saves, as files in a new folder, the console's two raw replies while connecting (its session description and its network addresses) and each message that the console sends on the `message` channel, up to 100 in one run. They are the material for test fixtures and for learning what the console sends. The folder must not exist. The files hold the network addresses of the console and can name what it is running, so the folder is private: on Linux only the user can open it, and `/captures/` in the repository is ignored by Git.
 
+When the account has more than one console and `--console` is absent, `session`, `record` and `play` list the consoles with numbers and their power state and ask which one to use, if standard input is a terminal; otherwise they end with the message that names `--console`.
+
 Every subcommand takes `--verbose`. It writes the progress messages of the client to standard error. Without it, only warnings of the client are written. Messages of the libraries are never written, because they can hold network addresses and session descriptions.
 
 On a Linux system with no credential store, the subcommands use a file that only the user can open, and `sign-in` says so.
@@ -92,6 +94,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Command-line tool: the choice among several consoles in the terminal. |
 | 2026-12-10 | Changed | Latency overlay: done on Windows, from the owner's run. |
 | 2026-12-10 | Changed | Latency overlay: built, with a font of the system and F3. |
 | 2026-12-10 | Changed | Stream recovery: the keyframe request on demand and decoder recovery exist. |

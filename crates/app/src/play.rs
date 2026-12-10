@@ -472,6 +472,7 @@ fn show_console(
         let mut transport = WebRtcTransport::new().await.map_err(PlayError::Transport)?;
         let live = LiveOptions {
             console: options.console.as_deref(),
+            ask_console: Some(&crate::console_prompt::ask_in_terminal),
             timeout: options.timeout,
             keepalive_interval: KEEPALIVE_INTERVAL,
             keyframe_interval: KEYFRAME_INTERVAL,

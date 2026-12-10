@@ -8,6 +8,10 @@ use std::{
 
 use seriousx_signalling::{Console, SignallingClient, SignallingError};
 
+/// Asks the user which console to use. Gives its position in the list, or
+/// nothing when no answer came.
+pub type AskConsole<'a> = &'a dyn Fn(&[Console]) -> Option<usize>;
+
 /// The subcommand could not report a ready session.
 #[derive(Debug, thiserror::Error)]
 pub enum SessionError {
@@ -23,6 +27,9 @@ pub enum SessionError {
         /// The number of consoles.
         count: usize,
     },
+    /// The user was asked which console to use, and gave no answer.
+    #[error("no console was chosen")]
+    NoChoice,
     /// No console has the name or the server ID that was given.
     #[error("no console has that name or server ID (see `seriousx consoles`)")]
     ConsoleNotFound,
@@ -50,13 +57,14 @@ pub enum SessionError {
 /// and stops the session.
 ///
 /// `wanted` is the name or the server ID of the console; without it the
-/// account must have one console. The session is stopped whether or not it
+/// account must have one console, or `ask` chooses among several. The session is stopped whether or not it
 /// became ready, because nothing uses it afterwards. `sleep`, `now` and
 /// `out` are parameters so that a test needs no wait, no real clock and no
 /// terminal. Prints no token.
 pub async fn run_session<S, F>(
     client: &SignallingClient,
     wanted: Option<&str>,
+    ask: Option<AskConsole<'_>>,
     timeout: Duration,
     sleep: S,
     now: impl Fn() -> Instant,
@@ -67,7 +75,7 @@ where
     F: Future<Output = ()>,
 {
     let list = client.consoles().await.map_err(SessionError::Consoles)?;
-    let console = choose(&list.consoles, wanted)?;
+    let console = choose_or_ask(&list.consoles, wanted, ask)?;
 
     writeln!(out, "Starting a session on {}.", console.name())?;
     let start = now();
@@ -107,6 +115,21 @@ where
     // when the stop failed as well.
     waited.map_err(SessionError::NotReady)?;
     stopped.map_err(SessionError::Stop)
+}
+
+/// As `choose`, and when the account has several consoles and none was
+/// named, `ask` chooses one.
+pub(crate) fn choose_or_ask<'a>(
+    consoles: &'a [Console],
+    wanted: Option<&str>,
+    ask: Option<AskConsole<'_>>,
+) -> Result<&'a Console, SessionError> {
+    match (choose(consoles, wanted), ask) {
+        (Err(SessionError::SeveralConsoles { .. }), Some(ask)) => ask(consoles)
+            .and_then(|position| consoles.get(position))
+            .ok_or(SessionError::NoChoice),
+        (chosen, _) => chosen,
+    }
 }
 
 /// Chooses the console that has the server ID `wanted`, or else the one

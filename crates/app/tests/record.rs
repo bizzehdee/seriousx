@@ -144,6 +144,7 @@ fn stream() -> Vec<TransportEvent> {
 fn options(duration: Duration, interval: Duration) -> RecordOptions<'static> {
     RecordOptions {
         console: None,
+        ask_console: None,
         timeout: Duration::from_secs(5),
         duration,
         keepalive_interval: interval,
@@ -509,6 +510,7 @@ impl FrameSink for Collecting {
 fn live_options() -> LiveOptions<'static> {
     LiveOptions {
         console: None,
+        ask_console: None,
         timeout: Duration::from_secs(5),
         keepalive_interval: LONG,
         keyframe_interval: LONG,

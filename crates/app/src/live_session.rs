@@ -12,7 +12,7 @@ use seriousx_core::{Channel, EncodedVideoFrame, Transport, TransportError, Trans
 use seriousx_signalling::{Keepalive, Session, SignallingClient, SignallingError};
 use seriousx_transport::{Handshake, keyframe_request};
 
-use crate::session::{self, SessionError};
+use crate::session::{self, AskConsole, SessionError};
 
 /// The shortest time between two keyframe requests that a sink asks for.
 /// While a decoder waits for a keyframe, every frame asks again.
@@ -43,6 +43,8 @@ pub struct LiveOptions<'a> {
     /// The name or the server ID of the console. Without it the account
     /// must have one console.
     pub console: Option<&'a str>,
+    /// Chooses among several consoles when none was named.
+    pub ask_console: Option<AskConsole<'a>>,
     /// How long to wait for the session, for the SDP answer and for the
     /// console's candidates, each.
     pub timeout: Duration,
@@ -186,7 +188,7 @@ pub async fn run_live<T: Transport, S: FrameSink>(
     out: &mut impl Write,
 ) -> Result<Received, LiveError<S::Error>> {
     let list = client.consoles().await.map_err(SessionError::Consoles)?;
-    let console = session::choose(&list.consoles, options.console)?;
+    let console = session::choose_or_ask(&list.consoles, options.console, options.ask_console)?;
     writeln!(out, "Starting a session on {}.", console.name())?;
     out.flush()?;
     let session = client

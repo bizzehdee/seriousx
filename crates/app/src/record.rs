@@ -22,6 +22,8 @@ pub struct RecordOptions<'a> {
     /// The name or the server ID of the console. Without it the account
     /// must have one console.
     pub console: Option<&'a str>,
+    /// Chooses among several consoles when none was named.
+    pub ask_console: Option<crate::session::AskConsole<'a>>,
     /// How long to wait for the session, for the SDP answer and for the
     /// console's candidates, each.
     pub timeout: Duration,
@@ -114,6 +116,7 @@ pub async fn run_record<T: Transport>(
     );
     let live = LiveOptions {
         console: options.console,
+        ask_console: options.ask_console,
         timeout: options.timeout,
         keepalive_interval: options.keepalive_interval,
         keyframe_interval: options.keyframe_interval,
