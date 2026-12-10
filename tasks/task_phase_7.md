@@ -16,7 +16,7 @@ Read the gamepad. Send input packets. Handle rumble. This phase delivers [Gamepa
 - [x] T108: Keyboard and mouse input in `input`, as keyboard frames with Windows virtual-key codes and mouse frames, attached with `gamepadChanged`, in the form of the [decision record](../docs/decisions/m6-keyboard-mouse.md), with a `NOTICE` entry for ported code. Chosen with `input_device = "keyboard and mouse"` or `--input-device "keyboard and mouse"`, which sends no controller's input. Every key with a virtual-key code is sent except F3 and F11; a click holds the pointer in the window and Ctrl and Alt together let it go; no wheel. [Spec](../specs/spec-TASK-108.md) [Summary](../summaries/summary-TASK-108.md)
 - [x] T109: Choice of the input device: the setting `input_device` in the `[input]` table of `seriousx.toml`, and the option `--input-device` of `play` that replaces it for one run, name one controller by its name; the subcommand `seriousx controllers` prints the names. Only the chosen controller's input is sent; while it is not connected, the client sends no gamepad input and waits for it. Without the setting, the client follows the first connected device that has the A button, the Start button and both sticks (bug B3, fixed before this task). [Spec](../specs/spec-TASK-109.md) [Summary](../summaries/summary-TASK-109.md)
 - [x] T123: The value "keyboard and mouse" of the input device setting, once T108 exists. Folded into T108 by the owner on 2026-12-10; ticked with T108. [Summary](../summaries/summary-TASK-108.md)
-- [ ] T115: Acceptance run: the owner navigates the console dashboard with keyboard and mouse, and changes the input device. Needs the owner.
+- [x] T115: Acceptance run: the owner navigates the console dashboard with keyboard and mouse, and changes the input device. Needs the owner. [Spec](../specs/spec-TASK-115.md) [Summary](../summaries/summary-TASK-115.md)
 
 ## Done when
 
@@ -32,6 +32,7 @@ None. Decided on 2026-12-10 by the owner, from T107: keyboard and mouse reach th
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T115 done, accepted by the owner; every task of the phase is done. |
 | 2026-12-10 | Changed | T108 and T123 done: keyboard and mouse input, chosen with the input device setting. |
 | 2026-12-10 | Changed | T108 takes in T123's setting value and names the keys, the pointer hold and its release, and no wheel, as the owner decided. |
 | 2026-12-10 | Changed | The open question is closed: keyboard and mouse go to the console as keyboard and mouse frames, as the owner decided from T107; T108 names that form. |
