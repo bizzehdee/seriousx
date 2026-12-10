@@ -25,7 +25,7 @@ A controller is a device with the A button, the Start button and both sticks; an
 Status: in progress (M6): gamepad input and rumble work on Windows and on Linux. On Linux, checked by the owner on 2026-12-10, the sticks, buttons and rumble work, with a keyboard plugged in that the system also lists as a gamepad (bug B3, fixed). On both systems the guide button reaches the console only as View and Menu held together (bugs B2 and B4).
 
 ### Keyboard and mouse input
-The client sends keyboard and mouse input to the console. A setting chooses the input device: one of the connected controllers, or keyboard and mouse. Without the setting, the client follows the first connected device that has the A button, the Start button and both sticks. Design: [Protocol](protocol.md).
+The client sends keyboard and mouse input to the console as keyboard and mouse frames, as the console's own input, not as a gamepad ([decision record](decisions/m6-keyboard-mouse.md)). On the dashboard the console acts on keys, including typing into a text field, and ignored the mouse in the one test. A setting chooses the input device: one of the connected controllers, or keyboard and mouse. Without the setting, the client follows the first connected device that has the A button, the Start button and both sticks. Design: [Protocol](protocol.md).
 Status: planned (M6).
 
 ### Backend selection and manual override
@@ -98,6 +98,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Keyboard and mouse input: sent as keyboard and mouse frames, as the owner decided from T107. |
 | 2026-12-10 | Changed | Command-line tool: `controllers` and `play --input-device` exist (T109). |
 | 2026-12-10 | Changed | Gamepad input and rumble: B3 is fixed, so the controller works on Linux with such a keyboard plugged in. |
 | 2026-12-10 | Changed | Gamepad input and rumble: which device is followed, and the input device setting; Command-line tool: `controllers` and `--input-device`, planned. As the owner decided for T109. |
