@@ -51,9 +51,7 @@ use crate::{
     config,
     config_edit::{self, SaveError, Settings},
     delay_overlay,
-    key_bindings::{
-        Binding, Capture, CaptureStep, ClientAction, KeyBindings, KeyUse, KeyWatch, OVERLAY_KEY,
-    },
+    key_bindings::{Binding, Capture, CaptureStep, ClientAction, KeyBindings, KeyUse, KeyWatch},
     keyboard_mouse_window::WindowKeyboardMouse,
     live_session::{
         self, FrameSink, GamepadChannel, LiveError, LiveOptions, Received, Stage, Wants,
@@ -458,6 +456,9 @@ impl PlayWindow {
                     input.release_all(window.as_ref());
                 }
             }
+            ClientAction::ShowOverlay => {
+                self.state.overlay_shown.fetch_xor(true, Ordering::Relaxed);
+            }
         }
     }
 
@@ -511,13 +512,6 @@ impl PlayWindow {
             WindowEvent::Resized(size) => self.state.set_size(size.width, size.height),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 self.state.set_scale(scale_factor);
-            }
-            WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed
-                    && !event.repeat
-                    && event.physical_key == PhysicalKey::Code(OVERLAY_KEY) =>
-            {
-                self.state.overlay_shown.fetch_xor(true, Ordering::Relaxed);
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let key_use = match event.physical_key {

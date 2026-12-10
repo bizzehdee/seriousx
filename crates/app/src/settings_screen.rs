@@ -410,6 +410,7 @@ mod tests {
             keys: KeyBindings {
                 window_mode: "F12".parse().unwrap(),
                 let_go_pointer: "Ctrl+Alt".parse().unwrap(),
+                show_overlay: "F3".parse().unwrap(),
             },
         }
     }
@@ -518,7 +519,7 @@ mod tests {
     }
 
     #[test]
-    fn the_same_key_twice_or_the_overlay_key_is_refused_on_save() {
+    fn the_same_key_twice_is_refused_on_save() {
         let mut draft = SettingsDraft::new(&stored(), offered());
 
         draft.keys.let_go_pointer = draft.keys.window_mode;
@@ -526,10 +527,11 @@ mod tests {
             draft.settings(|_| true),
             Err("Next window mode and Let go of the pointer have the same key.")
         );
-        draft.keys.let_go_pointer = "Shift+F3".parse().unwrap();
+        draft.keys.let_go_pointer = "Ctrl+Alt".parse().unwrap();
+        draft.keys.show_overlay = draft.keys.window_mode;
         assert_eq!(
             draft.settings(|_| true),
-            Err("F3 shows the delay overlay; choose another key for Let go of the pointer.")
+            Err("Next window mode and Show or hide the delay overlay have the same key.")
         );
     }
 }

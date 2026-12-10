@@ -6,9 +6,6 @@ use std::fmt;
 
 use winit::keyboard::KeyCode;
 
-/// The key that shows and hides the delay overlay, fixed until T119.
-pub(crate) const OVERLAY_KEY: KeyCode = KeyCode::F3;
-
 /// Each key that can be bound, with the name that `winit` gives it, which
 /// is its W3C UI Events `code` value.
 macro_rules! bindable {
@@ -190,11 +187,6 @@ impl Binding {
             }),
         }
     }
-
-    /// Whether the overlay's key is this binding's key.
-    fn uses_overlay_key(self) -> bool {
-        self.key == Some(OVERLAY_KEY)
-    }
 }
 
 impl fmt::Display for Binding {
@@ -265,17 +257,19 @@ impl std::str::FromStr for Binding {
 pub(crate) enum ClientAction {
     NextWindowMode,
     LetGoPointer,
+    ShowOverlay,
 }
 
 impl ClientAction {
     /// Every action, in the order the settings show them.
-    pub(crate) const ALL: [Self; 2] = [Self::NextWindowMode, Self::LetGoPointer];
+    pub(crate) const ALL: [Self; 3] = [Self::NextWindowMode, Self::LetGoPointer, Self::ShowOverlay];
 
     /// The action as the settings name it.
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::NextWindowMode => "Next window mode",
             Self::LetGoPointer => "Let go of the pointer",
+            Self::ShowOverlay => "Show or hide the delay overlay",
         }
     }
 
@@ -294,6 +288,10 @@ impl ClientAction {
                 },
                 key: None,
             },
+            Self::ShowOverlay => Binding {
+                modifiers: Modifiers::default(),
+                key: Some(KeyCode::F3),
+            },
         }
     }
 }
@@ -303,6 +301,7 @@ impl ClientAction {
 pub struct KeyBindings {
     pub(crate) window_mode: Binding,
     pub(crate) let_go_pointer: Binding,
+    pub(crate) show_overlay: Binding,
 }
 
 impl Default for KeyBindings {
@@ -310,30 +309,31 @@ impl Default for KeyBindings {
         Self {
             window_mode: ClientAction::NextWindowMode.default_binding(),
             let_go_pointer: ClientAction::LetGoPointer.default_binding(),
+            show_overlay: ClientAction::ShowOverlay.default_binding(),
         }
     }
 }
 
-/// Why a set of bindings cannot be used.
+/// Why a set of bindings cannot be used: two actions have the same one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum KeysError {
-    /// Two actions have the same binding.
-    Same(ClientAction, ClientAction),
-    /// An action has the overlay's key.
-    Overlay(ClientAction),
-}
+pub(crate) struct KeysError(ClientAction, ClientAction);
 
 impl KeysError {
     /// The line that the settings screen shows.
     pub(crate) fn line(self) -> &'static str {
-        match self {
-            Self::Same(..) => "Next window mode and Let go of the pointer have the same key.",
-            Self::Overlay(ClientAction::NextWindowMode) => {
-                "F3 shows the delay overlay; choose another key for Next window mode."
+        use ClientAction::{LetGoPointer, NextWindowMode, ShowOverlay};
+        match (self.0, self.1) {
+            (NextWindowMode, LetGoPointer) | (LetGoPointer, NextWindowMode) => {
+                "Next window mode and Let go of the pointer have the same key."
             }
-            Self::Overlay(ClientAction::LetGoPointer) => {
-                "F3 shows the delay overlay; choose another key for Let go of the pointer."
+            (NextWindowMode, ShowOverlay) | (ShowOverlay, NextWindowMode) => {
+                "Next window mode and Show or hide the delay overlay have the same key."
             }
+            (LetGoPointer, ShowOverlay) | (ShowOverlay, LetGoPointer) => {
+                "Let go of the pointer and Show or hide the delay overlay have the same key."
+            }
+            // `check` never pairs an action with itself.
+            _ => "Two actions have the same key.",
         }
     }
 }
@@ -352,6 +352,7 @@ impl KeyBindings {
         match action {
             ClientAction::NextWindowMode => self.window_mode,
             ClientAction::LetGoPointer => self.let_go_pointer,
+            ClientAction::ShowOverlay => self.show_overlay,
         }
     }
 
@@ -360,21 +361,18 @@ impl KeyBindings {
         match action {
             ClientAction::NextWindowMode => self.window_mode = binding,
             ClientAction::LetGoPointer => self.let_go_pointer = binding,
+            ClientAction::ShowOverlay => self.show_overlay = binding,
         }
     }
 
-    /// Whether every action has its own binding, and none has the
-    /// overlay's key.
+    /// Whether every action has its own binding.
     pub(crate) fn check(&self) -> Result<(), KeysError> {
         for (index, &action) in ClientAction::ALL.iter().enumerate() {
-            if self.of(action).uses_overlay_key() {
-                return Err(KeysError::Overlay(action));
-            }
             if let Some(&other) = ClientAction::ALL[index + 1..]
                 .iter()
                 .find(|&&other| self.of(other) == self.of(action))
             {
-                return Err(KeysError::Same(action, other));
+                return Err(KeysError(action, other));
             }
         }
         Ok(())
@@ -587,20 +585,45 @@ mod tests {
     }
 
     #[test]
-    fn the_same_binding_twice_or_the_overlay_key_is_refused() {
-        let mut keys = KeyBindings::default();
-        assert_eq!(keys.check(), Ok(()));
+    fn two_actions_on_one_binding_are_refused() {
+        assert_eq!(KeyBindings::default().check(), Ok(()));
+        assert_eq!(KeyBindings::default().show_overlay.to_string(), "F3");
+        for (first, second, line) in [
+            (
+                ClientAction::NextWindowMode,
+                ClientAction::LetGoPointer,
+                "Next window mode and Let go of the pointer have the same key.",
+            ),
+            (
+                ClientAction::NextWindowMode,
+                ClientAction::ShowOverlay,
+                "Next window mode and Show or hide the delay overlay have the same key.",
+            ),
+            (
+                ClientAction::LetGoPointer,
+                ClientAction::ShowOverlay,
+                "Let go of the pointer and Show or hide the delay overlay have the same key.",
+            ),
+        ] {
+            let mut keys = KeyBindings::default();
+            keys.set(second, keys.of(first));
+            assert_eq!(keys.check().unwrap_err().to_string(), line);
+        }
+    }
 
-        keys.let_go_pointer = keys.window_mode;
-        assert_eq!(
-            keys.check().unwrap_err().to_string(),
-            "Next window mode and Let go of the pointer have the same key."
-        );
+    #[test]
+    fn the_overlay_acts_from_its_binding() {
+        let keys = KeyBindings {
+            show_overlay: "Ctrl+KeyO".parse().unwrap(),
+            ..KeyBindings::default()
+        };
+        let mut watch = KeyWatch::default();
 
-        keys.window_mode = bound(CTRL_ALT, Some(KeyCode::F3));
+        assert_eq!(watch.key(&keys, KeyCode::F3, true, false), KeyUse::Pass);
+        watch.key(&keys, KeyCode::ControlLeft, true, false);
         assert_eq!(
-            keys.check().unwrap_err().to_string(),
-            "F3 shows the delay overlay; choose another key for Next window mode."
+            watch.key(&keys, KeyCode::KeyO, true, false),
+            KeyUse::Act(ClientAction::ShowOverlay)
         );
     }
 

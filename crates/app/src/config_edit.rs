@@ -146,6 +146,7 @@ fn key_name(action: ClientAction) -> &'static str {
     match action {
         ClientAction::NextWindowMode => "window_mode",
         ClientAction::LetGoPointer => "let_go_pointer",
+        ClientAction::ShowOverlay => "show_overlay",
     }
 }
 
@@ -253,6 +254,7 @@ mod tests {
             keys: KeyBindings {
                 window_mode: "Ctrl+KeyM".parse().unwrap(),
                 let_go_pointer: "Pause".parse().unwrap(),
+                show_overlay: "Ctrl+F3".parse().unwrap(),
             },
         }
     }
@@ -289,6 +291,7 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert!(!text.contains("input_device") && !text.contains("decoder"));
         assert!(!text.contains("window_mode") && !text.contains("let_go_pointer"));
+        assert!(!text.contains("show_overlay"));
         assert!(text.contains("client_id"));
     }
 

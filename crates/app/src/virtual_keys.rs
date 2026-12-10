@@ -4,8 +4,8 @@
 //! `research/sources/ms-learn-virtual-key-codes-2026-12-10.md`. Left and right
 //! Shift, Ctrl and Alt give the one code each that a browser's `keyCode`
 //! gives, as the reference sends it. Punctuation keys are named by their
-//! place on a US keyboard, as the table does. F3 and F11 are the client's
-//! own keys and have no code here, so they are never sent.
+//! place on a US keyboard, as the table does. F3 and F11, the client's
+//! keys by default, have no code here, so they are never sent.
 
 use winit::keyboard::KeyCode;
 

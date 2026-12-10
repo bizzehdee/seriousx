@@ -51,8 +51,7 @@ pub struct Config {
 }
 
 /// The `[keys]` table of the configuration file: the client's own keys.
-/// Two actions on the same binding, or one on the overlay's key, make the
-/// file invalid.
+/// Two actions on the same binding make the file invalid.
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(try_from = "KeysTable")]
 pub struct KeysSection {
@@ -74,6 +73,8 @@ struct KeysTable {
     window_mode: Option<Binding>,
     #[serde(default)]
     let_go_pointer: Option<Binding>,
+    #[serde(default)]
+    show_overlay: Option<Binding>,
 }
 
 impl TryFrom<KeysTable> for KeysSection {
@@ -84,6 +85,7 @@ impl TryFrom<KeysTable> for KeysSection {
         let bindings = KeyBindings {
             window_mode: table.window_mode.unwrap_or(defaults.window_mode),
             let_go_pointer: table.let_go_pointer.unwrap_or(defaults.let_go_pointer),
+            show_overlay: table.show_overlay.unwrap_or(defaults.show_overlay),
         };
         bindings.check()?;
         Ok(Self { bindings })
@@ -648,12 +650,13 @@ mod tests {
     #[test]
     fn loads_the_keys_table() {
         let file = TempDir::new("t112-keys");
-        let path = file.file_with("[keys]\nwindow_mode = \"Ctrl+KeyM\"\n");
+        let path = file.file_with("[keys]\nwindow_mode = \"Ctrl+KeyM\"\nshow_overlay = \"F9\"\n");
 
         let keys = load(&path).unwrap().keys.bindings();
 
         assert_eq!(keys.window_mode.to_string(), "Ctrl+KeyM");
         assert_eq!(keys.let_go_pointer.to_string(), "Ctrl+Alt");
+        assert_eq!(keys.show_overlay.to_string(), "F9");
     }
 
     #[test]
@@ -662,6 +665,7 @@ mod tests {
             "[keys]\nwindow_mode = \"Ctrl+Ctrl\"\n",
             "[keys]\nwindow_mode = \"Ctrl+Alt\"\n",
             "[keys]\nlet_go_pointer = \"F3\"\n",
+            "[keys]\nshow_overlay = \"F11\"\n",
             "[keys]\nnext = \"F12\"\n",
         ] {
             let file = TempDir::new("t112-bad-keys");
