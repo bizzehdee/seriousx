@@ -51,7 +51,7 @@ The stream window runs windowed, or as a borderless window that fills the screen
 Status: planned (M7).
 
 ### Settings window
-A window that shows and changes the client's options, with the key bindings and the input device among them.
+A window that shows and changes the client's options, with the key bindings and the input device among them. Controller buttons can be remapped there.
 Status: planned (M7).
 
 ### Title of the running game
@@ -94,6 +94,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Settings window: controller button remapping, as the owner asked. |
 | 2026-12-10 | Changed | Audio stream: held 40 ms behind the picture, with drift corrected. |
 | 2026-12-10 | Changed | Audio stream: decode and output exist. |
 | 2026-12-10 | Changed | Command-line tool: the choice among several consoles in the terminal. |

@@ -21,6 +21,7 @@ Build the sign-in screen, console picker, stream view and sign-out. This phase d
 - [ ] T117: Recording in the stream view: a control that starts and stops writing the console's video to an H.264 file that the user names, as `seriousx record` does. An existing file is never overwritten.
 - [ ] T118: Session progress in the UI: each stage of a session start (starting, ready, connecting, connected) with how long it took, and the reason when a stage fails, as `seriousx session` and `seriousx record` print them.
 - [ ] T119: Overlay key binding: the key that hides and shows the delay overlay is an action in the key bindings of T112, F3 by default, stored in the configuration file and changed in the settings window. Today F3 is fixed in the code.
+- [ ] T120: Controller button remapping in the settings window: each button of the controller can be set to send another of the console's buttons, stored in the configuration file, with a way back to the default mapping.
 
 ## Done when
 
@@ -40,6 +41,7 @@ Build the sign-in screen, console picker, stream view and sign-out. This phase d
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | T120: controller button remapping, as the owner asked. |
 | 2026-12-10 | Added | T119: the overlay's key as a key binding, as the owner asked. |
 | 2026-12-10 | Added | T117 and T118, and a done condition: every user action of the command line has a UI equivalent, as the owner asked. |
 | 2026-12-10 | Changed | T80: with more than one console the user selects one, as the owner asked. |
