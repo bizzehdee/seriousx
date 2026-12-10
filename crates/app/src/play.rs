@@ -220,6 +220,9 @@ enum ToWindow {
     Title(Option<String>),
     /// The window mode that the settings saved.
     SetMode(WindowMode),
+    /// Where the window's keyboard and mouse go, after the settings changed
+    /// the input device; none when they no longer go to the console.
+    KeyboardMouse(Option<mpsc::UnboundedSender<KeyboardMouseInput>>),
 }
 
 struct PlayWindow {
@@ -396,6 +399,17 @@ impl ApplicationHandler<ToWindow> for PlayWindow {
                     self.state.set_mode(modes.mode(), modes.exclusive_offered());
                 }
             }
+            ToWindow::KeyboardMouse(sender) => match sender {
+                Some(sender) => self.keyboard_mouse = Some(WindowKeyboardMouse::new(sender)),
+                None => {
+                    if let (Some(mut input), Some(window)) =
+                        (self.keyboard_mouse.take(), &self.window)
+                    {
+                        input.focus_lost(window.as_ref());
+                    }
+                    self.state.pointer_held.store(false, Ordering::Relaxed);
+                }
+            },
             ToWindow::Title(title) => {
                 if let Some(window) = &self.window {
                     window.set_title(&window_title::text(title.as_deref()));
@@ -1043,6 +1057,10 @@ async fn run_screens(
                     if result.is_ok() {
                         // The window thread has gone when the window is closing.
                         let _ = screen.proxy.send_event(ToWindow::SetMode(mode));
+                        let wanted = options.input == DeviceChoice::KeyboardMouse;
+                        if let Some(sender) = follow_keyboard_mouse(&mut keyboard_mouse, wanted) {
+                            let _ = screen.proxy.send_event(ToWindow::KeyboardMouse(sender));
+                        }
                     }
                     (screens::after_save(&shown, result), None)
                 }
@@ -1107,6 +1125,31 @@ fn settings_draft(state: &WindowState) -> SettingsDraft {
     );
     draft.failure = failure;
     draft
+}
+
+/// Makes the window's keyboard and mouse follow the input device, when
+/// `wanted` (keyboard and mouse are the input device) differs from what
+/// `receiver` shows. Gives the window thread's handler: a sender whose
+/// input `receiver` then gets, or none to drop it; nothing when nothing
+/// changes. Called only on the picker, when no session holds `receiver`.
+fn follow_keyboard_mouse(
+    receiver: &mut Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
+    wanted: bool,
+) -> Option<Option<mpsc::UnboundedSender<KeyboardMouseInput>>> {
+    match (wanted, receiver.is_some()) {
+        (true, false) => {
+            let (sender, new_receiver) = mpsc::unbounded_channel();
+            *receiver = Some(new_receiver);
+            tracing::info!("the window's keyboard and mouse go to the console");
+            Some(Some(sender))
+        }
+        (false, true) => {
+            *receiver = None;
+            tracing::info!("the window's keyboard and mouse no longer go to the console");
+            Some(None)
+        }
+        _ => None,
+    }
 }
 
 /// Stores `settings` in the configuration file, and gives `options` the
@@ -1520,5 +1563,50 @@ mod tests {
     #[test]
     fn the_window_is_titled_with_the_name() {
         assert_eq!(window_attributes().title, "SeriousX");
+    }
+
+    fn key_a() -> KeyboardMouseInput {
+        KeyboardMouseInput::Key(seriousx_input::KeyChange {
+            code: 0x41,
+            pressed: true,
+        })
+    }
+
+    #[test]
+    fn choosing_keyboard_and_mouse_gives_the_window_a_way_to_the_receiver() {
+        let mut receiver = None;
+
+        let Some(Some(sender)) = follow_keyboard_mouse(&mut receiver, true) else {
+            panic!("the window was given no sender");
+        };
+        sender.send(key_a()).unwrap();
+
+        assert_eq!(receiver.as_mut().unwrap().try_recv(), Ok(key_a()));
+    }
+
+    #[test]
+    fn choosing_a_controller_drops_the_receiver_and_the_window_handler() {
+        let (_sender, kept) = mpsc::unbounded_channel();
+        let mut receiver = Some(kept);
+
+        assert!(matches!(
+            follow_keyboard_mouse(&mut receiver, false),
+            Some(None)
+        ));
+        assert!(receiver.is_none());
+    }
+
+    #[test]
+    fn the_same_input_device_changes_nothing() {
+        let (sender, kept) = mpsc::unbounded_channel();
+        let mut receiver = Some(kept);
+
+        assert!(follow_keyboard_mouse(&mut receiver, true).is_none());
+        sender.send(key_a()).unwrap();
+        assert_eq!(receiver.as_mut().unwrap().try_recv(), Ok(key_a()));
+
+        let mut none = None;
+        assert!(follow_keyboard_mouse(&mut none, false).is_none());
+        assert!(none.is_none());
     }
 }

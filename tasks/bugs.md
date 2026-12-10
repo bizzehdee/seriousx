@@ -95,3 +95,13 @@
 - Diagnosis: Read from `crates/app/src/live_session.rs` (the main loop's `Keepalive::Ended` branch and `stream.closed`) and T81's mapping in `crates/app/src/play.rs`. Not run.
 - Spec: [spec-BUG-9](../specs/spec-BUG-9.md)
 - Summary: [summary-BUG-9](../summaries/summary-BUG-9.md)
+
+### B10: Changing the input device in the settings leaves the window's keyboard and mouse as they were
+- Reported: 2026-12-10, found by the agent while starting T112.
+- Status: fixed; checked by the owner on 2026-12-10
+- Observed: The settings screen of T111 gives the next session the new input device, but the window makes its keyboard and mouse handler only when it opens, and only when the input device is then keyboard and mouse. A session borrows that handler's channel.
+- Expected: The next session follows the input device chosen in the settings: keyboard and mouse after choosing them, and only the controller after choosing one.
+- Reproduce: Not reproduced; read from the code. (1) Start `seriousx` with a controller as the input device, choose "Keyboard and mouse" in the settings, start a session: the console gets no input, as the gamepad reader has no device for that choice and the window sends no keys. (2) Start with keyboard and mouse, choose a controller: the controller works, and the window still sends keys and holds the pointer on a click.
+- Diagnosis: Read from `crates/app/src/play.rs`: `PlayWindow::open` makes `WindowKeyboardMouse` from `options.input` once; `save_settings` changes only `PlayOptions.input`; `stream_console` lends the session the receiver that `run_screens` was given at the start. Not run.
+- Spec: [spec-BUG-10](../specs/spec-BUG-10.md)
+- Summary: [summary-BUG-10](../summaries/summary-BUG-10.md)
