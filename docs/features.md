@@ -40,7 +40,7 @@ Status: in progress: the keyframe request and the decoder recovery exist (M4); r
 
 ### Latency overlay
 An overlay in the stream view shows the delay per stage, from "frame received" to "frame presented".
-Status: in progress (M4): drawn on Windows with a monospace font of the system; F3 hides and shows it. Not yet seen by the owner.
+Status: done on Windows (M4): drawn with a monospace font of the system, seen by the owner; F3 hides and shows it. Linux is not tested.
 
 ### User interface
 A sign-in screen, a console picker, a stream view with recording and the progress of a session start, a settings window, and sign-out. Every user action of the command-line tool has an equivalent in the UI. Every frontend shows the name "SeriousX".
@@ -92,6 +92,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Latency overlay: done on Windows, from the owner's run. |
 | 2026-12-10 | Changed | Latency overlay: built, with a font of the system and F3. |
 | 2026-12-10 | Changed | Stream recovery: the keyframe request on demand and decoder recovery exist. |
 | 2026-12-10 | Changed | Video stream: live video shows in the window, from the owner's run on Windows. |

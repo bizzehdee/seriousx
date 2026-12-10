@@ -21,7 +21,7 @@ Implement the `core` traits, `pipeline`, `decoder-gpu-video`, `decoder-test-patt
 - [x] T59: Live video path: each frame goes from `transport` to the decoder to the renderer with no queue between them.
 - [x] T60: Keyframe request: `transport` asks the console for a new keyframe on the control channel.
 - [x] T61: Recovery in `pipeline`: after a decoder error, build the next candidate or rebuild the same decoder one time, request a keyframe, and end the session with a reason when recovery fails.
-- [ ] T62: Latency overlay: the delay per stage from "frame received" to "frame presented", drawn with `egui`.
+- [x] T62: Latency overlay: the delay per stage from "frame received" to "frame presented", drawn with `egui`.
 - [ ] T63: Decision record for assumption A7 on the Linux target machine: whether `gpu-video` returns each frame immediately. Needs the owner.
 - [ ] T64: Acceptance run on Linux, and the report of the measured delay per stage. Needs the owner.
 - [ ] T116: Console choice in the terminal: when the account lists more than one console and `--console` is absent, `play`, `record` and `session` print a numbered list of the consoles with their power state and ask which one to use. Without a terminal to ask in, they end with the present message that names `--console`.
@@ -41,6 +41,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T62 done: the owner saw the delay overlay. |
 | 2026-12-10 | Changed | T60 and T61 done: the keyframe request on demand and decoder recovery. |
 | 2026-12-10 | Changed | T59 done: the owner saw the console's screen in the play window. |
 | 2026-12-10 | Added | T116: the choice of a console in the terminal, as the owner asked. |
