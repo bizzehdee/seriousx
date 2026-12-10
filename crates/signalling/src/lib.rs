@@ -7,6 +7,7 @@ mod error;
 mod session;
 mod session_path;
 mod text;
+mod wait;
 
 pub use client::SignallingClient;
 pub use console::{Console, ConsoleList};
