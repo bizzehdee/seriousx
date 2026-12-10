@@ -9,6 +9,7 @@ use crate::error::Service;
 const MICROSOFT_LOGIN: &str = "https://login.microsoftonline.com";
 const XBOX_USER_AUTH: &str = "https://user.auth.xboxlive.com";
 const XBOX_XSTS: &str = "https://xsts.auth.xboxlive.com";
+const XHOME_STREAMING: &str = "https://xhome.gssv-play-prod.xboxlive.com";
 
 /// The base URL of each sign-in service.
 ///
@@ -19,6 +20,7 @@ pub struct Endpoints {
     microsoft_login: Url,
     xbox_user_auth: Url,
     xbox_xsts: Url,
+    xhome_streaming: Url,
 }
 
 /// A replacement base URL was rejected.
@@ -35,6 +37,7 @@ impl Endpoints {
             microsoft_login: parse(MICROSOFT_LOGIN),
             xbox_user_auth: parse(XBOX_USER_AUTH),
             xbox_xsts: parse(XBOX_XSTS),
+            xhome_streaming: parse(XHOME_STREAMING),
         }
     }
 
@@ -53,6 +56,7 @@ impl Endpoints {
             Service::MicrosoftLogin => &self.microsoft_login,
             Service::XboxUserAuth => &self.xbox_user_auth,
             Service::XboxXsts => &self.xbox_xsts,
+            Service::XhomeStreaming => &self.xhome_streaming,
         }
         .clone();
         url.set_path(path);
@@ -64,6 +68,7 @@ impl Endpoints {
             Service::MicrosoftLogin => &mut self.microsoft_login,
             Service::XboxUserAuth => &mut self.xbox_user_auth,
             Service::XboxXsts => &mut self.xbox_xsts,
+            Service::XhomeStreaming => &mut self.xhome_streaming,
         }
     }
 }
@@ -126,6 +131,7 @@ mod tests {
             Service::MicrosoftLogin,
             Service::XboxUserAuth,
             Service::XboxXsts,
+            Service::XhomeStreaming,
         ] {
             assert_eq!(endpoints.url(service, "/").scheme(), "https", "{service}");
         }

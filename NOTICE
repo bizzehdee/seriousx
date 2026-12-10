@@ -15,3 +15,9 @@ project, its licence and the source file.
    Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
    Source file: src/msal.ts (doXstsAuthentication, doXstsAuthorization)
    Ported to:   crates/auth/src/xbox.rs
+
+3. xHome streaming token request
+   Project:     xal-node (https://github.com/unknownskl/xal-node)
+   Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
+   Source file: src/msal.ts (getStreamToken), src/lib/tokens/streamingtoken.ts
+   Ported to:   crates/auth/src/streaming.rs

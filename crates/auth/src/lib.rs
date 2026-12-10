@@ -8,6 +8,7 @@ mod error;
 mod http;
 mod secret;
 mod state;
+mod streaming;
 mod timestamp;
 mod xbox;
 
@@ -18,4 +19,5 @@ pub use endpoints::{Endpoints, InvalidEndpoint};
 pub use error::{AuthError, Service};
 pub use secret::{EmptySecret, Secret};
 pub use state::AuthState;
+pub use streaming::{Region, StreamingToken};
 pub use xbox::{RelyingParty, XboxToken};

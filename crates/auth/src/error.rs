@@ -15,6 +15,8 @@ pub enum Service {
     XboxUserAuth,
     /// The service that issues XSTS tokens.
     XboxXsts,
+    /// The xHome streaming service.
+    XhomeStreaming,
 }
 
 impl fmt::Display for Service {
@@ -23,6 +25,7 @@ impl fmt::Display for Service {
             Service::MicrosoftLogin => "the Microsoft sign-in service",
             Service::XboxUserAuth => "the Xbox user token service",
             Service::XboxXsts => "the Xbox XSTS service",
+            Service::XhomeStreaming => "the Xbox streaming service",
         })
     }
 }
