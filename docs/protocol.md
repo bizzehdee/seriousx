@@ -25,14 +25,14 @@ To end a session, the client sends a delete request for the path of the session.
 
 ## Data channels
 
-The console expects data channels with fixed IDs and protocol strings. The values below come from the [Greenlight wiki](https://github.com/unknownskl/greenlight/wiki/WebRTC). The wiki marks itself as outdated, so confirm each value in the current source.
+The console expects four data channels. Each has a label and a protocol string. The client opens them in-band, in the order of the table, and sets no stream ID. The values come from the current reference source; see [the A6 record](decisions/a6-data-channels.md). The fixed IDs of the Greenlight wiki are not in that source.
 
-| Channel | ID | Protocol string | Purpose |
-|---|---|---|---|
-| `input` | 3 | `1.0` | Gamepad state to the console. Rumble from the console. |
-| `control` | 4 | `controlV1` | Session control, for example keyframe requests. |
-| `message` | 5 | `messageV1` | JSON messages between client and console. |
-| `chat` | 6 | `chatV1` | Voice chat. Out of scope for version 1. |
+| Channel | Protocol string | Purpose |
+|---|---|---|
+| `chat` | `chatV1` | Voice chat. Out of scope for version 1. The client declares the channel and sends nothing on it. |
+| `control` | `controlV1` | Session control, for example keyframe requests. |
+| `input` | `1.0` | Gamepad state to the console. Rumble from the console. |
+| `message` | `messageV1` | JSON messages between client and console. |
 
 ## Input
 
@@ -47,6 +47,7 @@ None. The unverified assumptions about the protocol (A4 to A6, A9, A10) are in [
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Data channels: labels and protocol strings from the current reference source, opened in-band. The fixed IDs are removed. |
 | 2026-12-10 | Added | The request that ends a session. |
 | 2026-12-10 | Changed | Steps 1 to 4 follow the reference: the console list uses the streaming token, and the MSAL token is sent before the session is ready. See [the reference revision](decisions/m2-reference-revision.md). |
 | 2026-12-10 | Created | Session flow, media, data channels and input rules from the owner's handover. |

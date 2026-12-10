@@ -12,6 +12,8 @@ A3 no longer applies: the owner decided on 2026-12-10 not to use `xal`. See [the
 
 A9 holds for a console in Sleep: on 2026-12-10 the session start woke the owner's console, and the session was ready in 8.3 seconds. A console set to the energy-saving shutdown is not tested. See [the A9 record](decisions/a9-wake-from-sleep.md).
 
+A6 is false for the IDs and true for the protocol strings: the current reference source sets no data channel ID and opens each channel in-band. See [the A6 record](decisions/a6-data-channels.md).
+
 | # | Assumption | Verify in | If it is false |
 |---|---|---|---|
 | A1 | The device code flow works with the client ID in use, and its tokens produce a streaming token. | M1 | Use the redirect flow. The user copies the final URL into the client by hand. |
@@ -43,6 +45,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | A6: the reference source has the protocol strings and no fixed data channel IDs. |
 | 2026-12-10 | Changed | A9 holds for a console in Sleep, from the owner's run. |
 | 2026-12-10 | Changed | K1: the client ID has a built-in default that the configuration file replaces, as the owner decided. |
 | 2026-12-10 | Changed | A1: the refresh with the stored token works with the reference client ID, from the acceptance run. |

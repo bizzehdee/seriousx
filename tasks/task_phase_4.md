@@ -7,10 +7,10 @@ Exchange the SDP and the ICE candidates with the streaming server. Connect WebRT
 ## Tasks
 
 - [ ] T32: Decision record for the current `str0m` release: its version, licence, maintenance state, and its API for a data channel with a fixed ID and protocol string, for NACK and for RTX. This is the desk check for assumptions A4 and A5.
-- [ ] T33: Decision record for assumption A6: the data channel IDs and protocol strings in the current `xbox-xcloud-player` source, and whether the console needs the `chat` channel to be declared.
+- [x] T33: Decision record for assumption A6: the data channel IDs and protocol strings in the current `xbox-xcloud-player` source, and whether the console needs the `chat` channel to be declared.
 - [ ] T34: Transport trait in `core`, so that `str0m` can be replaced.
 - [ ] T35: `str0m` transport driver: one loop that owns the UDP socket and the timers, with no queue between the socket and `str0m`.
-- [ ] T36: SDP offer with H.264 video, Opus audio and the data channels at their fixed IDs and protocol strings.
+- [ ] T36: SDP offer with H.264 video, Opus audio and the data channels with their labels and protocol strings, opened in-band.
 - [ ] T37: SDP exchange in `signalling`: send the offer to the streaming server and return the answer.
 - [ ] T38: ICE exchange in `signalling`: send the client's candidates and return the console's candidates.
 - [ ] T39: Connection: apply the answer and the candidates, and report when the connection and the `input`, `control` and `message` channels are open.
@@ -34,5 +34,6 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T33 done. T36 no longer names fixed data channel IDs, because the reference source has none. |
 | 2026-12-10 | Changed | Tasks T32 to T46 drafted. The phase now includes the SDP and ICE exchange, as the owner decided. |
 | 2026-12-10 | Created | Goal and done conditions from milestone M3 of the owner's handover. |
