@@ -59,9 +59,10 @@
 
 ### B6: The console does nothing with the mouse
 - Reported: 2026-12-10, by the owner, after T108. The console supports a mouse and has a settings screen for it.
-- Status: open
+- Status: closed, not a fault of the client
 - Observed: With `play --input-device "keyboard and mouse"` on Linux, the keyboard works on the dashboard, and a click holds the pointer in the window, but the console shows no pointer and nothing reacts to the mouse's movement or buttons. The same in the T107 experiment.
 - Expected: The console acts on the mouse as it does on a mouse connected to it.
 - Reproduce: Run `seriousx play --input-device "keyboard and mouse"`, click in the window, move the mouse and click its buttons.
-- Diagnosis: Open. Candidates: (1) the dashboard has no pointer even with a mouse plugged into the console, so the dashboard cannot show the fault; (2) the console needs the client to declare a mouse, for example in `/streaming/characteristics/clientdevicecapabilities`, which the client and the reference send empty; (3) the mouse frames' content is wrong: the relative byte, the scale of the movement, or the button bits; (4) the device attached at index 1 with `gamepadChanged` is taken as a gamepad, whose mouse frames are dropped; (5) Remote Play does not pass a mouse on to the console at all.
+- Diagnosis: Candidate 1 is confirmed, so 2 to 5 are ruled out. In a session with keyboard and mouse chosen, the owner opened Microsoft Edge on the console, and its pointer followed the mouse sent by the client. A USB mouse plugged into the console gives no pointer and no effect on the dashboard either. The session log showed the keyboard and mouse attached at index 1 and no warning. Candidates were: (1) the dashboard has no pointer even with a mouse plugged into the console, so the dashboard cannot show the fault; (2) the console needs the client to declare a mouse, for example in `/streaming/characteristics/clientdevicecapabilities`, which the client and the reference send empty; (3) the mouse frames' content is wrong: the relative byte, the scale of the movement, or the button bits; (4) the device attached at index 1 with `gamepadChanged` is taken as a gamepad, whose mouse frames are dropped; (5) Remote Play does not pass a mouse on to the console at all.
 - Spec: [spec-BUG-6](../specs/spec-BUG-6.md)
+- Summary: [summary-BUG-6](../summaries/summary-BUG-6.md)

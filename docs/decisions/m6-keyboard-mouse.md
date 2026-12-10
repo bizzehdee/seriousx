@@ -28,3 +28,7 @@ The owner's report, on the dashboard: "arrows and enter work, typing works, mous
 ## Decision
 
 The owner decided on 2026-12-10 that T108 sends keyboard and mouse as keyboard and mouse frames, in the reference's form, not as a gamepad. The mouse is sent although the dashboard ignores it, for games that may use it; whether any does is not known.
+
+## After T108: the mouse
+
+On 2026-12-10, bug B6. With keyboard and mouse chosen, the owner opened Microsoft Edge on the console, and its pointer followed the mouse that the client sent. A USB mouse plugged into the console gives no pointer and no effect on the dashboard. So the mouse frames work, and the dashboard is not a place to test them: the experiment's "mouse does nothing" was the dashboard's, not the client's.
