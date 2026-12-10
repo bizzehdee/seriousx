@@ -10,8 +10,9 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use seriousx_auth::{AuthClient, AuthError, Endpoints, StoreError, TokenManager};
+use seriousx_core::PresentMode;
 use seriousx_signalling::{KEEPALIVE_INTERVAL, SignallingClient};
 use seriousx_transport::{KEYFRAME_INTERVAL, WebRtcTransport};
 use tokio::runtime::Runtime;
@@ -21,6 +22,7 @@ use crate::{
     config::{self, ConfigError},
     consoles::{self, ConsolesError},
     logging,
+    play::{self, PlayError, PlayOptions},
     record::{self, RecordError, RecordOptions},
     session::{self, SessionError},
     sign_in::{self, SignInError},
@@ -136,6 +138,46 @@ pub enum Command {
         #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
     },
+    /// Open a window that shows the video.
+    ///
+    /// Until the live stream is built, only `--decoder=test-pattern` plays. It
+    /// needs no sign-in and no console.
+    Play {
+        /// The only decoder to try, by name. Without it, the client selects one.
+        #[arg(long, value_name = "NAME")]
+        decoder: Option<String>,
+        /// The only renderer to try, by name. Without it, the client selects one.
+        #[arg(long, value_name = "NAME")]
+        renderer: Option<String>,
+        /// How finished pictures reach the display.
+        #[arg(long, value_name = "MODE", value_enum, default_value_t = PresentModeArg::NoTearing)]
+        present_mode: PresentModeArg,
+    },
+}
+
+/// The values of `--present-mode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum PresentModeArg {
+    /// The newest picture at the next refresh, without tearing, where the
+    /// driver allows; otherwise vsync.
+    NoTearing,
+    /// Every picture in turn, one for each refresh.
+    Vsync,
+    /// The newest picture at the next refresh; an older one is dropped.
+    Mailbox,
+    /// At once. The picture can tear.
+    Immediate,
+}
+
+impl From<PresentModeArg> for PresentMode {
+    fn from(arg: PresentModeArg) -> Self {
+        match arg {
+            PresentModeArg::NoTearing => PresentMode::NoTearing,
+            PresentModeArg::Vsync => PresentMode::Vsync,
+            PresentModeArg::Mailbox => PresentMode::Mailbox,
+            PresentModeArg::Immediate => PresentMode::Immediate,
+        }
+    }
 }
 
 /// A command failed.
@@ -177,6 +219,9 @@ pub enum CliError {
     /// A captured reply could not be saved.
     #[error("a captured reply could not be saved")]
     Capture(#[source] io::Error),
+    /// The window failed.
+    #[error(transparent)]
+    Play(#[from] PlayError),
     /// The output could not be written.
     #[error("the output could not be written")]
     Output(#[from] io::Error),
@@ -224,6 +269,16 @@ pub fn run(cli: Cli) -> ExitCode {
             },
             config.as_deref(),
         ),
+        Some(Command::Play {
+            decoder,
+            renderer,
+            present_mode,
+        }) => play::play(PlayOptions {
+            decoder,
+            renderer,
+            present_mode: present_mode.into(),
+        })
+        .map_err(CliError::from),
         None => Cli::command().print_help().map_err(CliError::Output),
     };
 
@@ -465,6 +520,52 @@ mod tests {
                 config: Some(PathBuf::from("some.toml"))
             })
         );
+    }
+
+    #[test]
+    fn play_takes_a_decoder_a_renderer_and_a_present_mode() {
+        let cli = Cli::try_parse_from([
+            "seriousx",
+            "play",
+            "--decoder",
+            "test-pattern",
+            "--renderer=wgpu",
+            "--present-mode",
+            "immediate",
+        ])
+        .unwrap();
+
+        assert_eq!(
+            cli.command,
+            Some(Command::Play {
+                decoder: Some("test-pattern".to_owned()),
+                renderer: Some("wgpu".to_owned()),
+                present_mode: PresentModeArg::Immediate,
+            })
+        );
+    }
+
+    #[test]
+    fn play_has_no_tearing_and_no_override_by_default() {
+        let cli = Cli::try_parse_from(["seriousx", "play"]).unwrap();
+
+        assert_eq!(
+            cli.command,
+            Some(Command::Play {
+                decoder: None,
+                renderer: None,
+                present_mode: PresentModeArg::NoTearing,
+            })
+        );
+        assert_eq!(
+            PresentMode::from(PresentModeArg::NoTearing),
+            PresentMode::default()
+        );
+    }
+
+    #[test]
+    fn play_refuses_an_unknown_present_mode() {
+        assert!(Cli::try_parse_from(["seriousx", "play", "--present-mode", "fast"]).is_err());
     }
 
     #[test]

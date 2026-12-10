@@ -32,12 +32,14 @@ uuid = { version = "=1.29.3", default-features = false, features = ["std", "v4"]
 wgpu = { version = "=30.0.2", default-features = false, features = ["std", "parking_lot", "vulkan", "dx12", "wgsl"] }
 wiremock = "=0.6.5"
 windows-native-keyring-store = "=1.1.0"
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
 zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-rust"] }
 
 seriousx-auth = { path = "crates/auth" }
 seriousx-core = { path = "crates/core" }
 seriousx-decoder-gpu-video = { path = "crates/decoder-gpu-video" }
 seriousx-decoder-test-pattern = { path = "crates/decoder-test-pattern" }
+seriousx-pipeline = { path = "crates/pipeline" }
 seriousx-signalling = { path = "crates/signalling" }
 seriousx-renderer-wgpu = { path = "crates/renderer-wgpu" }
 seriousx-transport = { path = "crates/transport" }
