@@ -14,6 +14,7 @@ Add reconnect, keyframe recovery and error messages. Test packet loss over Wi-Fi
 - [ ] T101: Acceptance run: a 60-minute session completes, and a forced decoder error recovers without a restart. Needs the owner.
 - [ ] T102: Report of the measured delay per stage. Needs the owner.
 - [ ] T106: Review of every third-party crate that the workspace has added: remove each crate that nothing uses, and list each crate that a small amount of own code could replace, with the size of that code and the packages that would leave the lock file. Report the list to the owner, who decides on each replacement. A crate that handles security, for example TLS, DTLS or the credential store, is not replaced by own code.
+- [ ] T122: Decision record for an own controller layer in place of `gilrs`, as the owner asked: what each system offers for Xbox controllers (on Windows, Windows.Gaming.Input with trigger rumble, XInput and its undocumented call that reads the guide button, and Microsoft's GameInput; on Linux, evdev from the kernel's Xbox drivers, and hidraw for trigger rumble), what `gilrs` leaves out, the unsafe code each path needs, and the cost of keeping it. The owner decides whether to build it.
 
 ## Done when
 
@@ -29,6 +30,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | T122: a decision record for an own controller layer, as the owner asked. |
 | 2026-12-10 | Added | T106: review of the added crates for unused and replaceable ones, as the owner asked. |
 | 2026-12-10 | Added | Tasks T96 to T102 drafted. |
 | 2026-12-10 | Created | Goal and done conditions from milestone M9 of the owner's handover. |
