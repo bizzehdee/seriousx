@@ -75,6 +75,11 @@ impl WindowKeyboardMouse {
         }
     }
 
+    /// Whether the pointer is held for the console.
+    pub(crate) fn is_held(&self) -> bool {
+        self.held
+    }
+
     /// A key pressed or released in the window. A key without a virtual-key
     /// code, F3 and F11 among them, is not sent.
     pub(crate) fn key(&mut self, pointer: &impl Pointer, key: PhysicalKey, state: ElementState) {

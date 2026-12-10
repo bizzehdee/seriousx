@@ -51,9 +51,11 @@ use crate::{
     keyboard_mouse_window::WindowKeyboardMouse,
     live_session::{self, FrameSink, GamepadChannel, LiveError, LiveOptions, Received, Wants},
     platform_output::{self, SystemClipboard},
-    screens::{self, Action, ConsoleEntry, Job, SignInStage, UiScreen},
+    screens::{self, Action, ConsoleEntry, Ended, Job, SignInStage, UiScreen},
     session::AskConsole,
+    session_end,
     stored_sign_in::{self, StoredSignInError},
+    stream_bar::StreamBar,
     ui_draw::{self, UiDraw},
 };
 
@@ -290,11 +292,29 @@ impl ApplicationHandler<ToWindow> for PlayWindow {
     }
 
     fn window_event(&mut self, _event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        let repaint = match (&mut self.egui, &self.window) {
-            (Some(egui), Some(window)) => egui.state.on_window_event(window, &event).repaint,
-            _ => false,
+        let response = match (&mut self.egui, &self.window) {
+            (Some(egui), Some(window)) => egui.state.on_window_event(window, &event),
+            _ => egui_winit::EventResponse::default(),
         };
-        self.handle(event);
+        let repaint = response.repaint;
+        // A press that the UI takes, such as on the stream bar, is not the
+        // console's.
+        let taken = response.consumed
+            && matches!(
+                event,
+                WindowEvent::MouseInput {
+                    state: ElementState::Pressed,
+                    ..
+                }
+            );
+        if !taken {
+            self.handle(event);
+        }
+        if let Some(input) = &self.keyboard_mouse {
+            self.state
+                .pointer_held
+                .store(input.is_held(), Ordering::Relaxed);
+        }
         // After `handle`, so that the draw thread sees the window's new size
         // and scale with the input.
         if repaint && let (Some(egui), Some(window)) = (&mut self.egui, &self.window) {
@@ -500,6 +520,8 @@ struct Screen {
     cursor: egui::CursorIcon,
     /// The console's sound, once `open_sound` has run and the device opened.
     sound: Option<Sound>,
+    /// The bar over the video, in a session started from the UI.
+    bar: Option<SessionBar>,
     // Dropped last: the decoder and the renderer use its device and
     // surface.
     _gfx: GraphicsContext,
@@ -544,6 +566,7 @@ impl Screen {
             proxy,
             cursor: egui::CursorIcon::Default,
             sound: None,
+            bar: None,
             _gfx: gfx,
         })
     }
@@ -555,7 +578,19 @@ impl Screen {
             Decoded::Picture(picture) => {
                 self.awaiting_keyframe = false;
                 let (received_at, decoded_at) = (picture.received_at, picture.decoded_at);
-                self.run_ui(size, |ui, lines| delay_overlay::show(ui, lines));
+                let held = self.state.pointer_held.load(Ordering::Relaxed);
+                let mut bar = self.bar.take();
+                self.run_ui(size, |ui, lines| {
+                    delay_overlay::show(ui, lines);
+                    if let Some(bar) = &mut bar
+                        && bar.bar.show(ui, Instant::now(), held)
+                        && let Some(end) = bar.end.take()
+                    {
+                        // The session has ended when its end is gone.
+                        let _ = end.send(());
+                    }
+                });
+                self.bar = bar;
                 self.window.pre_present_notify();
                 self.renderer.present(picture, self.ui.painter())?;
                 if let Some(summary) = self.meter.record(received_at, decoded_at, Instant::now()) {
@@ -653,6 +688,13 @@ impl FrameSink for Screen {
     }
 }
 
+/// The stream bar of a session started from the UI, and the way to end
+/// the session.
+struct SessionBar {
+    bar: StreamBar,
+    end: Option<oneshot::Sender<()>>,
+}
+
 /// The decoder and the output of the console's sound.
 struct Sound {
     decoder: AudioDecoder,
@@ -735,6 +777,11 @@ async fn run_screens(
                     screen
                         .draw_screen(&shown, &manager.state())
                         .map_err(StreamFault::from)?;
+                    let (end, ended_by_user) = oneshot::channel();
+                    screen.bar = Some(SessionBar {
+                        bar: StreamBar::default(),
+                        end: Some(end),
+                    });
                     let mut closed = false;
                     let ended = stream_console(
                         signed_in,
@@ -743,25 +790,35 @@ async fn run_screens(
                         None,
                         screen,
                         async {
-                            // A closed window, or a window thread that has gone.
-                            let _ = (&mut stopped).await;
-                            closed = true;
+                            tokio::select! {
+                                // A closed window, or a window thread that has gone.
+                                _ = &mut stopped => closed = true,
+                                // "End session".
+                                _ = ended_by_user => {}
+                            }
                         },
                         &mut keyboard_mouse,
                     )
                     .await;
+                    screen.bar = None;
                     if closed {
                         return Ok(());
                     }
-                    match ended {
-                        Ok(received) => tracing::info!(
-                            frames = received.frames,
-                            after_gap = received.after_gap,
-                            "the session ended"
-                        ),
-                        Err(error) => tracing::warn!(%error, "the session failed"),
-                    }
-                    (shown, next_job) = screens::after_session();
+                    let ended = match ended {
+                        Ok(received) => {
+                            tracing::info!(
+                                frames = received.frames,
+                                after_gap = received.after_gap,
+                                "the session was ended by the user"
+                            );
+                            Ended::ByUser
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "the session failed");
+                            Ended::Failed(session_end::reason(&error))
+                        }
+                    };
+                    (shown, next_job) = screens::after_session(ended);
                     continue;
                 }
                 job => work = Some(start_job(signed_in, job, code.take())),
@@ -833,7 +890,11 @@ fn after_step(shown: &UiScreen, step: Step) -> (UiScreen, Option<Job>, Option<De
                 Ok(entries) => tracing::info!(consoles = entries.len(), "consoles listed"),
                 Err(error) => tracing::warn!(%error, "the consoles could not be listed"),
             }
-            let (next, job) = screens::after_list(&result);
+            let ended = match shown {
+                UiScreen::Consoles { ended, .. } => *ended,
+                _ => None,
+            };
+            let (next, job) = screens::after_list(ended, &result);
             (next, job, None)
         }
     }
@@ -986,6 +1047,8 @@ struct WindowState {
     /// The window's scale, as the bits of an `f32`.
     scale: AtomicU32,
     overlay_shown: AtomicBool,
+    /// Whether keyboard and mouse hold the pointer for the console.
+    pointer_held: AtomicBool,
 }
 
 impl WindowState {

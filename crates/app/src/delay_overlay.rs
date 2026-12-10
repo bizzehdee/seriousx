@@ -15,6 +15,8 @@ pub(crate) fn show(ui: &egui::Ui, lines: &[String]) {
     }
     egui::Area::new(egui::Id::unique("delay overlay"))
         .fixed_pos(egui::pos2(MARGIN, MARGIN))
+        // A click on the overlay is the console's, not the UI's.
+        .interactable(false)
         .show(ui.ctx(), |ui| {
             egui::Frame::new()
                 .fill(egui::Color32::from_black_alpha(PANEL_ALPHA))
