@@ -25,7 +25,7 @@ A controller is a device with the A button, the Start button and both sticks; an
 Status: in progress (M6): gamepad input and rumble work on Windows and on Linux. On Linux, checked by the owner on 2026-12-10, the sticks, buttons and rumble work, with a keyboard plugged in that the system also lists as a gamepad (bug B3, fixed). On both systems the guide button reaches the console only as View and Menu held together (bugs B2 and B4).
 
 ### Keyboard and mouse input
-The client sends keyboard and mouse input to the console as keyboard and mouse frames, as the console's own input, not as a gamepad ([decision record](decisions/m6-keyboard-mouse.md)). On the dashboard the console acts on keys, including typing into a text field, and ignored the mouse in the one test. A setting chooses the input device: one of the connected controllers, or keyboard and mouse. Without the setting, the client follows the first connected device that has the A button, the Start button and both sticks. Design: [Protocol](protocol.md).
+The client sends keyboard and mouse input to the console as keyboard and mouse frames, as the console's own input, not as a gamepad ([decision record](decisions/m6-keyboard-mouse.md)). On the dashboard the console acts on keys, including typing into a text field, and ignored the mouse in the one test. A setting chooses the input device: one of the connected controllers, or keyboard and mouse (`input_device = "keyboard and mouse"`, or `--input-device "keyboard and mouse"`); with keyboard and mouse chosen, no controller's input is sent. Every key that has a Windows virtual-key code is sent, except the client's own keys F3 and F11. A click in the window hides the pointer and holds it in the window, and its movement and buttons are sent; Ctrl and Alt pressed together let it go, and are not sent. The wheel is not sent, as in the reference. Without the setting, the client follows the first connected device that has the A button, the Start button and both sticks. Design: [Protocol](protocol.md).
 Status: planned (M6).
 
 ### Backend selection and manual override
@@ -98,6 +98,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Keyboard and mouse input: how it is chosen, which keys are sent, how the pointer is held and let go, and no wheel, as the owner decided for T108. |
 | 2026-12-10 | Changed | Keyboard and mouse input: sent as keyboard and mouse frames, as the owner decided from T107. |
 | 2026-12-10 | Changed | Command-line tool: `controllers` and `play --input-device` exist (T109). |
 | 2026-12-10 | Changed | Gamepad input and rumble: B3 is fixed, so the controller works on Linux with such a keyboard plugged in. |
