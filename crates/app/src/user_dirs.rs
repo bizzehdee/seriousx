@@ -1,6 +1,9 @@
 //! The per-user directories of the operating system.
 
-use std::{ffi::OsString, path::PathBuf};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
 /// Returns the user's configuration directory, or `None` when the
 /// environment does not name one.
@@ -28,6 +31,48 @@ pub fn user_data_dir(get_env: impl Fn(&str) -> Option<OsString>) -> Option<PathB
     // invalid, and the default is `$HOME/.local/share`.
     absolute_path(&get_env, "XDG_DATA_HOME")
         .or_else(|| absolute_path(&get_env, "HOME").map(|home| home.join(".local").join("share")))
+}
+
+/// Returns the folder for the user's videos, or the home folder when that
+/// does not exist, or `None` when the environment names no home.
+///
+/// On Unix, the folder is `XDG_VIDEOS_DIR` in `user-dirs.dirs` of the
+/// configuration directory, or else `$HOME/Videos`; on Windows,
+/// `%USERPROFILE%\Videos`. The environment, the reading of a file and the
+/// test for a folder are injected so that tests do not depend on the
+/// machine they run on.
+pub fn user_videos_dir(
+    get_env: impl Fn(&str) -> Option<OsString>,
+    read: impl Fn(&Path) -> Option<String>,
+    is_dir: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    let home = absolute_path(&get_env, if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+    let named = if cfg!(windows) {
+        None
+    } else {
+        user_config_dir(&get_env)
+            .and_then(|config| read(&config.join("user-dirs.dirs")))
+            .and_then(|text| xdg_videos_dir(&text, &home))
+    };
+    let videos = named.unwrap_or_else(|| home.join("Videos"));
+    Some(if is_dir(&videos) { videos } else { home })
+}
+
+/// The `XDG_VIDEOS_DIR` of a `user-dirs.dirs` file, whose values have the
+/// form `"$HOME/<path>"` or `"/<path>"`, as `xdg-user-dirs` writes them.
+fn xdg_videos_dir(text: &str, home: &Path) -> Option<PathBuf> {
+    let value = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with('#'))
+        .find_map(|line| line.strip_prefix("XDG_VIDEOS_DIR="))?;
+    let value = value.strip_prefix('"')?.strip_suffix('"')?;
+    if let Some(rest) = value.strip_prefix("$HOME") {
+        let rest = rest.trim_start_matches('/');
+        // `$HOME/` alone means the folder is not set.
+        return (!rest.is_empty()).then(|| home.join(rest));
+    }
+    Some(PathBuf::from(value)).filter(|path| path.is_absolute())
 }
 
 fn absolute_path(get_env: &impl Fn(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
@@ -130,5 +175,65 @@ mod tests {
     #[test]
     fn no_home_gives_no_data_directory() {
         assert_eq!(user_data_dir(env(&[("HOME", "relative")])), None);
+    }
+
+    #[cfg(unix)]
+    mod videos {
+        use super::*;
+
+        const HOME: &str = "/home/test";
+
+        fn videos(dirs: Option<&str>, existing: &[&str]) -> Option<PathBuf> {
+            user_videos_dir(
+                env(&[("HOME", HOME)]),
+                |path| {
+                    (path == Path::new("/home/test/.config/user-dirs.dirs"))
+                        .then(|| dirs.map(str::to_owned))
+                        .flatten()
+                },
+                |path| existing.iter().any(|dir| path == Path::new(dir)),
+            )
+        }
+
+        #[test]
+        fn the_folder_named_in_user_dirs_is_used() {
+            let dirs = "# written by xdg-user-dirs\nXDG_VIDEOS_DIR=\"$HOME/Films\"\n";
+
+            assert_eq!(
+                videos(Some(dirs), &["/home/test/Films"]),
+                Some(PathBuf::from("/home/test/Films"))
+            );
+        }
+
+        #[test]
+        fn an_absolute_folder_in_user_dirs_is_used() {
+            let dirs = "XDG_VIDEOS_DIR=\"/data/videos\"\n";
+
+            assert_eq!(
+                videos(Some(dirs), &["/data/videos"]),
+                Some(PathBuf::from("/data/videos"))
+            );
+        }
+
+        #[test]
+        fn without_user_dirs_the_videos_folder_of_home_is_used() {
+            assert_eq!(
+                videos(None, &["/home/test/Videos"]),
+                Some(PathBuf::from("/home/test/Videos"))
+            );
+        }
+
+        #[test]
+        fn a_folder_that_does_not_exist_gives_home() {
+            let dirs = "XDG_VIDEOS_DIR=\"$HOME/\"\n";
+
+            assert_eq!(videos(Some(dirs), &[]), Some(PathBuf::from(HOME)));
+            assert_eq!(videos(None, &[]), Some(PathBuf::from(HOME)));
+        }
+
+        #[test]
+        fn no_home_gives_no_folder() {
+            assert_eq!(user_videos_dir(env(&[]), |_| None, |_| true), None);
+        }
     }
 }

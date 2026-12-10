@@ -17,7 +17,7 @@ The tasks are listed in the order the owner chose: the flow first, the acceptanc
 - [x] T83: The name "SeriousX" in the title of every window. [Spec](../specs/spec-TASK-83.md) [Summary](../summaries/summary-TASK-83.md)
 - [x] T121: Loading screen: from the moment the window opens until the first picture of the console, the window shows the app's logo, the name "SeriousX", "Loading" and a spinner, in place of the blank window of today. No logo exists yet; the owner provides or approves one. It can show the stage of T118 beneath. [Spec](../specs/spec-TASK-121.md) [Summary](../summaries/summary-TASK-121.md)
 - [x] T118: Session progress in the UI: each stage of a session start (starting, ready, connecting, connected) with how long it took, and the reason when a stage fails, as `seriousx session` and `seriousx record` print them. [Spec](../specs/spec-TASK-118.md) [Summary](../summaries/summary-TASK-118.md)
-- [ ] T117: Recording in the stream view: a control that starts and stops writing the console's video to an H.264 file that the user names, as `seriousx record` does. An existing file is never overwritten.
+- [x] T117: Recording in the stream view: a control that starts and stops writing the console's video to an H.264 file that the user names, as `seriousx record` does. An existing file is never overwritten. [Spec](../specs/spec-TASK-117.md) [Summary](../summaries/summary-TASK-117.md)
 - [ ] T110: Window modes: windowed, and a borderless window that fills the screen. F11 switches between the two.
 - [ ] T113: Decision record for the name of a title: the `/streaming/properties/titleinfo` message carries a title ID and an application ID and no name, so the record states where the reference projects get the name from.
 - [ ] T114: Window title "SeriousX - <title>": it follows each `titleinfo` message, and it is "SeriousX" alone while no title is known.
@@ -45,6 +45,7 @@ The tasks are listed in the order the owner chose: the flow first, the acceptanc
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T117 done: recording in the stream view. |
 | 2026-12-10 | Changed | T118 done: the stages of a session start with their times. |
 | 2026-12-10 | Changed | T121 done: the loading screen with the logo. |
 | 2026-12-10 | Changed | The logo's open question is closed: the owner chose a circle, red and green, with "SX" (T121). |

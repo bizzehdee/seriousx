@@ -13,22 +13,38 @@ pub const OUT_OF_RANGE: &str = "a time that cannot be shown";
 /// value can only come from a wrong response, and it must not stop the
 /// command that prints it.
 pub fn format_utc(time: SystemTime) -> String {
-    let Ok(since_epoch) = time.duration_since(SystemTime::UNIX_EPOCH) else {
-        return OUT_OF_RANGE.to_owned();
-    };
-    let seconds = since_epoch.as_secs();
+    parts(time).map_or_else(
+        || OUT_OF_RANGE.to_owned(),
+        |[year, month, day, hour, minute, second]| {
+            format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} UTC")
+        },
+    )
+}
+
+/// Formats a time as `YYYYMMDD-HHMMSS` in UTC, for a file name; none for
+/// a time before 1970 or after the year 9999.
+pub fn stamp_utc(time: SystemTime) -> Option<String> {
+    parts(time).map(|[year, month, day, hour, minute, second]| {
+        format!("{year:04}{month:02}{day:02}-{hour:02}{minute:02}{second:02}")
+    })
+}
+
+/// The year, month, day, hour, minute and second of a time in UTC.
+fn parts(time: SystemTime) -> Option<[u64; 6]> {
+    let seconds = time.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_secs();
     let (year, month, day) = civil_from_days(seconds / SECONDS_PER_DAY);
     if year > MAX_YEAR {
-        return OUT_OF_RANGE.to_owned();
+        return None;
     }
     let second_of_day = seconds % SECONDS_PER_DAY;
-
-    format!(
-        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02} UTC",
+    Some([
+        year,
+        month,
+        day,
         second_of_day / 3600,
         second_of_day % 3600 / 60,
-        second_of_day % 60
-    )
+        second_of_day % 60,
+    ])
 }
 
 /// Converts days since 1970-01-01 to a year, month and day.
@@ -88,5 +104,16 @@ mod tests {
 
         assert_eq!(format_utc(before_1970), OUT_OF_RANGE);
         assert_eq!(format_utc(after_9999), OUT_OF_RANGE);
+    }
+
+    #[test]
+    fn a_stamp_gives_the_date_and_time_without_separators() {
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_906_096);
+
+        assert_eq!(stamp_utc(time).as_deref(), Some("20261210-123456"));
+        assert_eq!(
+            stamp_utc(SystemTime::UNIX_EPOCH - Duration::from_secs(1)),
+            None
+        );
     }
 }

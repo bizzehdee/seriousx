@@ -17,7 +17,7 @@ use std::{
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     thread::JoinHandle,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use seriousx_audio::{AudioDecoder, AudioOutput};
@@ -54,12 +54,14 @@ use crate::{
     },
     loading,
     platform_output::{self, SystemClipboard},
+    recording::{self, Recorder},
+    recording_badge,
     screens::{self, Action, ConsoleEntry, Ended, Job, SignInStage, UiScreen},
     session::AskConsole,
     session_end,
     session_progress::Progress,
     stored_sign_in::{self, StoredSignInError},
-    stream_bar::StreamBar,
+    stream_bar::{BarAction, StreamBar},
     ui_draw::{self, UiDraw},
 };
 
@@ -306,16 +308,23 @@ impl ApplicationHandler<ToWindow> for PlayWindow {
             _ => egui_winit::EventResponse::default(),
         };
         let repaint = response.repaint;
-        // A press that the UI takes, such as on the stream bar, is not the
-        // console's.
-        let taken = response.consumed
-            && matches!(
-                event,
-                WindowEvent::MouseInput {
-                    state: ElementState::Pressed,
-                    ..
-                }
-            );
+        // A click that the UI takes, such as on the stream bar, is not the
+        // console's, nor is a key typed into a field, such as a
+        // recording's name. Releases still go, so that no key stays down.
+        let typing = self
+            .egui
+            .as_ref()
+            .is_some_and(|egui| egui.state.egui_ctx().text_edit_focused());
+        let taken = match &event {
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                ..
+            } => response.consumed,
+            WindowEvent::KeyboardInput { event, .. } => {
+                typing && event.state == ElementState::Pressed
+            }
+            _ => false,
+        };
         if !taken {
             self.handle(event);
         }
@@ -602,12 +611,8 @@ impl Screen {
                 let mut bar = self.bar.take();
                 self.run_ui(size, |ui, lines| {
                     delay_overlay::show(ui, lines);
-                    if let Some(bar) = &mut bar
-                        && bar.bar.show(ui, Instant::now(), held)
-                        && let Some(end) = bar.end.take()
-                    {
-                        // The session has ended when its end is gone.
-                        let _ = end.send(());
+                    if let Some(bar) = &mut bar {
+                        bar.show(ui, Instant::now(), held);
                     }
                 });
                 self.bar = bar;
@@ -710,7 +715,17 @@ impl FrameSink for Screen {
     type Error = StreamFault;
 
     fn take(&mut self, frame: EncodedVideoFrame) -> Result<Wants, StreamFault> {
-        self.show(frame)
+        // Before the decoder, which can drop frames until a keyframe.
+        let recording_waits = self
+            .bar
+            .as_mut()
+            .is_some_and(|bar| bar.recorder.take(&frame.data, Instant::now()));
+        let wants = self.show(frame)?;
+        Ok(if recording_waits {
+            Wants::Keyframe
+        } else {
+            wants
+        })
     }
 
     fn take_audio(&mut self, packet: EncodedAudioPacket) -> Result<(), StreamFault> {
@@ -748,11 +763,51 @@ async fn with_loading<O>(
     }
 }
 
-/// The stream bar of a session started from the UI, and the way to end
-/// the session.
+/// The stream bar of a session started from the UI, the way to end the
+/// session, and the recording of its video.
 struct SessionBar {
     bar: StreamBar,
     end: Option<oneshot::Sender<()>>,
+    recorder: Recorder,
+}
+
+impl SessionBar {
+    fn new(end: oneshot::Sender<()>) -> Self {
+        Self {
+            bar: StreamBar::default(),
+            end: Some(end),
+            recorder: Recorder::default(),
+        }
+    }
+
+    /// Draws the bar and the recording's badge at `now`, with the pointer
+    /// `held` for the console or not, and does what the user asked.
+    fn show(&mut self, ui: &egui::Ui, now: Instant, held: bool) {
+        if let Some(badge) = self.recorder.badge(now) {
+            recording_badge::show(ui, &badge);
+        }
+        let default_name =
+            || recording::default_name(recording::folder().as_deref(), SystemTime::now());
+        let action = self
+            .bar
+            .show(ui, now, held, self.recorder.is_recording(), default_name);
+        match action {
+            Some(BarAction::EndSession) => {
+                if let Some(end) = self.end.take() {
+                    // The session has ended when its end is gone.
+                    let _ = end.send(());
+                }
+            }
+            Some(BarAction::Record(name)) => {
+                match self.recorder.start(&name, recording::folder().as_deref()) {
+                    Ok(()) => self.bar.started(),
+                    Err(failure) => self.bar.refused(failure),
+                }
+            }
+            Some(BarAction::StopRecording) => self.recorder.stop(),
+            None => {}
+        }
+    }
 }
 
 /// The decoder and the output of the console's sound.
@@ -840,10 +895,7 @@ async fn run_screens(
                         .draw_screen(&shown, &manager.state())
                         .map_err(StreamFault::from)?;
                     let (end, ended_by_user) = oneshot::channel();
-                    screen.bar = Some(SessionBar {
-                        bar: StreamBar::default(),
-                        end: Some(end),
-                    });
+                    screen.bar = Some(SessionBar::new(end));
                     // Beneath "Loading" until the first picture.
                     screen.loading_detail = Some(console.name.clone());
                     let mut closed = false;
@@ -864,7 +916,9 @@ async fn run_screens(
                         &mut keyboard_mouse,
                     )
                     .await;
-                    screen.bar = None;
+                    if let Some(mut bar) = screen.bar.take() {
+                        bar.recorder.stop();
+                    }
                     if closed {
                         return Ok(());
                     }

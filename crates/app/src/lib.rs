@@ -16,6 +16,8 @@ mod logo;
 mod platform_output;
 pub mod play;
 pub mod record;
+mod recording;
+mod recording_badge;
 mod screens;
 pub mod session;
 mod session_end;
