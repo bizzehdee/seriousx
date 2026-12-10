@@ -24,6 +24,7 @@ Times are from the log lines of the run.
 | Video | 578 frames in 9.7 seconds, with no frame after a gap. See [the A10 record](a10-stream-data-rate.md). |
 | Keyframe request | The fourth keyframe of the file is picture 282, about 4.7 seconds into the video. The client's first request on the control channel is 5 seconds after the connection work begins. The times agree. |
 | Stop | The stop request succeeded. |
+| Playback | The owner played the file in VLC and reports that it plays fine. |
 
 ## Result
 

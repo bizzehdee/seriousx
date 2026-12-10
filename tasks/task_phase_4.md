@@ -20,7 +20,7 @@ Exchange the SDP and the ICE candidates with the streaming server. Connect WebRT
 - [x] T43: `seriousx` subcommand that connects to a console and writes the assembled H.264 frames to a file.
 - [ ] T44: Recorded SDP answer and ICE responses with every token and network address removed, as fixtures for the tests. Needs the owner.
 - [x] T45: Decision records for assumptions A4 and A5 against the real console, and for A10 with the measured stream bitrate. Needs the owner.
-- [ ] T46: Acceptance run: `ffplay` plays the file and shows the console screen. Needs the owner.
+- [x] T46: Acceptance run: `ffplay` plays the file and shows the console screen. Needs the owner.
 
 ## Done when
 
@@ -34,6 +34,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T46 done: the owner played the recorded file in VLC, not `ffplay`. T44 is the open task of the phase. |
 | 2026-12-10 | Changed | T45 done, from the owner's first run of `seriousx record`. Loss recovery (part of A4) stays unverified. |
 | 2026-12-10 | Changed | T43 done: `seriousx record`, tested with a scripted transport and not yet against a console. |
 | 2026-12-10 | Changed | T40 done, with a test double and not yet against a console. |
