@@ -18,7 +18,7 @@ From `xbox-xcloud-player` at commit `a6511a64`, archived in `research/sources/xb
 
 ## Experiment
 
-On 2026-12-10, on the Linux machine, with a build of `play` on the local branch `t107-experiment` (commit `eb3e0c9`, not merged). It attached the keyboard and mouse at index 1 with `gamepadChanged`, beside the controller at index 0, and sent:
+On 2026-12-10, on the Linux machine, with a build of `play` on the local branch `t107-experiment` (commit `9a19643`, not merged). It attached the keyboard and mouse at index 1 with `gamepadChanged`, beside the controller at index 0, and sent:
 
 - each press and release of a letter, a digit, Enter, Escape, Backspace, Tab, Space, an arrow, Shift, Control or Alt in the window, as one keyboard frame of kind 2 with the Windows virtual-key code;
 - each movement of the cursor in the window, twice the movement in pixels, and each change of the left, right and middle buttons, as one mouse frame with relative 0.
