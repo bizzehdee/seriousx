@@ -90,13 +90,7 @@ pub(crate) fn hello() -> Vec<u8> {
 /// The messages on the control channel, in the order of the reference:
 /// the authorisation, then a gamepad that is added and removed.
 pub(crate) fn control_messages() -> [Vec<u8>; 3] {
-    let gamepad = |was_added| {
-        text(&GamepadChanged {
-            message: "gamepadChanged",
-            gamepad_index: 0,
-            was_added,
-        })
-    };
+    let gamepad = |was_added| gamepad_changed(0, was_added);
     [
         text(&Authorisation {
             message: "authorizationRequest",
@@ -105,6 +99,16 @@ pub(crate) fn control_messages() -> [Vec<u8>; 3] {
         gamepad(true),
         gamepad(false),
     ]
+}
+
+/// Tells the console on the control channel that the gamepad numbered
+/// `index` was attached or detached (`sendGamepadState` of the reference).
+pub fn gamepad_changed(index: u8, was_added: bool) -> Vec<u8> {
+    text(&GamepadChanged {
+        message: "gamepadChanged",
+        gamepad_index: index,
+        was_added,
+    })
 }
 
 /// Asks the console for a keyframe on the control channel.

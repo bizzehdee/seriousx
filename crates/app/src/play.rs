@@ -23,12 +23,16 @@ use seriousx_core::{
     EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, Overlay, PresentMode, RenderError,
     Renderer, TransportError,
 };
+use seriousx_input::{GamepadChange, Gamepads};
 use seriousx_pipeline::{
     Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
 };
 use seriousx_signalling::{KEEPALIVE_INTERVAL, SignallingClient};
 use seriousx_transport::{KEYFRAME_INTERVAL, WebRtcTransport};
-use tokio::{runtime::Runtime, sync::oneshot};
+use tokio::{
+    runtime::Runtime,
+    sync::{mpsc, oneshot},
+};
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
@@ -40,7 +44,7 @@ use winit::{
 };
 
 use crate::{
-    live_session::{self, FrameSink, LiveError, LiveOptions, Wants},
+    live_session::{self, FrameSink, GamepadChanges, LiveError, LiveOptions, Wants},
     stored_sign_in::{self, StoredSignInError},
 };
 
@@ -533,19 +537,27 @@ fn show_console(
             connected_note: "Connected. Close the window to end the session.",
         };
         screen.sound = Sound::open();
+        let (mut gamepad, reader) = gamepad_reader();
         let mut out = io::stdout();
         let received = live_session::run_live(
             &signed_in.client,
             &mut transport,
             &live,
             screen,
+            Some(&mut gamepad),
             async {
                 // A closed window, or a window thread that has gone.
                 let _ = stopped.await;
             },
             &mut out,
         )
-        .await?;
+        .await;
+        // The reader ends within its poll time once its receiver is gone.
+        drop(gamepad);
+        if let Some(reader) = reader {
+            let _ = reader.join();
+        }
+        let received = received?;
         writeln!(
             out,
             "Frames received: {} ({} after a gap in the stream).",
@@ -579,6 +591,46 @@ impl WindowState {
 
     fn scale(&self) -> f32 {
         f32::from_bits(self.scale.load(Ordering::Relaxed))
+    }
+}
+
+/// How long the gamepad reader waits for an event before it looks whether
+/// the session still wants its changes. Input is not delayed by it: an
+/// event ends the wait at once.
+const GAMEPAD_POLL: Duration = Duration::from_millis(100);
+
+/// Reads the gamepad on a thread of its own and sends each change, until
+/// the receiver is dropped. Without gamepad support the receiver gets
+/// nothing, with a warning.
+fn gamepad_reader() -> (GamepadChanges, Option<JoinHandle<()>>) {
+    let (sender, receiver) = mpsc::unbounded_channel();
+    let reader = std::thread::Builder::new()
+        .name("seriousx gamepad".to_owned())
+        .spawn(move || {
+            let mut gamepads = match Gamepads::new() {
+                Ok(gamepads) => gamepads,
+                Err(error) => {
+                    tracing::warn!(%error, "the session goes on without a gamepad");
+                    return;
+                }
+            };
+            if let Some(state) = gamepads.state() {
+                let _ = sender.send(GamepadChange::State(state));
+            }
+            while !sender.is_closed() {
+                if let Some(change) = gamepads.next_change(Some(GAMEPAD_POLL))
+                    && sender.send(change).is_err()
+                {
+                    break;
+                }
+            }
+        });
+    match reader {
+        Ok(reader) => (receiver, Some(reader)),
+        Err(error) => {
+            tracing::warn!(%error, "the session goes on without a gamepad");
+            (receiver, None)
+        }
     }
 }
 

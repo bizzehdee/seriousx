@@ -9,5 +9,5 @@ mod remote_candidate;
 mod webrtc;
 
 pub use handshake::{Handshake, KEYFRAME_INTERVAL};
-pub use handshake_messages::keyframe_request;
+pub use handshake_messages::{gamepad_changed, keyframe_request};
 pub use webrtc::WebRtcTransport;

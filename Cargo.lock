@@ -3788,6 +3788,7 @@ dependencies = [
  "seriousx-audio",
  "seriousx-auth",
  "seriousx-core",
+ "seriousx-input",
  "seriousx-pipeline",
  "seriousx-signalling",
  "seriousx-transport",

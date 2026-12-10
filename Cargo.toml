@@ -45,6 +45,7 @@ seriousx-auth = { path = "crates/auth" }
 seriousx-core = { path = "crates/core" }
 seriousx-decoder-gpu-video = { path = "crates/decoder-gpu-video" }
 seriousx-decoder-test-pattern = { path = "crates/decoder-test-pattern" }
+seriousx-input = { path = "crates/input" }
 seriousx-pipeline = { path = "crates/pipeline" }
 seriousx-signalling = { path = "crates/signalling" }
 seriousx-renderer-wgpu = { path = "crates/renderer-wgpu" }

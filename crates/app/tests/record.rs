@@ -16,6 +16,7 @@ use seriousx_app::{
 use seriousx_core::{
     Channel, EncodedVideoFrame, IceCandidate, Transport, TransportError, TransportEvent,
 };
+use seriousx_input::{Button, GamepadChange, GamepadState};
 use seriousx_transport::keyframe_request;
 use support::{
     CONSOLES_PATH, ICE_PATH, KEEPALIVE_PATH, PLAY_PATH, SDP_PATH, SERVER_ID, SESSION_PATH,
@@ -538,6 +539,7 @@ async fn a_sink_takes_each_frame_until_the_caller_ends_the_session() {
         &mut transport,
         &live_options(),
         &mut sink,
+        None,
         tokio::time::sleep(SHORT),
         &mut out,
     )
@@ -574,6 +576,7 @@ async fn a_sink_that_fails_ends_the_session_and_the_session_is_stopped() {
         &mut transport,
         &live_options(),
         &mut sink,
+        None,
         tokio::time::sleep(LONG),
         &mut out,
     )
@@ -606,6 +609,7 @@ async fn session_that_asks(events: Vec<TransportEvent>) -> Scripted {
         &mut transport,
         &live_options(),
         &mut sink,
+        None,
         tokio::time::sleep(SHORT),
         &mut Vec::new(),
     )
@@ -633,4 +637,75 @@ async fn no_keyframe_is_asked_for_before_the_handshake_is_complete() {
     let transport = session_that_asks(vec![TransportEvent::Connected, frame(&FRAME_ONE)]).await;
 
     assert!(transport.sent_on(Channel::Control).is_empty());
+}
+
+/// Runs a session that feeds `changes` of a gamepad, until a short time
+/// has passed, and gives the transport back.
+async fn session_with_gamepad(changes: Vec<GamepadChange>) -> Scripted {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let mut transport = Scripted::new(stream(), false);
+    let mut sink = Collecting {
+        frames: Vec::new(),
+        fails_at: None,
+        asks: false,
+    };
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    for change in changes {
+        sender.send(change).unwrap();
+    }
+
+    run_live(
+        &client,
+        &mut transport,
+        &live_options(),
+        &mut sink,
+        Some(&mut receiver),
+        tokio::time::sleep(SHORT),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap();
+    transport
+}
+
+#[tokio::test]
+async fn a_gamepad_is_announced_and_its_state_sent_once_the_handshake_is_complete() {
+    let mut pressed = GamepadState::default();
+    pressed.press(Button::A, true);
+
+    let transport = session_with_gamepad(vec![
+        GamepadChange::Connected,
+        GamepadChange::State(pressed),
+    ])
+    .await;
+
+    let control = transport.sent_on(Channel::Control);
+    let announced = br#"{"message":"gamepadChanged","gamepadIndex":0,"wasAdded":true}"#;
+    // The handshake announces the gamepad and withdraws it; then it is
+    // announced again, for good.
+    assert_eq!(control.len(), 4, "{control:?}");
+    assert_eq!(control[3], announced.to_vec());
+    let reports: Vec<_> = transport
+        .sent_on(Channel::Input)
+        .into_iter()
+        .filter(|packet| packet[0..2] == [2, 0])
+        .collect();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0][16..18], (Button::A as u16).to_le_bytes());
+}
+
+#[tokio::test]
+async fn a_gamepad_that_goes_is_withdrawn() {
+    let transport = session_with_gamepad(vec![
+        GamepadChange::State(GamepadState::default()),
+        GamepadChange::Disconnected,
+    ])
+    .await;
+
+    let control = transport.sent_on(Channel::Control);
+    let withdrawn = br#"{"message":"gamepadChanged","gamepadIndex":0,"wasAdded":false}"#;
+    assert_eq!(control.last().unwrap(), &withdrawn.to_vec(), "{control:?}");
 }

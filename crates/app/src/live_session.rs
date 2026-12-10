@@ -14,7 +14,16 @@ use seriousx_core::{
 use seriousx_signalling::{Keepalive, Session, SignallingClient, SignallingError};
 use seriousx_transport::{Handshake, keyframe_request};
 
-use crate::session::{self, AskConsole, SessionError};
+use seriousx_input::GamepadChange;
+use tokio::sync::mpsc::UnboundedReceiver;
+
+use crate::{
+    gamepad_link::GamepadLink,
+    session::{self, AskConsole, SessionError},
+};
+
+/// The changes of the user's gamepad, for the session to send.
+pub type GamepadChanges = UnboundedReceiver<GamepadChange>;
 
 /// The shortest time between two keyframe requests that a sink asks for.
 /// While a decoder waits for a keyframe, every frame asks again.
@@ -196,6 +205,7 @@ pub async fn run_live<T: Transport, S: FrameSink>(
     transport: &mut T,
     options: &LiveOptions<'_>,
     sink: &mut S,
+    gamepad: Option<&mut GamepadChanges>,
     until: impl Future<Output = ()>,
     out: &mut impl Write,
 ) -> Result<Received, LiveError<S::Error>> {
@@ -208,7 +218,19 @@ pub async fn run_live<T: Transport, S: FrameSink>(
         .await
         .map_err(SessionError::Start)?;
 
-    let streamed = stream(client, transport, &session, options, sink, until, out).await;
+    let streamed = stream(
+        &Call {
+            client,
+            session: &session,
+            options,
+        },
+        transport,
+        sink,
+        gamepad,
+        until,
+        out,
+    )
+    .await;
     let stopped = client.stop_session(session).await;
     writeln!(
         out,
@@ -226,15 +248,27 @@ pub async fn run_live<T: Transport, S: FrameSink>(
     Ok(received)
 }
 
+/// The session that the loop serves.
+#[derive(Clone, Copy)]
+struct Call<'a> {
+    client: &'a SignallingClient,
+    session: &'a Session,
+    options: &'a LiveOptions<'a>,
+}
+
 async fn stream<T: Transport, S: FrameSink>(
-    client: &SignallingClient,
+    call: &Call<'_>,
     transport: &mut T,
-    session: &Session,
-    options: &LiveOptions<'_>,
     sink: &mut S,
+    mut gamepad: Option<&mut GamepadChanges>,
     until: impl Future<Output = ()>,
     out: &mut impl Write,
 ) -> Result<Received, LiveError<S::Error>> {
+    let Call {
+        client,
+        session,
+        options,
+    } = *call;
     client
         .wait_until_ready(session, options.timeout, tokio::time::sleep, Instant::now)
         .await
@@ -243,8 +277,10 @@ async fn stream<T: Transport, S: FrameSink>(
     out.flush()?;
     negotiate(client, transport, session, options.timeout).await?;
 
+    let started = Instant::now();
+    let mut link = GamepadLink::new(started);
     let mut stream = Stream {
-        handshake: Handshake::new(Instant::now()),
+        handshake: Handshake::new(started),
         console_messages: options.console_messages,
         sink,
         received: Received::default(),
@@ -283,9 +319,13 @@ async fn stream<T: Transport, S: FrameSink>(
                     break;
                 }
             }
+            Some(change) = next_change(&mut gamepad) => link.change(change),
             _ = keyframe.tick(), if stream.handshake.is_complete() => {
                 stream.request_keyframe(transport, Instant::now())?;
             }
+        }
+        if stream.handshake.is_complete() {
+            link.flush(transport)?;
         }
         if std::mem::take(&mut stream.asked) {
             keyframe.reset();
@@ -300,6 +340,18 @@ async fn stream<T: Transport, S: FrameSink>(
         writeln!(out, "The connection to the console ended.")?;
     }
     Ok(stream.received)
+}
+
+/// The next change of the gamepad, or never when there is no gamepad or
+/// its reader has gone.
+async fn next_change(gamepad: &mut Option<&mut GamepadChanges>) -> Option<GamepadChange> {
+    match gamepad {
+        Some(changes) => match changes.recv().await {
+            Some(change) => Some(change),
+            None => std::future::pending().await,
+        },
+        None => std::future::pending().await,
+    }
 }
 
 /// Exchanges the offer and the candidates with the console.

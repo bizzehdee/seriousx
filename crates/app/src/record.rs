@@ -129,6 +129,7 @@ pub async fn run_record<T: Transport>(
         transport,
         &live,
         &mut file,
+        None,
         tokio::time::sleep(options.duration),
         out,
     )
