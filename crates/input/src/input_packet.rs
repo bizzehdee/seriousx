@@ -3,12 +3,25 @@
 
 use std::time::Instant;
 
-use crate::GamepadState;
+use crate::{GamepadState, KeyChange, MouseChange};
 
 /// The report type of a packet with gamepad frames.
 const GAMEPAD_REPORT: u16 = 2;
+/// The report type of a packet with mouse frames.
+const MOUSE_REPORT: u16 = 32;
+/// The report type of a packet with keyboard frames.
+const KEYBOARD_REPORT: u16 = 64;
 const HEADER_BYTES: usize = 14;
 const GAMEPAD_FRAME_BYTES: usize = 23;
+const MOUSE_FRAME_BYTES: usize = 18;
+const KEYBOARD_FRAME_BYTES: usize = 3;
+/// The kind of a keyboard frame that carries a virtual-key code; the
+/// reference's comment lists 1 known, 2 virtual key, 3 app command.
+const VIRTUAL_KEY: u8 = 2;
+/// The last byte of a mouse frame: 0 is relative movement.
+const RELATIVE: u8 = 0;
+/// The most frames one report's count byte can give.
+const MAX_FRAMES: usize = u8::MAX as usize;
 /// The reference writes 1 for both "physicality" words of a frame.
 const PHYSICALITY: u32 = 1;
 
@@ -40,13 +53,11 @@ impl InputPacketWriter {
         if gamepads.is_empty() {
             return None;
         }
-        self.sequence = self.sequence.wrapping_add(1);
-        let millis = now.saturating_duration_since(self.started).as_secs_f64() * 1000.0;
-        let mut packet =
-            Vec::with_capacity(HEADER_BYTES + 1 + GAMEPAD_FRAME_BYTES * gamepads.len());
-        packet.extend_from_slice(&GAMEPAD_REPORT.to_le_bytes());
-        packet.extend_from_slice(&self.sequence.to_le_bytes());
-        packet.extend_from_slice(&millis.to_le_bytes());
+        let mut packet = self.header(
+            GAMEPAD_REPORT,
+            now,
+            1 + GAMEPAD_FRAME_BYTES * gamepads.len(),
+        );
         // The reference writes the count in one byte; four gamepads at most.
         packet.push(gamepads.len().min(usize::from(u8::MAX)) as u8);
         for (index, state) in gamepads.iter().take(usize::from(u8::MAX)) {
@@ -67,6 +78,50 @@ impl InputPacketWriter {
             packet.extend_from_slice(&PHYSICALITY.to_be_bytes());
         }
         Some(packet)
+    }
+
+    /// The report of `keys`, the first 255 of them. No key gives no packet.
+    pub fn keyboard_report(&mut self, keys: &[KeyChange], now: Instant) -> Option<Vec<u8>> {
+        if keys.is_empty() {
+            return None;
+        }
+        let keys = &keys[..keys.len().min(MAX_FRAMES)];
+        let mut packet = self.header(KEYBOARD_REPORT, now, 1 + KEYBOARD_FRAME_BYTES * keys.len());
+        packet.push(keys.len() as u8);
+        for key in keys {
+            packet.extend_from_slice(&[VIRTUAL_KEY, u8::from(key.pressed), key.code]);
+        }
+        Some(packet)
+    }
+
+    /// The report of `moves`, the first 255 of them. The wheel is always 0,
+    /// as in the reference. No move gives no packet.
+    pub fn mouse_report(&mut self, moves: &[MouseChange], now: Instant) -> Option<Vec<u8>> {
+        if moves.is_empty() {
+            return None;
+        }
+        let moves = &moves[..moves.len().min(MAX_FRAMES)];
+        let mut packet = self.header(MOUSE_REPORT, now, 1 + MOUSE_FRAME_BYTES * moves.len());
+        packet.push(moves.len() as u8);
+        for change in moves {
+            for value in [change.dx, change.dy, 0, 0] {
+                packet.extend_from_slice(&value.to_le_bytes());
+            }
+            packet.extend_from_slice(&[change.buttons, RELATIVE]);
+        }
+        Some(packet)
+    }
+
+    /// The header of the next packet: its report type, its sequence number
+    /// and the milliseconds since the session's start.
+    fn header(&mut self, report: u16, now: Instant, body_bytes: usize) -> Vec<u8> {
+        self.sequence = self.sequence.wrapping_add(1);
+        let millis = now.saturating_duration_since(self.started).as_secs_f64() * 1000.0;
+        let mut packet = Vec::with_capacity(HEADER_BYTES + body_bytes);
+        packet.extend_from_slice(&report.to_le_bytes());
+        packet.extend_from_slice(&self.sequence.to_le_bytes());
+        packet.extend_from_slice(&millis.to_le_bytes());
+        packet
     }
 }
 
@@ -181,5 +236,111 @@ mod tests {
         assert_eq!(writer.gamepad_report(&[], started), None);
         let packet = writer.gamepad_report(&[(0, state())], started).unwrap();
         assert_eq!(packet[2..6], [1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_keyboard_report_has_the_layout_of_the_reference() {
+        let started = Instant::now();
+        let mut writer = InputPacketWriter::new(started);
+        let keys = [
+            KeyChange {
+                code: 0x41,
+                pressed: true,
+            },
+            KeyChange {
+                code: 0x0D,
+                pressed: false,
+            },
+        ];
+
+        let packet = writer
+            .keyboard_report(&keys, started + Duration::from_millis(250))
+            .unwrap();
+
+        assert_eq!(packet.len(), 14 + 1 + 2 * 3);
+        assert_eq!(packet[0..2], [64, 0], "report type");
+        assert_eq!(packet[2..6], [1, 0, 0, 0], "sequence");
+        assert_eq!(packet[6..14], 250.0f64.to_le_bytes(), "milliseconds");
+        assert_eq!(packet[14], 2, "frame count");
+        assert_eq!(packet[15..18], [2, 1, 0x41], "virtual key, pressed, A");
+        assert_eq!(packet[18..21], [2, 0, 0x0D], "virtual key, released, Enter");
+    }
+
+    #[test]
+    fn a_mouse_report_has_the_layout_of_the_reference() {
+        let started = Instant::now();
+        let mut writer = InputPacketWriter::new(started);
+        let change = MouseChange {
+            dx: -6,
+            dy: 4,
+            buttons: 1 | 4,
+        };
+
+        let packet = writer.mouse_report(&[change], started).unwrap();
+
+        assert_eq!(packet.len(), 14 + 1 + 18);
+        assert_eq!(packet[0..2], [32, 0], "report type");
+        assert_eq!(packet[14], 1, "frame count");
+        assert_eq!(
+            packet[15..19],
+            [0xFA, 0xFF, 0xFF, 0xFF],
+            "x: -6 as two's complement"
+        );
+        assert_eq!(packet[19..23], [4, 0, 0, 0], "y");
+        assert_eq!(packet[23..31], [0; 8], "no wheel");
+        assert_eq!(packet[31], 5, "left and middle buttons");
+        assert_eq!(packet[32], 0, "relative");
+    }
+
+    #[test]
+    fn the_sequence_counts_on_across_report_types() {
+        let started = Instant::now();
+        let mut writer = InputPacketWriter::new(started);
+        let key = KeyChange {
+            code: 0x20,
+            pressed: true,
+        };
+        let change = MouseChange {
+            dx: 1,
+            dy: 0,
+            buttons: 0,
+        };
+
+        let gamepad = writer.gamepad_report(&[(0, state())], started).unwrap();
+        let keyboard = writer.keyboard_report(&[key], started).unwrap();
+        let mouse = writer.mouse_report(&[change], started).unwrap();
+
+        assert_eq!(gamepad[2..6], [1, 0, 0, 0]);
+        assert_eq!(keyboard[2..6], [2, 0, 0, 0]);
+        assert_eq!(mouse[2..6], [3, 0, 0, 0]);
+    }
+
+    #[test]
+    fn no_key_or_move_gives_no_packet_and_uses_no_sequence_number() {
+        let started = Instant::now();
+        let mut writer = InputPacketWriter::new(started);
+
+        assert_eq!(writer.keyboard_report(&[], started), None);
+        assert_eq!(writer.mouse_report(&[], started), None);
+        let packet = writer.gamepad_report(&[(0, state())], started).unwrap();
+        assert_eq!(packet[2..6], [1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_report_carries_at_most_255_frames() {
+        let started = Instant::now();
+        let mut writer = InputPacketWriter::new(started);
+        let keys = vec![
+            KeyChange {
+                code: 0x41,
+                pressed: true,
+            };
+            300
+        ];
+
+        let packet = writer.keyboard_report(&keys, started).unwrap();
+
+        assert_eq!(packet[14], 255);
+        assert_eq!(packet.len(), 14 + 1 + 255 * 3);
     }
 }

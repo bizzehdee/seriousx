@@ -16,7 +16,9 @@ use seriousx_app::{
 use seriousx_core::{
     Channel, EncodedVideoFrame, IceCandidate, Transport, TransportError, TransportEvent,
 };
-use seriousx_input::{Button, GamepadChange, GamepadState};
+use seriousx_input::{
+    Button, GamepadChange, GamepadState, KeyChange, KeyboardMouseInput, MouseChange,
+};
 use seriousx_transport::keyframe_request;
 use support::{
     CONSOLES_PATH, ICE_PATH, KEEPALIVE_PATH, PLAY_PATH, SDP_PATH, SERVER_ID, SESSION_PATH,
@@ -642,6 +644,16 @@ async fn no_keyframe_is_asked_for_before_the_handshake_is_complete() {
 /// Runs a session that feeds `changes` of a gamepad, until a short time
 /// has passed, and gives the transport back.
 async fn session_with_gamepad(changes: Vec<GamepadChange>) -> Scripted {
+    session_with_input(changes, None).await
+}
+
+/// Runs a session that feeds `changes` of a gamepad and, when given,
+/// `keyboard_mouse` changes of the window, until a short time has passed,
+/// and gives the transport back.
+async fn session_with_input(
+    changes: Vec<GamepadChange>,
+    keyboard_mouse: Option<Vec<KeyboardMouseInput>>,
+) -> Scripted {
     let server = MockServer::start().await;
     mount_session(&server).await;
     mount_negotiation(&server).await;
@@ -660,6 +672,13 @@ async fn session_with_gamepad(changes: Vec<GamepadChange>) -> Scripted {
     let mut channel = GamepadChannel {
         changes: changes_receiver,
         rumble,
+        keyboard_mouse: keyboard_mouse.map(|inputs| {
+            let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+            for input in inputs {
+                sender.send(input).unwrap();
+            }
+            receiver
+        }),
     };
 
     run_live(
@@ -703,6 +722,36 @@ async fn a_gamepad_is_announced_and_its_state_sent_once_the_handshake_is_complet
 }
 
 #[tokio::test]
+async fn keyboard_and_mouse_are_attached_at_index_1_and_their_changes_sent() {
+    let transport = session_with_input(
+        Vec::new(),
+        Some(vec![
+            KeyboardMouseInput::Key(KeyChange {
+                code: 0x0D,
+                pressed: true,
+            }),
+            KeyboardMouseInput::Mouse(MouseChange {
+                dx: 4,
+                dy: 0,
+                buttons: 0,
+            }),
+        ]),
+    )
+    .await;
+
+    let control = transport.sent_on(Channel::Control);
+    let attached = br#"{"message":"gamepadChanged","gamepadIndex":1,"wasAdded":true}"#;
+    assert_eq!(control.last().unwrap(), &attached.to_vec(), "{control:?}");
+    let input = transport.sent_on(Channel::Input);
+    let keyboard: Vec<_> = input.iter().filter(|p| p[0..2] == [64, 0]).collect();
+    let mouse: Vec<_> = input.iter().filter(|p| p[0..2] == [32, 0]).collect();
+    assert_eq!(keyboard.len(), 1);
+    assert_eq!(keyboard[0][14..18], [1, 2, 1, 0x0D], "one press of Enter");
+    assert_eq!(mouse.len(), 1);
+    assert_eq!(mouse[0][15..19], 4i32.to_le_bytes());
+}
+
+#[tokio::test]
 async fn a_gamepad_that_goes_is_withdrawn() {
     let transport = session_with_gamepad(vec![
         GamepadChange::State(GamepadState::default()),
@@ -741,6 +790,7 @@ async fn the_consoles_rumble_reaches_the_gamepad_reader() {
     let mut channel = GamepadChannel {
         changes: changes_receiver,
         rumble,
+        keyboard_mouse: None,
     };
 
     run_live(

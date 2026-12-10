@@ -23,7 +23,7 @@ use seriousx_core::{
     EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, Overlay, PresentMode, RenderError,
     Renderer, TransportError,
 };
-use seriousx_input::{DeviceChoice, GamepadChange, Gamepads, Rumble};
+use seriousx_input::{DeviceChoice, GamepadChange, Gamepads, KeyboardMouseInput, Rumble};
 use seriousx_pipeline::{
     Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
 };
@@ -37,13 +37,14 @@ use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
     error::{EventLoopError, OsError},
-    event::{ElementState, WindowEvent},
+    event::{DeviceEvent, DeviceId, ElementState, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     keyboard::{KeyCode, PhysicalKey},
     window::{Window, WindowId},
 };
 
 use crate::{
+    keyboard_mouse_window::WindowKeyboardMouse,
     live_session::{self, FrameSink, GamepadChannel, LiveError, LiveOptions, Wants},
     stored_sign_in::{self, StoredSignInError},
 };
@@ -138,6 +139,7 @@ pub fn play(options: PlayOptions, sign_in: SignIn) -> Result<(), PlayError> {
         stop: None,
         worker: None,
         error: None,
+        keyboard_mouse: None,
     };
     event_loop.run_app(&mut app).map_err(PlayError::EventLoop)?;
     if let Some(worker) = app.worker.take() {
@@ -159,6 +161,8 @@ struct PlayWindow {
     stop: Option<oneshot::Sender<()>>,
     worker: Option<JoinHandle<()>>,
     error: Option<PlayError>,
+    /// The keyboard and mouse, when the input device setting chooses them.
+    keyboard_mouse: Option<WindowKeyboardMouse>,
 }
 
 impl PlayWindow {
@@ -185,6 +189,11 @@ impl PlayWindow {
             .create_surface(Arc::clone(&window))
             .map_err(PlayError::Surface)?;
         let (stop, stopped) = oneshot::channel();
+        let keyboard_mouse = (options.input == DeviceChoice::KeyboardMouse).then(|| {
+            let (sender, receiver) = mpsc::unbounded_channel();
+            self.keyboard_mouse = Some(WindowKeyboardMouse::new(sender));
+            receiver
+        });
         let worker = Stream {
             window: Arc::clone(&window),
             instance,
@@ -193,6 +202,7 @@ impl PlayWindow {
             options,
             sign_in,
             stopped,
+            keyboard_mouse,
         };
         let guard = EndGuard {
             proxy: Some(self.proxy.clone()),
@@ -240,7 +250,29 @@ impl ApplicationHandler<Ended> for PlayWindow {
             {
                 self.state.overlay_shown.fetch_xor(true, Ordering::Relaxed);
             }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let (Some(input), Some(window)) = (&mut self.keyboard_mouse, &self.window) {
+                    input.key(window.as_ref(), event.physical_key, event.state);
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                if let (Some(input), Some(window)) = (&mut self.keyboard_mouse, &self.window) {
+                    input.button(window.as_ref(), button, state);
+                }
+            }
+            WindowEvent::Focused(false) => {
+                if let (Some(input), Some(window)) = (&mut self.keyboard_mouse, &self.window) {
+                    input.focus_lost(window.as_ref());
+                }
+            }
             _ => {}
+        }
+    }
+
+    fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        if let (DeviceEvent::MouseMotion { delta }, Some(input)) = (event, &mut self.keyboard_mouse)
+        {
+            input.motion(delta);
         }
     }
 
@@ -285,6 +317,8 @@ struct Stream {
     options: PlayOptions,
     sign_in: SignIn,
     stopped: oneshot::Receiver<()>,
+    /// The window's keyboard and mouse changes, when they are chosen.
+    keyboard_mouse: Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
 }
 
 impl Stream {
@@ -297,6 +331,7 @@ impl Stream {
             options,
             sign_in,
             stopped,
+            keyboard_mouse,
         } = self;
         let test_pattern = options.decoder.as_deref() == Some(TEST_PATTERN);
         let signed_in = if test_pattern {
@@ -324,7 +359,9 @@ impl Stream {
 
         match signed_in {
             None => runtime.block_on(feed_test_pattern(&mut screen, stopped))?,
-            Some(signed_in) => show_console(&signed_in, &options, &mut screen, stopped)?,
+            Some(signed_in) => {
+                show_console(&signed_in, &options, &mut screen, stopped, keyboard_mouse)?;
+            }
         }
         Ok(())
     }
@@ -525,6 +562,7 @@ fn show_console(
     options: &PlayOptions,
     screen: &mut Screen,
     stopped: oneshot::Receiver<()>,
+    keyboard_mouse: Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
 ) -> Result<(), PlayError> {
     signed_in.runtime.block_on(async {
         stored_sign_in::use_stored_sign_in(&signed_in.manager).await?;
@@ -540,6 +578,7 @@ fn show_console(
         };
         screen.sound = Sound::open();
         let (mut gamepad, reader) = gamepad_reader(options.input.clone());
+        gamepad.keyboard_mouse = keyboard_mouse;
         let mut out = io::stdout();
         let received = live_session::run_live(
             &signed_in.client,
@@ -634,6 +673,7 @@ fn gamepad_reader(choice: DeviceChoice) -> (GamepadChannel, Option<JoinHandle<()
     let channel = GamepadChannel {
         changes: receiver,
         rumble,
+        keyboard_mouse: None,
     };
     match reader {
         Ok(reader) => (channel, Some(reader)),

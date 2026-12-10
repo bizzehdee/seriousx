@@ -24,7 +24,7 @@ pub enum GamepadChange {
     State(GamepadState),
 }
 
-/// Which controller to follow.
+/// Which device's input to send: a controller, or keyboard and mouse.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum DeviceChoice {
     /// The first connected controller.
@@ -33,6 +33,13 @@ pub enum DeviceChoice {
     /// The first connected controller with this name, as the system reports
     /// it. None other is followed.
     Named(String),
+    /// The keyboard and the mouse of the window. No controller is followed.
+    KeyboardMouse,
+}
+
+impl DeviceChoice {
+    /// The value of the input device setting that chooses keyboard and mouse.
+    pub const KEYBOARD_MOUSE_NAME: &'static str = "keyboard and mouse";
 }
 
 /// Reads the gamepads and follows the controller that a [`DeviceChoice`]
@@ -248,6 +255,7 @@ pub(crate) fn chosen<K, D: Controls>(
                 .into_iter()
                 .filter(|(_, device)| device.name() == name.as_str()),
         ),
+        DeviceChoice::KeyboardMouse => None,
     }
 }
 
@@ -486,6 +494,13 @@ mod tests {
         let choice = DeviceChoice::Named("No such pad".to_owned());
 
         assert_eq!(chosen(&choice, devices), None);
+    }
+
+    #[test]
+    fn keyboard_and_mouse_follow_no_controller() {
+        let devices = [(0, xbox_controller())];
+
+        assert_eq!(chosen(&DeviceChoice::KeyboardMouse, devices), None);
     }
 
     #[test]

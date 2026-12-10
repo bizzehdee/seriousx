@@ -14,7 +14,7 @@ use seriousx_core::{
 use seriousx_signalling::{Keepalive, Session, SignallingClient, SignallingError};
 use seriousx_transport::{Handshake, keyframe_request};
 
-use seriousx_input::{GamepadChange, Rumble};
+use seriousx_input::{GamepadChange, KeyboardMouseInput, Rumble};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::{
@@ -23,10 +23,12 @@ use crate::{
 };
 
 /// The session's link to the gamepad reader: the gamepad's changes, to
-/// send to the console, and the console's rumble, to play.
+/// send to the console, and the console's rumble, to play. With keyboard and
+/// mouse chosen, it also carries the window's keyboard and mouse changes.
 pub struct GamepadChannel {
     pub changes: UnboundedReceiver<GamepadChange>,
     pub rumble: std::sync::mpsc::Sender<Rumble>,
+    pub keyboard_mouse: Option<UnboundedReceiver<KeyboardMouseInput>>,
 }
 
 /// The shortest time between two keyframe requests that a sink asks for.
@@ -294,6 +296,9 @@ async fn stream<T: Transport, S: FrameSink>(
 
     let started = Instant::now();
     let mut link = GamepadLink::new(started);
+    let mut keyboard_mouse = gamepad
+        .as_mut()
+        .and_then(|channel| channel.keyboard_mouse.take());
     let mut stream = Stream {
         handshake: Handshake::new(started),
         console_messages: options.console_messages,
@@ -336,6 +341,7 @@ async fn stream<T: Transport, S: FrameSink>(
                 }
             }
             Some(change) = next_change(&mut gamepad) => link.change(change),
+            Some(input) = next_keyboard_mouse(&mut keyboard_mouse) => link.keyboard_mouse(input),
             _ = keyframe.tick(), if stream.handshake.is_complete() => {
                 stream.request_keyframe(transport, Instant::now())?;
             }
@@ -364,6 +370,20 @@ async fn next_change(gamepad: &mut Option<&mut GamepadChannel>) -> Option<Gamepa
     match gamepad {
         Some(channel) => match channel.changes.recv().await {
             Some(change) => Some(change),
+            None => std::future::pending().await,
+        },
+        None => std::future::pending().await,
+    }
+}
+
+/// The next change of the keyboard or the mouse, or never when they are not
+/// chosen or the window has gone.
+async fn next_keyboard_mouse(
+    changes: &mut Option<UnboundedReceiver<KeyboardMouseInput>>,
+) -> Option<KeyboardMouseInput> {
+    match changes {
+        Some(changes) => match changes.recv().await {
+            Some(input) => Some(input),
             None => std::future::pending().await,
         },
         None => std::future::pending().await,

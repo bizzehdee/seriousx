@@ -172,7 +172,8 @@ pub enum Command {
         /// How finished pictures reach the display.
         #[arg(long, value_name = "MODE", value_enum, default_value_t = PresentModeArg::NoTearing)]
         present_mode: PresentModeArg,
-        /// The controller to follow, by its name as `controllers` prints it.
+        /// The controller to follow, by its name as `controllers` prints it,
+        /// or "keyboard and mouse" to send the window's keyboard and mouse.
         /// Replaces `input_device` of the configuration file. Without either,
         /// the first controller is followed.
         #[arg(long, value_name = "NAME", value_parser = parse_input_device)]
@@ -191,11 +192,16 @@ fn parse_input_device(name: &str) -> Result<InputDeviceName, InputDeviceNameErro
 /// The controller to follow: the option's, else the configuration's, else
 /// the first controller.
 fn input_choice(option: Option<InputDeviceName>, config: &Config) -> DeviceChoice {
-    option
-        .or_else(|| config.input.input_device.clone())
-        .map_or(DeviceChoice::FirstController, |name| {
-            DeviceChoice::Named(name.into_string())
-        })
+    option.or_else(|| config.input.input_device.clone()).map_or(
+        DeviceChoice::FirstController,
+        |name| {
+            if name.as_str() == DeviceChoice::KEYBOARD_MOUSE_NAME {
+                DeviceChoice::KeyboardMouse
+            } else {
+                DeviceChoice::Named(name.into_string())
+            }
+        },
+    )
 }
 
 /// The values of `--present-mode`.
@@ -732,6 +738,28 @@ mod tests {
         assert_eq!(
             input_choice(None, &Config::default()),
             DeviceChoice::FirstController
+        );
+    }
+
+    #[test]
+    fn keyboard_and_mouse_are_chosen_by_their_name_alone() {
+        let mut config = Config::default();
+        config.input.input_device = Some(InputDeviceName::new("keyboard and mouse").unwrap());
+
+        assert_eq!(input_choice(None, &config), DeviceChoice::KeyboardMouse);
+        assert_eq!(
+            input_choice(
+                Some(InputDeviceName::new("keyboard and mouse").unwrap()),
+                &Config::default()
+            ),
+            DeviceChoice::KeyboardMouse
+        );
+        assert_eq!(
+            input_choice(
+                Some(InputDeviceName::new("Keyboard and mouse").unwrap()),
+                &Config::default()
+            ),
+            DeviceChoice::Named("Keyboard and mouse".to_owned())
         );
     }
 

@@ -176,3 +176,17 @@ project, its licence and the source file.
                 src/input/gamepad.ts (handleVibration, the dual-rumble blend
                 of the trigger motors)
    Ported to:   crates/input/src/rumble.rs
+
+21. Keyboard and mouse input
+   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
+   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
+                The repository holds no licence file at the commit used,
+                a6511a645736f4988f77323284c6f0f36bf93aef.
+   Source file: src/channel/input/packet.ts (_writeMouseData,
+                _writeKeyboardData, the report types),
+                src/input/mousekeyboard.ts (attach, onPointerMove,
+                onPointerClick, onKeyDown, onKeyUp)
+   Ported to:   crates/input/src/input_packet.rs,
+                crates/input/src/keyboard_mouse.rs,
+                crates/app/src/gamepad_link.rs,
+                crates/app/src/play.rs
