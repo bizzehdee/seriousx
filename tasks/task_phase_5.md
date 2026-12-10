@@ -8,9 +8,9 @@ Implement the `core` traits, `pipeline`, `decoder-gpu-video`, `decoder-test-patt
 
 - [x] T47: Decision record for the current `gpu-video`, `wgpu` and `winit` releases: versions, licences, maintenance state, how `gpu-video` creates the device and selects the adapter, and how its frame sorter is configured. This is the desk check for assumption A7.
 - [x] T48: Frame types in `core`: `FrameData`, `Nv12Planes`, `GpuTexture`, and `VideoFrame` with both timestamps.
-- [ ] T49: Error types in `core`: `DecodeError` that reports whether a new keyframe is required, `RenderError`, and `Unsupported` with a reason.
-- [ ] T50: Backend traits in `core`: `VideoDecoder`, `Renderer`, `DecoderBackend`, `RendererBackend`, and `GraphicsContext`.
-- [ ] T51: `decoder-test-pattern`: moving NV12 frames in system memory.
+- [x] T49: Error types in `core`: `DecodeError` that reports whether a new keyframe is required, `RenderError`, and `Unsupported` with a reason.
+- [x] T50: Backend traits in `core`: `VideoDecoder`, `Renderer`, `DecoderBackend`, `RendererBackend`, and `GraphicsContext`.
+- [x] T51: `decoder-test-pattern`: moving NV12 frames in system memory.
 - [ ] T52: Window in `app`: one `winit` window that gives the renderer a surface and reports each resize.
 - [ ] T53: `renderer-wgpu`: present a `FrameData::Cpu` frame.
 - [ ] T54: `GraphicsContext` creation in `pipeline`: through `gpu-video` first, then a plain `wgpu` device on any available backend.
@@ -40,6 +40,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T49 to T51 done: the error types, the backend traits and the test-pattern decoder. |
 | 2026-12-10 | Changed | T48 done: the frame types in `core`. |
 | 2026-12-10 | Changed | T47 done: the desk check of the decode and render crates. |
 | 2026-12-10 | Added | Tasks T47 to T64 drafted. |
