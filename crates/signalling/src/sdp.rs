@@ -58,6 +58,7 @@ impl SignallingClient {
         tracing::info!("SDP offer sent");
 
         let awaited = Awaited {
+            name: "sdp-answer",
             path: &path,
             interval: POLL_INTERVAL,
             what: "SDP answer",

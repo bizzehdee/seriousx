@@ -1,3 +1,5 @@
 /target/
 # Recordings of the console screen (`seriousx record`). They are private.
 *.h264
+# Raw replies of the console (`seriousx record --capture`). They are private.
+/captures/

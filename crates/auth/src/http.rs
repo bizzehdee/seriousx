@@ -89,6 +89,13 @@ impl Http {
 }
 
 impl Reply {
+    /// The body as it was received. A caller must not log it: the body of a
+    /// token service holds tokens, and that of the streaming service holds
+    /// network addresses.
+    pub fn body(&self) -> &[u8] {
+        &self.body
+    }
+
     /// Decodes the body. The error names where decoding failed and never
     /// quotes the body: `serde_json` messages can repeat string values.
     pub fn json<T: DeserializeOwned>(&self) -> Result<T, AuthError> {

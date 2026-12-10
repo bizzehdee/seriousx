@@ -55,6 +55,8 @@ Subcommands of the `seriousx` binary, for work before the UI exists. They sign i
 
 `seriousx record --output <file>` exists. It uses the stored sign-in, starts a session, connects to the console, completes the handshake and writes each received video frame to the file, which is then a raw H.264 stream that `ffplay` plays. It ends after `--seconds <n>` (10 by default, 1 to 3600), or when the connection or the session ends, and it always stops the session. It prints the number of frames and bytes, and the data rate when the video covers a second or more. `--console` and `--timeout` work as for `session`; the wait also applies to each answer of the console while connecting. The file must not exist: the subcommand does not overwrite a file. The file shows what the console screen showed, so treat it as private. Ctrl+C ends the program without stopping the session; the streaming service then ends the session when the keepalive requests stop.
 
+`seriousx record --capture <folder>` also saves the console's two raw replies while connecting, its session description and its network addresses, as files in a new folder. They are the material for test fixtures. The folder must not exist. The files hold the network addresses of the console, so the folder is private: on Linux only the user can open it, and `/captures/` in the repository is ignored by Git.
+
 Every subcommand takes `--verbose`. It writes the progress messages of the client to standard error. Without it, only warnings of the client are written. Messages of the libraries are never written, because they can hold network addresses and session descriptions.
 
 On a Linux system with no credential store, the subcommands use a file that only the user can open, and `sign-in` says so.
@@ -72,6 +74,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | The `--capture` option of the `record` subcommand. |
 | 2026-12-10 | Added | The `record` subcommand and the `--verbose` option of the command-line tool. |
 | 2026-12-10 | Added | The `session` subcommand of the command-line tool. |
 | 2026-12-10 | Added | The `consoles` subcommand of the command-line tool. |

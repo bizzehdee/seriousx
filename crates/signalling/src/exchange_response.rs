@@ -25,6 +25,8 @@ struct ExchangeReply {
 
 /// What one exchange waits for.
 pub(crate) struct Awaited<'a> {
+    /// The name of the exchange, for a capture of the reply.
+    pub(crate) name: &'static str,
     /// The path of the request.
     pub(crate) path: &'a str,
     /// The interval of the reference.
@@ -56,6 +58,7 @@ impl SignallingClient {
                     if reply.status == StatusCode::NO_CONTENT {
                         return Ok(None);
                     }
+                    self.capture(awaited.name, reply.body());
                     let reply: ExchangeReply = reply.success_json()?;
                     Ok(Some(reply.exchange_response))
                 })

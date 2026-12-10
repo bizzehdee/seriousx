@@ -17,6 +17,7 @@ use seriousx_transport::{KEYFRAME_INTERVAL, WebRtcTransport};
 use tokio::runtime::Runtime;
 
 use crate::{
+    capture::Capture,
     config::{self, ConfigError},
     consoles::{self, ConsolesError},
     logging,
@@ -122,6 +123,12 @@ pub enum Command {
             value_parser = clap::value_parser!(u64).range(1..=MAX_SESSION_TIMEOUT_SECS)
         )]
         timeout: u64,
+        /// A new folder for the console's raw replies while connecting: its
+        /// session description and its network addresses. It must not exist.
+        ///
+        /// For recording test fixtures. Keep the folder private.
+        #[arg(long, value_name = "FOLDER")]
+        capture: Option<PathBuf>,
         /// The configuration file to read in place of the default one. Without a
         /// configuration file, the built-in settings apply.
         #[arg(long, value_name = "PATH")]
@@ -162,6 +169,12 @@ pub enum CliError {
     /// The video file could not be created.
     #[error("the video file could not be created; it must not exist yet")]
     VideoFile(#[source] io::Error),
+    /// The folder for the captured replies could not be created.
+    #[error("the folder for the captured replies could not be created; it must not exist yet")]
+    CaptureFolder(#[source] io::Error),
+    /// A captured reply could not be saved.
+    #[error("a captured reply could not be saved")]
+    Capture(#[source] io::Error),
     /// The output could not be written.
     #[error("the output could not be written")]
     Output(#[from] io::Error),
@@ -194,9 +207,11 @@ pub fn run(cli: Cli) -> ExitCode {
             console,
             seconds,
             timeout,
+            capture,
             config,
         }) => run_record(
             &output,
+            capture.as_deref(),
             &RecordOptions {
                 console: console.as_deref(),
                 timeout: Duration::from_secs(timeout),
@@ -294,6 +309,7 @@ fn run_session(
 
 fn run_record(
     output: &Path,
+    capture: Option<&Path>,
     options: &RecordOptions<'_>,
     config_path: Option<&Path>,
 ) -> Result<(), CliError> {
@@ -306,7 +322,21 @@ fn run_record(
         .map_err(CliError::VideoFile)?;
     let mut frames = BufWriter::new(file);
 
+    let capture = match capture.map(Capture::create).transpose() {
+        Ok(capture) => capture,
+        Err(error) => {
+            // The video file is this run's own and is empty.
+            drop(frames);
+            let _ = fs::remove_file(output);
+            return Err(CliError::CaptureFolder(error));
+        }
+    };
+
     let result = start_signed_in(config_path).and_then(|(manager, client, runtime)| {
+        let client = match &capture {
+            Some(capture) => client.with_reply_capture(capture.sink()),
+            None => client,
+        };
         runtime.block_on(async {
             stored_sign_in::use_stored_sign_in(&manager).await?;
             let mut transport = WebRtcTransport::new()
@@ -344,6 +374,19 @@ fn run_record(
             output.display()
         )?,
         (Err(_), Err(_)) => {}
+    }
+    if let Some(capture) = capture {
+        let folder = capture.folder().display().to_string();
+        match capture.finish() {
+            Ok(0) => writeln!(out, "No reply was captured. The folder {folder} is empty.")?,
+            Ok(saved) => writeln!(
+                out,
+                "Replies captured: {saved}, in {folder}. They hold network addresses. Keep them private."
+            )?,
+            // A recording that failed is the error to report.
+            Err(error) if result.is_ok() => return Err(CliError::Capture(error)),
+            Err(_) => {}
+        }
     }
     result
 }
@@ -474,11 +517,30 @@ mod tests {
                 console: None,
                 seconds: 10,
                 timeout: 60,
+                capture: None,
                 config: None
             })
         );
         let error = Cli::try_parse_from(["seriousx", "record"]).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
+    }
+
+    #[test]
+    fn record_takes_a_folder_for_the_captured_replies() {
+        let cli = Cli::try_parse_from([
+            "seriousx",
+            "record",
+            "--output",
+            "a.h264",
+            "--capture",
+            "captures",
+        ])
+        .unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Some(Command::Record { capture: Some(folder), .. }) if folder == Path::new("captures")
+        ));
     }
 
     #[test]

@@ -85,6 +85,7 @@ impl SignallingClient {
         tracing::info!(count = candidates.len(), "ICE candidates sent");
 
         let awaited = Awaited {
+            name: "ice-candidates",
             path: &path,
             interval: POLL_INTERVAL,
             what: "ICE candidates",

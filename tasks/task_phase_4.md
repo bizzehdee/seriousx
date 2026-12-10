@@ -34,6 +34,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T44: the capture option exists. The fixtures need one more run by the owner. |
 | 2026-12-10 | Changed | T46 done: the owner played the recorded file in VLC, not `ffplay`. T44 is the open task of the phase. |
 | 2026-12-10 | Changed | T45 done, from the owner's first run of `seriousx record`. Loss recovery (part of A4) stays unverified. |
 | 2026-12-10 | Changed | T43 done: `seriousx record`, tested with a scripted transport and not yet against a console. |

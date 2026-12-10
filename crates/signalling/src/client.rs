@@ -23,6 +23,9 @@ use crate::{
 const SERVICE: Service = Service::XhomeStreaming;
 const JSON: &str = "application/json";
 
+/// Receives the name of an exchange and the raw body of the console's reply.
+type ReplyCapture = Box<dyn Fn(&'static str, &[u8]) + Send + Sync>;
+
 /// Sends the requests to the xHome streaming service.
 ///
 /// Every request carries the streaming token, and goes to the default
@@ -32,6 +35,7 @@ pub struct SignallingClient {
     http: Http,
     tokens: Arc<TokenManager>,
     base_url: Option<Url>,
+    capture: Option<ReplyCapture>,
 }
 
 /// One request, without the parts that every request shares.
@@ -59,6 +63,7 @@ impl SignallingClient {
             http: Http::new()?,
             tokens,
             base_url: None,
+            capture: None,
         })
     }
 
@@ -69,6 +74,27 @@ impl SignallingClient {
     pub fn with_base_url(mut self, base_url: &str) -> Result<Self, InvalidEndpoint> {
         self.base_url = Some(checked_base_url(base_url)?);
         Ok(self)
+    }
+
+    /// Gives the raw body of the console's reply in the SDP exchange and in
+    /// the ICE exchange to `capture`, with the name of the exchange.
+    ///
+    /// This is for recording fixtures. A body holds network addresses, and
+    /// the ICE password and certificate fingerprint of one connection, so
+    /// `capture` must keep it private. The client itself never logs a body.
+    pub fn with_reply_capture(
+        mut self,
+        capture: impl Fn(&'static str, &[u8]) + Send + Sync + 'static,
+    ) -> Self {
+        self.capture = Some(Box::new(capture));
+        self
+    }
+
+    /// Hands `body` to the capture, when there is one.
+    pub(crate) fn capture(&self, exchange: &'static str, body: &[u8]) {
+        if let Some(capture) = &self.capture {
+            capture(exchange, body);
+        }
     }
 
     /// The source of the tokens.
