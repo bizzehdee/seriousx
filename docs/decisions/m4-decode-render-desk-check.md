@@ -44,6 +44,15 @@ egui-winit = { version = "=0.38.0", default-features = false }
 - `winit` without its default features: see [Advisories](#advisories).
 - The three `egui` crates are for the overlay of T62. `egui-winit` without its default features leaves out the clipboard and the opening of links, which the overlay does not need.
 
+**Approved.** The owner approved all six lines on 2026-12-10, with the `winit` features above, so a Wayland title bar shows no title text. Each line enters the workspace with the task that first uses it, because `cargo` warns about a workspace dependency that no crate uses.
+
+The owner decided on the same day:
+
+- `core` depends on `wgpu` and names its types in `GpuTexture` and `GraphicsContext`. Every crate that depends on `core` then compiles `wgpu`.
+- The window, the renderer and the GPU decoder are tried on the Windows development machine first. The Linux target machine follows in T63 and T64.
+
+Measured when `wgpu` entered `core` (T48): 59 entries added to `Cargo.lock`, none removed; 46 of them are built on Windows and 35 on Linux.
+
 ## Size of the dependency tree
 
 Measured with `cargo generate-lockfile` and `cargo tree` in a copy of the workspace at commit `6e342ab`. "Built" counts the added packages that `cargo tree` lists for that target; the others belong to targets or features that the build does not use. See the learning [A lock file counts packages that are never built](../../.learnings/cargo-lock-counts-unbuilt-packages.md).

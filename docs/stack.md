@@ -26,7 +26,7 @@ The client is written in Rust. One crate is selected per layer. Versions were co
 
 - `gpu-video` was named `vk-video` before. The old crate name is deprecated.
 - The `wgpu` device must be requested through `gpu-video` when `gpu-video` is to decode. The application lists the adapters and selects one itself. See [Architecture](architecture.md#backend-selection-and-fallback) and the [desk check](decisions/m4-decode-render-desk-check.md#how-the-device-is-created-and-the-adapter-selected).
-- The exact versions and features of `gpu-video`, `wgpu`, `winit` and `egui` are in the [desk check](decisions/m4-decode-render-desk-check.md#versions-that-work-together). They are not in the workspace until the owner approves them.
+- The exact versions and features of `gpu-video`, `wgpu`, `winit` and `egui` are in the [desk check](decisions/m4-decode-render-desk-check.md#versions-that-work-together). The owner approved them on 2026-12-10. Each enters the workspace with the task that first uses it; `wgpu` is in since T48.
 - `gpu-video` requires these Vulkan extensions from the GPU driver: `VK_KHR_video_queue`, `VK_KHR_video_maintenance1`, `VK_KHR_video_decode_queue`, `VK_KHR_video_decode_h264`.
 - `str0m` was selected for low added delay, not for throughput. A Remote Play stream is small compared with the capacity of every Rust WebRTC library. Keep the transport behind a trait so that the library can be replaced.
 
@@ -42,6 +42,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | The owner approved the decode, render, window and UI crates. `wgpu` is a dependency of `core`. |
 | 2026-12-10 | Changed | Decode, render, window and UI: the versions that work together, and how the device is created, from the desk check. |
 | 2026-12-10 | Changed | Logging: the `tracing-subscriber` pin, and which messages the binary writes. |
 | 2026-12-10 | Changed | Transport: `str0m` 0.26.0 with the `aws-lc-rs` feature, as the owner approved. |

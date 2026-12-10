@@ -9,9 +9,12 @@ publish.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+wgpu.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }
+# The `noop` backend gives the tests a device on a machine without a GPU.
+wgpu = { workspace = true, features = ["noop"] }
 
 [lints]
 workspace = true

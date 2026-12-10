@@ -26,7 +26,7 @@ Each package is named `seriousx-<directory>`, for example `seriousx-core`. The `
 
 ## Dependency rules
 
-1. `core` contains no platform-specific code and no backend dependency.
+1. `core` contains no platform-specific code and no backend dependency. `wgpu` is not a backend in this rule: it is the graphics interface that every decoder and renderer shares, and `core` names its types, as the owner decided.
 2. A backend crate depends on `core` only.
 3. `pipeline` is the only crate that knows the list of backends.
 4. `app` contains no sign-in logic and no decoder logic. It displays state and forwards user actions.
@@ -59,8 +59,7 @@ pub enum FrameData {
 }
 
 pub struct VideoFrame {
-    pub data: FrameData,
-    pub size: (u32, u32),
+    pub data: FrameData, // the data knows the picture size
     pub received_at: Instant, // last packet of the frame arrived
     pub decoded_at: Instant,  // decoder finished
 }
@@ -123,11 +122,11 @@ The `pipeline` crate selects one decoder and one renderer at startup. Version 1 
 
 ### Who owns the GPU device
 
-`gpu-video` creates the `wgpu` device itself. A fallback decoder does not. So no crate may assume who owns the device. `pipeline` creates a `GraphicsContext` first and passes it to every backend.
+The `wgpu` device must be requested through `gpu-video` when `gpu-video` is to decode. A fallback decoder has no such need. So no crate may assume who owns the device. `pipeline` creates a `GraphicsContext` first and passes it to every backend.
 
 ### Startup order
 
-1. Try to create `GraphicsContext` through `gpu-video`. Success gives Vulkan with video decode.
+1. List the adapters. Take the first one that reports H.264 decode through `gpu-video` and can present to the window, and request its device through `gpu-video`. Success gives Vulkan with video decode.
 2. If step 1 fails, create a plain `wgpu` device on any available backend.
 3. Call `probe` on each decoder backend in the candidate order. Use the first one that succeeds.
 4. Call `probe` on each renderer backend in the candidate order. Use the first one that succeeds.
@@ -162,6 +161,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Rule 1 allows `wgpu` types in `core`, as the owner decided. A frame takes its size from its data. Device creation follows `gpu-video` 0.5.0. |
 | 2026-12-10 | Changed | Dependency rule 6: `signalling` depends on `core` for the candidate type. |
 | 2026-12-10 | Changed | Core interfaces: the `Transport` trait. |
 | 2026-12-10 | Added | Dependency rule 6: `signalling` depends on `auth`, as the owner decided. |

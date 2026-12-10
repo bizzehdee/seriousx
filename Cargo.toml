@@ -28,6 +28,7 @@ toml = { version = "=1.2.3", default-features = false, features = ["std", "serde
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "std"] }
 uuid = { version = "=1.29.3", default-features = false, features = ["std", "v4"] }
+wgpu = { version = "=30.0.2", default-features = false, features = ["std", "parking_lot", "vulkan", "dx12", "wgsl"] }
 wiremock = "=0.6.5"
 windows-native-keyring-store = "=1.1.0"
 zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-rust"] }
