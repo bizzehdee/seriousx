@@ -155,3 +155,14 @@ project, its licence and the source file.
                 src/channel/input/packet.ts (setMetadata, toBuffer)
    Ported to:   crates/transport/src/handshake.rs,
                 crates/transport/src/handshake_messages.rs
+
+19. Input packets of the gamepad
+   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
+   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
+                The repository holds no licence file at the commit used,
+                a6511a645736f4988f77323284c6f0f36bf93aef.
+   Source file: src/channel/input/packet.ts (setData, _writeGamepadData,
+                toBuffer, _normalizeAxisValue, _normalizeTriggerValue),
+                src/channel/input/queue.ts (getSequenceNum)
+   Ported to:   crates/input/src/input_packet.rs,
+                crates/input/src/gamepad_state.rs
