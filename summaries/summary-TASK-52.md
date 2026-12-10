@@ -22,6 +22,7 @@ By hand on Windows, 2026-12-10:
 
 - `seriousx play` ends with "only the test pattern plays yet; the live stream is not built. Use --decoder=test-pattern" and exit code 1.
 - `seriousx play --decoder=test-pattern --present-mode=immediate --verbose` logged the GPU, the selected pair and "playing", and ran for six seconds without an error until the agent stopped the process by its ID.
+- The owner ran `seriousx play --decoder=test-pattern` on the same day and reported: "Bars look right".
 
 ## Deviations from the spec
 
@@ -31,5 +32,5 @@ By hand on Windows, 2026-12-10:
 
 ## Not verified
 
-- What the window showed. The agent cannot see the screen; the owner is asked to look at the bars.
-- A resize, and a window on Linux. WSL ran the build and the tests only.
+- A resize while playing. The owner looked at the window at its first size.
+- A window on Linux. WSL ran the build and the tests only.
