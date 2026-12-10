@@ -1,0 +1,283 @@
+//! The `str0m` transport: one loop that owns the UDP socket and the timers.
+
+use std::{
+    collections::HashMap,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    time::Instant,
+};
+
+use seriousx_core::{
+    Channel, EncodedVideoFrame, IceCandidate, Transport, TransportError, TransportEvent,
+};
+use str0m::{
+    Candidate, Event, IceConnectionState, Input, Output, Rtc,
+    change::{SdpAnswer, SdpPendingOffer},
+    channel::ChannelId,
+    media::{KeyframeRequestKind, MediaData, Mid},
+    net::{Protocol, Receive},
+};
+use tokio::net::UdpSocket;
+
+use crate::{
+    channel_spec::by_label,
+    local_address::default_route_address,
+    offer::{rtc_config, write_offer},
+    remote_candidate,
+};
+
+/// Larger than any UDP packet that a WebRTC peer sends.
+const RECEIVE_BUFFER_BYTES: usize = 2000;
+
+/// What `create_offer` leaves for the later steps.
+struct Negotiation {
+    pending: Option<SdpPendingOffer>,
+    video: Mid,
+    /// The section that the client's candidate is sent under.
+    first_mid: String,
+    username_fragment: String,
+}
+
+/// The WebRTC connection to the console, made with `str0m`.
+pub struct WebRtcTransport {
+    rtc: Rtc,
+    socket: UdpSocket,
+    /// The address in the client's candidate.
+    local: SocketAddr,
+    candidate: String,
+    negotiation: Option<Negotiation>,
+    channels: HashMap<ChannelId, Channel>,
+    buffer: Vec<u8>,
+    /// When the newest packet arrived.
+    received_at: Instant,
+    closed: bool,
+}
+
+impl WebRtcTransport {
+    /// Opens a UDP socket and names the address of the default route in
+    /// the client's candidate.
+    pub async fn new() -> Result<Self, TransportError> {
+        let address = default_route_address().map_err(TransportError::Socket)?;
+        Self::with_local_address(address).await
+    }
+
+    /// Opens a UDP socket on every IPv4 interface and names `address` in
+    /// the client's candidate.
+    pub async fn with_local_address(address: IpAddr) -> Result<Self, TransportError> {
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
+            .await
+            .map_err(TransportError::Socket)?;
+        let port = socket.local_addr().map_err(TransportError::Socket)?.port();
+        let local = SocketAddr::new(address, port);
+
+        let now = Instant::now();
+        let mut rtc = rtc_config().build(now);
+        let candidate = Candidate::host(local, "udp")
+            .map_err(|error| TransportError::Candidate(error.to_string()))?;
+        let candidate = rtc
+            .add_local_candidate(candidate)
+            .map(Candidate::to_sdp_string)
+            .ok_or_else(|| TransportError::Candidate("the local address was refused".to_owned()))?;
+
+        Ok(Self {
+            rtc,
+            socket,
+            local,
+            candidate,
+            negotiation: None,
+            channels: HashMap::new(),
+            buffer: vec![0; RECEIVE_BUFFER_BYTES],
+            received_at: now,
+            closed: false,
+        })
+    }
+
+    /// Turns an event of `str0m` into an event for the caller, when the
+    /// caller has a use for it.
+    fn event(&mut self, event: Event) -> Option<TransportEvent> {
+        match event {
+            Event::Connected => Some(TransportEvent::Connected),
+            Event::IceConnectionStateChange(IceConnectionState::Disconnected) => {
+                tracing::info!("the connection to the console is lost");
+                self.closed = true;
+                Some(TransportEvent::Closed)
+            }
+            Event::ChannelOpen(id, label) => {
+                let Some(channel) = by_label(&label) else {
+                    tracing::warn!("a data channel with an unknown label opened");
+                    return None;
+                };
+                self.channels.insert(id, channel);
+                Some(TransportEvent::ChannelOpen(channel))
+            }
+            Event::ChannelData(data) => {
+                let channel = *self.channels.get(&data.id)?;
+                Some(TransportEvent::ChannelMessage {
+                    channel,
+                    data: data.data,
+                })
+            }
+            Event::ChannelClose(id) => {
+                if let Some(channel) = self.channels.remove(&id) {
+                    tracing::info!(%channel, "a data channel closed");
+                }
+                None
+            }
+            Event::MediaData(data) => self.video_frame(data),
+            _ => None,
+        }
+    }
+
+    /// One depacketised frame of the video section. `str0m` releases it
+    /// while it handles the packet that completes it, so the arrival time
+    /// of the newest packet is the arrival time of the frame's last packet.
+    fn video_frame(&self, data: MediaData) -> Option<TransportEvent> {
+        let video = self.negotiation.as_ref()?.video;
+        (data.mid == video).then(|| {
+            TransportEvent::VideoFrame(EncodedVideoFrame {
+                data: data.data,
+                timestamp: data.time.numer(),
+                received_at: self.received_at,
+                contiguous: data.contiguous,
+            })
+        })
+    }
+
+    fn channel_id(&self, channel: Channel) -> Option<ChannelId> {
+        self.channels
+            .iter()
+            .find_map(|(id, open)| (*open == channel).then_some(*id))
+    }
+}
+
+fn connection(error: impl ToString) -> TransportError {
+    TransportError::Connection(error.to_string())
+}
+
+impl Transport for WebRtcTransport {
+    fn create_offer(&mut self) -> Result<String, TransportError> {
+        let offered = write_offer(&mut self.rtc)?;
+        let first_mid = offered
+            .offer
+            .to_sdp_string()
+            .lines()
+            .find_map(|line| line.strip_prefix("a=mid:"))
+            .unwrap_or_default()
+            .to_owned();
+        self.negotiation = Some(Negotiation {
+            pending: Some(offered.pending),
+            video: offered.video,
+            first_mid,
+            username_fragment: self.rtc.direct_api().local_ice_credentials().ufrag,
+        });
+        Ok(offered.offer.to_sdp_string())
+    }
+
+    fn local_candidates(&self) -> Vec<IceCandidate> {
+        let negotiation = self.negotiation.as_ref();
+        vec![IceCandidate {
+            candidate: self.candidate.clone(),
+            sdp_mid: negotiation.map(|negotiation| negotiation.first_mid.clone()),
+            sdp_m_line_index: Some(0),
+            username_fragment: negotiation.map(|negotiation| negotiation.username_fragment.clone()),
+        }]
+    }
+
+    fn accept_answer(&mut self, sdp: &str) -> Result<(), TransportError> {
+        let pending = self
+            .negotiation
+            .as_mut()
+            .and_then(|negotiation| negotiation.pending.take())
+            .ok_or_else(|| {
+                TransportError::Answer("no offer is waiting for an answer".to_owned())
+            })?;
+        let answer = SdpAnswer::from_sdp_string(sdp)
+            .map_err(|error| TransportError::Answer(error.to_string()))?;
+        self.rtc
+            .sdp_api()
+            .accept_answer(pending, answer)
+            .map_err(|error| TransportError::Answer(error.to_string()))
+    }
+
+    fn add_remote_candidate(&mut self, candidate: &IceCandidate) -> Result<(), TransportError> {
+        for candidate in remote_candidate::parse(&candidate.candidate)? {
+            self.rtc.add_remote_candidate(candidate);
+        }
+        Ok(())
+    }
+
+    async fn next_event(&mut self) -> Result<TransportEvent, TransportError> {
+        loop {
+            if self.closed || !self.rtc.is_alive() {
+                self.closed = true;
+                return Ok(TransportEvent::Closed);
+            }
+
+            // Nothing in this block waits, so dropping the future here
+            // loses no event. A packet that the socket cannot take at once
+            // is dropped, as the network may drop any packet.
+            let timeout = loop {
+                match self.rtc.poll_output().map_err(connection)? {
+                    Output::Transmit(transmit) => {
+                        if let Err(error) = self
+                            .socket
+                            .try_send_to(&transmit.contents, transmit.destination)
+                        {
+                            tracing::debug!(kind = ?error.kind(), "a packet was not sent");
+                        }
+                    }
+                    Output::Event(event) => {
+                        if let Some(event) = self.event(event) {
+                            return Ok(event);
+                        }
+                    }
+                    Output::Timeout(timeout) => break timeout,
+                }
+            };
+
+            tokio::select! {
+                received = self.socket.recv_from(&mut self.buffer) => {
+                    let (length, source) = received.map_err(TransportError::Socket)?;
+                    self.received_at = Instant::now();
+                    match Receive::new(Protocol::Udp, source, self.local, &self.buffer[..length]) {
+                        Ok(receive) => self
+                            .rtc
+                            .handle_input(Input::Receive(self.received_at, receive))
+                            .map_err(connection)?,
+                        Err(_) => tracing::debug!("a packet that is not WebRTC was ignored"),
+                    }
+                }
+                () = tokio::time::sleep_until(timeout.into()) => {
+                    self.rtc
+                        .handle_input(Input::Timeout(Instant::now()))
+                        .map_err(connection)?;
+                }
+            }
+        }
+    }
+
+    fn send(&mut self, channel: Channel, data: &[u8]) -> Result<(), TransportError> {
+        let id = self
+            .channel_id(channel)
+            .ok_or(TransportError::ChannelNotOpen(channel))?;
+        let mut open = self
+            .rtc
+            .channel(id)
+            .ok_or(TransportError::ChannelNotOpen(channel))?;
+        // Every message is binary, as in the reference.
+        open.write(true, data).map_err(connection)?;
+        Ok(())
+    }
+
+    fn request_keyframe(&mut self) -> Result<(), TransportError> {
+        let video = self
+            .negotiation
+            .as_ref()
+            .map(|negotiation| negotiation.video)
+            .ok_or_else(|| connection("no video section exists yet"))?;
+        self.rtc
+            .writer(video)
+            .ok_or_else(|| connection("the video section is not ready"))?
+            .request_keyframe(None, KeyframeRequestKind::Pli)
+            .map_err(connection)
+    }
+}

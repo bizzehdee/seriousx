@@ -34,6 +34,8 @@ The crate has no `build.rs`. Its default features are `aws-lc-rs` and `examples`
 
 **Recommendation.** `str0m = "=0.26.0"` with `default-features = false` and the feature `aws-lc-rs`. One crypto implementation then serves both TLS and DTLS, and it already builds on both targets. This needs the owner's approval.
 
+**Approved and measured.** The owner approved this line on 2026-12-10. Adding it changed `Cargo.lock` by 55 entries, with none removed. 37 of them are built on Windows: the 34 above and a second version of `getrandom`, `rand` and `rand_core`. The other 18 belong to features or targets that the build does not use, for example `x509-parser` and its dependencies. The estimate of 34 was given to the owner before the approval; the measured figures are these.
+
 ## Data channels (A5)
 
 `ChannelConfig` in `src/sctp/mod.rs` has these fields:

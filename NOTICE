@@ -122,3 +122,23 @@ project, its licence and the source file.
    Source file: src/lib/stream.ts (sendKeepalive),
                 src/example/stream.ts (the interval and the two codes)
    Ported to:   crates/signalling/src/keepalive.rs
+
+16. Offer layout and data channel values
+   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
+   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
+                The repository holds no licence file at the commit used,
+                a6511a645736f4988f77323284c6f0f36bf93aef.
+   Source file: src/player.ts (the sections and their directions),
+                src/lib/channel.ts, src/channel/chat.ts, src/channel/control.ts,
+                src/channel/input.ts, src/channel/message.ts (labels and
+                protocol strings)
+   Ported to:   crates/transport/src/offer.rs,
+                crates/transport/src/channel_spec.rs
+
+17. Candidates for a Teredo address
+   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
+   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
+                The repository holds no licence file at the commit used,
+                a6511a645736f4988f77323284c6f0f36bf93aef.
+   Source file: src/lib/ice.ts (setRemoteCandidates), src/lib/teredo.ts
+   Ported to:   crates/transport/src/remote_candidate.rs
