@@ -61,6 +61,7 @@ pub struct MemoryStore(Arc<MemoryStoreInner>);
 struct MemoryStoreInner {
     value: Mutex<Option<String>>,
     fail_saves: AtomicBool,
+    fail_loads: AtomicBool,
 }
 
 impl MemoryStore {
@@ -77,6 +78,10 @@ impl MemoryStore {
     pub fn fail_saves(&self) {
         self.0.fail_saves.store(true, Ordering::SeqCst);
     }
+
+    pub fn fail_loads(&self) {
+        self.0.fail_loads.store(true, Ordering::SeqCst);
+    }
 }
 
 impl CredentialStore for MemoryStore {
@@ -91,6 +96,11 @@ impl CredentialStore for MemoryStore {
     }
 
     fn load(&self) -> Result<Option<Secret>, StoreError> {
+        if self.0.fail_loads.load(Ordering::SeqCst) {
+            return Err(StoreError::Unexpected {
+                condition: "a test failure",
+            });
+        }
         Ok(self
             .stored()
             .map(|value| Secret::new(value).expect("the test stores no empty value")))

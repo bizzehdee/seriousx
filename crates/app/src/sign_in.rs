@@ -6,7 +6,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use seriousx_auth::{AuthClient, AuthError, RelyingParty};
+use seriousx_auth::{AuthError, TokenManager};
 
 use crate::utc_time::{OUT_OF_RANGE, format_utc};
 
@@ -21,13 +21,14 @@ pub enum SignInError {
     Output(#[from] io::Error),
 }
 
-/// Signs in with a device code and prints when each token expires.
+/// Signs in and prints when the tokens expire.
 ///
-/// Prints the address and the code the user needs, and never a token.
-/// `sleep`, `now` and `out` are parameters so that a test needs no wait,
-/// no real clock and no terminal.
+/// Uses the stored sign-in when there is one that works, and asks for a
+/// device code otherwise. Prints the address and the code the user needs,
+/// and never a token. `sleep`, `now` and `out` are parameters so that a test
+/// needs no wait, no real clock and no terminal.
 pub async fn sign_in<S, F>(
-    client: &AuthClient,
+    manager: &TokenManager,
     sleep: S,
     now: impl Fn() -> SystemTime,
     out: &mut impl Write,
@@ -36,42 +37,38 @@ where
     S: Fn(Duration) -> F,
     F: Future<Output = ()>,
 {
-    let expiry_after = |lifetime: Duration| now().checked_add(lifetime);
+    let restored = match manager.restore().await {
+        Ok(restored) => restored,
+        Err(AuthError::RefreshRejected { .. }) => {
+            writeln!(out, "The stored sign-in no longer works.")?;
+            false
+        }
+        Err(error) => return Err(error.into()),
+    };
 
-    let code = client.request_device_code().await?;
-    writeln!(
-        out,
-        "To sign in, open {} in a browser on any device and enter the code {}",
-        code.verification_uri(),
-        code.user_code()
-    )?;
-    writeln!(
-        out,
-        "The code works until {}. Waiting for the sign-in.",
-        show(expiry_after(code.expires_in()))
-    )?;
-    out.flush()?;
+    if restored {
+        writeln!(out, "Signed in with the stored sign-in. No code is needed.")?;
+    } else {
+        sign_in_with_device_code(manager, sleep, &now, out).await?;
+        writeln!(out)?;
+        writeln!(
+            out,
+            "Signed in. The sign-in is stored in the credential store of the system."
+        )?;
+    }
 
-    let microsoft = client.poll_device_code(&code, sleep).await?;
-    let microsoft_expiry = expiry_after(microsoft.expires_in);
-    let user = client
-        .request_xbox_user_token(&microsoft.access_token)
-        .await?;
-    let web = client.request_xsts_token(&user, RelyingParty::Web).await?;
-    let gssv = client.request_xsts_token(&user, RelyingParty::Gssv).await?;
-    let streaming = client.request_streaming_token(&gssv).await?;
-    let streaming_expiry = expiry_after(streaming.expires_in);
+    let web = manager.web_token().await?;
+    // The streaming token may be a held one, whose lifetime began earlier.
+    // Here it is new: nothing has requested one since the manager was made.
+    let streaming = manager.streaming_token().await?;
+    let streaming_expiry = now().checked_add(streaming.expires_in);
 
-    writeln!(out)?;
-    writeln!(out, "Signed in. Each token expires at:")?;
+    writeln!(out, "Each token expires at:")?;
     for (name, expiry) in [
-        ("Microsoft access token", microsoft_expiry),
-        ("Xbox user token", Some(user.not_after)),
         ("Web token", Some(web.not_after)),
-        ("Streaming XSTS token", Some(gssv.not_after)),
         ("Streaming token", streaming_expiry),
     ] {
-        writeln!(out, "  {name:<24}{}", show(expiry))?;
+        writeln!(out, "  {name:<17}{}", show(expiry))?;
     }
     writeln!(
         out,
@@ -81,10 +78,34 @@ where
             .default_region()
             .map_or("none", |region| region.name.as_str())
     )?;
+    Ok(())
+}
+
+async fn sign_in_with_device_code<S, F>(
+    manager: &TokenManager,
+    sleep: S,
+    now: &impl Fn() -> SystemTime,
+    out: &mut impl Write,
+) -> Result<(), SignInError>
+where
+    S: Fn(Duration) -> F,
+    F: Future<Output = ()>,
+{
+    let code = manager.start_sign_in().await?;
     writeln!(
         out,
-        "No token was stored. The next start must sign in again."
+        "To sign in, open {} in a browser on any device and enter the code {}",
+        code.verification_uri(),
+        code.user_code()
     )?;
+    writeln!(
+        out,
+        "The code works until {}. Waiting for the sign-in.",
+        show(now().checked_add(code.expires_in()))
+    )?;
+    out.flush()?;
+
+    manager.complete_sign_in(&code, sleep).await?;
     Ok(())
 }
 

@@ -5,11 +5,12 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::Arc,
     time::SystemTime,
 };
 
 use clap::{CommandFactory, Parser, Subcommand};
-use seriousx_auth::{AuthClient, AuthError, Endpoints};
+use seriousx_auth::{AuthClient, AuthError, Endpoints, KeyringStore, StoreError, TokenManager};
 
 use crate::{
     config::{self, ConfigError},
@@ -28,7 +29,9 @@ pub struct Cli {
 /// The subcommands of the binary.
 #[derive(Debug, Subcommand, PartialEq, Eq)]
 pub enum Command {
-    /// Sign in with a Microsoft account and print when each token expires.
+    /// Sign in with a Microsoft account and print when the tokens expire.
+    ///
+    /// Uses the stored sign-in when there is one, and stores a new one.
     SignIn {
         /// The configuration file to read in place of the default one.
         #[arg(long, value_name = "PATH")]
@@ -57,6 +60,9 @@ pub enum CliError {
     /// The HTTP client or the async runtime could not be created.
     #[error("the command could not start")]
     Setup(#[source] Box<dyn Error + Send + Sync>),
+    /// The credential store of the system could not be opened.
+    #[error("the credential store of the system could not be opened")]
+    Store(#[from] StoreError),
     /// The sign-in failed.
     #[error(transparent)]
     SignIn(#[from] SignInError),
@@ -112,8 +118,13 @@ fn run_sign_in(config_path: Option<&Path>) -> Result<(), CliError> {
         .enable_all()
         .build()
         .map_err(|error| CliError::Setup(Box::new(error)))?;
+    let manager = TokenManager::new(
+        client,
+        Box::new(KeyringStore::open()?),
+        Arc::new(SystemTime::now),
+    );
     runtime.block_on(sign_in::sign_in(
-        &client,
+        &manager,
         tokio::time::sleep,
         SystemTime::now,
         &mut io::stdout().lock(),

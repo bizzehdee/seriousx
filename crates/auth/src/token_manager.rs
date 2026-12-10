@@ -110,6 +110,37 @@ impl TokenManager {
         result
     }
 
+    /// Signs in with the stored refresh token, with no action of the user.
+    ///
+    /// Returns `false` when no refresh token is stored. A failure leaves
+    /// the state at `SignedOut`. Only a rejected refresh deletes the stored
+    /// token; after any other failure, such as no network, it stays for
+    /// the next start.
+    pub async fn restore(&self) -> Result<bool, AuthError> {
+        let mut tokens = self.tokens.lock().await;
+        if tokens.refresh_token.is_some() {
+            return Ok(true);
+        }
+        let Some(stored) = self.store.load()? else {
+            return Ok(false);
+        };
+
+        tokens.refresh_token = Some(stored);
+        match self.access_token(&mut tokens).await {
+            Ok(_) => {
+                self.set_state(AuthState::SignedIn);
+                Ok(true)
+            }
+            Err(error) => {
+                // A rejected sign-in is forgotten already. After another
+                // failure the token stays in the store only.
+                *tokens = Tokens::default();
+                self.set_state(AuthState::SignedOut);
+                Err(error)
+            }
+        }
+    }
+
     /// Returns a valid token for the Xbox web API.
     pub async fn web_token(&self) -> Result<XboxToken, AuthError> {
         let mut tokens = self.tokens.lock().await;
