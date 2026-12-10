@@ -17,6 +17,7 @@ unsafe_code = "forbid"
 # Exact pins: docs/working-rules.md, rule 5.
 [workspace.dependencies]
 clap = { version = "=4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+cpal = "=0.18.2"
 egui = "=0.38.0"
 egui-wgpu = { version = "=0.38.0", default-features = false }
 gpu-video = "=0.5.0"
@@ -38,6 +39,7 @@ windows-native-keyring-store = "=1.1.0"
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
 zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-rust"] }
 
+seriousx-audio = { path = "crates/audio" }
 seriousx-auth = { path = "crates/auth" }
 seriousx-core = { path = "crates/core" }
 seriousx-decoder-gpu-video = { path = "crates/decoder-gpu-video" }

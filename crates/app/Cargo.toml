@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 clap.workspace = true
 serde.workspace = true
+seriousx-audio.workspace = true
 seriousx-auth.workspace = true
 seriousx-core.workspace = true
 seriousx-pipeline.workspace = true

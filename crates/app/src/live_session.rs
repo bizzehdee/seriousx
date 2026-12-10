@@ -8,7 +8,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use seriousx_core::{Channel, EncodedVideoFrame, Transport, TransportError, TransportEvent};
+use seriousx_core::{
+    Channel, EncodedAudioPacket, EncodedVideoFrame, Transport, TransportError, TransportEvent,
+};
 use seriousx_signalling::{Keepalive, Session, SignallingClient, SignallingError};
 use seriousx_transport::{Handshake, keyframe_request};
 
@@ -35,6 +37,13 @@ pub trait FrameSink {
     type Error;
 
     fn take(&mut self, frame: EncodedVideoFrame) -> Result<Wants, Self::Error>;
+
+    /// Takes an audio packet as it arrives. A sink without sound ignores
+    /// it.
+    fn take_audio(&mut self, packet: EncodedAudioPacket) -> Result<(), Self::Error> {
+        let _ = packet;
+        Ok(())
+    }
 }
 
 /// What the caller chooses for one session.
@@ -137,6 +146,9 @@ impl<S: FrameSink> Stream<'_, S> {
                 if wants == Wants::Keyframe {
                     self.ask_for_keyframe(transport)?;
                 }
+            }
+            TransportEvent::AudioPacket(packet) => {
+                self.sink.take_audio(packet).map_err(LiveError::Frames)?;
             }
             TransportEvent::Closed => self.closed = true,
             _ => {}

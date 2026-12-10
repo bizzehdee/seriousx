@@ -17,9 +17,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+use seriousx_audio::{AudioDecoder, AudioOutput};
 use seriousx_auth::TokenManager;
 use seriousx_core::{
-    EncodedVideoFrame, GraphicsContext, Overlay, PresentMode, RenderError, Renderer, TransportError,
+    EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, Overlay, PresentMode, RenderError,
+    Renderer, TransportError,
 };
 use seriousx_pipeline::{
     Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
@@ -335,6 +337,8 @@ struct Screen {
     delay_lines: Vec<String>,
     /// What the renderer was last given, so that it is told only of a change.
     overlay: Overlay,
+    /// The console's sound, once `open_sound` has run and the device opened.
+    sound: Option<Sound>,
     // Dropped last: the decoder and the renderer use its device and
     // surface.
     _gfx: GraphicsContext,
@@ -369,6 +373,7 @@ impl Screen {
             meter: DelayMeter::new(),
             delay_lines: Vec::new(),
             overlay: Overlay::default(),
+            sound: None,
             _gfx: gfx,
         })
     }
@@ -432,6 +437,51 @@ impl FrameSink for Screen {
     fn take(&mut self, frame: EncodedVideoFrame) -> Result<Wants, StreamFault> {
         self.show(frame)
     }
+
+    fn take_audio(&mut self, packet: EncodedAudioPacket) -> Result<(), StreamFault> {
+        if let Some(sound) = &mut self.sound {
+            sound.play(&packet);
+        }
+        Ok(())
+    }
+}
+
+/// The decoder and the output of the console's sound.
+struct Sound {
+    decoder: AudioDecoder,
+    output: AudioOutput,
+}
+
+impl Sound {
+    /// The default output device and a decoder, or nothing, with a warning,
+    /// when either cannot start: the session goes on without sound.
+    fn open() -> Option<Self> {
+        let opened = AudioDecoder::new()
+            .map_err(|error| error.to_string())
+            .and_then(|decoder| {
+                AudioOutput::open_default()
+                    .map(|output| Self { decoder, output })
+                    .map_err(|error| error.to_string())
+            });
+        match opened {
+            Ok(sound) => Some(sound),
+            Err(error) => {
+                tracing::warn!(%error, "the session goes on without sound");
+                None
+            }
+        }
+    }
+
+    fn play(&mut self, packet: &EncodedAudioPacket) {
+        match self.decoder.decode(packet) {
+            Ok(blocks) => {
+                for block in &blocks {
+                    self.output.push(block);
+                }
+            }
+            Err(error) => tracing::debug!(%error, "audio packet skipped"),
+        }
+    }
 }
 
 /// Feeds the test pattern one empty frame at each tick until the window
@@ -479,6 +529,7 @@ fn show_console(
             console_messages: None,
             connected_note: "Connected. Close the window to end the session.",
         };
+        screen.sound = Sound::open();
         let mut out = io::stdout();
         let received = live_session::run_live(
             &signed_in.client,
