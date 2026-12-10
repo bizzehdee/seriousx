@@ -34,6 +34,7 @@ pub const STATE_PATH: &str = "/v5/sessions/home/00000000-0000-0000-0000-00000000
 pub const CONNECT_PATH: &str = "/v5/sessions/home/00000000-0000-0000-0000-000000000000/connect";
 pub const SDP_PATH: &str = "/v5/sessions/home/00000000-0000-0000-0000-000000000000/sdp";
 pub const ICE_PATH: &str = "/v5/sessions/home/00000000-0000-0000-0000-000000000000/ice";
+pub const KEEPALIVE_PATH: &str = "/v5/sessions/home/00000000-0000-0000-0000-000000000000/keepalive";
 
 /// Returns a client whose requests go to `server`, and the store that
 /// holds its sign-in.

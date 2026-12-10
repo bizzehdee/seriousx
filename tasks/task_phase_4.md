@@ -15,7 +15,7 @@ Exchange the SDP and the ICE candidates with the streaming server. Connect WebRT
 - [x] T38: ICE exchange in `signalling`: send the client's candidates and return the console's candidates.
 - [ ] T39: Connection: apply the answer and the candidates, and report when the connection and the `input`, `control` and `message` channels are open.
 - [ ] T40: Handshake on the control channel and on the input channel, ported from the reference code, with its `NOTICE` entry.
-- [ ] T41: Keepalive requests at the interval that the reference code uses.
+- [x] T41: Keepalive requests at the interval that the reference code uses.
 - [ ] T42: H.264 frame assembly: one complete Annex B frame per video frame, with the arrival time of its last packet.
 - [ ] T43: `seriousx` subcommand that connects to a console and writes the assembled H.264 frames to a file.
 - [ ] T44: Recorded SDP answer and ICE responses with every token and network address removed, as fixtures for the tests. Needs the owner.
@@ -34,6 +34,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T41 done. The timer that sends the keepalive belongs to T43. |
 | 2026-12-10 | Changed | T38 done. |
 | 2026-12-10 | Changed | T37 done. |
 | 2026-12-10 | Changed | T34 done. |

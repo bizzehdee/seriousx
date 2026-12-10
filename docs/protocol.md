@@ -14,7 +14,7 @@ Microsoft does not document this API. The source of truth is the code of [`xbox-
 6. Exchange ICE candidates. Send the client's candidates with a POST request to the `ice` path of the session, each as a JSON text. Ask the same path for the console's candidates every 1000 ms; HTTP 204 means "not yet". The same time limit applies.
 7. Wait for the connection and for the data channels to open.
 8. Complete the handshake on the control channel and the input channel.
-9. Send keepalive requests at the interval that the reference code uses.
+9. Send a keepalive request every 30 seconds: a POST request with an empty body to the `keepalive` path of the session. Stop when the reply has the code `SessionNotActive` or `SessionNotFound`.
 
 To end a session, the client sends a delete request for the path of the session.
 
@@ -47,6 +47,7 @@ None. The unverified assumptions about the protocol (A4 to A6, A9, A10) are in [
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Step 9: the keepalive request of the reference. |
 | 2026-12-10 | Changed | Step 6: the ICE requests of the reference. |
 | 2026-12-10 | Changed | Step 5: the SDP requests of the reference, and the client's time limit. |
 | 2026-12-10 | Changed | Data channels: labels and protocol strings from the current reference source, opened in-band. The fixed IDs are removed. |

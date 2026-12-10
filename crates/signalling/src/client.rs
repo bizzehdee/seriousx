@@ -36,9 +36,20 @@ pub struct SignallingClient {
 
 /// One request, without the parts that every request shares.
 pub(crate) enum Request<'a> {
-    Get { path: &'a str },
-    Post { path: &'a str, body: &'a Value },
-    Delete { path: &'a str },
+    Get {
+        path: &'a str,
+    },
+    Post {
+        path: &'a str,
+        body: &'a Value,
+    },
+    /// A POST request with an empty body.
+    PostEmpty {
+        path: &'a str,
+    },
+    Delete {
+        path: &'a str,
+    },
 }
 
 impl SignallingClient {
@@ -97,6 +108,7 @@ impl SignallingClient {
         let (builder, body) = match request {
             Request::Get { path } => (self.http.get(self.url(token, path)?), None),
             Request::Post { path, body } => (self.http.post(self.url(token, path)?), Some(body)),
+            Request::PostEmpty { path } => (self.http.post(self.url(token, path)?), None),
             Request::Delete { path } => (self.http.delete(self.url(token, path)?), None),
         };
         // The content type is set before the body is added, so that the
