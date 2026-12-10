@@ -27,7 +27,7 @@ A3 no longer applies: the owner decided on 2026-12-10 not to use `xal`. See [the
 
 | # | Risk | Response |
 |---|---|---|
-| K1 | The client depends on the client ID of an official app. Microsoft can block that use. | Keep the client ID in configuration, not in code paths. Verify A2. |
+| K1 | The client depends on the client ID of an official app. Microsoft can block that use. | The client ID is a setting. Its built-in default is one constant in the configuration module, and `client_id` in `seriousx.toml` replaces it without a new build. No other code holds it. Verify A2. |
 | K2 | The streaming API is private. Microsoft can change it without notice. | Keep all API details inside `signalling` and `auth`. Keep recorded responses as tests. |
 | K3 | `xal` states that it is unofficial and that Microsoft does not endorse it. An unofficial client may conflict with the Xbox terms of service. | The owner must check the terms before any distribution. This is the owner's decision, not the agent's. |
 | K4 | `gpu-video` is at version 0.5.0 and is partly documented. | Pin exact versions. Wrap each crate behind the project's own traits. |
@@ -41,6 +41,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | K1: the client ID has a built-in default that the configuration file replaces, as the owner decided. |
 | 2026-12-10 | Changed | A1: the refresh with the stored token works with the reference client ID, from the acceptance run. |
 | 2026-12-10 | Changed | A1 holds, from the owner's first live sign-in. A2 is untested by the owner's decision. |
 | 2026-12-10 | Changed | A3 no longer applies and K4 no longer names `xal`, because the owner decided not to use `xal`. |

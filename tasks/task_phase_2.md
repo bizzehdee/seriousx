@@ -24,6 +24,7 @@ Implement the device code flow, the token chain, `TokenManager` and `CredentialS
 - [x] T20: Sign-out in `auth`: delete the stored refresh token and report `SignedOut`. [Spec](../specs/spec-TASK-20.md) [Summary](../summaries/summary-TASK-20.md)
 - [x] T21: Acceptance run: a second run of the subcommand obtains valid tokens with no user action. Needs the owner. [Spec](../specs/spec-TASK-21.md) [Summary](../summaries/summary-TASK-21.md)
 - [ ] T103: Decision record for assumption A2: a sign-in with a self-registered client ID, to learn whether it obtains a streaming token. Needs the owner.
+- [x] T104: A built-in default for the client ID, which `client_id` in `seriousx.toml` replaces. The configuration file becomes optional. The owner asked for it on 2026-12-10. [Spec](../specs/spec-TASK-104.md) [Summary](../summaries/summary-TASK-104.md)
 
 ## Done when
 
@@ -37,6 +38,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | T104, the built-in default client ID, as the owner asked. It replaces the decision of T7 that the repository holds no default. |
 | 2026-12-10 | Added | T103, the test of assumption A2. T12 recorded A2 as untested, and no other task verifies it. |
 | 2026-12-10 | Changed | T9 ports the Xbox token requests from `xal-node` and no longer uses `xal`. |
 | 2026-12-10 | Added | Tasks T5 to T21 drafted. |

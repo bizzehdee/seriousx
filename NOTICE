@@ -33,3 +33,9 @@ project, its licence and the source file.
    Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
    Source file: src/msal.ts (refreshUserToken)
    Ported to:   crates/auth/src/refresh.rs
+
+6. Default client ID
+   Project:     xal-node (https://github.com/unknownskl/xal-node)
+   Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
+   Source file: src/msal.ts (the value of _clientId)
+   Used in:     crates/app/src/config.rs (DEFAULT_CLIENT_ID)

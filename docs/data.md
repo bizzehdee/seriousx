@@ -6,7 +6,7 @@ The client has no database. It holds these items.
 |---|---|---|
 | Refresh token | The operating system's credential store, through `keyring-core`. On Windows the credential has "Local" persistence, so it does not roam to other machines. Fallback on Linux, when the system has no credential store: the file `refresh-token` in `$XDG_DATA_HOME/seriousx/`, or in `~/.local/share/seriousx/`. The file is not encrypted; it has mode 0600 in a directory with mode 0700. Windows has no fallback. | The only token the client stores (R11 in [Constraints](constraints.md)). "Sign out" deletes it. |
 | Web token, streaming token, MSAL token | Memory only. | Derived from the refresh token. See [Authentication](authentication.md). |
-| Client ID | The user's `seriousx.toml`, key `client_id` in the `[auth]` table. The file is in `%APPDATA%\seriousx\` on Windows, and in `$XDG_CONFIG_HOME/seriousx/` or `~/.config/seriousx/` on Linux. | The repository holds no default value, and the client does not write the file. See risk K1 in [Risks](risks.md). |
+| Client ID | A built-in default: the client ID of the reference project `xal-node`, one constant in `crates/app/src/config.rs`. The key `client_id` in the `[auth]` table of the user's `seriousx.toml` replaces it. The file is optional. The file is in `%APPDATA%\seriousx\` on Windows, and in `$XDG_CONFIG_HOME/seriousx/` or `~/.config/seriousx/` on Linux. | The owner decided on 2026-12-10 to build the default in. A client ID is not a secret. The client does not write the file. See risk K1 in [Risks](risks.md). |
 | Recorded API responses | Test fixtures in the repository. | All tokens removed before the response is saved. |
 
 A token must never appear in a log, an error message, a test fixture or a commit.
@@ -19,6 +19,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | The client ID has a built-in default that `seriousx.toml` replaces, as the owner decided. The configuration file is optional. |
 | 2026-12-10 | Changed | The location and the protection of the fallback file for the refresh token. |
 | 2026-12-10 | Changed | The refresh token is stored through `keyring-core`, with "Local" persistence on Windows. |
 | 2026-12-10 | Changed | The client ID comes from the user's `seriousx.toml` and has no default in the repository, as the owner decided. |

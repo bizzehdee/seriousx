@@ -15,11 +15,20 @@ const APP_DIR: &str = "seriousx";
 const FILE_NAME: &str = "seriousx.toml";
 const MAX_FILE_BYTES: u64 = 64 * 1024;
 
-/// The content of the configuration file.
-#[derive(Debug, Deserialize, PartialEq, Eq)]
+/// The client ID that sign-in uses when the configuration names none.
+///
+/// It is the client ID that the reference project `xal-node` signs in with
+/// (see `NOTICE`). The owner decided on 2026-12-10 to build it in. This is
+/// the one place that holds it: when Microsoft blocks it (risk K1),
+/// `client_id` in the configuration file replaces it without a new build.
+const DEFAULT_CLIENT_ID: &str = "1f907974-e22b-4810-a9de-d9647380c97e";
+
+/// The content of the configuration file. Every part is optional.
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     /// The `[auth]` table.
+    #[serde(default)]
     pub auth: AuthSection,
 }
 
@@ -27,8 +36,21 @@ pub struct Config {
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct AuthSection {
-    /// The OAuth client ID that sign-in uses. The repository holds no default.
+    /// The OAuth client ID that sign-in uses.
+    #[serde(default = "default_client_id")]
     pub client_id: ClientId,
+}
+
+impl Default for AuthSection {
+    fn default() -> Self {
+        Self {
+            client_id: default_client_id(),
+        }
+    }
+}
+
+fn default_client_id() -> ClientId {
+    ClientId::new(DEFAULT_CLIENT_ID).expect("a test checks that the built-in client ID is valid")
 }
 
 /// The configuration file could not be located or loaded.
@@ -76,7 +98,27 @@ pub fn default_path() -> Result<PathBuf, ConfigError> {
         .ok_or(ConfigError::NoConfigDir)
 }
 
-/// Loads and validates the configuration file at `path`.
+/// Loads the configuration file at its default location. Returns the
+/// defaults when the file does not exist, or when the environment names
+/// no configuration directory.
+pub fn load_default() -> Result<Config, ConfigError> {
+    match default_path() {
+        Ok(path) => load_or_default(&path),
+        Err(ConfigError::NoConfigDir) => Ok(Config::default()),
+        Err(error) => Err(error),
+    }
+}
+
+/// A file that exists and is not valid stays an error: the defaults must
+/// not hide a mistake in it.
+fn load_or_default(path: &Path) -> Result<Config, ConfigError> {
+    match load(path) {
+        Err(ConfigError::NotFound { .. }) => Ok(Config::default()),
+        result => result,
+    }
+}
+
+/// Loads and validates the configuration file at `path`. The file must exist.
 pub fn load(path: &Path) -> Result<Config, ConfigError> {
     let read_error = |source: io::Error| match source.kind() {
         io::ErrorKind::NotFound => ConfigError::NotFound {
@@ -149,6 +191,49 @@ mod tests {
     }
 
     #[test]
+    fn a_file_without_a_client_id_gives_the_built_in_one() {
+        let dir = TempDir::new("no-client-id");
+        for content in ["", "# a comment only\n", "[auth]\n"] {
+            let path = dir.file_with(content);
+
+            let config = load(&path).unwrap();
+
+            assert_eq!(config, Config::default(), "{content:?}");
+            assert_eq!(config.auth.client_id.as_str(), DEFAULT_CLIENT_ID);
+        }
+    }
+
+    #[test]
+    fn a_missing_file_at_the_default_location_gives_the_defaults() {
+        let dir = TempDir::new("missing-default");
+
+        let config = load_or_default(&dir.0.join(FILE_NAME)).unwrap();
+
+        assert_eq!(config, Config::default());
+    }
+
+    #[test]
+    fn an_invalid_file_at_the_default_location_is_still_an_error() {
+        let dir = TempDir::new("invalid-default");
+        let path = dir.file_with("[auth]\nclient_id = \"has space\"\n");
+
+        let error = load_or_default(&path).unwrap_err();
+
+        assert!(matches!(error, ConfigError::Invalid { .. }), "{error:?}");
+    }
+
+    #[test]
+    fn the_built_in_client_id_is_valid_and_is_the_one_of_the_reference() {
+        // The archived source of the reference project, so that the value
+        // is not taken from memory and an edit of it is seen.
+        const REFERENCE_SOURCE: &str =
+            include_str!("../../../research/sources/xal-node-c59ae43b/src/msal.ts");
+
+        assert!(ClientId::new(DEFAULT_CLIENT_ID).is_ok());
+        assert!(REFERENCE_SOURCE.contains(&format!("_clientId = '{DEFAULT_CLIENT_ID}'")));
+    }
+
+    #[test]
     fn a_missing_file_is_reported_with_its_path() {
         let dir = TempDir::new("missing");
         let path = dir.0.join(FILE_NAME);
@@ -163,7 +248,8 @@ mod tests {
         let dir = TempDir::new("invalid");
         for content in [
             "[auth]\nclient_id = \"0000-test\"\nunknown_key = 1\n",
-            "[auth]\n",
+            "[auth]\nclient_id = \"\"\n",
+            "[unknown_table]\n",
             "[auth]\nclient_id = \"has space\"\n",
             "not toml at all =",
         ] {

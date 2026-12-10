@@ -45,7 +45,7 @@ Status: planned (M7).
 ### Command-line tool
 Subcommands of the `seriousx` binary, for work before the UI exists. They sign in and print token expiry times (never the tokens), list consoles, report a ready session, and write received H.264 frames to a file.
 
-`seriousx sign-in` exists. It signs in from the stored sign-in when there is one, and with a device code otherwise, and stores the sign-in in the credential store of the system. It prints the expiry time of the web token and of the streaming token. `--config <path>` names another configuration file.
+`seriousx sign-in` exists. It signs in from the stored sign-in when there is one, and with a device code otherwise, and stores the sign-in in the credential store of the system. It prints the expiry time of the web token and of the streaming token. `--config <path>` names another configuration file. Without a configuration file, sign-in uses the built-in client ID.
 
 `seriousx sign-out` exists. It deletes the stored sign-in. It needs no configuration file and no network.
 
@@ -64,6 +64,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | `sign-in` needs no configuration file: the client ID has a built-in default. |
 | 2026-12-10 | Changed | The subcommands use a file for the sign-in on a Linux system with no credential store. |
 | 2026-12-10 | Added | The `sign-out` subcommand of the command-line tool. |
 | 2026-12-10 | Changed | The `sign-in` subcommand stores the sign-in and uses a stored one. It prints two expiry times, not five. |

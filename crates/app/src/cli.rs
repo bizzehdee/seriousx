@@ -35,7 +35,8 @@ pub enum Command {
     ///
     /// Uses the stored sign-in when there is one, and stores a new one.
     SignIn {
-        /// The configuration file to read in place of the default one.
+        /// The configuration file to read in place of the default one. Without a
+        /// configuration file, the built-in settings apply.
         #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
     },
@@ -46,21 +47,9 @@ pub enum Command {
 /// A command failed.
 #[derive(Debug, thiserror::Error)]
 pub enum CliError {
-    /// The configuration file does not exist. The text shows how to create it.
-    #[error(
-        "the configuration file {} does not exist\n\
-         Create it with these two lines, and put your client ID between the quotes:\n\n\
-         [auth]\n\
-         client_id = \"\"",
-        .path.display()
-    )]
-    MissingConfig {
-        /// The path that was tried.
-        path: PathBuf,
-    },
     /// The configuration could not be loaded.
     #[error(transparent)]
-    Config(ConfigError),
+    Config(#[from] ConfigError),
     /// The HTTP client or the async runtime could not be created.
     #[error("the command could not start")]
     Setup(#[source] Box<dyn Error + Send + Sync>),
@@ -73,15 +62,6 @@ pub enum CliError {
     /// The sign-out failed.
     #[error(transparent)]
     SignOut(#[from] SignOutError),
-}
-
-impl From<ConfigError> for CliError {
-    fn from(error: ConfigError) -> Self {
-        match error {
-            ConfigError::NotFound { path } => CliError::MissingConfig { path },
-            other => CliError::Config(other),
-        }
-    }
 }
 
 impl From<AuthError> for CliError {
@@ -111,15 +91,11 @@ pub fn run(cli: Cli) -> ExitCode {
 }
 
 fn run_sign_in(config_path: Option<&Path>) -> Result<(), CliError> {
-    let default_path;
-    let path = match config_path {
-        Some(path) => path,
-        None => {
-            default_path = config::default_path()?;
-            &default_path
-        }
+    let config = match config_path {
+        // A file that the user named must exist.
+        Some(path) => config::load(path)?,
+        None => config::load_default()?,
     };
-    let config = config::load(path)?;
     let client = AuthClient::new(config.auth.client_id, Endpoints::production())?;
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -198,7 +174,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_configuration_file_explains_how_to_create_it() {
+    fn a_named_configuration_file_that_is_missing_is_an_error() {
         let path = std::env::temp_dir().join("seriousx-cli-test-no-such-file.toml");
 
         let error = run_sign_in(Some(&path)).unwrap_err();
@@ -206,8 +182,8 @@ mod tests {
         let mut text = Vec::new();
         write_error(&mut text, &error).unwrap();
         let text = String::from_utf8(text).unwrap();
+        assert!(text.contains("does not exist"), "{text}");
         assert!(text.contains(&path.display().to_string()), "{text}");
-        assert!(text.contains("[auth]\nclient_id = \"\""), "{text}");
     }
 
     #[test]
