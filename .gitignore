@@ -1,1 +1,3 @@
 /target/
+# Recordings of the console screen (`seriousx record`). They are private.
+*.h264

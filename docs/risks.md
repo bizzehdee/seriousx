@@ -14,7 +14,9 @@ A9 holds for a console in Sleep: on 2026-12-10 the session start woke the owner'
 
 A6 is false for the IDs and true for the protocol strings: the current reference source sets no data channel ID and opens each channel in-band. See [the A6 record](decisions/a6-data-channels.md).
 
-A4 and A5 hold at the desk for `str0m` 0.26.0: it has NACK and RTX for received video, and a data channel can carry a protocol string with a chosen stream ID or in-band. No check with a console has been made. See [the `str0m` desk check](decisions/m3-str0m-desk-check.md).
+A4 and A5 hold with a console, from the owner's run of 2026-12-10: a console accepts the offer of `str0m` 0.26.0, `str0m` accepts the console's answer and candidates, and the data channels open in-band with their protocol strings. The recovery of lost packets is the one part of A4 that no run has shown. See [the record of the connection](decisions/a4-a5-console-connection.md) and [the `str0m` desk check](decisions/m3-str0m-desk-check.md).
+
+A10 is measured: 3.28 MB per second for a stream of 2560 by 1440 at about 60 frames per second. See [the A10 record](decisions/a10-stream-data-rate.md).
 
 | # | Assumption | Verify in | If it is false |
 |---|---|---|---|
@@ -47,6 +49,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | A4 and A5 hold with a console, except for loss recovery, which no run has shown. A10 is measured. |
 | 2026-12-10 | Changed | A4 and A5: desk check of `str0m` 0.26.0. |
 | 2026-12-10 | Changed | A6: the reference source has the protocol strings and no fixed data channel IDs. |
 | 2026-12-10 | Changed | A9 holds for a console in Sleep, from the owner's run. |

@@ -29,7 +29,7 @@ The console expects four data channels. Each has a label and a protocol string. 
 
 | Channel | Protocol string | Purpose |
 |---|---|---|
-| `chat` | `chatV1` | Voice chat. Out of scope for version 1. The client declares the channel and sends nothing on it. |
+| `chat` | `chatV1` | Voice chat. Out of scope for version 1. The client declares the channel and sends nothing on it. The console closes it at once. |
 | `control` | `controlV1` | Session control, for example keyframe requests. |
 | `input` | `1.0` | Gamepad state to the console. Rumble from the console. |
 | `message` | `messageV1` | JSON messages between client and console. |
@@ -47,6 +47,7 @@ None. The unverified assumptions about the protocol (A4 to A6, A9, A10) are in [
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | The console closes the `chat` channel, from the owner's run. |
 | 2026-12-10 | Changed | Step 8: the handshake of the reference, which starts on the message channel. |
 | 2026-12-10 | Changed | Step 9: the keepalive request of the reference. |
 | 2026-12-10 | Changed | Step 6: the ICE requests of the reference. |
