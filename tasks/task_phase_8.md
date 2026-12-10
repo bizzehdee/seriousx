@@ -22,6 +22,7 @@ Build the sign-in screen, console picker, stream view and sign-out. This phase d
 - [ ] T118: Session progress in the UI: each stage of a session start (starting, ready, connecting, connected) with how long it took, and the reason when a stage fails, as `seriousx session` and `seriousx record` print them.
 - [ ] T119: Overlay key binding: the key that hides and shows the delay overlay is an action in the key bindings of T112, F3 by default, stored in the configuration file and changed in the settings window. Today F3 is fixed in the code.
 - [ ] T120: Controller button remapping in the settings window: each button of the controller can be set to send another of the console's buttons, stored in the configuration file, with a way back to the default mapping.
+- [ ] T121: Loading screen: from the moment the window opens until the first picture of the console, the window shows the app's logo, the name "SeriousX", "Loading" and a spinner, in place of the blank window of today. No logo exists yet; the owner provides or approves one. It can show the stage of T118 beneath.
 
 ## Done when
 
@@ -33,6 +34,7 @@ Build the sign-in screen, console picker, stream view and sign-out. This phase d
 
 ## Open questions
 
+- The app's logo for the loading screen (T121): none exists yet. The owner provides or approves one.
 - Whether exclusive full screen is wanted as a third mode beside the borderless window. The owner decides.
 - Which options the settings window holds. Proposed: input device, key bindings, window mode, present mode, decoder and renderer. The owner decides.
 - Where the name of a title comes from. T113 gathers the evidence; a request to a Microsoft service that the client does not use yet needs the owner's decision.
@@ -41,6 +43,7 @@ Build the sign-in screen, console picker, stream view and sign-out. This phase d
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | T121: a loading screen while the window waits for the console's first picture, as the owner asked, and an open question for its logo. |
 | 2026-12-10 | Added | T120: controller button remapping, as the owner asked. |
 | 2026-12-10 | Added | T119: the overlay's key as a key binding, as the owner asked. |
 | 2026-12-10 | Added | T117 and T118, and a done condition: every user action of the command line has a UI equivalent, as the owner asked. |

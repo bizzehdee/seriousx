@@ -43,7 +43,7 @@ An overlay in the stream view shows the delay per stage, from "frame received" t
 Status: done on Windows (M4): drawn with a monospace font of the system, seen by the owner; F3 hides and shows it. Linux is not tested.
 
 ### User interface
-A sign-in screen, a console picker, a stream view with recording and the progress of a session start, a settings window, and sign-out. Every user action of the command-line tool has an equivalent in the UI. Every frontend shows the name "SeriousX".
+A sign-in screen, a console picker, a stream view with recording and the progress of a session start, a settings window, and sign-out. A loading screen with the logo, the name and a spinner shows until the console's first picture. Every user action of the command-line tool has an equivalent in the UI. Every frontend shows the name "SeriousX".
 Status: planned (M7).
 
 ### Window modes
@@ -94,6 +94,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | User interface: a loading screen until the first picture, as the owner asked. |
 | 2026-12-10 | Changed | Settings window: controller button remapping, as the owner asked. |
 | 2026-12-10 | Changed | Audio stream: held 40 ms behind the picture, with drift corrected. |
 | 2026-12-10 | Changed | Audio stream: decode and output exist. |
