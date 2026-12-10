@@ -3,7 +3,6 @@
 //! comment and blank line stays ([desk check](../../../docs/decisions/m7-settings-file-desk-check.md)).
 
 #[cfg(unix)]
-use crate::key_bindings::{ClientAction, KeyBindings};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::{
     fs::{self, DirBuilder, OpenOptions},
@@ -13,7 +12,10 @@ use std::{
 
 use toml_edit::{DocumentMut, Item, value};
 
-use crate::config::{Config, PresentModeSetting};
+use crate::{
+    config::{Config, PresentModeSetting},
+    key_bindings::{ClientAction, KeyBindings},
+};
 
 /// A new configuration folder and file are for the user alone.
 #[cfg(unix)]

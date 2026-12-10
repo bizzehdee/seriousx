@@ -105,3 +105,13 @@
 - Diagnosis: Read from `crates/app/src/play.rs`: `PlayWindow::open` makes `WindowKeyboardMouse` from `options.input` once; `save_settings` changes only `PlayOptions.input`; `stream_console` lends the session the receiver that `run_screens` was given at the start. Not run.
 - Spec: [spec-BUG-10](../specs/spec-BUG-10.md)
 - Summary: [summary-BUG-10](../summaries/summary-BUG-10.md)
+
+### B11: The Windows build fails in the settings file writer
+- Reported: 2026-12-10, found by the agent while starting T120.
+- Status: fixed; checked by reading, as no Windows build is at hand
+- Observed: In `crates/app/src/config_edit.rs`, T112 put `use crate::key_bindings::{ClientAction, KeyBindings};` between `#[cfg(unix)]` and `use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};`. The attribute then applies to the new line, and the Unix-only line is built everywhere.
+- Expected: The crate builds on Windows, where `std::os::unix` does not exist.
+- Reproduce: Not reproduced; read from the code. Build the workspace for a Windows target from `9886a76` or later.
+- Diagnosis: Read from the file at `main` (`9886a76`, `46e84ec`). The Linux build and the checks pass, as both lines exist there. A search of the files that T110 to T119 changed found no other `use` placed under a `cfg` attribute by mistake.
+- Spec: [spec-BUG-11](../specs/spec-BUG-11.md)
+- Summary: [summary-BUG-11](../summaries/summary-BUG-11.md)
