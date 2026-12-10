@@ -20,7 +20,7 @@ The client is written in Rust. One crate is selected per layer. Versions were co
 | Window | `winit` 0.30 | Standard window crate for `wgpu` and `egui`. The newer 0.31 is a beta, and `egui` 0.38 needs 0.30. |
 | UI | `egui` 0.38 | Sign-in screen, console picker, overlay. The overlay uses a monospace font of the system; no font is bundled, as the owner decided. |
 | Audio | `opus-pure` 0.2.6, `cpal` 0.18.2 | Opus decode in Rust, without a C library, and audio output on all platforms. `cpal` needs `pkg-config` and the ALSA development files to build on Linux. See the [audio desk check](decisions/m5-audio-desk-check.md). |
-| Gamepad | SDL3 gamepad subsystem | Gamepad state and rumble on all platforms. Use `gilrs` instead if SDL3 conflicts with `winit`. |
+| Gamepad | `gilrs` 0.11.2 | Gamepad state and rumble of the two main motors on Windows and Linux, in Rust. Needs `libudev-dev` to build on Linux. SDL3 was the first choice; it needs a native library that neither development machine has. See the [gamepad desk check](decisions/m6-gamepad-desk-check.md). |
 
 ## Notes
 
@@ -42,6 +42,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Gamepad: `gilrs` in place of SDL3, as the owner decided. |
 | 2026-12-10 | Changed | Audio: `opus-pure` in place of `opus`, and `cpal` 0.18.2, as the owner decided. |
 | 2026-12-10 | Changed | UI: the overlay's font comes from the system. |
 | 2026-12-10 | Changed | The owner approved the decode, render, window and UI crates. `wgpu` is a dependency of `core`. |

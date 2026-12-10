@@ -6,7 +6,7 @@ Read the gamepad. Send input packets. Handle rumble. This phase delivers [Gamepa
 
 ## Tasks
 
-- [ ] T72: Decision record for the gamepad library: whether the SDL3 gamepad subsystem works beside `winit` or `gilrs` replaces it, with the version and licence of the library chosen.
+- [x] T72: Decision record for the gamepad library: whether the SDL3 gamepad subsystem works beside `winit` or `gilrs` replaces it, with the version and licence of the library chosen.
 - [ ] T73: Gamepad state in `input`: the buttons, sticks and triggers of the connected gamepad, and its connect and disconnect events.
 - [ ] T74: Input packet encoding, ported from the reference code, with its `NOTICE` entry.
 - [ ] T75: Input send: one packet on the input channel at each gamepad state change, without waiting for a video frame.
@@ -31,6 +31,7 @@ Read the gamepad. Send input packets. Handle rumble. This phase delivers [Gamepa
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T72 done: `gilrs`, as the owner decided. |
 | 2026-12-10 | Added | T107 to T109 and T115: keyboard and mouse input and the choice of the input device, as the owner asked, with two done conditions and one open question. |
 | 2026-12-10 | Added | Tasks T72 to T77 drafted. |
 | 2026-12-10 | Created | Goal and done conditions from milestone M6 of the owner's handover. |
