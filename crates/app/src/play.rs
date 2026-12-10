@@ -62,13 +62,15 @@ use crate::{
     session_progress::Progress,
     stored_sign_in::{self, StoredSignInError},
     stream_bar::{BarAction, StreamBar},
+    title_hub::TitleHub,
+    title_info::TitleInfo,
     ui_draw::{self, UiDraw},
     window_mode::ModeSwitch,
+    window_title,
 };
 
 /// The decoder that ignores its input, and so needs no console.
 const TEST_PATTERN: &str = "test-pattern";
-const WINDOW_TITLE: &str = "SeriousX";
 
 /// The application ID on Wayland and the class on X11.
 #[cfg(target_os = "linux")]
@@ -206,6 +208,9 @@ enum ToWindow {
     /// What the UI asks of the window: copies, links and the pointer's
     /// shape.
     Output(Box<egui::PlatformOutput>),
+    /// The running title's name or ID for the window's title; none when no
+    /// title is known.
+    Title(Option<String>),
 }
 
 struct PlayWindow {
@@ -373,6 +378,11 @@ impl ApplicationHandler<ToWindow> for PlayWindow {
                     });
                 if let (Some(egui), Some(window)) = (&mut self.egui, &self.window) {
                     egui.state.handle_platform_output(window, *output);
+                }
+            }
+            ToWindow::Title(title) => {
+                if let Some(window) = &self.window {
+                    window.set_title(&window_title::text(title.as_deref()));
                 }
             }
         }
@@ -565,6 +575,8 @@ struct Screen {
     picture_shown: bool,
     /// The stages that the session's start has reached.
     progress: Progress,
+    /// Where the console's titles go to be named, during a session.
+    titles: Option<mpsc::UnboundedSender<TitleInfo>>,
     // Dropped last: the decoder and the renderer use its device and
     // surface.
     _gfx: GraphicsContext,
@@ -613,6 +625,7 @@ impl Screen {
             loading_detail: None,
             picture_shown: false,
             progress: Progress::default(),
+            titles: None,
             _gfx: gfx,
         })
     }
@@ -755,6 +768,13 @@ impl FrameSink for Screen {
 
     fn stage(&mut self, stage: Stage) {
         self.progress.begin(stage, Instant::now());
+    }
+
+    fn title(&mut self, title: TitleInfo) {
+        if let Some(titles) = &self.titles {
+            // The task has gone only when the session ends.
+            let _ = titles.send(title);
+        }
     }
 
     fn waiting(&mut self) -> Result<bool, StreamFault> {
@@ -1190,6 +1210,7 @@ async fn stream_console(
     screen.progress = Progress::default();
     let (mut gamepad, reader) = gamepad_reader(options.input.clone());
     gamepad.keyboard_mouse = keyboard_mouse.take();
+    let naming = name_titles(signed_in, screen);
     let received = live_session::run_live(
         &signed_in.client,
         &mut transport,
@@ -1209,7 +1230,49 @@ async fn stream_console(
     // The console's sound stops with the session.
     screen.sound = None;
     screen.loading_detail = None;
+    screen.titles = None;
+    if let Some(naming) = naming {
+        naming.abort();
+    }
+    // The window thread has gone when the window is closing.
+    let _ = screen.proxy.send_event(ToWindow::Title(None));
     Ok(received?)
+}
+
+/// Starts the task that names the console's titles in the window's title
+/// for one session, from Xbox Live's title service with the web token.
+fn name_titles(signed_in: &SignedIn, screen: &mut Screen) -> Option<tokio::task::JoinHandle<()>> {
+    let hub = match TitleHub::new() {
+        Ok(hub) => hub,
+        Err(error) => {
+            tracing::warn!(%error, "titles will not be named");
+            return None;
+        }
+    };
+    let (sender, receiver) = mpsc::unbounded_channel();
+    screen.titles = Some(sender);
+    let manager = Arc::clone(&signed_in.manager);
+    let proxy = screen.proxy.clone();
+    let hub = Arc::new(hub);
+    Some(tokio::spawn(window_title::follow(
+        receiver,
+        move |title| {
+            let (manager, hub) = (Arc::clone(&manager), Arc::clone(&hub));
+            async move {
+                match manager.web_token().await {
+                    Ok(token) => hub.name(&token, &title).await,
+                    Err(error) => {
+                        tracing::info!(%error, "no token to name the title");
+                        None
+                    }
+                }
+            }
+        },
+        move |text| {
+            // The window thread has gone when the window is closing.
+            let _ = proxy.send_event(ToWindow::Title(Some(text)));
+        },
+    )))
 }
 
 /// The window's title and size, and on Linux the application name, which
@@ -1217,7 +1280,7 @@ async fn stream_console(
 /// X11 window class. A desktop file for the program is named after the ID.
 fn window_attributes() -> WindowAttributes {
     let attributes = Window::default_attributes()
-        .with_title(WINDOW_TITLE)
+        .with_title(window_title::APP_TITLE)
         .with_inner_size(WINDOW_SIZE);
     // The Wayland and the X11 extension set the same name.
     #[cfg(target_os = "linux")]

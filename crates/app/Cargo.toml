@@ -13,7 +13,9 @@ clap.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true
 egui-winit.workspace = true
+reqwest.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 seriousx-audio.workspace = true
 seriousx-auth.workspace = true
 seriousx-core.workspace = true
@@ -30,9 +32,7 @@ wgpu.workspace = true
 winit.workspace = true
 
 [dev-dependencies]
-reqwest.workspace = true
 seriousx-core = { workspace = true, features = ["test-support"] }
-serde_json.workspace = true
 tokio = { workspace = true, features = ["macros"] }
 wiremock.workspace = true
 

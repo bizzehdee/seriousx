@@ -47,6 +47,7 @@ fn user_token() -> XboxToken {
     XboxToken {
         token: secret(USER_TOKEN),
         user_hash: USER_HASH.to_owned(),
+        xuid: None,
         not_after: SystemTime::UNIX_EPOCH,
     }
 }
@@ -210,5 +211,34 @@ async fn no_token_or_user_hash_appears_in_debug_or_error_text() {
     let text = format!("{token:?} {error} {error:?}");
     for hidden in [USER_TOKEN, XSTS_TOKEN, USER_HASH] {
         assert!(!text.contains(hidden), "{hidden} leaked into: {text}");
+    }
+}
+
+#[tokio::test]
+async fn the_xuid_of_the_claims_is_kept_when_it_is_digits() {
+    for (xid, expected) in [
+        (Some(json!("2533274800000000")), Some("2533274800000000")),
+        (None, None),
+        (Some(json!("25332/../x")), None),
+        (Some(json!("")), None),
+    ] {
+        let server = MockServer::start().await;
+        let mut body = token_body(XSTS_TOKEN);
+        if let Some(xid) = xid {
+            body["DisplayClaims"]["xui"][0]["xid"] = xid;
+        }
+        mount(
+            &server,
+            XSTS_AUTHORIZE_PATH,
+            ResponseTemplate::new(200).set_body_json(body),
+        )
+        .await;
+
+        let token = client(&server)
+            .request_xsts_token(&user_token(), RelyingParty::Web)
+            .await
+            .unwrap();
+
+        assert_eq!(token.xuid.as_deref(), expected);
     }
 }

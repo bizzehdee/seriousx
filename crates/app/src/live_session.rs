@@ -20,6 +20,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::{
     gamepad_link::GamepadLink,
     session::{self, AskConsole, SessionError},
+    title_info::{self, TitleInfo},
 };
 
 /// The session's link to the gamepad reader: the gamepad's changes, to
@@ -72,6 +73,12 @@ pub trait FrameSink {
     /// no progress ignores it.
     fn stage(&mut self, stage: Stage) {
         let _ = stage;
+    }
+
+    /// Called for each message of the console that names the running
+    /// title. A sink that shows no title ignores it.
+    fn title(&mut self, title: TitleInfo) {
+        let _ = title;
     }
 }
 
@@ -208,6 +215,9 @@ impl<S: FrameSink> Stream<'_, S> {
             } => {
                 if let Some(capture) = self.console_messages {
                     capture(&data);
+                }
+                if let Some(title) = title_info::parse(&data) {
+                    self.sink.title(title);
                 }
             }
             TransportEvent::ChannelMessage {

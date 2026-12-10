@@ -20,7 +20,7 @@ The tasks are listed in the order the owner chose: the flow first, the acceptanc
 - [x] T117: Recording in the stream view: a control that starts and stops writing the console's video to an H.264 file that the user names, as `seriousx record` does. An existing file is never overwritten. [Spec](../specs/spec-TASK-117.md) [Summary](../summaries/summary-TASK-117.md)
 - [x] T110: Window modes: windowed, and a borderless window that fills the screen. F11 switches between the two. [Spec](../specs/spec-TASK-110.md) [Summary](../summaries/summary-TASK-110.md)
 - [x] T113: Decision record for the name of a title: the `/streaming/properties/titleinfo` message carries a title ID and an application ID and no name, so the record states where the reference projects get the name from. [Spec](../specs/spec-TASK-113.md) [Summary](../summaries/summary-TASK-113.md) [Record](../docs/decisions/m7-title-name.md)
-- [ ] T114: Window title "SeriousX - <title>": it follows each `titleinfo` message, and it is "SeriousX" alone while no title is known.
+- [x] T114: Window title "SeriousX - <title>": it follows each `titleinfo` message, and it is "SeriousX" alone while no title is known. [Spec](../specs/spec-TASK-114.md) [Summary](../summaries/summary-TASK-114.md)
 - [ ] T111: Settings window: it shows the client's options, changes them and stores them in the configuration file.
 - [ ] T112: Key bindings in the settings window: the key of each action of the client, F11 among them, and the keys of the mapping that T107 decides, when it decides one.
 - [ ] T119: Overlay key binding: the key that hides and shows the delay overlay is an action in the key bindings of T112, F3 by default, stored in the configuration file and changed in the settings window. Today F3 is fixed in the code.
@@ -43,6 +43,7 @@ The tasks are listed in the order the owner chose: the flow first, the acceptanc
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T114 done: the running title in the window title; no text in the bar on GNOME Wayland, as the owner kept. |
 | 2026-12-10 | Changed | T113 done; the open question on the name's source closed: the owner chose Xbox Live's TitleHub for T114. |
 | 2026-12-10 | Changed | T110 done: the window modes; exclusive full screen unverified. |
 | 2026-12-10 | Changed | Closed the open question on exclusive full screen: the owner chose it as a third mode (T110). |

@@ -14,6 +14,7 @@ use seriousx_app::{
     },
     record::{RecordError, RecordOptions, run_record},
     session::SessionError,
+    title_info::TitleInfo,
 };
 use seriousx_core::{
     Channel, EncodedVideoFrame, IceCandidate, Transport, TransportError, TransportEvent,
@@ -596,10 +597,11 @@ async fn ending_of(transport: Scripted, keepalive: Option<ResponseTemplate>) -> 
     .ending
 }
 
-/// A sink that notes the stages of the session start.
+/// A sink that notes the stages of the session start and the titles.
 #[derive(Default)]
 struct Staged {
     stages: Vec<Stage>,
+    titles: Vec<TitleInfo>,
 }
 
 impl FrameSink for Staged {
@@ -612,6 +614,55 @@ impl FrameSink for Staged {
     fn stage(&mut self, stage: Stage) {
         self.stages.push(stage);
     }
+
+    fn title(&mut self, title: TitleInfo) {
+        self.titles.push(title);
+    }
+}
+
+#[tokio::test]
+async fn a_sink_is_told_of_each_title_that_the_console_names() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let content = json!({ "titleaumid": "Contoso.Game_8wekyb3d8bbwe!App", "titleid": "66591171" });
+    let mut events = stream();
+    events.insert(
+        6,
+        TransportEvent::ChannelMessage {
+            channel: Channel::Message,
+            data: json!({
+                "content": content.to_string(),
+                "target": "/streaming/properties/titleinfo",
+                "type": "Message"
+            })
+            .to_string()
+            .into_bytes(),
+        },
+    );
+    let mut transport = Scripted::new(events, true);
+    let mut sink = Staged::default();
+
+    run_live(
+        &client,
+        &mut transport,
+        &live_options(),
+        &mut sink,
+        None,
+        std::future::pending(),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        sink.titles,
+        [TitleInfo {
+            id: "66591171".to_owned(),
+            package: Some("Contoso.Game_8wekyb3d8bbwe".to_owned()),
+        }]
+    );
 }
 
 #[tokio::test]

@@ -24,6 +24,7 @@ fn gssv_token() -> XboxToken {
     XboxToken {
         token: Secret::new(GSSV_TOKEN.to_owned()).unwrap(),
         user_hash: "0000000000000000001".to_owned(),
+        xuid: None,
         not_after: SystemTime::UNIX_EPOCH,
     }
 }

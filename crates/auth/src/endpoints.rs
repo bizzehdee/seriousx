@@ -11,6 +11,7 @@ const MICROSOFT_LIVE: &str = "https://login.live.com";
 const XBOX_USER_AUTH: &str = "https://user.auth.xboxlive.com";
 const XBOX_XSTS: &str = "https://xsts.auth.xboxlive.com";
 const XHOME_STREAMING: &str = "https://xhome.gssv-play-prod.xboxlive.com";
+const XBOX_TITLE_HUB: &str = "https://titlehub.xboxlive.com";
 
 /// The base URL of each sign-in service.
 ///
@@ -23,6 +24,7 @@ pub struct Endpoints {
     xbox_user_auth: Url,
     xbox_xsts: Url,
     xhome_streaming: Url,
+    xbox_title_hub: Url,
 }
 
 /// A replacement base URL was rejected.
@@ -41,6 +43,7 @@ impl Endpoints {
             xbox_user_auth: parse(XBOX_USER_AUTH),
             xbox_xsts: parse(XBOX_XSTS),
             xhome_streaming: parse(XHOME_STREAMING),
+            xbox_title_hub: parse(XBOX_TITLE_HUB),
         }
     }
 
@@ -54,13 +57,15 @@ impl Endpoints {
         Ok(self)
     }
 
-    pub(crate) fn url(&self, service: Service, path: &str) -> Url {
+    /// The URL of `path` at `service`.
+    pub fn url(&self, service: Service, path: &str) -> Url {
         let mut url = match service {
             Service::MicrosoftLogin => &self.microsoft_login,
             Service::MicrosoftLive => &self.microsoft_live,
             Service::XboxUserAuth => &self.xbox_user_auth,
             Service::XboxXsts => &self.xbox_xsts,
             Service::XhomeStreaming => &self.xhome_streaming,
+            Service::XboxTitleHub => &self.xbox_title_hub,
         }
         .clone();
         url.set_path(path);
@@ -74,6 +79,7 @@ impl Endpoints {
             Service::XboxUserAuth => &mut self.xbox_user_auth,
             Service::XboxXsts => &mut self.xbox_xsts,
             Service::XhomeStreaming => &mut self.xhome_streaming,
+            Service::XboxTitleHub => &mut self.xbox_title_hub,
         }
     }
 }

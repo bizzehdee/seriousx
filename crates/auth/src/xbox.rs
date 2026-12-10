@@ -35,6 +35,8 @@ const SANDBOX_ID: &str = "RETAIL";
 const TOKEN_TYPE: &str = "JWT";
 
 const MAX_USER_HASH_LENGTH: usize = 128;
+/// An XUID is a 64-bit number, so at most 20 digits.
+const MAX_XUID_LENGTH: usize = 20;
 
 /// The service that an XSTS token is issued for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +63,10 @@ pub struct XboxToken {
     pub token: Secret,
     /// The user hash that accompanies the token in a request.
     pub user_hash: String,
+    /// The user's Xbox user ID, when the token's claims name it: an XSTS
+    /// token for the Xbox web API does, a user token does not. It names
+    /// the user, so it is never logged.
+    pub xuid: Option<String>,
     /// When the token stops working.
     pub not_after: SystemTime,
 }
@@ -90,17 +96,23 @@ struct DisplayClaims {
 #[derive(Deserialize)]
 struct UserClaims {
     uhs: String,
+    xid: Option<String>,
 }
 
 impl XboxToken {
     fn from_response(service: Service, response: XboxTokenResponse) -> Result<Self, AuthError> {
         let invalid = |field| AuthError::InvalidField { service, field };
 
-        let user_hash = response
-            .display_claims
-            .xui
-            .into_iter()
-            .next()
+        let claims = response.display_claims.xui.into_iter().next();
+        // An XUID goes into a request path later, so only digits are kept.
+        let xuid = claims
+            .as_ref()
+            .and_then(|claims| claims.xid.clone())
+            .filter(|xid| {
+                (1..=MAX_XUID_LENGTH).contains(&xid.len())
+                    && xid.bytes().all(|b| b.is_ascii_digit())
+            });
+        let user_hash = claims
             .map(|claims| claims.uhs)
             // The hash goes into a request header later, so it must hold
             // nothing that could split or extend that header.
@@ -116,6 +128,7 @@ impl XboxToken {
         Ok(Self {
             token: response.token,
             user_hash,
+            xuid,
             not_after,
         })
     }
