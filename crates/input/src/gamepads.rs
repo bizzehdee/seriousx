@@ -24,7 +24,7 @@ pub enum GamepadChange {
     State(GamepadState),
 }
 
-/// Reads the gamepads and follows one: the first that is connected.
+/// Reads the gamepads and follows one: the first connected controller.
 pub struct Gamepads {
     gilrs: Gilrs,
     followed: Option<GamepadId>,
@@ -35,12 +35,24 @@ pub struct Gamepads {
 impl Gamepads {
     pub fn new() -> Result<Self, GamepadError> {
         let gilrs = Gilrs::new().map_err(|error| GamepadError(error.to_string()))?;
-        let followed = gilrs.gamepads().next().map(|(id, _)| id);
-        Ok(Self {
+        let mut gamepads = Self {
             gilrs,
-            followed,
+            followed: None,
             rumbling: None,
-        })
+        };
+        gamepads.follow(first_controller(gamepads.gilrs.gamepads()));
+        Ok(gamepads)
+    }
+
+    /// Follows `id`, or nothing, and logs the change.
+    fn follow(&mut self, id: Option<GamepadId>) {
+        self.followed = id;
+        match id {
+            Some(id) => {
+                tracing::info!(gamepad = %self.gilrs.gamepad(id).name(), "gamepad followed");
+            }
+            None => tracing::info!("no gamepad followed"),
+        }
     }
 
     /// Whether a gamepad is followed now.
@@ -101,18 +113,17 @@ impl Gamepads {
     pub fn next_change(&mut self, timeout: Option<Duration>) -> Option<GamepadChange> {
         let event = self.gilrs.next_event_blocking(timeout)?;
         match event.event {
-            EventType::Connected if self.followed.is_none() => {
-                self.followed = Some(event.id);
-                tracing::info!(gamepad = %self.gilrs.gamepad(event.id).name(), "gamepad connected");
+            EventType::Connected
+                if self.followed.is_none() && is_controller(&self.gilrs.gamepad(event.id)) =>
+            {
+                self.follow(Some(event.id));
                 Some(GamepadChange::Connected)
             }
             EventType::Disconnected if self.followed == Some(event.id) => {
-                self.followed = self
-                    .gilrs
-                    .gamepads()
-                    .map(|(id, _)| id)
-                    .find(|id| *id != event.id);
                 tracing::info!("gamepad disconnected");
+                let next =
+                    first_controller(self.gilrs.gamepads().filter(|(id, _)| *id != event.id));
+                self.follow(next);
                 Some(match self.followed {
                     Some(_) => GamepadChange::Connected,
                     None => GamepadChange::Disconnected,
@@ -151,6 +162,48 @@ impl Reading for gilrs::Gamepad<'_> {
     fn amount(&self, button: Pad) -> f32 {
         self.button_data(button).map_or(0.0, |data| data.value())
     }
+}
+
+/// Which controls a device has, as `gilrs` maps them.
+pub(crate) trait Controls {
+    fn has_button(&self, button: Pad) -> bool;
+    fn has_axis(&self, axis: Axis) -> bool;
+}
+
+impl Controls for gilrs::Gamepad<'_> {
+    fn has_button(&self, button: Pad) -> bool {
+        self.button_code(button).is_some()
+    }
+
+    fn has_axis(&self, axis: Axis) -> bool {
+        self.axis_code(axis).is_some()
+    }
+}
+
+/// True for a controller: a device with the A button, the Start button and
+/// both sticks. Some keyboards have an interface that the system lists as
+/// a gamepad, with none of these (bug B3).
+pub(crate) fn is_controller(device: &impl Controls) -> bool {
+    device.has_button(Pad::South)
+        && device.has_button(Pad::Start)
+        && [
+            Axis::LeftStickX,
+            Axis::LeftStickY,
+            Axis::RightStickX,
+            Axis::RightStickY,
+        ]
+        .into_iter()
+        .all(|axis| device.has_axis(axis))
+}
+
+/// The key of the first controller among `devices`, in their order.
+pub(crate) fn first_controller<K, D: Controls>(
+    devices: impl IntoIterator<Item = (K, D)>,
+) -> Option<K> {
+    devices
+        .into_iter()
+        .find(|(_, device)| is_controller(device))
+        .map(|(key, _)| key)
 }
 
 /// The buttons of `gilrs` and the bits they set.
@@ -294,5 +347,58 @@ mod tests {
 
         assert_eq!((state.left_trigger, state.right_trigger), (0.25, 1.0));
         assert_eq!(state.buttons, 0, "an analogue trigger sets no button");
+    }
+
+    /// A device with the controls that `gilrs` mapped on it.
+    struct Device {
+        buttons: Vec<Pad>,
+        axes: Vec<Axis>,
+    }
+
+    impl Controls for Device {
+        fn has_button(&self, button: Pad) -> bool {
+            self.buttons.contains(&button)
+        }
+
+        fn has_axis(&self, axis: Axis) -> bool {
+            self.axes.contains(&axis)
+        }
+    }
+
+    /// The keyboard interface of bug B3, as a probe of `gilrs` found it.
+    fn keyboard_control_keys() -> Device {
+        Device {
+            buttons: vec![Pad::East],
+            axes: Vec::new(),
+        }
+    }
+
+    fn xbox_controller() -> Device {
+        Device {
+            buttons: vec![Pad::South, Pad::East, Pad::Start, Pad::Select, Pad::Mode],
+            axes: vec![
+                Axis::LeftStickX,
+                Axis::LeftStickY,
+                Axis::RightStickX,
+                Axis::RightStickY,
+            ],
+        }
+    }
+
+    #[test]
+    fn a_keyboards_control_keys_are_not_a_controller() {
+        assert!(!is_controller(&keyboard_control_keys()));
+    }
+
+    #[test]
+    fn an_xbox_controller_is_a_controller() {
+        assert!(is_controller(&xbox_controller()));
+    }
+
+    #[test]
+    fn the_first_controller_is_followed_and_not_the_first_device() {
+        let devices = [(0, keyboard_control_keys()), (1, xbox_controller())];
+
+        assert_eq!(first_controller(devices), Some(1));
     }
 }

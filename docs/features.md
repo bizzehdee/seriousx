@@ -22,7 +22,7 @@ Status: done on Windows (M5): the console's sound plays on the default output de
 The client sends each gamepad state change to the console on the input data channel and plays rumble that the console sends back. Design: [Protocol](protocol.md).
 
 A controller is a device with the A button, the Start button and both sticks; any other device that the system lists as a gamepad, such as a keyboard's control keys, is never followed. Without a setting the client follows the first connected controller, and when it disconnects, the next one. The setting `input_device` names one controller by the name that `seriousx controllers` prints; only that controller's input is sent, and while it is not connected the client sends no gamepad input and waits for it. With two controllers of that name, the first is followed.
-Status: in progress (M6): gamepad input and rumble work on Windows and on Linux. On Linux, checked by the owner on 2026-12-10, the sticks, buttons and rumble work, but only while the client follows the controller: with some keyboards plugged in it follows the keyboard instead (bug B3, which T109 is to fix). On both systems the guide button reaches the console only as View and Menu held together (bugs B2 and B4).
+Status: in progress (M6): gamepad input and rumble work on Windows and on Linux. On Linux, checked by the owner on 2026-12-10, the sticks, buttons and rumble work, with a keyboard plugged in that the system also lists as a gamepad (bug B3, fixed). On both systems the guide button reaches the console only as View and Menu held together (bugs B2 and B4).
 
 ### Keyboard and mouse input
 The client sends keyboard and mouse input to the console. A setting chooses the input device: one of the connected controllers, or keyboard and mouse. Without the setting, the client follows the first connected device that has the A button, the Start button and both sticks. Design: [Protocol](protocol.md).
@@ -98,6 +98,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Gamepad input and rumble: B3 is fixed, so the controller works on Linux with such a keyboard plugged in. |
 | 2026-12-10 | Changed | Gamepad input and rumble: which device is followed, and the input device setting; Command-line tool: `controllers` and `--input-device`, planned. As the owner decided for T109. |
 | 2026-12-10 | Changed | Audio stream and Gamepad input and rumble: the owner's checks on Linux. |
 | 2026-12-10 | Changed | Keyboard and mouse input: the device followed when no input device is set. |
