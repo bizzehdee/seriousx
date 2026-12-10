@@ -13,7 +13,7 @@ Phase `n` is milestone `M(n-1)` of the owner's handover. The plan documents refe
 | 5 | M4 Decode and render: live video in a window on Linux. | done | [Phase 5](tasks/task_phase_5.md) |
 | 6 | M5 Audio: Opus audio in sync with the video. | in progress | [Phase 6](tasks/task_phase_6.md) |
 | 7 | M6 Input: gamepad, keyboard and mouse input, and rumble. | done | [Phase 7](tasks/task_phase_7.md) |
-| 8 | M7 UI: sign-in screen, console picker, stream view, settings window, window modes and sign-out. | planned | [Phase 8](tasks/task_phase_8.md) |
+| 8 | M7 UI: sign-in screen, console picker, stream view, settings window, window modes and sign-out. | in progress | [Phase 8](tasks/task_phase_8.md) |
 | 9 | M8 Windows: the same behaviour on Windows, and packages for Windows and Linux. | planned | [Phase 9](tasks/task_phase_9.md) |
 | 10 | M9 Stability: reconnect, recovery and error messages. | planned | [Phase 10](tasks/task_phase_10.md) |
 
@@ -23,6 +23,7 @@ Bugs: [tasks/bugs.md](tasks/bugs.md)
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Phase 8 is in progress. |
 | 2026-12-10 | Changed | Phase 7 is done: T115, the last task, was accepted by the owner. |
 | 2026-12-10 | Changed | Phase 5 is done: T63 and T64 passed on Linux. |
 | 2026-12-10 | Changed | Phase 7 is in progress. |

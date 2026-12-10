@@ -45,6 +45,10 @@ A future backend is one new crate plus one new entry in the candidate list in `p
 
 Steps 1 to 4 should run without a queue between them. Each queue adds delay.
 
+## Threads of the UI
+
+The window thread handles `winit`'s events. The draw thread owns the window's GPU surface from the moment the window opens: it draws every screen with `egui`, and during a stream the video and the overlay, so steps 3 and 4 above stay on one thread. The window thread turns `winit`'s events into `egui` input with `egui-winit` and sends them to the draw thread. See the [UI decision record](decisions/m7-ui-structure.md).
+
 ## Core interfaces
 
 Two rules make backends replaceable: every decoder takes the same input, and every renderer accepts one common frame format.
@@ -162,6 +166,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | Threads of the UI: the draw thread draws every screen, as the owner decided for phase 8. |
 | 2026-12-10 | Changed | Core interfaces: `Renderer::set_overlay`, the text drawn over the video. |
 | 2026-12-10 | Changed | Rule 1 allows `wgpu` types in `core`, as the owner decided. A frame takes its size from its data. Device creation follows `gpu-video` 0.5.0. |
 | 2026-12-10 | Changed | Dependency rule 6: `signalling` depends on `core` for the candidate type. |
