@@ -4,7 +4,21 @@
 
 use seriousx_signalling::SignallingError;
 
-use crate::{live_session::LiveError, play::PlayError, session::SessionError};
+use crate::{
+    live_session::{Ending, LiveError},
+    play::PlayError,
+    session::SessionError,
+};
+
+/// The picker's line for a session that ended without an error as
+/// `ending`: none when the user ended it.
+pub(crate) fn after_stream(ending: Ending) -> Option<&'static str> {
+    match ending {
+        Ending::Stopped => None,
+        Ending::ByService => Some("The streaming service ended the session."),
+        Ending::ConnectionLost => Some("The connection to the console was lost."),
+    }
+}
 
 /// Why the session that `error` ended failed, for the picker to show.
 pub(crate) fn reason(error: &PlayError) -> &'static str {
@@ -102,5 +116,18 @@ mod tests {
             "The video could not be shown."
         );
         assert_eq!(reason(&PlayError::StreamThreadLost), "The session failed.");
+    }
+
+    #[test]
+    fn a_session_ended_by_the_user_has_no_line_and_any_other_has_one() {
+        assert_eq!(after_stream(Ending::Stopped), None);
+        assert_eq!(
+            after_stream(Ending::ByService),
+            Some("The streaming service ended the session.")
+        );
+        assert_eq!(
+            after_stream(Ending::ConnectionLost),
+            Some("The connection to the console was lost.")
+        );
     }
 }

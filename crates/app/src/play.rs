@@ -861,13 +861,15 @@ async fn run_screens(
                             tracing::info!(
                                 frames = received.frames,
                                 after_gap = received.after_gap,
-                                "the session was ended by the user"
+                                ending = ?received.ending,
+                                "the session ended"
                             );
-                            Ended::ByUser
+                            session_end::after_stream(received.ending)
+                                .map_or(Ended::ByUser, Ended::WithReason)
                         }
                         Err(error) => {
                             tracing::warn!(%error, "the session failed");
-                            Ended::Failed(session_end::reason(&error))
+                            Ended::WithReason(session_end::reason(&error))
                         }
                     };
                     (shown, next_job) = screens::after_session(ended);

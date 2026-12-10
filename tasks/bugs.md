@@ -88,9 +88,10 @@
 
 ### B9: A session that the console or the service ends shows no reason
 - Reported: 2026-12-10, found by the agent while working on T121.
-- Status: open
+- Status: fixed; closed on the tests, as the owner chose, and not run on the console
 - Observed: In `run_live`, a session that the streaming service ends (a keepalive answer of `Ended`) or whose connection the console closes ends the loop without an error, as "End session" and a closed window do. T81's `run_screens` takes every session that ended without an error as ended by the user, so the picker shows no reason.
 - Expected: The picker says that the console or the streaming service ended the session.
 - Reproduce: Not reproduced; read from the code. Start a session from `seriousx` and turn the console off, or let the service end the session.
 - Diagnosis: Read from `crates/app/src/live_session.rs` (the main loop's `Keepalive::Ended` branch and `stream.closed`) and T81's mapping in `crates/app/src/play.rs`. Not run.
 - Spec: [spec-BUG-9](../specs/spec-BUG-9.md)
+- Summary: [summary-BUG-9](../summaries/summary-BUG-9.md)

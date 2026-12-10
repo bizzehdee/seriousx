@@ -189,6 +189,7 @@ mod tests {
             after_gap: 0,
             first: Some(first),
             last: Some(first + Duration::from_secs(2)),
+            ..Written::default()
         };
 
         assert_eq!(
@@ -207,6 +208,7 @@ mod tests {
             after_gap: 1,
             first: Some(first),
             last: Some(first + Duration::from_millis(999)),
+            ..Written::default()
         };
 
         assert_eq!(

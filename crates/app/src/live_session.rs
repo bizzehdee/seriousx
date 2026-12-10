@@ -143,6 +143,20 @@ pub struct Received {
     pub after_gap: u64,
     pub first: Option<Instant>,
     pub last: Option<Instant>,
+    /// How a session that ended without an error ended.
+    pub ending: Ending,
+}
+
+/// How a session ended without an error.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Ending {
+    /// The caller ended it: the future `until` ended.
+    #[default]
+    Stopped,
+    /// The streaming service answered a keepalive that the session ended.
+    ByService,
+    /// The connection to the console was lost or closed.
+    ConnectionLost,
 }
 
 /// The state of one stream: the handshake and the sink.
@@ -373,6 +387,7 @@ async fn stream<T: Transport, S: FrameSink>(
                 };
                 if outcome.map_err(LiveError::Signalling)? == Keepalive::Ended {
                     writeln!(out, "The streaming service ended the session.")?;
+                    stream.received.ending = Ending::ByService;
                     break;
                 }
             }
@@ -399,6 +414,7 @@ async fn stream<T: Transport, S: FrameSink>(
     }
     if stream.closed {
         writeln!(out, "The connection to the console ended.")?;
+        stream.received.ending = Ending::ConnectionLost;
     }
     Ok(stream.received)
 }

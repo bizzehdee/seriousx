@@ -38,8 +38,9 @@ pub(crate) enum UiScreen {
 pub(crate) enum Ended {
     /// The user ended it.
     ByUser,
-    /// It failed, for this reason.
-    Failed(&'static str),
+    /// It failed, or the console or the streaming service ended it, for
+    /// this reason.
+    WithReason(&'static str),
 }
 
 /// The console picker at `stage`, after a session that ended as `ended`.
@@ -316,7 +317,7 @@ pub(crate) fn show(ui: &mut egui::Ui, screen: &UiScreen, auth: &AuthState) -> Op
         UiScreen::Consoles { ended, stage } => {
             ui.heading("Consoles");
             ui.add_space(12.0);
-            if let Some(Ended::Failed(reason)) = ended {
+            if let Some(Ended::WithReason(reason)) = ended {
                 ui.label(*reason);
                 ui.add_space(8.0);
             }
@@ -639,7 +640,7 @@ mod tests {
         assert_eq!(after_action(&choosing, Action::Choose(2)), (choosing, None));
     }
 
-    const LOST: Ended = Ended::Failed("The connection to the console failed.");
+    const LOST: Ended = Ended::WithReason("The connection to the console failed.");
 
     #[test]
     fn try_again_lists_the_consoles_again() {

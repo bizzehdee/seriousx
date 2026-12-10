@@ -9,7 +9,7 @@ use std::{
 
 use serde_json::{Value, json};
 use seriousx_app::{
-    live_session::{FrameSink, GamepadChannel, LiveError, LiveOptions, Wants, run_live},
+    live_session::{Ending, FrameSink, GamepadChannel, LiveError, LiveOptions, Wants, run_live},
     record::{RecordError, RecordOptions, run_record},
     session::SessionError,
 };
@@ -550,6 +550,7 @@ async fn a_sink_takes_each_frame_until_the_caller_ends_the_session() {
 
     assert_eq!(sink.frames, [FRAME_ONE.to_vec(), FRAME_TWO.to_vec()]);
     assert_eq!(received.frames, 2);
+    assert_eq!(received.ending, Ending::Stopped);
     assert_eq!(
         String::from_utf8(out).unwrap(),
         "Starting a session on Living room.\n\
@@ -557,6 +558,56 @@ async fn a_sink_takes_each_frame_until_the_caller_ends_the_session() {
          Connected.\n\
          The session is stopped.\n"
     );
+}
+
+/// How a session that `transport` serves ends, with `keepalive`, if any,
+/// as the service's answer to a keepalive, and nothing from the caller.
+async fn ending_of(transport: Scripted, keepalive: Option<ResponseTemplate>) -> Ending {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    if let Some(keepalive) = keepalive {
+        mount_keepalive(&server, keepalive).await;
+    }
+    let (client, _) = signed_in_client(&server, 1).await;
+    let mut transport = transport;
+    let mut sink = Collecting {
+        frames: Vec::new(),
+        fails_at: None,
+        asks: false,
+    };
+
+    run_live(
+        &client,
+        &mut transport,
+        &LiveOptions {
+            keepalive_interval: SHORT,
+            ..live_options()
+        },
+        &mut sink,
+        None,
+        std::future::pending(),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap()
+    .ending
+}
+
+#[tokio::test]
+async fn a_session_whose_connection_closes_ends_as_lost() {
+    let ending = ending_of(Scripted::new(stream(), true), None).await;
+
+    assert_eq!(ending, Ending::ConnectionLost);
+}
+
+#[tokio::test]
+async fn a_session_that_the_service_ends_ends_by_the_service() {
+    let ended = ResponseTemplate::new(404).set_body_json(json!({ "code": "SessionNotFound" }));
+
+    let ending = ending_of(Scripted::new(stream(), false), Some(ended)).await;
+
+    assert_eq!(ending, Ending::ByService);
 }
 
 #[tokio::test]
