@@ -11,8 +11,8 @@ Decode Opus and play it through `cpal`. This phase delivers the [Audio stream](.
 - [x] T67: Audio receive in `transport`: each Opus packet with its timestamp.
 - [x] T68: Opus decode in `audio`.
 - [x] T69: Audio output in `audio` through `cpal`, on the default output device.
-- [ ] T70: Audio and video sync: audio stays in sync with the video, and the client corrects clock drift.
-- [ ] T71: Acceptance run: audio plays in sync with the video for 10 minutes without drift that a user can hear. Needs the owner. It needs something on the console that makes sound for 10 minutes: a game or a video, started with a controller paired with the console, or through the input of phase 7.
+- [x] T70: Audio and video sync: audio stays in sync with the video, and the client corrects clock drift.
+- [x] T71: Acceptance run: audio plays in sync with the video for 10 minutes without drift that a user can hear. Needs the owner. It needs something on the console that makes sound for 10 minutes: a game or a video, started with a controller paired with the console, or through the input of phase 7.
 
 ## Done when
 
@@ -20,12 +20,13 @@ Decode Opus and play it through `cpal`. This phase delivers the [Audio stream](.
 
 ## Open questions
 
-- T70's live check and T71 need sound on the console for minutes. On 2026-12-10 the dashboard gave only notification sounds, and the client sends no input before phase 7. The owner decides: a controller paired with the console, or waiting for phase 7.
+- None. (Answered 2026-12-10: T70's live check and T71 ran once the controller of phase 7 worked.)
 
 ## Revision history
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T70 and T71 done: the owner's 10-minute run stayed in sync. The open question is answered. |
 | 2026-12-10 | Changed | T71 needs sound on the console for minutes, and an open question records how, from the owner's first listen. |
 | 2026-12-10 | Changed | T69 done: the owner heard the console's sound. |
 | 2026-12-10 | Changed | T67 and T68 done: audio receive in the transport and Opus decode. |

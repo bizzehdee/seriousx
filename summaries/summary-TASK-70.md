@@ -1,6 +1,6 @@
 # T70 summary: audio and video sync
 
-Spec: [spec-TASK-70](../specs/spec-TASK-70.md). Code finished on 2026-12-10. Commit `324c4be`. The owner's live check is still to come, so the task is not ticked.
+Spec: [spec-TASK-70](../specs/spec-TASK-70.md). Finished on 2026-12-10. Commit `324c4be`.
 
 ## What was done
 
@@ -22,6 +22,8 @@ Six tests are new. In a simulated minute the smoothed level stays within 10 ms o
 Three tests first failed, each from a fault in the test, not the buffer. Candidates: the controller, or how the tests measured. (1) The steady and slow runs gave 30 ms where 40 ms was expected: the tests sampled the level after each play-out, which sits half a packet below the level that the controller holds and measures before it. They now sample the smoothed level. (2) The test that the drift would overflow without correction claimed that 0.2 % of a minute exceeds the buffer's room; it is 120 ms against 160 ms. The drift tests now use 0.4 %.
 
 By the owner on Windows, 2026-12-10, after `seriousx play`: the console's notification sound plays. Sync could not be judged: on the dashboard, without input, nothing else makes a sound. The live check needs either a controller paired with the console, or the input of phase 7.
+
+By the owner on Windows, 2026-12-10, after about 10 minutes of `seriousx play` with a controller and a game or video with sound: "Stays in sync". This is also the run of T71.
 
 ## Deviations from the spec
 

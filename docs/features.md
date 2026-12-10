@@ -16,7 +16,7 @@ Status: in progress (M4): live video shows in the window on Windows, with decode
 
 ### Audio stream
 The client decodes Opus audio and plays it in sync with the video.
-Status: in progress (M5): the console's sound plays on the default output device, held 40 ms behind the picture, with clock drift corrected; the 10-minute run is still to come.
+Status: done on Windows (M5): the console's sound plays on the default output device, 40 ms behind the picture, with clock drift corrected; in sync over the owner's 10-minute run. Linux is not tested.
 
 ### Gamepad input and rumble
 The client sends each gamepad state change to the console on the input data channel and plays rumble that the console sends back. Design: [Protocol](protocol.md).
@@ -94,6 +94,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Audio stream: done on Windows, from the owner's 10-minute run. |
 | 2026-12-10 | Changed | User interface: a loading screen until the first picture, as the owner asked. |
 | 2026-12-10 | Changed | Settings window: controller button remapping, as the owner asked. |
 | 2026-12-10 | Changed | Audio stream: held 40 ms behind the picture, with drift corrected. |
