@@ -5,8 +5,12 @@
 
 use std::sync::Arc;
 
-use seriousx_signalling::SignallingClient;
-use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+use serde_json::{Value, json};
+use seriousx_signalling::{Console, SignallingClient};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path},
+};
 
 #[path = "../../../auth/tests/support/mod.rs"]
 pub mod auth;
@@ -18,6 +22,9 @@ use auth::{
 };
 
 pub const BEARER: &str = "Bearer fake-streaming-token";
+pub const CONSOLES_PATH: &str = "/v6/servers/home";
+pub const SERVER_ID: &str = "F000000000000001";
+pub const SESSION_PATH: &str = "/v5/sessions/home/00000000-0000-0000-0000-000000000000";
 
 /// Returns a client whose requests go to `server`, and the store that
 /// holds its sign-in.
@@ -61,12 +68,53 @@ pub async fn signed_in_client(
 }
 
 /// Mounts an answer of HTTP 401 for the first `times` requests with the
-/// method `http_method`. Mount it before the answer that follows.
-pub async fn mount_unauthorized(server: &MockServer, http_method: &str, times: u64) {
+/// method `http_method` to `request_path`. Mount it before the answer that
+/// follows.
+pub async fn mount_unauthorized(
+    server: &MockServer,
+    http_method: &str,
+    request_path: &str,
+    times: u64,
+) {
     Mock::given(method(http_method))
+        .and(path(request_path))
         .respond_with(ResponseTemplate::new(401))
         .up_to_n_times(times)
         .expect(times)
         .mount(server)
         .await;
+}
+
+pub fn console_body(name: &str, server_id: &str) -> Value {
+    json!({
+        "deviceName": name,
+        "serverId": server_id,
+        "powerState": "ConnectedStandby",
+        "consoleType": "XboxSeriesX",
+        "playPath": "v5/sessions/home/play",
+        "outOfHomeWarning": false,
+        "wirelessWarning": false,
+        "isDevKit": false
+    })
+}
+
+pub fn console_list_body(consoles: &[Value], continuation_token: Value) -> Value {
+    json!({
+        "totalItems": consoles.len(),
+        "results": consoles,
+        "continuationToken": continuation_token
+    })
+}
+
+/// Returns a console with the server ID [`SERVER_ID`], read from a console
+/// list that the server answers one time.
+pub async fn console(server: &MockServer, client: &SignallingClient) -> Console {
+    let consoles = [console_body("Living room", SERVER_ID)];
+    Mock::given(method("GET"))
+        .and(path(CONSOLES_PATH))
+        .respond_with(ok(console_list_body(&consoles, Value::Null)))
+        .expect(1)
+        .mount(server)
+        .await;
+    client.consoles().await.unwrap().consoles.remove(0)
 }

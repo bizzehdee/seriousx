@@ -50,3 +50,13 @@ project, its licence and the source file.
    Ported to:   crates/signalling/src/client.rs,
                 crates/signalling/src/device_info.rs,
                 crates/signalling/src/console.rs
+
+8. Session start request
+   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
+   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
+                The repository holds no licence file at the commit used,
+                a6511a645736f4988f77323284c6f0f36bf93aef.
+   Source file: src/apiclient.ts (startStream, post),
+                src/lib/stream.ts (getSessionPath)
+   Ported to:   crates/signalling/src/session.rs,
+                crates/signalling/src/session_path.rs

@@ -5,34 +5,14 @@ mod support;
 use serde_json::{Value, json};
 use seriousx_auth::AuthError;
 use seriousx_signalling::SignallingError;
-use support::{BEARER, auth::ok, mount_unauthorized, signed_in_client};
+use support::{
+    BEARER, CONSOLES_PATH, auth::ok, console_body as console, console_list_body as list,
+    mount_unauthorized, signed_in_client,
+};
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{header, method, path},
 };
-
-const CONSOLES_PATH: &str = "/v6/servers/home";
-
-fn console(name: &str, server_id: &str) -> Value {
-    json!({
-        "deviceName": name,
-        "serverId": server_id,
-        "powerState": "ConnectedStandby",
-        "consoleType": "XboxSeriesX",
-        "playPath": "v5/sessions/home/play",
-        "outOfHomeWarning": false,
-        "wirelessWarning": false,
-        "isDevKit": false
-    })
-}
-
-fn list(consoles: &[Value], continuation_token: Value) -> Value {
-    json!({
-        "totalItems": consoles.len(),
-        "results": consoles,
-        "continuationToken": continuation_token
-    })
-}
 
 async fn mount_list(server: &MockServer, response: ResponseTemplate, times: u64) {
     Mock::given(method("GET"))
@@ -176,7 +156,7 @@ async fn a_response_that_is_not_the_expected_json_is_an_error() {
 async fn after_one_http_401_the_tokens_are_refreshed_and_the_request_is_sent_again() {
     let server = MockServer::start().await;
     let (client, store) = signed_in_client(&server, 2).await;
-    mount_unauthorized(&server, "GET", 1).await;
+    mount_unauthorized(&server, "GET", CONSOLES_PATH, 1).await;
     let consoles = [console("Living room", "F000000000000001")];
     mount_list(&server, ok(list(&consoles, Value::Null)), 1).await;
 
@@ -190,7 +170,7 @@ async fn after_one_http_401_the_tokens_are_refreshed_and_the_request_is_sent_aga
 async fn after_two_http_401_the_sign_in_is_forgotten() {
     let server = MockServer::start().await;
     let (client, store) = signed_in_client(&server, 2).await;
-    mount_unauthorized(&server, "GET", 2).await;
+    mount_unauthorized(&server, "GET", CONSOLES_PATH, 2).await;
 
     let error = client.consoles().await.unwrap_err();
 

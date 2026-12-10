@@ -4,8 +4,11 @@ mod client;
 mod console;
 mod device_info;
 mod error;
+mod session;
+mod session_path;
 mod text;
 
 pub use client::SignallingClient;
 pub use console::{Console, ConsoleList};
 pub use error::SignallingError;
+pub use session::Session;

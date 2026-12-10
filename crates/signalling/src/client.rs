@@ -9,6 +9,7 @@ use reqwest::{
     StatusCode, Url,
     header::{ACCEPT, CONTENT_TYPE},
 };
+use serde_json::Value;
 use seriousx_auth::{
     CallOutcome, Http, InvalidEndpoint, Reply, Service, StreamingToken, TokenManager,
     checked_base_url,
@@ -36,6 +37,7 @@ pub struct SignallingClient {
 /// One request, without the parts that every request shares.
 pub(crate) enum Request<'a> {
     Get { path: &'a str },
+    Post { path: &'a str, body: &'a Value },
 }
 
 impl SignallingClient {
@@ -86,15 +88,22 @@ impl SignallingClient {
         token: &StreamingToken,
         request: &Request<'_>,
     ) -> Result<Reply, SignallingError> {
-        let builder = match request {
-            Request::Get { path } => self.http.get(self.url(token, path)?),
+        let (builder, body) = match request {
+            Request::Get { path } => (self.http.get(self.url(token, path)?), None),
+            Request::Post { path, body } => (self.http.post(self.url(token, path)?), Some(body)),
         };
+        // The content type is set before the body is added, so that the
+        // body does not add a second one.
         let builder = builder
             .header(ACCEPT, JSON)
             .header(CONTENT_TYPE, JSON)
             .header(CLIENT_HEADER, CLIENT_VALUE)
             .header(DEVICE_INFO_HEADER, DEVICE_INFO_VALUE)
             .bearer_auth(token.token.expose());
+        let builder = match body {
+            Some(body) => builder.json(body),
+            None => builder,
+        };
         Ok(self.http.send(SERVICE, builder).await?)
     }
 
