@@ -87,6 +87,17 @@ pub trait RendererBackend {
     fn name(&self) -> &'static str;
     fn probe(&self, gfx: &GraphicsContext) -> Result<Box<dyn Renderer>, Unsupported>;
 }
+
+pub trait Transport {
+    fn create_offer(&mut self) -> Result<String, TransportError>;
+    fn local_candidates(&self) -> Vec<IceCandidate>;
+    fn accept_answer(&mut self, sdp: &str) -> Result<(), TransportError>;
+    fn add_remote_candidate(&mut self, candidate: &IceCandidate) -> Result<(), TransportError>;
+    /// Drives the network until one event exists. Safe to drop before it completes.
+    fn next_event(&mut self) -> impl Future<Output = Result<TransportEvent, TransportError>>;
+    fn send(&mut self, channel: Channel, data: &[u8]) -> Result<(), TransportError>;
+    fn request_keyframe(&mut self) -> Result<(), TransportError>;
+}
 ```
 
 This outline shows intent. The agent may adjust names and signatures. The rules below are fixed.
@@ -96,7 +107,7 @@ This outline shows intent. The agent may adjust names and signatures. The rules 
 3. `FrameData::Gpu` is an optimisation. The renderer uses it only when `accepts_gpu_frames` is true.
 4. Every frame carries both timestamps. The overlay uses them to show the delay per stage. The same measurement compares all backends.
 5. A decoder error must report whether a new keyframe is required.
-6. Define a matching trait for the transport, so that `str0m` can be replaced.
+6. Define a matching trait for the transport, so that `str0m` can be replaced. The trait is `Transport` in `core`. It keeps no queue towards its caller: `next_event` returns a frame as an `EncodedVideoFrame` as soon as its last packet is in, and the caller hands it to the decoder.
 
 ## Test-pattern decoder
 
@@ -151,5 +162,6 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Core interfaces: the `Transport` trait. |
 | 2026-12-10 | Added | Dependency rule 6: `signalling` depends on `auth`, as the owner decided. |
 | 2026-12-10 | Created | Workspace layout, dependency rules, core interfaces and backend selection from the owner's handover, with packages named `seriousx-<directory>`. |

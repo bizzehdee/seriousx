@@ -1833,6 +1833,10 @@ dependencies = [
 [[package]]
 name = "seriousx-core"
 version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "tokio",
+]
 
 [[package]]
 name = "seriousx-decoder-gpu-video"
