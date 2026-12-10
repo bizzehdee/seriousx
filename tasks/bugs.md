@@ -43,6 +43,7 @@
 - The same probes, run again after the owner quit Steam completely: A and B appeared in both, the guide button in neither. So candidate 2 is ruled out. Candidate 1 remains: `xpad` (kernel 7.0.0-44-generic) does not report the guide press of this controller. Not yet known: whether the controller sends the press over USB at all. A USB capture (`usbmon`) would show it, and needs root.
 - Decision, 2026-12-10, by the owner: no USB capture and no new code; View and Menu together stay the way to press the guide button on Linux, as on Windows (B2).
 - Closed, 2026-12-10: the owner held View and Menu together in `seriousx play` on Linux, and the console's guide opened.
+- New observation, 2026-12-10, by the owner, in a later session on Linux: the guide button alone does open the guide when held, and a single press works at times when held a little longer than a normal press. So the conclusion above, that the press never reaches the event device, holds only for the short presses of the probe. Not yet observed at the event device: whether a held press appears there as `BTN_MODE`, and how long it must be held. The candidates for the lost short press are (1) the controller sends the guide button only after a hold, (2) `xpad` drops a short press, (3) not yet enumerated. A USB capture (`usbmon`, needs root) would tell 1 from 2. Either way the client cannot see a press that the kernel does not report.
 
 ### B5: The recorded-stream test fails on a recording whose picture size changes
 - Reported: 2026-12-10, found by the code agent in T63.
