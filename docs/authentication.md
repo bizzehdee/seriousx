@@ -8,7 +8,7 @@ The user signs in one time with the Microsoft account that is signed in on the c
 2. The client requests a device code from Microsoft.
 3. The client shows a URL and a short code. A QR code of the URL is optional.
 4. The user opens the URL on any device, enters the code and signs in.
-5. The client polls Microsoft until the sign-in completes. It receives an access token and a refresh token.
+5. The client polls Microsoft until the sign-in completes. It waits the interval that Microsoft names between polls, and stops when the user declines or the code expires. It receives an access token and a refresh token.
 6. The client runs the Xbox token chain.
 7. The client saves the refresh token in the credential store.
 8. The client shows the console list.
@@ -61,5 +61,6 @@ None. The unverified assumptions about sign-in (A1 to A3) are in [Risks](risks.m
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Polling follows the interval and the stop conditions that Microsoft documents, not the one-second retry of the reference. |
 | 2026-12-10 | Changed | The client ports every request of the chain from `xal-node` and does not use `xal`. |
 | 2026-12-10 | Created | Sign-in flow, tokens, `auth` crate structure and rules from the owner's handover. |

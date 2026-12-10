@@ -1,0 +1,141 @@
+//! One HTTP exchange with a sign-in service, with the limits every request shares.
+
+use std::time::Duration;
+
+use reqwest::{RequestBuilder, StatusCode, Url, redirect};
+use serde::de::DeserializeOwned;
+
+use crate::error::{AuthError, Service};
+
+/// The largest response body the client reads. The largest expected body is
+/// a token response of a few kilobytes.
+pub(crate) const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+pub(crate) struct Http(reqwest::Client);
+
+/// The status and the size-limited body of a response.
+pub(crate) struct Reply {
+    service: Service,
+    pub(crate) status: StatusCode,
+    body: Vec<u8>,
+}
+
+impl Http {
+    pub(crate) fn new() -> Result<Self, AuthError> {
+        reqwest::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(REQUEST_TIMEOUT)
+            // A request that carries a token must not be sent on to
+            // whatever host a redirect names.
+            .redirect(redirect::Policy::none())
+            .build()
+            .map(Self)
+            .map_err(AuthError::ClientSetup)
+    }
+
+    pub(crate) fn post(&self, url: Url) -> RequestBuilder {
+        self.0.post(url)
+    }
+
+    pub(crate) async fn send(
+        &self,
+        service: Service,
+        request: RequestBuilder,
+    ) -> Result<Reply, AuthError> {
+        let transport = |source: reqwest::Error| AuthError::Transport {
+            service,
+            source: source.without_url(),
+        };
+
+        let mut response = request.send().await.map_err(transport)?;
+        let status = response.status();
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(transport)? {
+            if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
+                return Err(AuthError::ResponseTooLarge { service });
+            }
+            body.extend_from_slice(&chunk);
+        }
+
+        Ok(Reply {
+            service,
+            status,
+            body,
+        })
+    }
+}
+
+impl Reply {
+    /// Decodes the body. The error names where decoding failed and never
+    /// quotes the body: `serde_json` messages can repeat string values.
+    pub(crate) fn json<T: DeserializeOwned>(&self) -> Result<T, AuthError> {
+        serde_json::from_slice(&self.body).map_err(|error| AuthError::InvalidResponse {
+            service: self.service,
+            category: error.classify(),
+            line: error.line(),
+            column: error.column(),
+        })
+    }
+
+    /// Decodes the body of a successful response, and reports any other
+    /// status as an error.
+    pub(crate) fn success_json<T: DeserializeOwned>(&self) -> Result<T, AuthError> {
+        if self.status.is_success() {
+            self.json()
+        } else {
+            Err(AuthError::UnexpectedStatus {
+                service: self.service,
+                status: self.status.as_u16(),
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+
+    use super::*;
+
+    async fn post_to(server: &MockServer) -> Result<Reply, AuthError> {
+        let http = Http::new().unwrap();
+        let url = Url::parse(&server.uri()).unwrap();
+        http.send(Service::MicrosoftLogin, http.post(url)).await
+    }
+
+    #[tokio::test]
+    async fn a_body_over_the_limit_is_rejected() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_bytes(vec![b'a'; MAX_RESPONSE_BYTES + 1]),
+            )
+            .mount(&server)
+            .await;
+
+        let result = post_to(&server).await;
+
+        assert!(matches!(result, Err(AuthError::ResponseTooLarge { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_not_followed() {
+        let target = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&target)
+            .await;
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(307).insert_header("Location", target.uri()))
+            .mount(&server)
+            .await;
+
+        let reply = post_to(&server).await.unwrap();
+
+        assert_eq!(reply.status.as_u16(), 307);
+    }
+}

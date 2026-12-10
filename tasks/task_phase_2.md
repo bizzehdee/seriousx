@@ -9,7 +9,7 @@ Implement the device code flow, the token chain, `TokenManager` and `CredentialS
 - [x] T5: Decision record for the current `xal` release: its version, licence, maintenance state, and the steps of the token chain it covers. This is the desk check for assumption A3. [Spec](../specs/spec-TASK-5.md) [Summary](../summaries/summary-TASK-5.md)
 - [x] T6: A token type in `auth` whose value cannot appear in debug output, a log or an error message. [Spec](../specs/spec-TASK-6.md) [Summary](../summaries/summary-TASK-6.md)
 - [x] T7: Configuration that supplies the client ID, so that no code path holds it (risk K1). [Spec](../specs/spec-TASK-7.md) [Summary](../summaries/summary-TASK-7.md)
-- [ ] T8: Device code flow: request a code, report `AuthState::AwaitingUser` with the URL, code and expiry, and poll until the sign-in completes, fails or expires.
+- [x] T8: Device code flow: request a code, report `AuthState::AwaitingUser` with the URL, code and expiry, and poll until the sign-in completes, fails or expires. [Spec](../specs/spec-TASK-8.md) [Summary](../summaries/summary-TASK-8.md)
 - [ ] T9: Xbox token chain, ported from `xal-node` with its `NOTICE` entry: the user token from the Microsoft access token, then the XSTS token for a relying party, which gives the web token.
 - [ ] T10: Streaming token exchange (XSTS token to xHome streaming token), ported from `xal-node`, with its `NOTICE` entry.
 - [ ] T11: `seriousx` subcommand that signs in and prints the expiry time of each token, and never a token.

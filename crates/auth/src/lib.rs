@@ -1,7 +1,18 @@
 //! Microsoft device code sign-in, the Xbox token chain and credential storage.
 
+mod client;
 mod client_id;
+mod device_code;
+mod endpoints;
+mod error;
+mod http;
 mod secret;
+mod state;
 
+pub use client::AuthClient;
 pub use client_id::{ClientId, InvalidClientId};
+pub use device_code::{DeviceCode, MicrosoftTokens};
+pub use endpoints::{Endpoints, InvalidEndpoint};
+pub use error::{AuthError, Service};
 pub use secret::{EmptySecret, Secret};
+pub use state::AuthState;

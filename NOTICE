@@ -4,4 +4,8 @@ Third-party attribution
 This file lists logic ported from open-source projects. Each entry names the
 project, its licence and the source file.
 
-No logic has been ported yet.
+1. Microsoft device code request and token poll
+   Project:     xal-node (https://github.com/unknownskl/xal-node)
+   Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
+   Source file: src/msal.ts (doDeviceCodeAuth, doPollForDeviceCodeAuth)
+   Ported to:   crates/auth/src/device_code.rs

@@ -1,0 +1,94 @@
+//! Failures of the sign-in requests.
+
+use std::fmt;
+
+use serde_json::error::Category;
+
+use crate::http::MAX_RESPONSE_BYTES;
+
+/// The service that a request was sent to, for error messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Service {
+    /// The Microsoft identity platform.
+    MicrosoftLogin,
+}
+
+impl fmt::Display for Service {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Service::MicrosoftLogin => "the Microsoft sign-in service",
+        })
+    }
+}
+
+/// A sign-in request failed.
+///
+/// No variant holds a response body or a request URL, because either can
+/// hold a token.
+#[derive(Debug, thiserror::Error)]
+pub enum AuthError {
+    /// The HTTP client could not be built.
+    #[error("the HTTP client could not be created")]
+    ClientSetup(#[source] reqwest::Error),
+    /// The request did not complete.
+    #[error("the request to {service} failed")]
+    Transport {
+        /// The service that was called.
+        service: Service,
+        /// The transport failure, with its URL removed.
+        #[source]
+        source: reqwest::Error,
+    },
+    /// The service answered with a status the client does not handle.
+    #[error("{service} answered with HTTP status {status}")]
+    UnexpectedStatus {
+        /// The service that was called.
+        service: Service,
+        /// The HTTP status code.
+        status: u16,
+    },
+    /// The response body is larger than the limit.
+    #[error(
+        "the response from {service} is larger than {} bytes",
+        MAX_RESPONSE_BYTES
+    )]
+    ResponseTooLarge {
+        /// The service that was called.
+        service: Service,
+    },
+    /// The response body is not the JSON the client expects.
+    #[error(
+        "the response from {service} is not valid ({category:?} error at line {line}, column {column})"
+    )]
+    InvalidResponse {
+        /// The service that was called.
+        service: Service,
+        /// The kind of decoding failure.
+        category: Category,
+        /// The line of the failure in the body.
+        line: usize,
+        /// The column of the failure in the body.
+        column: usize,
+    },
+    /// A field of the response holds a value the client does not accept.
+    #[error("the response from {service} holds a value that is not accepted: {field}")]
+    InvalidField {
+        /// The service that was called.
+        service: Service,
+        /// The name of the field.
+        field: &'static str,
+    },
+    /// The user declined the sign-in.
+    #[error("the user declined the sign-in")]
+    SignInDeclined,
+    /// The device code expired before the user signed in.
+    #[error("the sign-in code expired before the user signed in")]
+    SignInExpired,
+    /// The service rejected the sign-in with an OAuth error code.
+    #[error("Microsoft rejected the sign-in with the error code {code}")]
+    SignInRejected {
+        /// The OAuth error code, or `unrecognised` when the service sent a
+        /// value that is not a plain error code.
+        code: String,
+    },
+}
