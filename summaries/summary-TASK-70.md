@@ -21,6 +21,8 @@ Six tests are new. In a simulated minute the smoothed level stays within 10 ms o
 
 Three tests first failed, each from a fault in the test, not the buffer. Candidates: the controller, or how the tests measured. (1) The steady and slow runs gave 30 ms where 40 ms was expected: the tests sampled the level after each play-out, which sits half a packet below the level that the controller holds and measures before it. They now sample the smoothed level. (2) The test that the drift would overflow without correction claimed that 0.2 % of a minute exceeds the buffer's room; it is 120 ms against 160 ms. The drift tests now use 0.4 %.
 
+By the owner on Windows, 2026-12-10, after `seriousx play`: the console's notification sound plays. Sync could not be judged: on the dashboard, without input, nothing else makes a sound. The live check needs either a controller paired with the console, or the input of phase 7.
+
 ## Deviations from the spec
 
 - The spec named 0.2 % drift; the tests use 0.4 %, which a minute of would overflow or run dry without correction.
