@@ -12,7 +12,7 @@ Implement the device code flow, the token chain, `TokenManager` and `CredentialS
 - [x] T8: Device code flow: request a code, report `AuthState::AwaitingUser` with the URL, code and expiry, and poll until the sign-in completes, fails or expires. [Spec](../specs/spec-TASK-8.md) [Summary](../summaries/summary-TASK-8.md)
 - [x] T9: Xbox token chain, ported from `xal-node` with its `NOTICE` entry: the user token from the Microsoft access token, then the XSTS token for a relying party, which gives the web token. [Spec](../specs/spec-TASK-9.md) [Summary](../summaries/summary-TASK-9.md)
 - [x] T10: Streaming token exchange (XSTS token to xHome streaming token), ported from `xal-node`, with its `NOTICE` entry. [Spec](../specs/spec-TASK-10.md) [Summary](../summaries/summary-TASK-10.md)
-- [ ] T11: `seriousx` subcommand that signs in and prints the expiry time of each token, and never a token.
+- [x] T11: `seriousx` subcommand that signs in and prints the expiry time of each token, and never a token. [Spec](../specs/spec-TASK-11.md) [Summary](../summaries/summary-TASK-11.md)
 - [ ] T12: Decision records for assumptions A1, A2 and A3, from the owner's first sign-in with the subcommand. Needs the owner.
 - [ ] T13: Recorded sign-in and token responses with every token removed, as fixtures for the `auth` tests. Needs the owner's sign-in from T12.
 - [ ] T14: `CredentialStore` trait and its `keyring` implementation: save, load and delete the refresh token.

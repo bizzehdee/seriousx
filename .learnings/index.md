@@ -6,3 +6,5 @@ Results of verified assumptions (A1 to A10) and hardware checks are in [`docs/de
 |---|---|---|
 | [cargo-package-named-core.md](cargo-package-named-core.md) | Why every package is named `seriousx-<directory>` and not after its directory. | Adding or renaming a crate. |
 | [cargo-lints-inheritance-warning.md](cargo-lints-inheritance-warning.md) | Cargo warns about a workspace member that has no `[lints]` table. | Adding a crate, or changing `[workspace.lints]`. |
+| [reqwest-013-features.md](reqwest-013-features.md) | The `reqwest` features the workspace names, and what is unverified about the Linux build. | Changing the `reqwest` pin or its features, or diagnosing a Linux build failure. |
+| [working-files-are-crlf.md](working-files-are-crlf.md) | Working files have CRLF on Windows, so a pattern edit must match `\r?\n`. | Writing a script that edits repository files by pattern. |

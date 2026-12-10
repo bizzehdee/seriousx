@@ -44,6 +44,8 @@ Status: planned (M7).
 
 ### Command-line tool
 Subcommands of the `seriousx` binary, for work before the UI exists. They sign in and print token expiry times (never the tokens), list consoles, report a ready session, and write received H.264 frames to a file.
+
+`seriousx sign-in` exists: it signs in with a device code and prints the expiry time of each token. `--config <path>` names another configuration file. It stores no token yet.
 Status: planned (M1 to M3).
 
 ### Packages
@@ -58,5 +60,6 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Added | The `sign-in` subcommand of the command-line tool. |
 | 2026-12-10 | Changed | The command-line tool is a set of subcommands of the `seriousx` binary, and "Windows package" became "Packages" with six formats for Windows and Linux, both as the owner decided. |
 | 2026-12-10 | Created | Twelve features taken from the scope, design and milestones of the owner's handover. |
