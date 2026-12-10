@@ -21,6 +21,12 @@ Considered and not chosen:
 
 What the choice gives: the video's path does not change, so the delays of the [delay record](m4-delay-per-stage.md) hold. What it costs: input to a screen crosses a thread, so a screen sees it up to one frame later. The overlay's `egui` painter grows into one that paints any `egui` output.
 
+## How the UI reaches the renderer
+
+The renderer draws the picture, or black when there is none, and then hands the frame's `wgpu` encoder and target to a painter that `app` supplies, which paints over it. `app` owns the `egui` context, the screens and the `egui-wgpu` painter, and the delay overlay becomes part of its UI. `core` names only `wgpu` types for this, which dependency rule 1 already allows, so `core` stays free of `egui` and a future renderer need not know `egui`.
+
+Considered and not chosen: widening rule 1 so that `core` names `egui`'s output, which `app` would hand to the renderer to paint. Every renderer would then have to paint `egui`.
+
 ## `egui-winit`
 
 The owner approved `egui-winit` 0.38.0, pinned, with its default features off, as the [M4 desk check](m4-decode-render-desk-check.md#versions-that-work-together) assessed it. Without its clipboard feature, the sign-in code can be read and typed but not copied.
