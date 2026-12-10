@@ -15,6 +15,7 @@ use seriousx_auth::{AuthClient, AuthError, Endpoints, KeyringStore, StoreError, 
 use crate::{
     config::{self, ConfigError},
     sign_in::{self, SignInError},
+    sign_out::{self, SignOutError},
 };
 
 /// SeriousX: a native Xbox Remote Play client.
@@ -37,6 +38,8 @@ pub enum Command {
         #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
     },
+    /// Delete the stored sign-in. Needs no configuration file.
+    SignOut,
 }
 
 /// A command failed.
@@ -66,6 +69,9 @@ pub enum CliError {
     /// The sign-in failed.
     #[error(transparent)]
     SignIn(#[from] SignInError),
+    /// The sign-out failed.
+    #[error(transparent)]
+    SignOut(#[from] SignOutError),
 }
 
 impl From<ConfigError> for CliError {
@@ -87,6 +93,7 @@ impl From<AuthError> for CliError {
 pub fn run(cli: Cli) -> ExitCode {
     let result = match cli.command {
         Some(Command::SignIn { config }) => run_sign_in(config.as_deref()),
+        Some(Command::SignOut) => run_sign_out(),
         None => Cli::command()
             .print_help()
             .map_err(|error| CliError::SignIn(SignInError::Output(error))),
@@ -132,6 +139,12 @@ fn run_sign_in(config_path: Option<&Path>) -> Result<(), CliError> {
     Ok(())
 }
 
+fn run_sign_out() -> Result<(), CliError> {
+    let store = KeyringStore::open()?;
+    sign_out::sign_out(&store, &mut io::stdout().lock())?;
+    Ok(())
+}
+
 /// Writes the error and each of its causes, one per line.
 fn write_error(out: &mut impl Write, error: &dyn Error) -> io::Result<()> {
     writeln!(out, "Error: {error}")?;
@@ -159,6 +172,14 @@ mod tests {
                 config: Some(PathBuf::from("some.toml"))
             })
         );
+    }
+
+    #[test]
+    fn sign_out_takes_no_option() {
+        let cli = Cli::try_parse_from(["seriousx", "sign-out"]).unwrap();
+        assert_eq!(cli.command, Some(Command::SignOut));
+
+        assert!(Cli::try_parse_from(["seriousx", "sign-out", "--config", "some.toml"]).is_err());
     }
 
     #[test]

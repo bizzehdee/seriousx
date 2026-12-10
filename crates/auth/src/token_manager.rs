@@ -12,7 +12,7 @@ pub use retry::CallOutcome;
 
 use crate::{
     client::AuthClient,
-    credential_store::CredentialStore,
+    credential_store::{CredentialStore, StoreError},
     device_code::{DeviceCode, MicrosoftTokens},
     error::AuthError,
     msal::MsalToken,
@@ -108,6 +108,18 @@ impl TokenManager {
             Err(_) => AuthState::Failed,
         });
         result
+    }
+
+    /// Signs out: drops every token, reports `SignedOut` and deletes the
+    /// stored refresh token.
+    ///
+    /// Returns the store error when the stored token could not be deleted.
+    /// The user is then signed out of this run, and the next start would
+    /// sign in again. The refresh token is not revoked at Microsoft.
+    pub async fn sign_out(&self) -> Result<(), AuthError> {
+        let mut tokens = self.tokens.lock().await;
+        self.drop_sign_in(&mut tokens)?;
+        Ok(())
     }
 
     /// Signs in with the stored refresh token, with no action of the user.
@@ -261,15 +273,21 @@ impl TokenManager {
         }
     }
 
-    /// Drops every token, deletes the stored refresh token and reports
-    /// `SignedOut`, after a service has shown that the sign-in no longer
-    /// works. `SignedOut` then means that no usable refresh token is stored.
+    /// Signs out after a service has shown that the sign-in no longer
+    /// works. The caller already returns that failure, so a stored token
+    /// that cannot be deleted is logged only.
     fn forget_sign_in(&self, tokens: &mut Tokens) {
-        *tokens = Tokens::default();
-        if let Err(error) = self.store.delete() {
+        if let Err(error) = self.drop_sign_in(tokens) {
             tracing::warn!(%error, "the stored refresh token could not be deleted");
         }
+    }
+
+    /// Drops every token, reports `SignedOut` and deletes the stored
+    /// refresh token. The first two happen even when the deletion fails.
+    fn drop_sign_in(&self, tokens: &mut Tokens) -> Result<(), StoreError> {
+        *tokens = Tokens::default();
         self.set_state(AuthState::SignedOut);
+        self.store.delete()
     }
 
     fn keep_microsoft_tokens(&self, tokens: &mut Tokens, microsoft: MicrosoftTokens) {

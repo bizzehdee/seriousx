@@ -62,6 +62,7 @@ struct MemoryStoreInner {
     value: Mutex<Option<String>>,
     fail_saves: AtomicBool,
     fail_loads: AtomicBool,
+    fail_deletes: AtomicBool,
 }
 
 impl MemoryStore {
@@ -81,6 +82,10 @@ impl MemoryStore {
 
     pub fn fail_loads(&self) {
         self.0.fail_loads.store(true, Ordering::SeqCst);
+    }
+
+    pub fn fail_deletes(&self) {
+        self.0.fail_deletes.store(true, Ordering::SeqCst);
     }
 }
 
@@ -107,6 +112,11 @@ impl CredentialStore for MemoryStore {
     }
 
     fn delete(&self) -> Result<(), StoreError> {
+        if self.0.fail_deletes.load(Ordering::SeqCst) {
+            return Err(StoreError::Unexpected {
+                condition: "a test failure",
+            });
+        }
         *self.0.value.lock().unwrap() = None;
         Ok(())
     }
