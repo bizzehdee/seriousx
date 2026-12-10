@@ -9,7 +9,7 @@ use std::{
 
 use serde_json::{Value, json};
 use seriousx_app::{
-    live_session::{FrameSink, LiveError, LiveOptions, run_live},
+    live_session::{FrameSink, LiveError, LiveOptions, Wants, run_live},
     record::{RecordError, RecordOptions, run_record},
     session::SessionError,
 };
@@ -482,21 +482,27 @@ async fn an_account_without_a_console_starts_no_session() {
     assert_eq!(recorded.out, "");
 }
 
-/// Keeps each frame, and fails on the one numbered `fails_at`.
+/// Keeps each frame, fails on the one numbered `fails_at`, and asks for a
+/// keyframe after each frame when `asks` is set.
 struct Collecting {
     frames: Vec<Vec<u8>>,
     fails_at: Option<usize>,
+    asks: bool,
 }
 
 impl FrameSink for Collecting {
     type Error = std::io::Error;
 
-    fn take(&mut self, frame: EncodedVideoFrame) -> Result<(), std::io::Error> {
+    fn take(&mut self, frame: EncodedVideoFrame) -> Result<Wants, std::io::Error> {
         if self.fails_at == Some(self.frames.len()) {
             return Err(std::io::Error::other("the screen is gone"));
         }
         self.frames.push(frame.data.to_vec());
-        Ok(())
+        Ok(if self.asks {
+            Wants::Keyframe
+        } else {
+            Wants::Nothing
+        })
     }
 }
 
@@ -521,6 +527,7 @@ async fn a_sink_takes_each_frame_until_the_caller_ends_the_session() {
     let mut sink = Collecting {
         frames: Vec::new(),
         fails_at: None,
+        asks: false,
     };
     let mut out = Vec::new();
 
@@ -556,6 +563,7 @@ async fn a_sink_that_fails_ends_the_session_and_the_session_is_stopped() {
     let mut sink = Collecting {
         frames: Vec::new(),
         fails_at: Some(0),
+        asks: false,
     };
     let mut out = Vec::new();
 
@@ -575,4 +583,52 @@ async fn a_sink_that_fails_ends_the_session_and_the_session_is_stopped() {
             .unwrap()
             .ends_with("The session is stopped.\n")
     );
+}
+
+/// Runs a session whose sink asks for a keyframe after each frame, until a
+/// short time has passed, and gives the transport back.
+async fn session_that_asks(events: Vec<TransportEvent>) -> Scripted {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let mut transport = Scripted::new(events, false);
+    let mut sink = Collecting {
+        frames: Vec::new(),
+        fails_at: None,
+        asks: true,
+    };
+
+    run_live(
+        &client,
+        &mut transport,
+        &live_options(),
+        &mut sink,
+        tokio::time::sleep(SHORT),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap();
+    transport
+}
+
+#[tokio::test]
+async fn a_keyframe_that_a_sink_asks_for_is_requested_at_once_and_once_in_a_short_time() {
+    // Both frames arrive within the shortest gap between two requests, and
+    // the periodic request is far away.
+    let transport = session_that_asks(stream()).await;
+
+    let control = transport.sent_on(Channel::Control);
+    let requests = control
+        .iter()
+        .filter(|message| **message == keyframe_request())
+        .count();
+    assert_eq!(requests, 1);
+}
+
+#[tokio::test]
+async fn no_keyframe_is_asked_for_before_the_handshake_is_complete() {
+    let transport = session_that_asks(vec![TransportEvent::Connected, frame(&FRAME_ONE)]).await;
+
+    assert!(transport.sent_on(Channel::Control).is_empty());
 }

@@ -36,7 +36,7 @@ use winit::{
 };
 
 use crate::{
-    live_session::{self, FrameSink, LiveError, LiveOptions},
+    live_session::{self, FrameSink, LiveError, LiveOptions, Wants},
     stored_sign_in::{self, StoredSignInError},
 };
 
@@ -356,7 +356,7 @@ impl Screen {
     }
 
     /// Decodes one frame and shows the picture it gives.
-    fn show(&mut self, frame: EncodedVideoFrame) -> Result<(), StreamFault> {
+    fn show(&mut self, frame: EncodedVideoFrame) -> Result<Wants, StreamFault> {
         let size = self.size.load(Ordering::Relaxed);
         if size != self.shown_size {
             self.shown_size = size;
@@ -365,13 +365,11 @@ impl Screen {
         match self.decoder.submit(&frame) {
             Ok(()) => self.awaiting_keyframe = false,
             Err(error) if error.keyframe_required() => {
-                // The next keyframe heals the picture. Recovery with an
-                // immediate keyframe request is a later task.
                 if !self.awaiting_keyframe {
-                    tracing::warn!(%error, "frames are dropped until the next keyframe");
+                    tracing::warn!(%error, "frames are dropped until a keyframe arrives");
                     self.awaiting_keyframe = true;
                 }
-                return Ok(());
+                return Ok(Wants::Keyframe);
             }
             Err(error) => return Err(error.into()),
         }
@@ -379,14 +377,14 @@ impl Screen {
             self.window.pre_present_notify();
             self.renderer.present(picture)?;
         }
-        Ok(())
+        Ok(Wants::Nothing)
     }
 }
 
 impl FrameSink for Screen {
     type Error = StreamFault;
 
-    fn take(&mut self, frame: EncodedVideoFrame) -> Result<(), StreamFault> {
+    fn take(&mut self, frame: EncodedVideoFrame) -> Result<Wants, StreamFault> {
         self.show(frame)
     }
 }
@@ -404,12 +402,14 @@ async fn feed_test_pattern(
         tokio::select! {
             // A closed window, or a window thread that has gone.
             _ = &mut stopped => return Ok(()),
-            _ = tick.tick() => screen.show(EncodedVideoFrame {
-                data: Arc::from(&[][..]),
-                timestamp: 0,
-                received_at: Instant::now(),
-                contiguous: true,
-            })?,
+            _ = tick.tick() => {
+                screen.show(EncodedVideoFrame {
+                    data: Arc::from(&[][..]),
+                    timestamp: 0,
+                    received_at: Instant::now(),
+                    contiguous: true,
+                })?;
+            }
         }
     }
 }

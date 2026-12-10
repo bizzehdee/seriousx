@@ -14,15 +14,27 @@ use seriousx_transport::{Handshake, keyframe_request};
 
 use crate::session::{self, SessionError};
 
+/// The shortest time between two keyframe requests that a sink asks for.
+/// While a decoder waits for a keyframe, every frame asks again.
+const MIN_KEYFRAME_REQUEST_GAP: Duration = Duration::from_millis(500);
+
 /// Receives a message of the console, as it arrived.
 pub type MessageCapture<'a> = &'a dyn Fn(&[u8]);
+
+/// What a sink wants after a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wants {
+    Nothing,
+    /// A new keyframe from the console, as soon as possible.
+    Keyframe,
+}
 
 /// Takes each video frame of a session as it arrives.
 pub trait FrameSink {
     /// Why the sink could not take a frame. It ends the session.
     type Error;
 
-    fn take(&mut self, frame: EncodedVideoFrame) -> Result<(), Self::Error>;
+    fn take(&mut self, frame: EncodedVideoFrame) -> Result<Wants, Self::Error>;
 }
 
 /// What the caller chooses for one session.
@@ -89,6 +101,11 @@ struct Stream<'a, S> {
     received: Received,
     connected: bool,
     closed: bool,
+    /// When the last keyframe request went out, periodic or asked for.
+    last_keyframe_request: Option<Instant>,
+    /// Set when a request that a sink asked for went out, so that the
+    /// periodic timer starts again.
+    asked: bool,
 }
 
 impl<S: FrameSink> Stream<'_, S> {
@@ -114,11 +131,43 @@ impl<S: FrameSink> Stream<'_, S> {
                 self.received.after_gap += u64::from(!frame.contiguous);
                 self.received.first.get_or_insert(frame.received_at);
                 self.received.last = Some(frame.received_at);
-                self.sink.take(frame).map_err(LiveError::Frames)?;
+                let wants = self.sink.take(frame).map_err(LiveError::Frames)?;
+                if wants == Wants::Keyframe {
+                    self.ask_for_keyframe(transport)?;
+                }
             }
             TransportEvent::Closed => self.closed = true,
             _ => {}
         }
+        Ok(())
+    }
+
+    /// Sends a keyframe request now, unless the handshake is not complete or
+    /// one went out a moment ago.
+    fn ask_for_keyframe<T: Transport>(
+        &mut self,
+        transport: &mut T,
+    ) -> Result<(), LiveError<S::Error>> {
+        let now = Instant::now();
+        let recent = self
+            .last_keyframe_request
+            .is_some_and(|last| now.duration_since(last) < MIN_KEYFRAME_REQUEST_GAP);
+        if !self.handshake.is_complete() || recent {
+            return Ok(());
+        }
+        self.request_keyframe(transport, now)?;
+        self.asked = true;
+        tracing::debug!("keyframe requested by the frame sink");
+        Ok(())
+    }
+
+    fn request_keyframe<T: Transport>(
+        &mut self,
+        transport: &mut T,
+        now: Instant,
+    ) -> Result<(), LiveError<S::Error>> {
+        transport.send(Channel::Control, &keyframe_request())?;
+        self.last_keyframe_request = Some(now);
         Ok(())
     }
 }
@@ -187,6 +236,8 @@ async fn stream<T: Transport, S: FrameSink>(
         received: Received::default(),
         connected: false,
         closed: false,
+        last_keyframe_request: None,
+        asked: false,
     };
     let start = tokio::time::Instant::now();
     tokio::pin!(until);
@@ -219,8 +270,11 @@ async fn stream<T: Transport, S: FrameSink>(
                 }
             }
             _ = keyframe.tick(), if stream.handshake.is_complete() => {
-                transport.send(Channel::Control, &keyframe_request())?;
+                stream.request_keyframe(transport, Instant::now())?;
             }
+        }
+        if std::mem::take(&mut stream.asked) {
+            keyframe.reset();
         }
         if stream.connected && !announced {
             writeln!(out, "{}", options.connected_note)?;

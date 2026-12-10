@@ -10,7 +10,7 @@ use seriousx_core::{EncodedVideoFrame, Transport, TransportError};
 use seriousx_signalling::{SignallingClient, SignallingError};
 
 use crate::{
-    live_session::{self, FrameSink, LiveError, LiveOptions, Received},
+    live_session::{self, FrameSink, LiveError, LiveOptions, Received, Wants},
     session::SessionError,
 };
 
@@ -89,8 +89,9 @@ struct VideoFile<'a, W>(&'a mut W);
 impl<W: Write> FrameSink for VideoFile<'_, W> {
     type Error = io::Error;
 
-    fn take(&mut self, frame: EncodedVideoFrame) -> Result<(), io::Error> {
-        self.0.write_all(&frame.data)
+    fn take(&mut self, frame: EncodedVideoFrame) -> Result<Wants, io::Error> {
+        self.0.write_all(&frame.data)?;
+        Ok(Wants::Nothing)
     }
 }
 
