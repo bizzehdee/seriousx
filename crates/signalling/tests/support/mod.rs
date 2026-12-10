@@ -32,6 +32,7 @@ pub const SESSION_PATH: &str = "/v5/sessions/home/00000000-0000-0000-0000-000000
 pub const PLAY_PATH: &str = "/v5/sessions/home/play";
 pub const STATE_PATH: &str = "/v5/sessions/home/00000000-0000-0000-0000-000000000000/state";
 pub const CONNECT_PATH: &str = "/v5/sessions/home/00000000-0000-0000-0000-000000000000/connect";
+pub const SDP_PATH: &str = "/v5/sessions/home/00000000-0000-0000-0000-000000000000/sdp";
 
 /// Returns a client whose requests go to `server`, and the store that
 /// holds its sign-in.

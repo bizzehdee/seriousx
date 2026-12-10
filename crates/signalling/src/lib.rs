@@ -5,6 +5,8 @@ mod connect;
 mod console;
 mod device_info;
 mod error;
+mod exchange_response;
+mod sdp;
 mod session;
 mod session_path;
 mod stop;

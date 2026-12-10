@@ -41,6 +41,15 @@ pub enum SignallingError {
         /// The last state that the service reported.
         last_state: String,
     },
+    /// The console sent no reply to an offer or to candidates within the
+    /// time limit.
+    #[error("the console sent no {what} within {} seconds", .timeout.as_secs())]
+    ExchangeTimedOut {
+        /// What the console was to send.
+        what: &'static str,
+        /// The time limit.
+        timeout: Duration,
+    },
 }
 
 fn failure_reason(code: &Option<String>, message: &Option<String>) -> String {

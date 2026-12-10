@@ -10,7 +10,7 @@ Microsoft does not document this API. The source of truth is the code of [`xbox-
 2. Send a "play" request for the selected console to the same server.
 3. Poll the session state. Send the MSAL token when the state asks for it.
 4. Continue to poll until the session is ready.
-5. Create a WebRTC offer that includes the data channels. Send the SDP. Receive the SDP answer.
+5. Create a WebRTC offer that includes the data channels. Send the SDP with a POST request to the `sdp` path of the session. Ask the same path for the answer every 500 ms; HTTP 204 means "not yet". The client stops after a time limit, which the reference does not have.
 6. Exchange ICE candidates.
 7. Wait for the connection and for the data channels to open.
 8. Complete the handshake on the control channel and the input channel.
@@ -47,6 +47,7 @@ None. The unverified assumptions about the protocol (A4 to A6, A9, A10) are in [
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Step 5: the SDP requests of the reference, and the client's time limit. |
 | 2026-12-10 | Changed | Data channels: labels and protocol strings from the current reference source, opened in-band. The fixed IDs are removed. |
 | 2026-12-10 | Added | The request that ends a session. |
 | 2026-12-10 | Changed | Steps 1 to 4 follow the reference: the console list uses the streaming token, and the MSAL token is sent before the session is ready. See [the reference revision](decisions/m2-reference-revision.md). |
