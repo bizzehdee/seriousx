@@ -1,6 +1,6 @@
 # T76 summary: rumble
 
-Spec: [spec-TASK-76](../specs/spec-TASK-76.md). Code finished on 2026-12-10. Commit `52d3931`.
+Spec: [spec-TASK-76](../specs/spec-TASK-76.md). Finished on 2026-12-10. Commit `52d3931`.
 
 ## What was done
 
@@ -23,9 +23,9 @@ Six tests are new.
 
 None.
 
-The owner's run of 2026-12-10 did not report on rumble.
+By the owner on Windows, 2026-12-10, in a game that rumbles: "rumble works on windows".
 
 ## Not verified
 
-- A gamepad rumbling: the owner's run in a game that rumbles.
+- Rumble on Linux, through the kernel's force feedback.
 - How the repeat of `gilrs`'s `Repeat::For` lines up with the reference's interval timer; the owner's run shows whether it feels right.
