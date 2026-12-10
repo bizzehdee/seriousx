@@ -55,6 +55,7 @@ impl RelyingParty {
 }
 
 /// An Xbox user token or an XSTS token.
+#[derive(Clone)]
 pub struct XboxToken {
     /// The token value.
     pub token: Secret,

@@ -20,8 +20,8 @@ use crate::{
 };
 
 const DEVICE_CODE_PATH: &str = "/consumers/oauth2/v2.0/devicecode";
-const TOKEN_PATH: &str = "/consumers/oauth2/v2.0/token";
-const SCOPE: &str = "xboxlive.signin openid profile offline_access";
+pub(crate) const TOKEN_PATH: &str = "/consumers/oauth2/v2.0/token";
+pub(crate) const SCOPE: &str = "xboxlive.signin openid profile offline_access";
 const DEVICE_CODE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 
 const SERVICE: Service = Service::MicrosoftLogin;
@@ -74,15 +74,25 @@ fn default_interval_secs() -> u64 {
 }
 
 #[derive(Deserialize)]
-struct TokenResponse {
+pub(crate) struct TokenResponse {
     access_token: Secret,
     refresh_token: Secret,
     expires_in: u64,
 }
 
+impl From<TokenResponse> for MicrosoftTokens {
+    fn from(response: TokenResponse) -> Self {
+        Self {
+            access_token: response.access_token,
+            refresh_token: response.refresh_token,
+            expires_in: Duration::from_secs(response.expires_in),
+        }
+    }
+}
+
 #[derive(Deserialize)]
-struct OAuthErrorResponse {
-    error: String,
+pub(crate) struct OAuthErrorResponse {
+    pub(crate) error: String,
 }
 
 impl DeviceCode {
@@ -197,11 +207,7 @@ impl AuthClient {
             if reply.status != StatusCode::BAD_REQUEST {
                 let tokens: TokenResponse = reply.success_json()?;
                 tracing::info!("device code sign-in completed");
-                return Ok(MicrosoftTokens {
-                    access_token: tokens.access_token,
-                    refresh_token: tokens.refresh_token,
-                    expires_in: Duration::from_secs(tokens.expires_in),
-                });
+                return Ok(tokens.into());
             }
 
             let error: OAuthErrorResponse = reply.json()?;
@@ -228,7 +234,7 @@ impl AuthClient {
 
 /// An error code from the server goes into an error message, so only a
 /// value shaped like an OAuth error code is passed on.
-fn plain_error_code(code: &str) -> String {
+pub(crate) fn plain_error_code(code: &str) -> String {
     let plain = (1..=MAX_ERROR_CODE_LENGTH).contains(&code.len())
         && code
             .bytes()

@@ -27,3 +27,9 @@ project, its licence and the source file.
    Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
    Source file: src/msal.ts (getMsalToken), src/lib/tokens/msaltoken.ts
    Ported to:   crates/auth/src/msal.rs
+
+5. Microsoft token refresh request
+   Project:     xal-node (https://github.com/unknownskl/xal-node)
+   Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
+   Source file: src/msal.ts (refreshUserToken)
+   Ported to:   crates/auth/src/refresh.rs

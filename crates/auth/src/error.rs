@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde_json::error::Category;
 
-use crate::http::MAX_RESPONSE_BYTES;
+use crate::{credential_store::StoreError, http::MAX_RESPONSE_BYTES};
 
 /// The service that a request was sent to, for error messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +96,18 @@ pub enum AuthError {
     /// The device code expired before the user signed in.
     #[error("the sign-in code expired before the user signed in")]
     SignInExpired,
+    /// No refresh token is held, so the user must sign in first.
+    #[error("the user is not signed in")]
+    NotSignedIn,
+    /// The refresh token no longer works, so the user must sign in again.
+    #[error("Microsoft rejected the stored sign-in with the error code {code}")]
+    RefreshRejected {
+        /// The OAuth error code, or `unrecognised`.
+        code: String,
+    },
+    /// The refresh token could not be saved or loaded.
+    #[error("the refresh token could not be stored")]
+    Store(#[from] StoreError),
     /// The service rejected the sign-in with an OAuth error code.
     #[error("Microsoft rejected the sign-in with the error code {code}")]
     SignInRejected {

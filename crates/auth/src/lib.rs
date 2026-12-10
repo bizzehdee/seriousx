@@ -9,10 +9,12 @@ mod error;
 mod http;
 mod keyring_store;
 mod msal;
+mod refresh;
 mod secret;
 mod state;
 mod streaming;
 mod timestamp;
+mod token_manager;
 mod xbox;
 
 pub use client::AuthClient;
@@ -26,4 +28,5 @@ pub use msal::MsalToken;
 pub use secret::{EmptySecret, Secret};
 pub use state::AuthState;
 pub use streaming::{Region, StreamingToken};
+pub use token_manager::{Clock, TokenManager};
 pub use xbox::{RelyingParty, XboxToken};

@@ -25,7 +25,7 @@ const SERVICE: Service = Service::XhomeStreaming;
 const MAX_REGION_NAME_LENGTH: usize = 64;
 
 /// The token for the streaming API, with the regions that serve it.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct StreamingToken {
     /// The token value.
     pub token: Secret,
