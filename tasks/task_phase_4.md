@@ -12,7 +12,7 @@ Exchange the SDP and the ICE candidates with the streaming server. Connect WebRT
 - [ ] T35: `str0m` transport driver: one loop that owns the UDP socket and the timers, with no queue between the socket and `str0m`.
 - [ ] T36: SDP offer with H.264 video, Opus audio and the data channels with their labels and protocol strings, opened in-band.
 - [x] T37: SDP exchange in `signalling`: send the offer to the streaming server and return the answer.
-- [ ] T38: ICE exchange in `signalling`: send the client's candidates and return the console's candidates.
+- [x] T38: ICE exchange in `signalling`: send the client's candidates and return the console's candidates.
 - [ ] T39: Connection: apply the answer and the candidates, and report when the connection and the `input`, `control` and `message` channels are open.
 - [ ] T40: Handshake on the control channel and on the input channel, ported from the reference code, with its `NOTICE` entry.
 - [ ] T41: Keepalive requests at the interval that the reference code uses.
@@ -34,6 +34,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T38 done. |
 | 2026-12-10 | Changed | T37 done. |
 | 2026-12-10 | Changed | T34 done. |
 | 2026-12-10 | Changed | T32 done. |

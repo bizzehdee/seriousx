@@ -6,6 +6,7 @@ mod console;
 mod device_info;
 mod error;
 mod exchange_response;
+mod ice;
 mod sdp;
 mod session;
 mod session_path;

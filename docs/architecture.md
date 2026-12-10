@@ -31,7 +31,7 @@ Each package is named `seriousx-<directory>`, for example `seriousx-core`. The `
 3. `pipeline` is the only crate that knows the list of backends.
 4. `app` contains no sign-in logic and no decoder logic. It displays state and forwards user actions.
 5. Unsafe code is allowed only inside backend crates.
-6. `signalling` depends on `auth`: it takes the streaming token and the MSAL token from `TokenManager`, which also applies the HTTP 401 rule, and it sends every request through the HTTP exchange of `auth`. `auth` does not depend on `signalling`.
+6. `signalling` depends on `auth`: it takes the streaming token and the MSAL token from `TokenManager`, which also applies the HTTP 401 rule, and it sends every request through the HTTP exchange of `auth`. `auth` does not depend on `signalling`. `signalling` also depends on `core`, for the `IceCandidate` type that it exchanges and that `transport` produces and consumes.
 
 A future backend is one new crate plus one new entry in the candidate list in `pipeline`.
 
@@ -162,6 +162,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Dependency rule 6: `signalling` depends on `core` for the candidate type. |
 | 2026-12-10 | Changed | Core interfaces: the `Transport` trait. |
 | 2026-12-10 | Added | Dependency rule 6: `signalling` depends on `auth`, as the owner decided. |
 | 2026-12-10 | Created | Workspace layout, dependency rules, core interfaces and backend selection from the owner's handover, with packages named `seriousx-<directory>`. |

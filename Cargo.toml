@@ -30,4 +30,5 @@ windows-native-keyring-store = "=1.1.0"
 zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-rust"] }
 
 seriousx-auth = { path = "crates/auth" }
+seriousx-core = { path = "crates/core" }
 seriousx-signalling = { path = "crates/signalling" }

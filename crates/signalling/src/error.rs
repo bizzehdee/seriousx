@@ -41,6 +41,9 @@ pub enum SignallingError {
         /// The last state that the service reported.
         last_state: String,
     },
+    /// The body of a request could not be written.
+    #[error("a request to the streaming service could not be written")]
+    InvalidRequest,
     /// The console sent no reply to an offer or to candidates within the
     /// time limit.
     #[error("the console sent no {what} within {} seconds", .timeout.as_secs())]
