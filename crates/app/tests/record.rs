@@ -9,7 +9,7 @@ use std::{
 
 use serde_json::{Value, json};
 use seriousx_app::{
-    live_session::{FrameSink, LiveError, LiveOptions, Wants, run_live},
+    live_session::{FrameSink, GamepadChannel, LiveError, LiveOptions, Wants, run_live},
     record::{RecordError, RecordOptions, run_record},
     session::SessionError,
 };
@@ -652,17 +652,22 @@ async fn session_with_gamepad(changes: Vec<GamepadChange>) -> Scripted {
         fails_at: None,
         asks: false,
     };
-    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    let (sender, changes_receiver) = tokio::sync::mpsc::unbounded_channel();
     for change in changes {
         sender.send(change).unwrap();
     }
+    let (rumble, _rumbles) = std::sync::mpsc::channel();
+    let mut channel = GamepadChannel {
+        changes: changes_receiver,
+        rumble,
+    };
 
     run_live(
         &client,
         &mut transport,
         &live_options(),
         &mut sink,
-        Some(&mut receiver),
+        Some(&mut channel),
         tokio::time::sleep(SHORT),
         &mut Vec::new(),
     )
@@ -708,4 +713,49 @@ async fn a_gamepad_that_goes_is_withdrawn() {
     let control = transport.sent_on(Channel::Control);
     let withdrawn = br#"{"message":"gamepadChanged","gamepadIndex":0,"wasAdded":false}"#;
     assert_eq!(control.last().unwrap(), &withdrawn.to_vec(), "{control:?}");
+}
+
+#[tokio::test]
+async fn the_consoles_rumble_reaches_the_gamepad_reader() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let mut vibration = vec![128, 0, 0, 0, 100, 50, 0, 0];
+    vibration.extend_from_slice(&200u16.to_le_bytes());
+    vibration.extend_from_slice(&0u16.to_le_bytes());
+    vibration.push(0);
+    let mut events = stream();
+    events.push(TransportEvent::ChannelMessage {
+        channel: Channel::Input,
+        data: vibration,
+    });
+    let mut transport = Scripted::new(events, false);
+    let mut sink = Collecting {
+        frames: Vec::new(),
+        fails_at: None,
+        asks: false,
+    };
+    let (_changes, changes_receiver) = tokio::sync::mpsc::unbounded_channel();
+    let (rumble, rumbles) = std::sync::mpsc::channel();
+    let mut channel = GamepadChannel {
+        changes: changes_receiver,
+        rumble,
+    };
+
+    run_live(
+        &client,
+        &mut transport,
+        &live_options(),
+        &mut sink,
+        Some(&mut channel),
+        tokio::time::sleep(SHORT),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap();
+
+    let played = rumbles.try_recv().expect("a rumble was handed on");
+    assert_eq!((played.left_motor, played.right_motor), (1.0, 0.5));
+    assert_eq!(played.duration, Duration::from_millis(200));
 }

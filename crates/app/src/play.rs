@@ -23,7 +23,7 @@ use seriousx_core::{
     EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, Overlay, PresentMode, RenderError,
     Renderer, TransportError,
 };
-use seriousx_input::{GamepadChange, Gamepads};
+use seriousx_input::{GamepadChange, Gamepads, Rumble};
 use seriousx_pipeline::{
     Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
 };
@@ -44,7 +44,7 @@ use winit::{
 };
 
 use crate::{
-    live_session::{self, FrameSink, GamepadChanges, LiveError, LiveOptions, Wants},
+    live_session::{self, FrameSink, GamepadChannel, LiveError, LiveOptions, Wants},
     stored_sign_in::{self, StoredSignInError},
 };
 
@@ -594,16 +594,17 @@ impl WindowState {
     }
 }
 
-/// How long the gamepad reader waits for an event before it looks whether
-/// the session still wants its changes. Input is not delayed by it: an
-/// event ends the wait at once.
-const GAMEPAD_POLL: Duration = Duration::from_millis(100);
+/// How long the gamepad reader waits for an event before it plays a
+/// waiting rumble and looks whether the session still wants its changes.
+/// Input is not delayed by it: an event ends the wait at once.
+const GAMEPAD_POLL: Duration = Duration::from_millis(10);
 
-/// Reads the gamepad on a thread of its own and sends each change, until
-/// the receiver is dropped. Without gamepad support the receiver gets
-/// nothing, with a warning.
-fn gamepad_reader() -> (GamepadChanges, Option<JoinHandle<()>>) {
+/// Reads the gamepad on a thread of its own, sends each change and plays
+/// each rumble, until the session drops its end. Without gamepad support
+/// the session gets nothing, with a warning.
+fn gamepad_reader() -> (GamepadChannel, Option<JoinHandle<()>>) {
     let (sender, receiver) = mpsc::unbounded_channel();
+    let (rumble, rumbles) = std::sync::mpsc::channel::<Rumble>();
     let reader = std::thread::Builder::new()
         .name("seriousx gamepad".to_owned())
         .spawn(move || {
@@ -618,6 +619,9 @@ fn gamepad_reader() -> (GamepadChanges, Option<JoinHandle<()>>) {
                 let _ = sender.send(GamepadChange::State(state));
             }
             while !sender.is_closed() {
+                while let Ok(rumble) = rumbles.try_recv() {
+                    gamepads.rumble(&rumble);
+                }
                 if let Some(change) = gamepads.next_change(Some(GAMEPAD_POLL))
                     && sender.send(change).is_err()
                 {
@@ -625,11 +629,15 @@ fn gamepad_reader() -> (GamepadChanges, Option<JoinHandle<()>>) {
                 }
             }
         });
+    let channel = GamepadChannel {
+        changes: receiver,
+        rumble,
+    };
     match reader {
-        Ok(reader) => (receiver, Some(reader)),
+        Ok(reader) => (channel, Some(reader)),
         Err(error) => {
             tracing::warn!(%error, "the session goes on without a gamepad");
-            (receiver, None)
+            (channel, None)
         }
     }
 }

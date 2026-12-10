@@ -1,8 +1,11 @@
 use std::time::Duration;
 
-use gilrs::{Axis, Button as Pad, EventType, GamepadId, Gilrs};
+use gilrs::{
+    Axis, Button as Pad, EventType, GamepadId, Gilrs,
+    ff::{BaseEffect, BaseEffectType, Effect, EffectBuilder, Repeat, Replay, Ticks},
+};
 
-use crate::{Button, GamepadState};
+use crate::{Button, GamepadState, Rumble};
 
 /// A stick axis nearer the middle than this counts as the middle, as in the
 /// reference, so that a worn stick does not drift.
@@ -25,13 +28,19 @@ pub enum GamepadChange {
 pub struct Gamepads {
     gilrs: Gilrs,
     followed: Option<GamepadId>,
+    /// The rumble playing now. Dropping it stops it.
+    rumbling: Option<Effect>,
 }
 
 impl Gamepads {
     pub fn new() -> Result<Self, GamepadError> {
         let gilrs = Gilrs::new().map_err(|error| GamepadError(error.to_string()))?;
         let followed = gilrs.gamepads().next().map(|(id, _)| id);
-        Ok(Self { gilrs, followed })
+        Ok(Self {
+            gilrs,
+            followed,
+            rumbling: None,
+        })
     }
 
     /// Whether a gamepad is followed now.
@@ -44,6 +53,47 @@ impl Gamepads {
         self.followed
             .and_then(|id| self.gilrs.connected_gamepad(id))
             .map(|gamepad| state_of(&gamepad))
+    }
+
+    /// Plays `rumble` on the followed gamepad, in place of the one playing.
+    /// A gamepad that cannot rumble is left alone, with a note in the log.
+    pub fn rumble(&mut self, rumble: &Rumble) {
+        self.rumbling = None;
+        let Some(id) = self.followed else {
+            return;
+        };
+        if rumble.is_still() {
+            return;
+        }
+        let (strong, weak) = rumble.dual_motors();
+        let millis = |duration: Duration| {
+            Ticks::from_ms(duration.as_millis().min(u128::from(u32::MAX)) as u32)
+        };
+        let scheduling = Replay {
+            after: Ticks::from_ms(0),
+            play_for: millis(rumble.duration),
+            with_delay: millis(rumble.delay),
+        };
+        let motor = |kind| BaseEffect {
+            kind,
+            scheduling,
+            ..BaseEffect::default()
+        };
+        let whole = (rumble.duration + rumble.delay) * (u32::from(rumble.repeat) + 1);
+        let effect = EffectBuilder::new()
+            .add_effect(motor(BaseEffectType::Strong {
+                magnitude: magnitude(strong),
+            }))
+            .add_effect(motor(BaseEffectType::Weak {
+                magnitude: magnitude(weak),
+            }))
+            .gamepads(&[id])
+            .repeat(Repeat::For(millis(whole)))
+            .finish(&mut self.gilrs);
+        match effect.and_then(|effect| effect.play().map(|()| effect)) {
+            Ok(effect) => self.rumbling = Some(effect),
+            Err(error) => tracing::debug!(%error, "the gamepad did not rumble"),
+        }
     }
 
     /// Waits up to `timeout` for an event, and gives what it changed for
@@ -147,6 +197,11 @@ pub(crate) fn state_of(reading: &impl Reading) -> GamepadState {
         state.press(Button::Nexus, true);
     }
     state
+}
+
+/// A motor's strength from 0 to 1 as `gilrs`'s magnitude.
+fn magnitude(strength: f32) -> u16 {
+    (strength.clamp(0.0, 1.0) * f32::from(u16::MAX)) as u16
 }
 
 /// Zero inside the dead zone, and the rest rescaled to the full range.

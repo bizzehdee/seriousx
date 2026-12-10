@@ -14,7 +14,7 @@ use seriousx_core::{
 use seriousx_signalling::{Keepalive, Session, SignallingClient, SignallingError};
 use seriousx_transport::{Handshake, keyframe_request};
 
-use seriousx_input::GamepadChange;
+use seriousx_input::{GamepadChange, Rumble};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::{
@@ -22,8 +22,12 @@ use crate::{
     session::{self, AskConsole, SessionError},
 };
 
-/// The changes of the user's gamepad, for the session to send.
-pub type GamepadChanges = UnboundedReceiver<GamepadChange>;
+/// The session's link to the gamepad reader: the gamepad's changes, to
+/// send to the console, and the console's rumble, to play.
+pub struct GamepadChannel {
+    pub changes: UnboundedReceiver<GamepadChange>,
+    pub rumble: std::sync::mpsc::Sender<Rumble>,
+}
 
 /// The shortest time between two keyframe requests that a sink asks for.
 /// While a decoder waits for a keyframe, every frame asks again.
@@ -126,6 +130,8 @@ struct Stream<'a, S> {
     /// Set when a request that a sink asked for went out, so that the
     /// periodic timer starts again.
     asked: bool,
+    /// Where the console's rumble goes, when a gamepad is read.
+    rumble: Option<std::sync::mpsc::Sender<Rumble>>,
 }
 
 impl<S: FrameSink> Stream<'_, S> {
@@ -143,6 +149,15 @@ impl<S: FrameSink> Stream<'_, S> {
             } => {
                 if let Some(capture) = self.console_messages {
                     capture(&data);
+                }
+            }
+            TransportEvent::ChannelMessage {
+                channel: Channel::Input,
+                data,
+            } => {
+                if let (Some(rumble), Some(sender)) = (Rumble::parse(&data), &self.rumble) {
+                    // A reader that has gone plays nothing; the stream goes on.
+                    let _ = sender.send(rumble);
                 }
             }
             TransportEvent::VideoFrame(frame) => {
@@ -205,7 +220,7 @@ pub async fn run_live<T: Transport, S: FrameSink>(
     transport: &mut T,
     options: &LiveOptions<'_>,
     sink: &mut S,
-    gamepad: Option<&mut GamepadChanges>,
+    gamepad: Option<&mut GamepadChannel>,
     until: impl Future<Output = ()>,
     out: &mut impl Write,
 ) -> Result<Received, LiveError<S::Error>> {
@@ -260,7 +275,7 @@ async fn stream<T: Transport, S: FrameSink>(
     call: &Call<'_>,
     transport: &mut T,
     sink: &mut S,
-    mut gamepad: Option<&mut GamepadChanges>,
+    mut gamepad: Option<&mut GamepadChannel>,
     until: impl Future<Output = ()>,
     out: &mut impl Write,
 ) -> Result<Received, LiveError<S::Error>> {
@@ -288,6 +303,7 @@ async fn stream<T: Transport, S: FrameSink>(
         closed: false,
         last_keyframe_request: None,
         asked: false,
+        rumble: gamepad.as_ref().map(|channel| channel.rumble.clone()),
     };
     let start = tokio::time::Instant::now();
     tokio::pin!(until);
@@ -344,9 +360,9 @@ async fn stream<T: Transport, S: FrameSink>(
 
 /// The next change of the gamepad, or never when there is no gamepad or
 /// its reader has gone.
-async fn next_change(gamepad: &mut Option<&mut GamepadChanges>) -> Option<GamepadChange> {
+async fn next_change(gamepad: &mut Option<&mut GamepadChannel>) -> Option<GamepadChange> {
     match gamepad {
-        Some(changes) => match changes.recv().await {
+        Some(channel) => match channel.changes.recv().await {
             Some(change) => Some(change),
             None => std::future::pending().await,
         },
