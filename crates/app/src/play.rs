@@ -14,7 +14,7 @@ use std::{
     path::PathBuf,
     pin::Pin,
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering},
     },
     thread::JoinHandle,
@@ -43,7 +43,7 @@ use winit::{
     error::{EventLoopError, OsError},
     event::{DeviceEvent, DeviceId, ElementState, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
-    keyboard::{KeyCode, PhysicalKey},
+    keyboard::PhysicalKey,
     window::{Window, WindowAttributes, WindowId},
 };
 
@@ -51,6 +51,9 @@ use crate::{
     config,
     config_edit::{self, SaveError, Settings},
     delay_overlay,
+    key_bindings::{
+        Binding, Capture, CaptureStep, ClientAction, KeyBindings, KeyUse, KeyWatch, OVERLAY_KEY,
+    },
     keyboard_mouse_window::WindowKeyboardMouse,
     live_session::{
         self, FrameSink, GamepadChannel, LiveError, LiveOptions, Received, Stage, Wants,
@@ -83,10 +86,6 @@ const APPLICATION_ID: &str = "SeriousX";
 /// The instance name on X11: the program's name.
 #[cfg(target_os = "linux")]
 const PROGRAM_NAME: &str = "seriousx";
-/// Hides and shows the delay overlay.
-const OVERLAY_KEY: KeyCode = KeyCode::F3;
-/// Goes to the next window mode.
-const MODE_KEY: KeyCode = KeyCode::F11;
 const WINDOW_SIZE: LogicalSize<f64> = LogicalSize::new(1280.0, 720.0);
 /// The rate at which the test pattern is fed: 60 frames per second.
 const TEST_FRAME_INTERVAL: Duration = Duration::from_nanos(16_666_667);
@@ -110,6 +109,8 @@ pub struct PlayOptions {
     /// The folder of a recording's default name. Without it, the Videos
     /// folder.
     pub recordings_folder: Option<PathBuf>,
+    /// The client's own keys.
+    pub keys: KeyBindings,
 }
 
 /// What the stored sign-in gives: the token manager, the client of the
@@ -186,6 +187,7 @@ fn run_window(options: PlayOptions, sign_in: SignIn, mode: Mode) -> Result<(), P
     let event_loop = EventLoop::<ToWindow>::with_user_event()
         .build()
         .map_err(PlayError::EventLoop)?;
+    let keys = options.keys;
     let mut app = PlayWindow {
         start: Some((options, sign_in, mode)),
         proxy: event_loop.create_proxy(),
@@ -198,6 +200,9 @@ fn run_window(options: PlayOptions, sign_in: SignIn, mode: Mode) -> Result<(), P
         egui: None,
         clipboard: SystemClipboard::default(),
         modes: None,
+        keys,
+        watch: KeyWatch::default(),
+        capture: None,
     };
     event_loop.run_app(&mut app).map_err(PlayError::EventLoop)?;
     if let Some(worker) = app.worker.take() {
@@ -223,6 +228,8 @@ enum ToWindow {
     /// Where the window's keyboard and mouse go, after the settings changed
     /// the input device; none when they no longer go to the console.
     KeyboardMouse(Option<mpsc::UnboundedSender<KeyboardMouseInput>>),
+    /// The client's own keys that the settings saved.
+    SetKeys(KeyBindings),
 }
 
 struct PlayWindow {
@@ -239,8 +246,13 @@ struct PlayWindow {
     egui: Option<EguiInput>,
     /// Where the UI's copies go.
     clipboard: SystemClipboard,
-    /// The window's mode, which F11 changes; set when the window opens.
+    /// The window's mode, which a key changes; set when the window opens.
     modes: Option<ModeSwitch>,
+    /// The client's own keys, and the key events that make them act.
+    keys: KeyBindings,
+    watch: KeyWatch,
+    /// A binding being set by pressing it, for the settings screen.
+    capture: Option<Capture>,
 }
 
 /// Turns the window's events into `egui` input for the draw thread.
@@ -330,6 +342,11 @@ impl ApplicationHandler<ToWindow> for PlayWindow {
     }
 
     fn window_event(&mut self, _event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        // While a binding is being set, its keys are neither the UI's, nor
+        // the client's actions, nor the console's.
+        if self.capture_key(&event) {
+            return;
+        }
         let response = match (&mut self.egui, &self.window) {
             (Some(egui), Some(window)) => egui.state.on_window_event(window, &event),
             _ => egui_winit::EventResponse::default(),
@@ -405,11 +422,15 @@ impl ApplicationHandler<ToWindow> for PlayWindow {
                     if let (Some(mut input), Some(window)) =
                         (self.keyboard_mouse.take(), &self.window)
                     {
-                        input.focus_lost(window.as_ref());
+                        input.release_all(window.as_ref());
                     }
                     self.state.pointer_held.store(false, Ordering::Relaxed);
                 }
             },
+            ToWindow::SetKeys(keys) => {
+                self.keys = keys;
+                self.watch.clear();
+            }
             ToWindow::Title(title) => {
                 if let Some(window) = &self.window {
                     window.set_title(&window_title::text(title.as_deref()));
@@ -420,6 +441,61 @@ impl ApplicationHandler<ToWindow> for PlayWindow {
 }
 
 impl PlayWindow {
+    /// Does the client's `action`, which its key made act.
+    fn act(&mut self, action: ClientAction) {
+        let Some(window) = &self.window else {
+            return;
+        };
+        match action {
+            ClientAction::NextWindowMode => {
+                if let Some(modes) = &mut self.modes {
+                    modes.switch(window);
+                    self.state.set_mode(modes.mode(), modes.exclusive_offered());
+                }
+            }
+            ClientAction::LetGoPointer => {
+                if let Some(input) = &mut self.keyboard_mouse {
+                    input.release_all(window.as_ref());
+                }
+            }
+        }
+    }
+
+    /// Gives `event` to the setting of a binding, while the settings screen
+    /// sets one. True when the event was taken. The end, a binding or a
+    /// cancel, goes to the draw thread with an input that wakes it.
+    fn capture_key(&mut self, event: &WindowEvent) -> bool {
+        if !self.state.capturing.load(Ordering::Relaxed) {
+            self.capture = None;
+            return false;
+        }
+        let step = match event {
+            WindowEvent::KeyboardInput { event, .. } => match event.physical_key {
+                PhysicalKey::Code(key) => self.capture.get_or_insert_default().key(
+                    key,
+                    event.state == ElementState::Pressed,
+                    event.repeat,
+                ),
+                PhysicalKey::Unidentified(_) => CaptureStep::Waiting,
+            },
+            WindowEvent::Focused(false) => CaptureStep::Cancelled,
+            _ => return false,
+        };
+        let binding = match step {
+            CaptureStep::Waiting => return true,
+            CaptureStep::Done(binding) => Some(binding),
+            CaptureStep::Cancelled => None,
+        };
+        self.capture = None;
+        self.state.end_capture(binding);
+        if let (Some(egui), Some(window)) = (&mut self.egui, &self.window) {
+            // The draw thread has gone when the window is closing.
+            let _ = egui.to_draw.send(egui.state.take_egui_input(window));
+        }
+        // Losing focus is still the window's.
+        !matches!(event, WindowEvent::Focused(false))
+    }
+
     fn handle(&mut self, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => {
@@ -443,19 +519,24 @@ impl PlayWindow {
             {
                 self.state.overlay_shown.fetch_xor(true, Ordering::Relaxed);
             }
-            WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed
-                    && !event.repeat
-                    && event.physical_key == PhysicalKey::Code(MODE_KEY) =>
-            {
-                if let (Some(modes), Some(window)) = (&mut self.modes, &self.window) {
-                    modes.switch(window);
-                    self.state.set_mode(modes.mode(), modes.exclusive_offered());
-                }
-            }
             WindowEvent::KeyboardInput { event, .. } => {
-                if let (Some(input), Some(window)) = (&mut self.keyboard_mouse, &self.window) {
-                    input.key(window.as_ref(), event.physical_key, event.state);
+                let key_use = match event.physical_key {
+                    PhysicalKey::Code(key) => self.watch.key(
+                        &self.keys,
+                        key,
+                        event.state == ElementState::Pressed,
+                        event.repeat,
+                    ),
+                    PhysicalKey::Unidentified(_) => KeyUse::Pass,
+                };
+                match key_use {
+                    KeyUse::Act(action) => self.act(action),
+                    KeyUse::Held => {}
+                    KeyUse::Pass => {
+                        if let Some(input) = &mut self.keyboard_mouse {
+                            input.key(event.physical_key, event.state);
+                        }
+                    }
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
@@ -464,8 +545,9 @@ impl PlayWindow {
                 }
             }
             WindowEvent::Focused(false) => {
+                self.watch.clear();
                 if let (Some(input), Some(window)) = (&mut self.keyboard_mouse, &self.window) {
-                    input.focus_lost(window.as_ref());
+                    input.release_all(window.as_ref());
                 }
             }
             _ => {}
@@ -1035,6 +1117,11 @@ async fn run_screens(
                 job => work = Some(start_job(signed_in, job, code.take())),
             }
         }
+        // Before the screen says whether it sets a binding, so that an end
+        // already given is not started again.
+        if let Some(binding) = screen.state.take_capture() {
+            shown = screens::after_capture(&shown, binding);
+        }
         let mut action = screen
             .draw_screen(&mut shown, &manager.state())
             .map_err(StreamFault::from)?;
@@ -1057,6 +1144,7 @@ async fn run_screens(
                     if result.is_ok() {
                         // The window thread has gone when the window is closing.
                         let _ = screen.proxy.send_event(ToWindow::SetMode(mode));
+                        let _ = screen.proxy.send_event(ToWindow::SetKeys(settings.keys));
                         let wanted = options.input == DeviceChoice::KeyboardMouse;
                         if let Some(sender) = follow_keyboard_mouse(&mut keyboard_mouse, wanted) {
                             let _ = screen.proxy.send_event(ToWindow::KeyboardMouse(sender));
@@ -1073,6 +1161,7 @@ async fn run_screens(
                 .draw_screen(&mut shown, &manager.state())
                 .map_err(StreamFault::from)?;
         }
+        screen.state.set_capturing(screens::is_capturing(&shown));
         if next_job.is_some() {
             continue;
         }
@@ -1465,9 +1554,38 @@ struct WindowState {
     mode: AtomicU8,
     /// Whether the platform offers exclusive full screen.
     exclusive_offered: AtomicBool,
+    /// Whether the settings screen is setting a binding by pressing it.
+    capturing: AtomicBool,
+    /// How the setting of a binding ended, for the draw thread: the
+    /// binding, or none when it was cancelled.
+    captured: Mutex<Option<Option<Binding>>>,
 }
 
 impl WindowState {
+    /// Starts or stops the setting of a binding; a stop forgets any end
+    /// not yet taken.
+    fn set_capturing(&self, capturing: bool) {
+        if !capturing {
+            self.take_capture();
+        }
+        self.capturing.store(capturing, Ordering::Relaxed);
+    }
+
+    /// Ends the setting of a binding with `binding`, or none when it was
+    /// cancelled.
+    fn end_capture(&self, binding: Option<Binding>) {
+        *self.captured.lock().unwrap_or_else(PoisonError::into_inner) = Some(binding);
+        self.capturing.store(false, Ordering::Relaxed);
+    }
+
+    /// How the setting of a binding ended, once.
+    fn take_capture(&self) -> Option<Option<Binding>> {
+        self.captured
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
     fn set_mode(&self, mode: WindowMode, exclusive_offered: bool) {
         self.mode.store(mode.index(), Ordering::Relaxed);
         self.exclusive_offered

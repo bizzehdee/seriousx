@@ -3,6 +3,7 @@
 //! comment and blank line stays ([desk check](../../../docs/decisions/m7-settings-file-desk-check.md)).
 
 #[cfg(unix)]
+use crate::key_bindings::{ClientAction, KeyBindings};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::{
     fs::{self, DirBuilder, OpenOptions},
@@ -29,6 +30,7 @@ pub(crate) struct Settings {
     pub(crate) renderer: Option<String>,
     pub(crate) present_mode: Option<PresentModeSetting>,
     pub(crate) recordings_folder: Option<PathBuf>,
+    pub(crate) keys: KeyBindings,
 }
 
 impl Settings {
@@ -56,6 +58,7 @@ impl Settings {
                 .folder
                 .as_ref()
                 .map(|folder| folder.path().to_owned()),
+            keys: config.keys.bindings(),
         }
     }
 }
@@ -126,7 +129,24 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         settings.present_mode.map(|mode| mode.name().to_owned()),
     );
     set(document, "recording", "folder", folder);
+    for action in ClientAction::ALL {
+        let binding = settings.keys.of(action);
+        set(
+            document,
+            "keys",
+            key_name(action),
+            (binding != action.default_binding()).then(|| binding.to_string()),
+        );
+    }
     Some(())
+}
+
+/// The key of `action` in the `[keys]` table.
+fn key_name(action: ClientAction) -> &'static str {
+    match action {
+        ClientAction::NextWindowMode => "window_mode",
+        ClientAction::LetGoPointer => "let_go_pointer",
+    }
 }
 
 /// Sets `key` of the table `table` to `text`, or removes it. A table that
@@ -230,6 +250,10 @@ mod tests {
             renderer: Some("wgpu".to_owned()),
             present_mode: Some(PresentModeSetting::Vsync),
             recordings_folder: Some(PathBuf::from(CLIPS)),
+            keys: KeyBindings {
+                window_mode: "Ctrl+KeyM".parse().unwrap(),
+                let_go_pointer: "Pause".parse().unwrap(),
+            },
         }
     }
 
@@ -264,6 +288,7 @@ mod tests {
         assert_eq!(Settings::of(&config), Settings::default());
         let text = fs::read_to_string(&path).unwrap();
         assert!(!text.contains("input_device") && !text.contains("decoder"));
+        assert!(!text.contains("window_mode") && !text.contains("let_go_pointer"));
         assert!(text.contains("client_id"));
     }
 

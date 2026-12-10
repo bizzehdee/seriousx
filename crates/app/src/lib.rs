@@ -9,6 +9,7 @@ pub mod consoles;
 pub mod controllers;
 mod delay_overlay;
 mod gamepad_link;
+mod key_bindings;
 mod keyboard_mouse_window;
 pub mod live_session;
 mod loading;

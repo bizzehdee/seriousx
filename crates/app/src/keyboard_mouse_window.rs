@@ -2,8 +2,8 @@
 //! device setting chooses them (see `docs/decisions/m6-keyboard-mouse.md`).
 //!
 //! A click holds the pointer in the window and hides it; while it is held,
-//! the mouse's movement and buttons are sent. Ctrl and Alt pressed together
-//! let it go. Keys are sent while the window has focus, held or not.
+//! the mouse's movement and buttons are sent. The key of letting go (Ctrl
+//! with Alt by default) lets it go. Keys are sent while the window has focus, held or not.
 
 use seriousx_input::{KeyChange, KeyState, KeyboardMouseInput, MouseChange};
 use tokio::sync::mpsc::UnboundedSender;
@@ -82,17 +82,15 @@ impl WindowKeyboardMouse {
 
     /// A key pressed or released in the window. A key without a virtual-key
     /// code, F3 and F11 among them, is not sent.
-    pub(crate) fn key(&mut self, pointer: &impl Pointer, key: PhysicalKey, state: ElementState) {
+    pub(crate) fn key(&mut self, key: PhysicalKey, state: ElementState) {
         let PhysicalKey::Code(key) = key else {
             return;
         };
         let Some(code) = virtual_key(key) else {
             return;
         };
-        let outcome = self.keys.key(code, state == ElementState::Pressed);
-        self.send_keys(outcome.send);
-        if outcome.let_go {
-            self.let_go(pointer);
+        if let Some(change) = self.keys.key(code, state == ElementState::Pressed) {
+            self.send(KeyboardMouseInput::Key(change));
         }
     }
 
@@ -142,9 +140,9 @@ impl WindowKeyboardMouse {
         }
     }
 
-    /// The window lost focus: every key and button is released, and the
-    /// pointer let go.
-    pub(crate) fn focus_lost(&mut self, pointer: &impl Pointer) {
+    /// Every key and button is released, and the pointer let go: the
+    /// window lost focus, or the key of letting go was pressed.
+    pub(crate) fn release_all(&mut self, pointer: &impl Pointer) {
         let released = self.keys.release_all();
         self.send_keys(released);
         self.let_go(pointer);
@@ -230,23 +228,10 @@ mod tests {
     #[test]
     fn keys_are_sent_by_their_code_and_the_clients_keys_are_not() {
         let (mut window, mut receiver) = window();
-        let pointer = FakePointer::default();
 
-        window.key(
-            &pointer,
-            PhysicalKey::Code(KeyCode::KeyA),
-            ElementState::Pressed,
-        );
-        window.key(
-            &pointer,
-            PhysicalKey::Code(KeyCode::F3),
-            ElementState::Pressed,
-        );
-        window.key(
-            &pointer,
-            PhysicalKey::Code(KeyCode::KeyA),
-            ElementState::Released,
-        );
+        window.key(PhysicalKey::Code(KeyCode::KeyA), ElementState::Pressed);
+        window.key(PhysicalKey::Code(KeyCode::F3), ElementState::Pressed);
+        window.key(PhysicalKey::Code(KeyCode::KeyA), ElementState::Released);
 
         assert_eq!(sent(&mut receiver), [key(0x41, true), key(0x41, false)]);
     }
@@ -303,23 +288,18 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_and_alt_let_go_and_release_what_was_held() {
+    fn the_key_of_letting_go_releases_what_was_held_and_lets_go() {
         let (mut window, mut receiver) = window();
         let pointer = FakePointer::default();
         window.button(&pointer, MouseButton::Left, ElementState::Pressed);
         window.button(&pointer, MouseButton::Left, ElementState::Pressed);
         sent(&mut receiver);
-
         window.key(
-            &pointer,
             PhysicalKey::Code(KeyCode::ControlLeft),
             ElementState::Pressed,
         );
-        window.key(
-            &pointer,
-            PhysicalKey::Code(KeyCode::AltLeft),
-            ElementState::Pressed,
-        );
+
+        window.release_all(&pointer);
         window.motion((4.0, 4.0));
 
         assert_eq!(pointer.let_gos.get(), 1);
@@ -335,14 +315,10 @@ mod tests {
         let pointer = FakePointer::default();
         window.button(&pointer, MouseButton::Left, ElementState::Pressed);
         window.button(&pointer, MouseButton::Right, ElementState::Pressed);
-        window.key(
-            &pointer,
-            PhysicalKey::Code(KeyCode::KeyW),
-            ElementState::Pressed,
-        );
+        window.key(PhysicalKey::Code(KeyCode::KeyW), ElementState::Pressed);
         sent(&mut receiver);
 
-        window.focus_lost(&pointer);
+        window.release_all(&pointer);
 
         assert_eq!(pointer.let_gos.get(), 1);
         assert_eq!(sent(&mut receiver), [key(0x57, false), mouse(0, 0, 0)]);

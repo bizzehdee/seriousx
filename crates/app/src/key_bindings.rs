@@ -1,0 +1,730 @@
+//! The client's own keys: which key or combination does each of its
+//! actions, how a binding is written in the configuration file, how key
+//! events become an action, and how a new binding is set by pressing it.
+
+use std::fmt;
+
+use winit::keyboard::KeyCode;
+
+/// The key that shows and hides the delay overlay, fixed until T119.
+pub(crate) const OVERLAY_KEY: KeyCode = KeyCode::F3;
+
+/// Each key that can be bound, with the name that `winit` gives it, which
+/// is its W3C UI Events `code` value.
+macro_rules! bindable {
+    ($($key:ident),* $(,)?) => {
+        const BINDABLE: &[(KeyCode, &str)] = &[$((KeyCode::$key, stringify!($key))),*];
+    };
+}
+
+bindable!(
+    KeyA,
+    KeyB,
+    KeyC,
+    KeyD,
+    KeyE,
+    KeyF,
+    KeyG,
+    KeyH,
+    KeyI,
+    KeyJ,
+    KeyK,
+    KeyL,
+    KeyM,
+    KeyN,
+    KeyO,
+    KeyP,
+    KeyQ,
+    KeyR,
+    KeyS,
+    KeyT,
+    KeyU,
+    KeyV,
+    KeyW,
+    KeyX,
+    KeyY,
+    KeyZ,
+    Digit0,
+    Digit1,
+    Digit2,
+    Digit3,
+    Digit4,
+    Digit5,
+    Digit6,
+    Digit7,
+    Digit8,
+    Digit9,
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
+    F13,
+    F14,
+    F15,
+    F16,
+    F17,
+    F18,
+    F19,
+    F20,
+    F21,
+    F22,
+    F23,
+    F24,
+    ArrowUp,
+    ArrowDown,
+    ArrowLeft,
+    ArrowRight,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Insert,
+    Delete,
+    Backquote,
+    Minus,
+    Equal,
+    BracketLeft,
+    BracketRight,
+    Backslash,
+    Semicolon,
+    Quote,
+    Comma,
+    Period,
+    Slash,
+    IntlBackslash,
+    Numpad0,
+    Numpad1,
+    Numpad2,
+    Numpad3,
+    Numpad4,
+    Numpad5,
+    Numpad6,
+    Numpad7,
+    Numpad8,
+    Numpad9,
+    NumpadAdd,
+    NumpadSubtract,
+    NumpadMultiply,
+    NumpadDivide,
+    NumpadDecimal,
+    NumpadEnter,
+    Space,
+    Tab,
+    Enter,
+    Backspace,
+    Pause,
+    PrintScreen,
+    ScrollLock,
+    CapsLock,
+    NumLock,
+    ContextMenu,
+);
+
+/// The name of `key`, when it can be bound.
+fn name_of(key: KeyCode) -> Option<&'static str> {
+    BINDABLE
+        .iter()
+        .find(|(bindable, _)| *bindable == key)
+        .map(|(_, name)| *name)
+}
+
+/// The key named `name`, when it can be bound.
+fn key_named(name: &str) -> Option<KeyCode> {
+    BINDABLE
+        .iter()
+        .find(|(_, bindable)| *bindable == name)
+        .map(|(key, _)| *key)
+}
+
+/// The modifiers of a binding, or those held; left and right are the same.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Modifiers {
+    pub(crate) ctrl: bool,
+    pub(crate) alt: bool,
+    pub(crate) shift: bool,
+}
+
+impl Modifiers {
+    fn any(self) -> bool {
+        self.ctrl || self.alt || self.shift
+    }
+
+    fn union(self, other: Self) -> Self {
+        Self {
+            ctrl: self.ctrl || other.ctrl,
+            alt: self.alt || other.alt,
+            shift: self.shift || other.shift,
+        }
+    }
+}
+
+/// A key or combination that does an action: modifiers with one key, or
+/// at least one modifier alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(try_from = "String")]
+pub(crate) struct Binding {
+    modifiers: Modifiers,
+    key: Option<KeyCode>,
+}
+
+impl Binding {
+    /// `modifiers` with `key`, or alone. None when `key` cannot be bound,
+    /// or when there is neither a key nor a modifier.
+    pub(crate) fn new(modifiers: Modifiers, key: Option<KeyCode>) -> Option<Self> {
+        match key {
+            Some(key) => name_of(key).map(|_| Self {
+                modifiers,
+                key: Some(key),
+            }),
+            None => modifiers.any().then_some(Self {
+                modifiers,
+                key: None,
+            }),
+        }
+    }
+
+    /// Whether the overlay's key is this binding's key.
+    fn uses_overlay_key(self) -> bool {
+        self.key == Some(OVERLAY_KEY)
+    }
+}
+
+impl fmt::Display for Binding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut parts = Vec::new();
+        if self.modifiers.ctrl {
+            parts.push("Ctrl");
+        }
+        if self.modifiers.alt {
+            parts.push("Alt");
+        }
+        if self.modifiers.shift {
+            parts.push("Shift");
+        }
+        if let Some(name) = self.key.and_then(name_of) {
+            parts.push(name);
+        }
+        f.write_str(&parts.join("+"))
+    }
+}
+
+/// Why the text of a binding cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("a key binding is written as Ctrl, Alt and Shift in that order, then one key, joined by +")]
+pub(crate) struct BindingTextError;
+
+impl TryFrom<String> for Binding {
+    type Error = BindingTextError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
+    }
+}
+
+impl std::str::FromStr for Binding {
+    type Err = BindingTextError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let mut modifiers = Modifiers::default();
+        let mut key = None;
+        // Each modifier at most once, in its order, and the key last.
+        let mut rank = 0;
+        for part in text.split('+') {
+            if key.is_some() {
+                return Err(BindingTextError);
+            }
+            let (place, flag) = match part {
+                "Ctrl" => (1, &mut modifiers.ctrl),
+                "Alt" => (2, &mut modifiers.alt),
+                "Shift" => (3, &mut modifiers.shift),
+                name => {
+                    key = Some(key_named(name).ok_or(BindingTextError)?);
+                    continue;
+                }
+            };
+            if place <= rank {
+                return Err(BindingTextError);
+            }
+            rank = place;
+            *flag = true;
+        }
+        Self::new(modifiers, key).ok_or(BindingTextError)
+    }
+}
+
+/// An action of the client that a key does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ClientAction {
+    NextWindowMode,
+    LetGoPointer,
+}
+
+impl ClientAction {
+    /// Every action, in the order the settings show them.
+    pub(crate) const ALL: [Self; 2] = [Self::NextWindowMode, Self::LetGoPointer];
+
+    /// The action as the settings name it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::NextWindowMode => "Next window mode",
+            Self::LetGoPointer => "Let go of the pointer",
+        }
+    }
+
+    /// The binding the action has by default.
+    pub(crate) fn default_binding(self) -> Binding {
+        match self {
+            Self::NextWindowMode => Binding {
+                modifiers: Modifiers::default(),
+                key: Some(KeyCode::F11),
+            },
+            Self::LetGoPointer => Binding {
+                modifiers: Modifiers {
+                    ctrl: true,
+                    alt: true,
+                    shift: false,
+                },
+                key: None,
+            },
+        }
+    }
+}
+
+/// The binding of each action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyBindings {
+    pub(crate) window_mode: Binding,
+    pub(crate) let_go_pointer: Binding,
+}
+
+impl Default for KeyBindings {
+    fn default() -> Self {
+        Self {
+            window_mode: ClientAction::NextWindowMode.default_binding(),
+            let_go_pointer: ClientAction::LetGoPointer.default_binding(),
+        }
+    }
+}
+
+/// Why a set of bindings cannot be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KeysError {
+    /// Two actions have the same binding.
+    Same(ClientAction, ClientAction),
+    /// An action has the overlay's key.
+    Overlay(ClientAction),
+}
+
+impl KeysError {
+    /// The line that the settings screen shows.
+    pub(crate) fn line(self) -> &'static str {
+        match self {
+            Self::Same(..) => "Next window mode and Let go of the pointer have the same key.",
+            Self::Overlay(ClientAction::NextWindowMode) => {
+                "F3 shows the delay overlay; choose another key for Next window mode."
+            }
+            Self::Overlay(ClientAction::LetGoPointer) => {
+                "F3 shows the delay overlay; choose another key for Let go of the pointer."
+            }
+        }
+    }
+}
+
+impl fmt::Display for KeysError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.line())
+    }
+}
+
+impl std::error::Error for KeysError {}
+
+impl KeyBindings {
+    /// The binding of `action`.
+    pub(crate) fn of(&self, action: ClientAction) -> Binding {
+        match action {
+            ClientAction::NextWindowMode => self.window_mode,
+            ClientAction::LetGoPointer => self.let_go_pointer,
+        }
+    }
+
+    /// Gives `action` `binding`.
+    pub(crate) fn set(&mut self, action: ClientAction, binding: Binding) {
+        match action {
+            ClientAction::NextWindowMode => self.window_mode = binding,
+            ClientAction::LetGoPointer => self.let_go_pointer = binding,
+        }
+    }
+
+    /// Whether every action has its own binding, and none has the
+    /// overlay's key.
+    pub(crate) fn check(&self) -> Result<(), KeysError> {
+        for (index, &action) in ClientAction::ALL.iter().enumerate() {
+            if self.of(action).uses_overlay_key() {
+                return Err(KeysError::Overlay(action));
+            }
+            if let Some(&other) = ClientAction::ALL[index + 1..]
+                .iter()
+                .find(|&&other| self.of(other) == self.of(action))
+            {
+                return Err(KeysError::Same(action, other));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Which modifier `key` is: its place among those held, and which
+/// modifier it gives. None for any other key.
+fn modifier_place(key: KeyCode) -> Option<usize> {
+    match key {
+        KeyCode::ControlLeft => Some(0),
+        KeyCode::ControlRight => Some(1),
+        KeyCode::AltLeft => Some(2),
+        KeyCode::AltRight => Some(3),
+        KeyCode::ShiftLeft => Some(4),
+        KeyCode::ShiftRight => Some(5),
+        _ => None,
+    }
+}
+
+/// The modifier keys held, from the window's key events.
+#[derive(Debug, Default, Clone, Copy)]
+struct HeldModifiers([bool; 6]);
+
+impl HeldModifiers {
+    /// Notes `key` pressed or released. False when it is no modifier.
+    fn note(&mut self, key: KeyCode, pressed: bool) -> bool {
+        match modifier_place(key) {
+            Some(place) => {
+                self.0[place] = pressed;
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn modifiers(self) -> Modifiers {
+        let [
+            ctrl_left,
+            ctrl_right,
+            alt_left,
+            alt_right,
+            shift_left,
+            shift_right,
+        ] = self.0;
+        Modifiers {
+            ctrl: ctrl_left || ctrl_right,
+            alt: alt_left || alt_right,
+            shift: shift_left || shift_right,
+        }
+    }
+}
+
+/// What a key event is to the client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KeyUse {
+    /// The event makes `action` act; it is not sent.
+    Act(ClientAction),
+    /// The event belongs to a key that made an action act; it is not sent.
+    Held,
+    /// The event is not the client's.
+    Pass,
+}
+
+/// Turns the window's key events into the client's actions.
+#[derive(Debug, Default)]
+pub(crate) struct KeyWatch {
+    held: HeldModifiers,
+    /// The key whose press made an action act, until its release.
+    acting: Option<KeyCode>,
+}
+
+impl KeyWatch {
+    /// What `key` pressed or released is, with `bindings`.
+    pub(crate) fn key(
+        &mut self,
+        bindings: &KeyBindings,
+        key: KeyCode,
+        pressed: bool,
+        repeat: bool,
+    ) -> KeyUse {
+        let is_modifier = self.held.note(key, pressed);
+        if self.acting == Some(key) {
+            if !pressed {
+                self.acting = None;
+            }
+            return KeyUse::Held;
+        }
+        if !pressed || repeat {
+            return KeyUse::Pass;
+        }
+        let pressed_binding = Binding {
+            modifiers: self.held.modifiers(),
+            key: (!is_modifier).then_some(key),
+        };
+        match ClientAction::ALL
+            .into_iter()
+            .find(|&action| bindings.of(action) == pressed_binding)
+        {
+            Some(action) => {
+                self.acting = Some(key);
+                KeyUse::Act(action)
+            }
+            None => KeyUse::Pass,
+        }
+    }
+
+    /// The window lost focus: no key is held.
+    pub(crate) fn clear(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// Where the setting of a binding is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CaptureStep {
+    Waiting,
+    Done(Binding),
+    Cancelled,
+}
+
+/// A binding being set from the keys pressed.
+#[derive(Debug, Default)]
+pub(crate) struct Capture {
+    held: HeldModifiers,
+    /// The most modifiers held at once since the setting began.
+    largest: Modifiers,
+}
+
+impl Capture {
+    /// Where the setting is after `key` pressed or released.
+    pub(crate) fn key(&mut self, key: KeyCode, pressed: bool, repeat: bool) -> CaptureStep {
+        if self.held.note(key, pressed) {
+            let modifiers = self.held.modifiers();
+            self.largest = self.largest.union(modifiers);
+            if !pressed && !modifiers.any() && self.largest.any() {
+                return Binding::new(self.largest, None)
+                    .map_or(CaptureStep::Waiting, CaptureStep::Done);
+            }
+            return CaptureStep::Waiting;
+        }
+        if !pressed || repeat {
+            return CaptureStep::Waiting;
+        }
+        let modifiers = self.held.modifiers();
+        if key == KeyCode::Escape && !modifiers.any() {
+            return CaptureStep::Cancelled;
+        }
+        Binding::new(modifiers, Some(key)).map_or(CaptureStep::Waiting, CaptureStep::Done)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CTRL_ALT: Modifiers = Modifiers {
+        ctrl: true,
+        alt: true,
+        shift: false,
+    };
+
+    fn bound(modifiers: Modifiers, key: Option<KeyCode>) -> Binding {
+        Binding::new(modifiers, key).unwrap()
+    }
+
+    #[test]
+    fn each_name_is_the_one_winit_gives_the_key() {
+        for (key, name) in BINDABLE {
+            assert_eq!(format!("{key:?}"), *name);
+        }
+        assert_eq!(name_of(KeyCode::Escape), None);
+        assert_eq!(name_of(KeyCode::ControlLeft), None);
+    }
+
+    #[test]
+    fn a_binding_is_written_and_read_the_same_way() {
+        for text in [
+            "F11",
+            "Ctrl+Alt",
+            "Ctrl+Shift+KeyP",
+            "Alt+Shift",
+            "Shift+Digit1",
+        ] {
+            let binding: Binding = text.parse().unwrap();
+            assert_eq!(binding.to_string(), text);
+        }
+        assert_eq!(KeyBindings::default().window_mode.to_string(), "F11");
+        assert_eq!(
+            KeyBindings::default().let_go_pointer.to_string(),
+            "Ctrl+Alt"
+        );
+    }
+
+    #[test]
+    fn bad_text_is_refused() {
+        for text in [
+            "",
+            "f11",
+            "Alt+Ctrl",
+            "Ctrl+Ctrl",
+            "F11+Ctrl",
+            "KeyA+KeyB",
+            "Escape",
+            "Ctrl+",
+            "Super",
+        ] {
+            assert_eq!(text.parse::<Binding>(), Err(BindingTextError), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_same_binding_twice_or_the_overlay_key_is_refused() {
+        let mut keys = KeyBindings::default();
+        assert_eq!(keys.check(), Ok(()));
+
+        keys.let_go_pointer = keys.window_mode;
+        assert_eq!(
+            keys.check().unwrap_err().to_string(),
+            "Next window mode and Let go of the pointer have the same key."
+        );
+
+        keys.window_mode = bound(CTRL_ALT, Some(KeyCode::F3));
+        assert_eq!(
+            keys.check().unwrap_err().to_string(),
+            "F3 shows the delay overlay; choose another key for Next window mode."
+        );
+    }
+
+    #[test]
+    fn a_key_acts_only_with_exactly_its_modifiers_and_not_on_a_repeat() {
+        let keys = KeyBindings::default();
+        let mut watch = KeyWatch::default();
+
+        assert_eq!(
+            watch.key(&keys, KeyCode::F11, true, false),
+            KeyUse::Act(ClientAction::NextWindowMode)
+        );
+        assert_eq!(watch.key(&keys, KeyCode::F11, true, true), KeyUse::Held);
+        assert_eq!(watch.key(&keys, KeyCode::F11, false, false), KeyUse::Held);
+
+        assert_eq!(
+            watch.key(&keys, KeyCode::ShiftLeft, true, false),
+            KeyUse::Pass
+        );
+        assert_eq!(watch.key(&keys, KeyCode::F11, true, false), KeyUse::Pass);
+        assert_eq!(watch.key(&keys, KeyCode::F11, false, false), KeyUse::Pass);
+        assert_eq!(
+            watch.key(&keys, KeyCode::ShiftLeft, false, false),
+            KeyUse::Pass
+        );
+
+        assert_eq!(watch.key(&keys, KeyCode::KeyA, true, false), KeyUse::Pass);
+    }
+
+    #[test]
+    fn modifiers_alone_act_when_the_last_is_pressed() {
+        let keys = KeyBindings::default();
+        let mut watch = KeyWatch::default();
+
+        assert_eq!(
+            watch.key(&keys, KeyCode::AltRight, true, false),
+            KeyUse::Pass
+        );
+        assert_eq!(
+            watch.key(&keys, KeyCode::ControlLeft, true, false),
+            KeyUse::Act(ClientAction::LetGoPointer)
+        );
+        assert_eq!(
+            watch.key(&keys, KeyCode::ControlLeft, false, false),
+            KeyUse::Held
+        );
+        assert_eq!(
+            watch.key(&keys, KeyCode::AltRight, false, false),
+            KeyUse::Pass
+        );
+    }
+
+    #[test]
+    fn a_key_with_modifiers_acts_and_clearing_forgets_them() {
+        let keys = KeyBindings {
+            window_mode: "Ctrl+KeyM".parse().unwrap(),
+            ..KeyBindings::default()
+        };
+        let mut watch = KeyWatch::default();
+
+        watch.key(&keys, KeyCode::ControlRight, true, false);
+        assert_eq!(
+            watch.key(&keys, KeyCode::KeyM, true, false),
+            KeyUse::Act(ClientAction::NextWindowMode)
+        );
+        watch.clear();
+        assert_eq!(watch.key(&keys, KeyCode::KeyM, true, false), KeyUse::Pass);
+    }
+
+    #[test]
+    fn a_binding_is_set_by_a_key_with_the_modifiers_held() {
+        let mut capture = Capture::default();
+
+        assert_eq!(
+            capture.key(KeyCode::ShiftLeft, true, false),
+            CaptureStep::Waiting
+        );
+        assert_eq!(
+            capture.key(KeyCode::Escape, true, false),
+            CaptureStep::Waiting
+        );
+        assert_eq!(
+            capture.key(KeyCode::KeyP, true, false),
+            CaptureStep::Done(bound(
+                Modifiers {
+                    shift: true,
+                    ..Modifiers::default()
+                },
+                Some(KeyCode::KeyP)
+            ))
+        );
+    }
+
+    #[test]
+    fn modifiers_alone_are_set_when_all_are_released() {
+        let mut capture = Capture::default();
+
+        capture.key(KeyCode::ControlLeft, true, false);
+        capture.key(KeyCode::AltLeft, true, false);
+        assert_eq!(
+            capture.key(KeyCode::AltLeft, false, false),
+            CaptureStep::Waiting
+        );
+        assert_eq!(
+            capture.key(KeyCode::ControlLeft, false, false),
+            CaptureStep::Done(bound(CTRL_ALT, None))
+        );
+    }
+
+    #[test]
+    fn escape_cancels_and_an_unbindable_key_is_ignored() {
+        let mut capture = Capture::default();
+
+        assert_eq!(
+            capture.key(KeyCode::SuperLeft, true, false),
+            CaptureStep::Waiting
+        );
+        assert_eq!(
+            capture.key(KeyCode::SuperLeft, false, false),
+            CaptureStep::Waiting
+        );
+        assert_eq!(
+            capture.key(KeyCode::Escape, true, false),
+            CaptureStep::Cancelled
+        );
+    }
+}

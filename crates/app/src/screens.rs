@@ -1,6 +1,7 @@
 //! The screens that the window shows before a session, and the steps that
 //! lead from one to the next.
 
+use crate::key_bindings::Binding;
 use crate::settings_screen::{SettingsAction, SettingsDraft};
 use std::time::{Duration, SystemTime};
 
@@ -274,6 +275,24 @@ pub(crate) fn after_action(screen: &UiScreen, action: Action) -> (UiScreen, Opti
         (UiScreen::Settings { .. }, Action::Settings(SettingsAction::Refused(failure))) => {
             (after_save(screen, Err(failure)), None)
         }
+        (
+            UiScreen::Settings {
+                draft,
+                ended,
+                stage,
+            },
+            Action::Settings(SettingsAction::CaptureKey(action)),
+        ) => (
+            UiScreen::Settings {
+                draft: Box::new(SettingsDraft {
+                    capturing: Some(action),
+                    ..(**draft).clone()
+                }),
+                ended: ended.clone(),
+                stage: stage.clone(),
+            },
+            None,
+        ),
         _ => (screen.clone(), None),
     }
 }
@@ -291,6 +310,32 @@ pub(crate) fn open_settings(screen: &UiScreen, draft: SettingsDraft) -> UiScreen
         }
         _ => screen.clone(),
     }
+}
+
+/// The screen after setting a binding by pressing it ended with
+/// `binding`, or with none when it was cancelled; any other screen stays.
+pub(crate) fn after_capture(screen: &UiScreen, binding: Option<Binding>) -> UiScreen {
+    match screen {
+        UiScreen::Settings {
+            draft,
+            ended,
+            stage,
+        } => {
+            let mut draft = draft.clone();
+            draft.take_binding(binding);
+            UiScreen::Settings {
+                draft,
+                ended: ended.clone(),
+                stage: stage.clone(),
+            }
+        }
+        _ => screen.clone(),
+    }
+}
+
+/// Whether `screen` is setting a binding by pressing it.
+pub(crate) fn is_capturing(screen: &UiScreen) -> bool {
+    matches!(screen, UiScreen::Settings { draft, .. } if draft.capturing.is_some())
 }
 
 /// The screen after the folder chooser gave `path` for the settings on
@@ -933,5 +978,29 @@ mod tests {
             other => panic!("the settings closed: {other:?}"),
         }
         assert_eq!(after_pick(&picker, std::path::Path::new(folder)), picker);
+    }
+
+    #[test]
+    fn a_binding_is_set_by_pressing_it_on_the_settings_only() {
+        use crate::key_bindings::ClientAction;
+        let settings = settings_over(None, PickerStage::Listing);
+        let picker = picker(None, PickerStage::Listing);
+
+        let (capturing, job) = after_action(
+            &settings,
+            Action::Settings(SettingsAction::CaptureKey(ClientAction::NextWindowMode)),
+        );
+        assert_eq!(job, None);
+        assert!(is_capturing(&capturing));
+
+        let done = after_capture(&capturing, Some("F12".parse().unwrap()));
+        assert!(!is_capturing(&done));
+        match done {
+            UiScreen::Settings { draft, .. } => {
+                assert_eq!(draft.keys.window_mode.to_string(), "F12")
+            }
+            other => panic!("the settings closed: {other:?}"),
+        }
+        assert_eq!(after_capture(&picker, None), picker);
     }
 }

@@ -9,5 +9,5 @@ mod rumble;
 pub use gamepad_state::{Button, GamepadState};
 pub use gamepads::{DeviceChoice, GamepadChange, GamepadError, Gamepads, controller_names};
 pub use input_packet::InputPacketWriter;
-pub use keyboard_mouse::{KeyChange, KeyOutcome, KeyState, KeyboardMouseInput, MouseChange};
+pub use keyboard_mouse::{KeyChange, KeyState, KeyboardMouseInput, MouseChange};
 pub use rumble::Rumble;

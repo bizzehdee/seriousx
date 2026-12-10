@@ -5,10 +5,21 @@ use std::path::{Path, PathBuf};
 
 use seriousx_input::DeviceChoice;
 
-use crate::{config::PresentModeSetting, config_edit::Settings, window_mode::WindowMode};
+use crate::{
+    config::PresentModeSetting,
+    config_edit::Settings,
+    key_bindings::{Binding, ClientAction, KeyBindings, KeysError},
+    window_mode::WindowMode,
+};
 
 /// The widest a value's list is drawn, in points.
 const VALUE_WIDTH: f32 = 320.0;
+
+/// The narrowest a binding's button is drawn, in points.
+const KEY_WIDTH: f32 = 200.0;
+
+/// A binding's button while it is being set.
+const CAPTURING: &str = "Press a key or a combination; Escape cancels";
 
 /// The line beside the options that apply only at the next start.
 const AT_NEXT_START: &str =
@@ -67,6 +78,9 @@ pub(crate) struct SettingsDraft {
     pub(crate) present_mode: PresentModeSetting,
     /// The recordings folder as typed; empty for the Videos folder.
     pub(crate) folder: String,
+    pub(crate) keys: KeyBindings,
+    /// The action whose binding is being set by pressing it.
+    pub(crate) capturing: Option<ClientAction>,
     /// Why the last save failed.
     pub(crate) failure: Option<&'static str>,
 }
@@ -80,6 +94,8 @@ pub(crate) enum SettingsAction {
     Refused(&'static str),
     /// Choose the recordings folder in the system's folder chooser.
     PickFolder,
+    /// Set the binding of this action by pressing it.
+    CaptureKey(ClientAction),
     Cancel,
 }
 
@@ -112,6 +128,8 @@ impl SettingsDraft {
                 .as_ref()
                 .map(|folder| folder.display().to_string())
                 .unwrap_or_default(),
+            keys: settings.keys,
+            capturing: None,
             failure: None,
         }
     }
@@ -135,13 +153,24 @@ impl SettingsDraft {
             }
             Some(path)
         };
+        self.keys.check().map_err(KeysError::line)?;
         Ok(Settings {
+            keys: self.keys,
             input_device: self.input.stored(),
             decoder: self.decoder.clone(),
             renderer: self.renderer.clone(),
             present_mode: Some(self.present_mode),
             recordings_folder,
         })
+    }
+
+    /// Takes the end of setting a binding: the binding, or none when it
+    /// was cancelled.
+    pub(crate) fn take_binding(&mut self, binding: Option<Binding>) {
+        if let (Some(action), Some(binding)) = (self.capturing, binding) {
+            self.keys.set(action, binding);
+        }
+        self.capturing = None;
     }
 
     /// Takes `path`, chosen in the folder chooser, as the recordings
@@ -190,6 +219,34 @@ impl SettingsDraft {
                 });
                 ui.end_row();
             });
+        ui.add_space(16.0);
+        ui.label(egui::RichText::new("Keys").strong());
+        ui.add_space(6.0);
+        let mut capture = None;
+        egui::Grid::new(egui::Id::unique("keys"))
+            .num_columns(3)
+            .spacing([16.0, 10.0])
+            .show(ui, |ui| {
+                for action in ClientAction::ALL {
+                    ui.label(action.name());
+                    let text = if self.capturing == Some(action) {
+                        CAPTURING.to_owned()
+                    } else {
+                        self.keys.of(action).to_string()
+                    };
+                    if ui
+                        .add(egui::Button::new(text).min_size(egui::vec2(KEY_WIDTH, 0.0)))
+                        .clicked()
+                    {
+                        capture = Some(action);
+                    }
+                    if ui.button("Default").clicked() {
+                        self.keys.set(action, action.default_binding());
+                        self.capturing = None;
+                    }
+                    ui.end_row();
+                }
+            });
         ui.add_space(8.0);
         ui.label(egui::RichText::new(AT_NEXT_START).small());
         if let Some(failure) = self.failure {
@@ -197,7 +254,9 @@ impl SettingsDraft {
             ui.label(failure);
         }
         ui.add_space(12.0);
-        let mut action = picked.then_some(SettingsAction::PickFolder);
+        let mut action = picked
+            .then_some(SettingsAction::PickFolder)
+            .or(capture.map(SettingsAction::CaptureKey));
         ui.horizontal(|ui| {
             if ui.button("Save").clicked() {
                 action = Some(match self.settings(Path::is_dir) {
@@ -348,6 +407,10 @@ mod tests {
             renderer: None,
             present_mode: Some(PresentModeSetting::Mailbox),
             recordings_folder: Some(PathBuf::from(CLIPS)),
+            keys: KeyBindings {
+                window_mode: "F12".parse().unwrap(),
+                let_go_pointer: "Ctrl+Alt".parse().unwrap(),
+            },
         }
     }
 
@@ -436,6 +499,37 @@ mod tests {
         assert_eq!(
             draft.failure,
             Some("The recordings folder's name cannot be stored.")
+        );
+    }
+
+    #[test]
+    fn a_binding_set_by_pressing_fills_its_row_and_a_cancel_keeps_it() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+
+        draft.capturing = Some(ClientAction::NextWindowMode);
+        draft.take_binding(Some("Ctrl+KeyM".parse().unwrap()));
+        assert_eq!(draft.keys.window_mode.to_string(), "Ctrl+KeyM");
+        assert_eq!(draft.capturing, None);
+
+        draft.capturing = Some(ClientAction::LetGoPointer);
+        draft.take_binding(None);
+        assert_eq!(draft.keys.let_go_pointer.to_string(), "Ctrl+Alt");
+        assert_eq!(draft.capturing, None);
+    }
+
+    #[test]
+    fn the_same_key_twice_or_the_overlay_key_is_refused_on_save() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+
+        draft.keys.let_go_pointer = draft.keys.window_mode;
+        assert_eq!(
+            draft.settings(|_| true),
+            Err("Next window mode and Let go of the pointer have the same key.")
+        );
+        draft.keys.let_go_pointer = "Shift+F3".parse().unwrap();
+        assert_eq!(
+            draft.settings(|_| true),
+            Err("F3 shows the delay overlay; choose another key for Let go of the pointer.")
         );
     }
 }

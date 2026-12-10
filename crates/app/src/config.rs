@@ -1,5 +1,6 @@
 //! The user's `seriousx.toml` configuration file.
 
+use crate::key_bindings::{Binding, KeyBindings, KeysError};
 use std::{
     env, fs,
     io::{self, Read},
@@ -44,6 +45,49 @@ pub struct Config {
     /// The `[recording]` table.
     #[serde(default)]
     pub recording: RecordingSection,
+    /// The `[keys]` table.
+    #[serde(default)]
+    pub keys: KeysSection,
+}
+
+/// The `[keys]` table of the configuration file: the client's own keys.
+/// Two actions on the same binding, or one on the overlay's key, make the
+/// file invalid.
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "KeysTable")]
+pub struct KeysSection {
+    bindings: KeyBindings,
+}
+
+impl KeysSection {
+    /// The binding of each action, the default where the table has none.
+    pub(crate) fn bindings(&self) -> KeyBindings {
+        self.bindings
+    }
+}
+
+/// The `[keys]` table as written, before its bindings are checked together.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeysTable {
+    #[serde(default)]
+    window_mode: Option<Binding>,
+    #[serde(default)]
+    let_go_pointer: Option<Binding>,
+}
+
+impl TryFrom<KeysTable> for KeysSection {
+    type Error = KeysError;
+
+    fn try_from(table: KeysTable) -> Result<Self, Self::Error> {
+        let defaults = KeyBindings::default();
+        let bindings = KeyBindings {
+            window_mode: table.window_mode.unwrap_or(defaults.window_mode),
+            let_go_pointer: table.let_go_pointer.unwrap_or(defaults.let_go_pointer),
+        };
+        bindings.check()?;
+        Ok(Self { bindings })
+    }
 }
 
 /// The `[video]` table of the configuration file.
@@ -598,6 +642,35 @@ mod tests {
             let config: Config = toml::from_str(&text).unwrap();
 
             assert_eq!(config.video.present_mode, Some(setting));
+        }
+    }
+
+    #[test]
+    fn loads_the_keys_table() {
+        let file = TempDir::new("t112-keys");
+        let path = file.file_with("[keys]\nwindow_mode = \"Ctrl+KeyM\"\n");
+
+        let keys = load(&path).unwrap().keys.bindings();
+
+        assert_eq!(keys.window_mode.to_string(), "Ctrl+KeyM");
+        assert_eq!(keys.let_go_pointer.to_string(), "Ctrl+Alt");
+    }
+
+    #[test]
+    fn refuses_bad_duplicate_and_overlay_bindings() {
+        for text in [
+            "[keys]\nwindow_mode = \"Ctrl+Ctrl\"\n",
+            "[keys]\nwindow_mode = \"Ctrl+Alt\"\n",
+            "[keys]\nlet_go_pointer = \"F3\"\n",
+            "[keys]\nnext = \"F12\"\n",
+        ] {
+            let file = TempDir::new("t112-bad-keys");
+            let path = file.file_with(text);
+
+            assert!(
+                matches!(load(&path), Err(ConfigError::Invalid { .. })),
+                "{text}"
+            );
         }
     }
 }

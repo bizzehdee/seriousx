@@ -232,6 +232,7 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
             .folder
             .as_ref()
             .map(|folder| folder.path().to_owned()),
+        keys: config.keys.bindings(),
         ..PlayOptions::default()
     }
 }

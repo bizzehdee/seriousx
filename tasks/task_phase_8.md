@@ -22,7 +22,7 @@ The tasks are listed in the order the owner chose: the flow first, the acceptanc
 - [x] T113: Decision record for the name of a title: the `/streaming/properties/titleinfo` message carries a title ID and an application ID and no name, so the record states where the reference projects get the name from. [Spec](../specs/spec-TASK-113.md) [Summary](../summaries/summary-TASK-113.md) [Record](../docs/decisions/m7-title-name.md)
 - [x] T114: Window title "SeriousX - <title>": it follows each `titleinfo` message, and it is "SeriousX" alone while no title is known. [Spec](../specs/spec-TASK-114.md) [Summary](../summaries/summary-TASK-114.md)
 - [x] T111: Settings window: it shows the client's options, changes them and stores them in the configuration file.
-- [ ] T112: Key bindings in the settings window: the key of each action of the client, F11 among them, and the keys of the mapping that T107 decides, when it decides one.
+- [x] T112: Key bindings in the settings window: the key of each action of the client, F11 among them, and the keys of the mapping that T107 decides, when it decides one.
 - [ ] T119: Overlay key binding: the key that hides and shows the delay overlay is an action in the key bindings of T112, F3 by default, stored in the configuration file and changed in the settings window. Today F3 is fixed in the code.
 - [ ] T120: Controller button remapping in the settings window: each button of the controller can be set to send another of the console's buttons, stored in the configuration file, with a way back to the default mapping.
 - [ ] T84: Acceptance run: a new user goes from first start to a running stream without the command line. Needs the owner.
@@ -42,6 +42,7 @@ The tasks are listed in the order the owner chose: the flow first, the acceptanc
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Ticked T112, key bindings: the next window mode and letting go of the pointer, as the owner chose; T107 decided no mapping whose keys need binding. |
 | 2026-12-10 | Changed | Ticked T111, the settings window, and closed the open question on its options: the input device, the window mode, the decoder, the renderer, the present mode and the recordings folder, as the owner chose. |
 | 2026-12-10 | Changed | T114 done: the running title in the window title; no text in the bar on GNOME Wayland, as the owner kept. |
 | 2026-12-10 | Changed | T113 done; the open question on the name's source closed: the owner chose Xbox Live's TitleHub for T114. |
