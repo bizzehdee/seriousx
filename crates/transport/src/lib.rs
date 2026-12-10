@@ -1,9 +1,13 @@
 //! WebRTC transport, H.264 frame assembly and data channels.
 
 mod channel_spec;
+mod handshake;
+mod handshake_messages;
 mod local_address;
 mod offer;
 mod remote_candidate;
 mod webrtc;
 
+pub use handshake::{Handshake, KEYFRAME_INTERVAL};
+pub use handshake_messages::keyframe_request;
 pub use webrtc::WebRtcTransport;
