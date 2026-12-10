@@ -1,0 +1,243 @@
+use std::time::Duration;
+
+use gilrs::{Axis, Button as Pad, EventType, GamepadId, Gilrs};
+
+use crate::{Button, GamepadState};
+
+/// A stick axis nearer the middle than this counts as the middle, as in the
+/// reference, so that a worn stick does not drift.
+const DEAD_ZONE: f32 = 0.2;
+
+/// The gamepad library could not start.
+#[derive(Debug, thiserror::Error)]
+#[error("the gamepads could not be read: {0}")]
+pub struct GamepadError(String);
+
+/// What happened to the followed gamepad.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GamepadChange {
+    Connected,
+    Disconnected,
+    State(GamepadState),
+}
+
+/// Reads the gamepads and follows one: the first that is connected.
+pub struct Gamepads {
+    gilrs: Gilrs,
+    followed: Option<GamepadId>,
+}
+
+impl Gamepads {
+    pub fn new() -> Result<Self, GamepadError> {
+        let gilrs = Gilrs::new().map_err(|error| GamepadError(error.to_string()))?;
+        let followed = gilrs.gamepads().next().map(|(id, _)| id);
+        Ok(Self { gilrs, followed })
+    }
+
+    /// Whether a gamepad is followed now.
+    pub fn is_connected(&self) -> bool {
+        self.followed.is_some()
+    }
+
+    /// The followed gamepad's state now.
+    pub fn state(&self) -> Option<GamepadState> {
+        self.followed
+            .and_then(|id| self.gilrs.connected_gamepad(id))
+            .map(|gamepad| state_of(&gamepad))
+    }
+
+    /// Waits up to `timeout` for an event, and gives what it changed for
+    /// the followed gamepad. Events of other gamepads change nothing.
+    pub fn next_change(&mut self, timeout: Option<Duration>) -> Option<GamepadChange> {
+        let event = self.gilrs.next_event_blocking(timeout)?;
+        match event.event {
+            EventType::Connected if self.followed.is_none() => {
+                self.followed = Some(event.id);
+                tracing::info!(gamepad = %self.gilrs.gamepad(event.id).name(), "gamepad connected");
+                Some(GamepadChange::Connected)
+            }
+            EventType::Disconnected if self.followed == Some(event.id) => {
+                self.followed = self
+                    .gilrs
+                    .gamepads()
+                    .map(|(id, _)| id)
+                    .find(|id| *id != event.id);
+                tracing::info!("gamepad disconnected");
+                Some(match self.followed {
+                    Some(_) => GamepadChange::Connected,
+                    None => GamepadChange::Disconnected,
+                })
+            }
+            EventType::ButtonPressed(..)
+            | EventType::ButtonReleased(..)
+            | EventType::ButtonChanged(..)
+            | EventType::AxisChanged(..)
+                if self.followed == Some(event.id) =>
+            {
+                self.state().map(GamepadChange::State)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// What a gamepad reports, as `gilrs` names it.
+pub(crate) trait Reading {
+    fn pressed(&self, button: Pad) -> bool;
+    fn axis(&self, axis: Axis) -> f32;
+    /// How far an analogue button is pressed, from 0 to 1.
+    fn amount(&self, button: Pad) -> f32;
+}
+
+impl Reading for gilrs::Gamepad<'_> {
+    fn pressed(&self, button: Pad) -> bool {
+        self.is_pressed(button)
+    }
+
+    fn axis(&self, axis: Axis) -> f32 {
+        self.value(axis)
+    }
+
+    fn amount(&self, button: Pad) -> f32 {
+        self.button_data(button).map_or(0.0, |data| data.value())
+    }
+}
+
+/// The buttons of `gilrs` and the bits they set.
+const BUTTONS: [(Pad, Button); 15] = [
+    (Pad::South, Button::A),
+    (Pad::East, Button::B),
+    (Pad::West, Button::X),
+    (Pad::North, Button::Y),
+    (Pad::LeftTrigger, Button::LeftShoulder),
+    (Pad::RightTrigger, Button::RightShoulder),
+    (Pad::Select, Button::View),
+    (Pad::Start, Button::Menu),
+    (Pad::Mode, Button::Nexus),
+    (Pad::LeftThumb, Button::LeftThumb),
+    (Pad::RightThumb, Button::RightThumb),
+    (Pad::DPadUp, Button::DPadUp),
+    (Pad::DPadDown, Button::DPadDown),
+    (Pad::DPadLeft, Button::DPadLeft),
+    (Pad::DPadRight, Button::DPadRight),
+];
+
+pub(crate) fn state_of(reading: &impl Reading) -> GamepadState {
+    let mut state = GamepadState {
+        left_stick: (
+            dead_zone(reading.axis(Axis::LeftStickX)),
+            dead_zone(reading.axis(Axis::LeftStickY)),
+        ),
+        right_stick: (
+            dead_zone(reading.axis(Axis::RightStickX)),
+            dead_zone(reading.axis(Axis::RightStickY)),
+        ),
+        left_trigger: reading.amount(Pad::LeftTrigger2),
+        right_trigger: reading.amount(Pad::RightTrigger2),
+        ..GamepadState::default()
+    };
+    for (pad, button) in BUTTONS {
+        state.press(button, reading.pressed(pad));
+    }
+    // View and Menu together stand for the guide button, which some
+    // gamepads and Windows.Gaming.Input do not report.
+    if state.is_pressed(Button::View) && state.is_pressed(Button::Menu) {
+        state.press(Button::View, false);
+        state.press(Button::Menu, false);
+        state.press(Button::Nexus, true);
+    }
+    state
+}
+
+/// Zero inside the dead zone, and the rest rescaled to the full range.
+fn dead_zone(value: f32) -> f32 {
+    if value.abs() < DEAD_ZONE {
+        return 0.0;
+    }
+    (value - value.signum() * DEAD_ZONE) / (1.0 - DEAD_ZONE)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Made {
+        pressed: Vec<Pad>,
+        axes: HashMap<Axis, f32>,
+        amounts: HashMap<Pad, f32>,
+    }
+
+    impl Reading for Made {
+        fn pressed(&self, button: Pad) -> bool {
+            self.pressed.contains(&button)
+        }
+
+        fn axis(&self, axis: Axis) -> f32 {
+            self.axes.get(&axis).copied().unwrap_or(0.0)
+        }
+
+        fn amount(&self, button: Pad) -> f32 {
+            self.amounts.get(&button).copied().unwrap_or(0.0)
+        }
+    }
+
+    #[test]
+    fn each_button_sets_its_bit() {
+        for (pad, button) in BUTTONS {
+            let reading = Made {
+                pressed: vec![pad],
+                ..Made::default()
+            };
+
+            assert_eq!(state_of(&reading).buttons, button as u16, "{pad:?}");
+        }
+    }
+
+    #[test]
+    fn view_and_menu_together_are_the_guide_button() {
+        let reading = Made {
+            pressed: vec![Pad::Select, Pad::Start, Pad::South],
+            ..Made::default()
+        };
+
+        assert_eq!(
+            state_of(&reading).buttons,
+            Button::Nexus as u16 | Button::A as u16
+        );
+    }
+
+    #[test]
+    fn the_dead_zone_holds_the_middle_and_the_rest_is_rescaled() {
+        let reading = Made {
+            axes: HashMap::from([
+                (Axis::LeftStickX, 0.19),
+                (Axis::LeftStickY, -1.0),
+                (Axis::RightStickX, 0.6),
+                (Axis::RightStickY, -0.2),
+            ]),
+            ..Made::default()
+        };
+
+        let state = state_of(&reading);
+
+        assert_eq!(state.left_stick, (0.0, -1.0));
+        assert!((state.right_stick.0 - 0.5).abs() < 1e-6);
+        assert_eq!(state.right_stick.1, 0.0);
+    }
+
+    #[test]
+    fn the_triggers_are_read_as_amounts() {
+        let reading = Made {
+            amounts: HashMap::from([(Pad::LeftTrigger2, 0.25), (Pad::RightTrigger2, 1.0)]),
+            ..Made::default()
+        };
+
+        let state = state_of(&reading);
+
+        assert_eq!((state.left_trigger, state.right_trigger), (0.25, 1.0));
+        assert_eq!(state.buttons, 0, "an analogue trigger sets no button");
+    }
+}
