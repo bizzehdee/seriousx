@@ -12,4 +12,4 @@ The default features of 0.13.5 are `default-tls`, `charset`, `http2` and `system
 
 Observed: the workspace builds on Windows (MSVC) with these features, with no extra tool installed by hand.
 
-Unverified: the build on Linux. `aws-lc-rs` compiles C code, so the build machine needs a C compiler, and may need CMake. Check the first automated build on Linux before assuming it works.
+The build on Linux was verified on 2026-12-10 on WSL Ubuntu 24.04 with `build-essential` (GCC 13.3) and CMake 3.28 installed. `aws-lc-rs` compiles C code, so the build machine needs a C compiler. Whether the build works without CMake was not tested.

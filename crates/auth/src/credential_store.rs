@@ -40,6 +40,13 @@ pub enum StoreError {
     /// The token is longer than the store accepts.
     #[error("the credential is longer than the credential store accepts")]
     TooLong,
+    /// The token file or its directory is not protected from other users,
+    /// so the store did not use it.
+    #[error("the token file is not protected: {reason}")]
+    Insecure {
+        /// A fixed description of what is wrong.
+        reason: &'static str,
+    },
     /// The stored value is not a token the client could have saved.
     #[error("the stored credential is not valid")]
     InvalidStoredValue,

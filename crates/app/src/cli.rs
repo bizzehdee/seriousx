@@ -10,12 +10,13 @@ use std::{
 };
 
 use clap::{CommandFactory, Parser, Subcommand};
-use seriousx_auth::{AuthClient, AuthError, Endpoints, KeyringStore, StoreError, TokenManager};
+use seriousx_auth::{AuthClient, AuthError, Endpoints, StoreError, TokenManager};
 
 use crate::{
     config::{self, ConfigError},
     sign_in::{self, SignInError},
     sign_out::{self, SignOutError},
+    store,
 };
 
 /// SeriousX: a native Xbox Remote Play client.
@@ -63,8 +64,8 @@ pub enum CliError {
     /// The HTTP client or the async runtime could not be created.
     #[error("the command could not start")]
     Setup(#[source] Box<dyn Error + Send + Sync>),
-    /// The credential store of the system could not be opened.
-    #[error("the credential store of the system could not be opened")]
+    /// No store for the sign-in could be opened.
+    #[error("the store for the sign-in could not be opened")]
     Store(#[from] StoreError),
     /// The sign-in failed.
     #[error(transparent)]
@@ -125,11 +126,11 @@ fn run_sign_in(config_path: Option<&Path>) -> Result<(), CliError> {
         .enable_all()
         .build()
         .map_err(|error| CliError::Setup(Box::new(error)))?;
-    let manager = TokenManager::new(
-        client,
-        Box::new(KeyringStore::open()?),
-        Arc::new(SystemTime::now),
-    );
+    let opened = store::open_store()?;
+    opened
+        .write_notice(&mut io::stdout().lock())
+        .map_err(SignInError::Output)?;
+    let manager = TokenManager::new(client, opened.store, Arc::new(SystemTime::now));
     runtime.block_on(sign_in::sign_in(
         &manager,
         tokio::time::sleep,
@@ -140,8 +141,8 @@ fn run_sign_in(config_path: Option<&Path>) -> Result<(), CliError> {
 }
 
 fn run_sign_out() -> Result<(), CliError> {
-    let store = KeyringStore::open()?;
-    sign_out::sign_out(&store, &mut io::stdout().lock())?;
+    let opened = store::open_store()?;
+    sign_out::sign_out(opened.store.as_ref(), &mut io::stdout().lock())?;
     Ok(())
 }
 

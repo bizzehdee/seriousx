@@ -48,6 +48,8 @@ Subcommands of the `seriousx` binary, for work before the UI exists. They sign i
 `seriousx sign-in` exists. It signs in from the stored sign-in when there is one, and with a device code otherwise, and stores the sign-in in the credential store of the system. It prints the expiry time of the web token and of the streaming token. `--config <path>` names another configuration file.
 
 `seriousx sign-out` exists. It deletes the stored sign-in. It needs no configuration file and no network.
+
+On a Linux system with no credential store, both subcommands use a file that only the user can open, and `sign-in` says so.
 Status: planned (M1 to M3).
 
 ### Packages
@@ -62,6 +64,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | The subcommands use a file for the sign-in on a Linux system with no credential store. |
 | 2026-12-10 | Added | The `sign-out` subcommand of the command-line tool. |
 | 2026-12-10 | Changed | The `sign-in` subcommand stores the sign-in and uses a stored one. It prints two expiry times, not five. |
 | 2026-12-10 | Added | The `sign-in` subcommand of the command-line tool. |

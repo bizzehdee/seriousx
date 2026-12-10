@@ -9,7 +9,7 @@ use std::{
 use serde::Deserialize;
 use seriousx_auth::ClientId;
 
-use crate::config_dir::user_config_dir;
+use crate::user_dirs::user_config_dir;
 
 const APP_DIR: &str = "seriousx";
 const FILE_NAME: &str = "seriousx.toml";

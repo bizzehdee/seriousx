@@ -6,6 +6,8 @@ mod credential_store;
 mod device_code;
 mod endpoints;
 mod error;
+#[cfg(unix)]
+mod file_store;
 mod http;
 mod keyring_store;
 mod msal;
@@ -23,6 +25,8 @@ pub use credential_store::{CredentialStore, StoreError};
 pub use device_code::{DeviceCode, MicrosoftTokens};
 pub use endpoints::{Endpoints, InvalidEndpoint};
 pub use error::{AuthError, Service};
+#[cfg(unix)]
+pub use file_store::FileStore;
 pub use keyring_store::KeyringStore;
 pub use msal::MsalToken;
 pub use secret::{EmptySecret, Secret};
