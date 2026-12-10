@@ -19,10 +19,9 @@ use std::{
 
 use seriousx_auth::TokenManager;
 use seriousx_core::{
-    DecodeError, EncodedVideoFrame, GraphicsContext, PresentMode, RenderError, Renderer,
-    TransportError, VideoDecoder,
+    EncodedVideoFrame, GraphicsContext, PresentMode, RenderError, Renderer, TransportError,
 };
-use seriousx_pipeline::{GraphicsError, SelectionError};
+use seriousx_pipeline::{Decoded, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError};
 use seriousx_signalling::{KEEPALIVE_INTERVAL, SignallingClient};
 use seriousx_transport::{KEYFRAME_INTERVAL, WebRtcTransport};
 use tokio::{runtime::Runtime, sync::oneshot};
@@ -78,8 +77,8 @@ pub type SignIn = Box<dyn FnOnce() -> Result<SignedIn, Box<dyn Error + Send + Sy
 /// Why a frame could not be shown.
 #[derive(Debug, thiserror::Error)]
 pub enum StreamFault {
-    #[error("a frame could not be decoded")]
-    Decode(#[from] DecodeError),
+    #[error(transparent)]
+    Recovery(#[from] RecoveryError),
     #[error("a frame could not be shown")]
     Render(#[from] RenderError),
 }
@@ -314,7 +313,7 @@ impl Stream {
 /// The decoder and the renderer, in front of the window.
 struct Screen {
     window: Arc<Window>,
-    decoder: Box<dyn VideoDecoder>,
+    decoder: RecoveringDecoder,
     renderer: Box<dyn Renderer>,
     size: Arc<AtomicU64>,
     shown_size: u64,
@@ -331,15 +330,14 @@ impl Screen {
         window: Arc<Window>,
         size: Arc<AtomicU64>,
     ) -> Result<Self, PlayError> {
-        let (decoder_name, decoder) =
-            seriousx_pipeline::select_decoder(&gfx, options.decoder.as_deref())?;
+        let decoder = RecoveringDecoder::select(&gfx, options.decoder.as_deref())?;
         let (renderer_name, renderer) = seriousx_pipeline::select_renderer(
             &gfx,
             options.renderer.as_deref(),
             options.present_mode,
         )?;
         tracing::info!(
-            decoder = decoder_name,
+            decoder = decoder.name(),
             renderer = renderer_name,
             present_mode = ?options.present_mode,
             "playing"
@@ -362,22 +360,25 @@ impl Screen {
             self.shown_size = size;
             self.renderer.resize(unpack(size));
         }
-        match self.decoder.submit(&frame) {
-            Ok(()) => self.awaiting_keyframe = false,
-            Err(error) if error.keyframe_required() => {
+        match self.decoder.submit(&frame)? {
+            Decoded::Picture(picture) => {
+                self.awaiting_keyframe = false;
+                self.window.pre_present_notify();
+                self.renderer.present(picture)?;
+                Ok(Wants::Nothing)
+            }
+            Decoded::Nothing => Ok(Wants::Nothing),
+            Decoded::KeyframeWanted => {
                 if !self.awaiting_keyframe {
-                    tracing::warn!(%error, "frames are dropped until a keyframe arrives");
+                    tracing::warn!(
+                        decoder = self.decoder.name(),
+                        "frames are dropped until a keyframe arrives"
+                    );
                     self.awaiting_keyframe = true;
                 }
-                return Ok(Wants::Keyframe);
+                Ok(Wants::Keyframe)
             }
-            Err(error) => return Err(error.into()),
         }
-        if let Some(picture) = self.decoder.next_frame() {
-            self.window.pre_present_notify();
-            self.renderer.present(picture)?;
-        }
-        Ok(Wants::Nothing)
     }
 }
 
