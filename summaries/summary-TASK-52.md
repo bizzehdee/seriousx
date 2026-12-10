@@ -23,6 +23,7 @@ By hand on Windows, 2026-12-10:
 - `seriousx play` ends with "only the test pattern plays yet; the live stream is not built. Use --decoder=test-pattern" and exit code 1.
 - `seriousx play --decoder=test-pattern --present-mode=immediate --verbose` logged the GPU, the selected pair and "playing", and ran for six seconds without an error until the agent stopped the process by its ID.
 - The owner ran `seriousx play --decoder=test-pattern` on the same day and reported: "Bars look right".
+- The owner ran `seriousx play --decoder=test-pattern --verbose` in WSL2 on the same day. The log shows the software GPU `llvmpipe` passed over for video decode and then selected without it, the test pattern and `wgpu` selected, the present mode `Mailbox`, and "playing", and the command ended without an error. This is the plain `wgpu` path of T54 on Linux.
 
 ## Deviations from the spec
 
@@ -33,4 +34,4 @@ By hand on Windows, 2026-12-10:
 ## Not verified
 
 - A resize while playing. The owner looked at the window at its first size.
-- A window on Linux. WSL ran the build and the tests only.
+- What the window showed on Linux.

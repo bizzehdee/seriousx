@@ -28,7 +28,7 @@ Status: planned (M6).
 
 ### Backend selection and manual override
 At startup the client selects one decoder and one renderer from a candidate list. `--decoder=<name>` and `--renderer=<name>` override the selection. Design: [Architecture](architecture.md).
-Status: in progress (M4): the selection and the options exist; the `gpu-video` decoder is not built.
+Status: in progress (M4): the selection, the options and the `gpu-video` decoder exist; a picture in GPU memory is not shown yet.
 
 ### Test-pattern decoder
 A decoder that ignores its input and returns moving NV12 frames in system memory. It tests the renderer and backend selection without a console. Design: [Architecture](architecture.md).
@@ -92,6 +92,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Backend selection: the `gpu-video` decoder exists. |
 | 2026-12-10 | Added | The `play` subcommand with `--decoder`, `--renderer` and `--present-mode`. The test-pattern decoder is done; backend selection is in progress. |
 | 2026-12-10 | Added | Keyboard and mouse input with a choice of the input device, window modes, the settings window, and the title of the running game in the window title, as the owner asked. |
 | 2026-12-10 | Changed | `--capture` also saves the console's messages on the message channel. |

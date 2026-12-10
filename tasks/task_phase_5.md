@@ -16,7 +16,7 @@ Implement the `core` traits, `pipeline`, `decoder-gpu-video`, `decoder-test-patt
 - [x] T54: `GraphicsContext` creation in `pipeline`: through `gpu-video` first, then a plain `wgpu` device on any available backend.
 - [x] T55: Backend selection in `pipeline`: the candidate list with one Cargo feature per backend, the probe order, and a log of the selected pair and every `Unsupported` reason.
 - [x] T56: `--decoder=<name>` and `--renderer=<name>` options that override the selection.
-- [ ] T57: `decoder-gpu-video`: decode H.264 frames to `FrameData::Gpu`.
+- [x] T57: `decoder-gpu-video`: decode H.264 frames to `FrameData::Gpu`.
 - [ ] T58: `renderer-wgpu`: present a `FrameData::Gpu` frame, and return true from `accepts_gpu_frames` only when the decoder and the renderer share one GPU device.
 - [ ] T59: Live video path: each frame goes from `transport` to the decoder to the renderer with no queue between them.
 - [ ] T60: Keyframe request: `transport` asks the console for a new keyframe on the control channel.
@@ -40,6 +40,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | T57 done: the `gpu-video` decoder. |
 | 2026-12-10 | Changed | T52 to T56 done: the window and `play`, the renderer for frames in system memory, the GPU set-up, backend selection and its options. |
 | 2026-12-10 | Changed | T49 to T51 done: the error types, the backend traits and the test-pattern decoder. |
 | 2026-12-10 | Changed | T48 done: the frame types in `core`. |

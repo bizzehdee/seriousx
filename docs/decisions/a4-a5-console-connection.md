@@ -74,6 +74,7 @@ The owner ran `seriousx record --capture captures --seconds 45` on 2026-12-10 (c
 ## What this does not settle
 
 - **Loss recovery.** NACK and RTX need a run on a network that loses packets.
+  - Found on 2026-12-10 in T57: the video file of the second run misses one whole frame. `frame_num` 42 is absent before picture 2,423, about 40 seconds in, and the stream allows no gap, so a decoder can go on only from the next keyframe. So the network lost packets in that run, and the frame was not recovered in time by NACK and RTX, or `str0m` gave up on it. Which of the two is not known. The output of that run, which the agent did not see, says "Frames after a gap in the stream" when `str0m` marked a frame as following a loss.
 - **The status and body of the keepalive reply.** The second run shows only that the reply did not end the recording.
 - **Whether the offer may leave out `chat`.** It was declared in this run.
 - **Which of the handshake messages the console needs.** All were sent.

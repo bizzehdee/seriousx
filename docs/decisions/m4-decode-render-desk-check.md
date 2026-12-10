@@ -131,10 +131,13 @@ Without that field the fallback would apply: Main profile, level 5.1, 2560 by 14
 
 **Result.** A7 holds at the desk for the recorded stream, on the condition that the backend sends `SignalFrameEnd` after each picture. No configuration or bypass of the sorter is needed. Not verified: the delay measured on a GPU, which is T63.
 
+**Measured on Windows** (T57, 2026-12-10): on the NVIDIA GPU of the development machine, each frame of both recordings gave its picture before the next frame was submitted, with `SignalFrameEnd` after each frame. The Linux target machine is T63.
+
 ## What the desk cannot show
 
 - Whether a driver accepts the stream. The sequence parameter set says level 5.1; the SDP says 4.2. `gpu-video` takes the level from the sequence parameter set and the adapter reports its highest level. Not verified on any GPU.
 - A decoder fault on new NVIDIA GPUs. Issue 2356 of the repository reports wrong pictures on an RTX 5070 Ti, fixed in pull request 2357, merged on 2026-12-02. Release 0.5.0 is older and does not contain the fix. The issue names a stream with `cabac_zero_words` or several slices in a picture as the trigger; the recorded stream has one slice in a picture. Not verified whether the owner's GPUs are affected.
   - Found on 2026-12-10, in the log of `seriousx play`: the NVIDIA GPU of the Windows development machine is of the Blackwell generation, the generation of the issue.
   - Both recordings use CABAC (`entropy_coding_mode_flag` 1), and none of their 3,254 slices ends in `cabac_zero_words`. With one slice in each picture, neither trigger that the issue names is in the stream. Not verified on the GPU: T57 decodes the recordings there.
+  - T57 decoded both recordings on that GPU without a wrong frame reported by `gpu-video`. Whether a picture was right is not checked: nothing compares the pixels.
 - Whether the WSL machine can decode. It is expected to have no Vulkan Video, so the GPU decoder cannot be tested there.
