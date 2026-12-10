@@ -66,3 +66,15 @@
 - Diagnosis: Candidate 1 is confirmed, so 2 to 5 are ruled out. In a session with keyboard and mouse chosen, the owner opened Microsoft Edge on the console, and its pointer followed the mouse sent by the client. A USB mouse plugged into the console gives no pointer and no effect on the dashboard either. The session log showed the keyboard and mouse attached at index 1 and no warning. Candidates were: (1) the dashboard has no pointer even with a mouse plugged into the console, so the dashboard cannot show the fault; (2) the console needs the client to declare a mouse, for example in `/streaming/characteristics/clientdevicecapabilities`, which the client and the reference send empty; (3) the mouse frames' content is wrong: the relative byte, the scale of the movement, or the button bits; (4) the device attached at index 1 with `gamepadChanged` is taken as a gamepad, whose mouse frames are dropped; (5) Remote Play does not pass a mouse on to the console at all.
 - Spec: [spec-BUG-6](../specs/spec-BUG-6.md)
 - Summary: [summary-BUG-6](../summaries/summary-BUG-6.md)
+
+### B7: The controller's triggers do nothing
+- Reported: 2026-12-10, by the owner, during the T80 check, in a game on the console.
+- Status: fixed; the owner's check is partly reported
+- Observed: With the controller that `gilrs` names "Generic X-Box pad" on Linux, the left and right triggers have no effect in the game. The shoulder buttons, sticks and other buttons work.
+- Expected: The triggers act in the game as on a controller connected to the console, with their analogue amount.
+- Reproduce: Start a session with that controller and press either trigger in a game that uses them.
+- Diagnosis: Candidate 1 is confirmed: `gilrs` maps the pad with its own driver mapping, with no `LeftTrigger2` or `RightTrigger2` button and with the axes `LeftZ` and `RightZ`, so `state_of` read 0 for both triggers. Candidates 2 and 3 do not apply to this pad; candidate 4 cannot explain a trigger that reads 0 at full press. Candidates were: (1) `gilrs` has no SDL mapping for this pad, so it reports the triggers as the axes `LeftZ` and `RightZ`, and `state_of` reads only the buttons `LeftTrigger2` and `RightTrigger2`, which stay at 0; (2) `gilrs` reports the triggers as buttons but with no analogue value; (3) the gamepad report carries the triggers in the wrong place or scale; (4) the game ignores triggers that are not fully pressed.
+- Spec: [spec-BUG-7](../specs/spec-BUG-7.md)
+- Summary: [summary-BUG-7](../summaries/summary-BUG-7.md)
+- Checked after the fix, 2026-12-10: the owner reported that the triggers "seem better", and that the left trigger works held with A. A probe saw the left trigger's axis at -0.36 and 0.90. Not yet reported: that each trigger acts by degrees, and that an untouched trigger does nothing.
+

@@ -22,7 +22,7 @@ Status: done on Windows (M5): the console's sound plays on the default output de
 The client sends each gamepad state change to the console on the input data channel and plays rumble that the console sends back. Design: [Protocol](protocol.md).
 
 A controller is a device with the A button, the Start button and both sticks; any other device that the system lists as a gamepad, such as a keyboard's control keys, is never followed. Without a setting the client follows the first connected controller, and when it disconnects, the next one. The setting `input_device` names one controller by the name that `seriousx controllers` prints; only that controller's input is sent, and while it is not connected the client sends no gamepad input and waits for it. With two controllers of that name, the first is followed.
-Status: in progress (M6): gamepad input and rumble work on Windows and on Linux. On Linux, checked by the owner on 2026-12-10, the sticks, buttons and rumble work, with a keyboard plugged in that the system also lists as a gamepad (bug B3, fixed). On both systems the guide button reaches the console only as View and Menu held together (bugs B2 and B4).
+Status: in progress (M6): gamepad input and rumble work on Windows and on Linux. On Linux, checked by the owner on 2026-12-10, the sticks, buttons and rumble work, with a keyboard plugged in that the system also lists as a gamepad (bug B3, fixed). On both systems the guide button reaches the console only as View and Menu held together (bugs B2 and B4). On Linux, a pad that `gilrs` has no SDL mapping for, such as the `xpad` driver's "Generic X-Box pad", has its triggers read from its axes (bug B7).
 
 ### Keyboard and mouse input
 The client sends keyboard and mouse input to the console as keyboard and mouse frames, as the console's own input, not as a gamepad ([decision record](decisions/m6-keyboard-mouse.md)). On the dashboard the console acts on keys, including typing into a text field, and ignored the mouse in the one test. A setting chooses the input device: one of the connected controllers, or keyboard and mouse (`input_device = "keyboard and mouse"`, or `--input-device "keyboard and mouse"`); with keyboard and mouse chosen, no controller's input is sent. Every key that has a Windows virtual-key code is sent, except the client's own keys F3 and F11. A click in the window hides the pointer and holds it in the window, and its movement and buttons are sent; Ctrl and Alt pressed together let it go, and are not sent. The wheel is not sent, as in the reference. Without the setting, the client follows the first connected device that has the A button, the Start button and both sticks. Design: [Protocol](protocol.md).
@@ -102,6 +102,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-10 | Changed | Gamepad input: the triggers of a Linux pad that `gilrs` has no SDL mapping for are read from its axes (B7). |
 | 2026-12-10 | Changed | User interface: the sign-in address opens in the browser, and a button copies the code (T124). |
 | 2026-12-10 | Changed | User interface: the sign-in screen, with the code, the minutes left and the reason of a failure (T79). |
 | 2026-12-10 | Changed | User interface and Command-line tool: `seriousx` alone opens the UI, which shows the first screen from the stored sign-in (T78). |

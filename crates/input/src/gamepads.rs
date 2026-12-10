@@ -11,6 +11,11 @@ use crate::{Button, GamepadState, Rumble};
 /// reference, so that a worn stick does not drift.
 const DEAD_ZONE: f32 = 0.2;
 
+/// A trigger amount below this reads as released. With the Linux `xpad`
+/// driver's range of 0 to 255, `gilrs` reads a released trigger axis 1/256
+/// short of -1, an amount of 0.004.
+const TRIGGER_REST: f32 = 0.01;
+
 /// The gamepad library could not start.
 #[derive(Debug, thiserror::Error)]
 #[error("the gamepads could not be read: {0}")]
@@ -177,8 +182,12 @@ impl Gamepads {
 pub(crate) trait Reading {
     fn pressed(&self, button: Pad) -> bool;
     fn axis(&self, axis: Axis) -> f32;
-    /// How far an analogue button is pressed, from 0 to 1.
-    fn amount(&self, button: Pad) -> f32;
+    /// How far an analogue button is pressed, from 0 to 1, or `None` when
+    /// the gamepad has no such button.
+    fn amount(&self, button: Pad) -> Option<f32>;
+    /// An axis's value from -1 to 1, or `None` until the axis has reported
+    /// one.
+    fn known_axis(&self, axis: Axis) -> Option<f32>;
 }
 
 impl Reading for gilrs::Gamepad<'_> {
@@ -190,8 +199,13 @@ impl Reading for gilrs::Gamepad<'_> {
         self.value(axis)
     }
 
-    fn amount(&self, button: Pad) -> f32 {
-        self.button_data(button).map_or(0.0, |data| data.value())
+    fn amount(&self, button: Pad) -> Option<f32> {
+        self.button_code(button)
+            .map(|_| self.button_data(button).map_or(0.0, |data| data.value()))
+    }
+
+    fn known_axis(&self, axis: Axis) -> Option<f32> {
+        self.axis_data(axis).map(|data| data.value())
     }
 }
 
@@ -299,8 +313,8 @@ pub(crate) fn state_of(reading: &impl Reading) -> GamepadState {
             dead_zone(reading.axis(Axis::RightStickX)),
             dead_zone(reading.axis(Axis::RightStickY)),
         ),
-        left_trigger: reading.amount(Pad::LeftTrigger2),
-        right_trigger: reading.amount(Pad::RightTrigger2),
+        left_trigger: trigger(reading, Pad::LeftTrigger2, Axis::LeftZ),
+        right_trigger: trigger(reading, Pad::RightTrigger2, Axis::RightZ),
         ..GamepadState::default()
     };
     for (pad, button) in BUTTONS {
@@ -314,6 +328,20 @@ pub(crate) fn state_of(reading: &impl Reading) -> GamepadState {
         state.press(Button::Nexus, true);
     }
     state
+}
+
+/// How far a trigger is pressed, from 0 to 1: from its analogue button when
+/// the gamepad has one, and otherwise from its axis, which `gilrs` gives a
+/// gamepad that it maps with no SDL mapping, such as the Linux `xpad`
+/// driver's "Generic X-Box pad". An axis with no value yet is a trigger
+/// that has not moved.
+fn trigger(reading: &impl Reading, button: Pad, axis: Axis) -> f32 {
+    let amount = reading.amount(button).unwrap_or_else(|| {
+        reading
+            .known_axis(axis)
+            .map_or(0.0, |value| (value + 1.0) / 2.0)
+    });
+    if amount < TRIGGER_REST { 0.0 } else { amount }
 }
 
 /// A motor's strength from 0 to 1 as `gilrs`'s magnitude.
@@ -340,6 +368,7 @@ mod tests {
         pressed: Vec<Pad>,
         axes: HashMap<Axis, f32>,
         amounts: HashMap<Pad, f32>,
+        known_axes: HashMap<Axis, f32>,
     }
 
     impl Reading for Made {
@@ -351,8 +380,12 @@ mod tests {
             self.axes.get(&axis).copied().unwrap_or(0.0)
         }
 
-        fn amount(&self, button: Pad) -> f32 {
-            self.amounts.get(&button).copied().unwrap_or(0.0)
+        fn amount(&self, button: Pad) -> Option<f32> {
+            self.amounts.get(&button).copied()
+        }
+
+        fn known_axis(&self, axis: Axis) -> Option<f32> {
+            self.known_axes.get(&axis).copied()
         }
     }
 
@@ -411,6 +444,52 @@ mod tests {
 
         assert_eq!((state.left_trigger, state.right_trigger), (0.25, 1.0));
         assert_eq!(state.buttons, 0, "an analogue trigger sets no button");
+    }
+
+    #[test]
+    fn the_buttons_are_read_over_the_axes_when_the_pad_has_them() {
+        let reading = Made {
+            amounts: HashMap::from([(Pad::LeftTrigger2, 0.0), (Pad::RightTrigger2, 0.5)]),
+            known_axes: HashMap::from([(Axis::LeftZ, 1.0), (Axis::RightZ, 1.0)]),
+            ..Made::default()
+        };
+
+        let state = state_of(&reading);
+
+        assert_eq!((state.left_trigger, state.right_trigger), (0.0, 0.5));
+    }
+
+    #[test]
+    fn without_trigger_buttons_the_triggers_are_read_from_the_axes() {
+        let reading = Made {
+            known_axes: HashMap::from([(Axis::LeftZ, 0.0), (Axis::RightZ, 1.0)]),
+            ..Made::default()
+        };
+
+        let state = state_of(&reading);
+
+        assert_eq!((state.left_trigger, state.right_trigger), (0.5, 1.0));
+    }
+
+    #[test]
+    fn a_trigger_axis_with_no_value_yet_reads_as_released() {
+        let state = state_of(&Made::default());
+
+        assert_eq!((state.left_trigger, state.right_trigger), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_released_trigger_axis_reads_as_released() {
+        // `gilrs`'s value for a raw 0 on a 0 to 255 axis.
+        let released = 1.0 / 256.0 * 2.0 - 1.0;
+        let reading = Made {
+            known_axes: HashMap::from([(Axis::LeftZ, released), (Axis::RightZ, -1.0)]),
+            ..Made::default()
+        };
+
+        let state = state_of(&reading);
+
+        assert_eq!((state.left_trigger, state.right_trigger), (0.0, 0.0));
     }
 
     /// A device with the controls that `gilrs` mapped on it.
