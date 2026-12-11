@@ -20,6 +20,11 @@ pub(crate) fn after_stream(ending: Ending) -> Option<&'static str> {
     }
 }
 
+/// The picker's line when the tries to reconnect after a lost connection
+/// all failed.
+pub(crate) const RECONNECT_FAILED: &str =
+    "The connection to the console was lost, and 3 tries to reconnect failed.";
+
 /// Why the session that `error` ended failed, for the picker to show.
 pub(crate) fn reason(error: &PlayError) -> &'static str {
     match error {

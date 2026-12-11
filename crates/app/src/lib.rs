@@ -18,6 +18,7 @@ pub mod logging;
 mod logo;
 mod platform_output;
 pub mod play;
+mod reconnect;
 pub mod record;
 mod recording;
 mod recording_badge;

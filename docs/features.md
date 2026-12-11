@@ -37,8 +37,8 @@ A decoder that ignores its input and returns moving NV12 frames in system memory
 Status: done (M4).
 
 ### Stream recovery
-After a decoder error the client rebuilds the decoder and asks the console for a new keyframe. The client also reconnects a dropped session. Design: [Architecture](architecture.md).
-Status: in progress: the keyframe request and the decoder recovery exist (M4); reconnect and error messages are planned (M9).
+After a decoder error the client rebuilds the decoder and asks the console for a new keyframe. When the connection to the console is lost after a picture, the client starts a new session on the same console, up to 3 tries 3 seconds apart, with "Reconnecting to <console>, try <n> of 3" on the loading screen; a try that shows a picture makes the count start again, and after 3 failed tries the picker says so ([spec](../specs/spec-TASK-96.md)). A session that the user or the streaming service ends is not reconnected. Design: [Architecture](architecture.md).
+Status: in progress: the keyframe request and the decoder recovery exist (M4); reconnect is built (T96); error messages are planned (M9).
 
 ### Latency overlay
 An overlay in the stream view shows the delay per stage, from "frame received" to "frame presented".
@@ -106,6 +106,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Stream recovery: reconnect after a lost connection, up to 3 tries (T96). |
 | 2026-12-10 | Changed | Gamepad input and settings window: controller button remapping per controller, on an outline of the controller (T120). |
 | 2026-12-10 | Changed | Latency overlay and settings window: the overlay's key is a key binding, F3 by default (T119). |
 | 2026-12-10 | Changed | Settings window, window modes and keyboard and mouse input: the client's keys can be changed, in the `[keys]` table; the window modes' stale status corrected (T112). |

@@ -56,10 +56,11 @@ use crate::{
     key_bindings::{Binding, Capture, CaptureStep, ClientAction, KeyBindings, KeyUse, KeyWatch},
     keyboard_mouse_window::WindowKeyboardMouse,
     live_session::{
-        self, FrameSink, GamepadChannel, LiveError, LiveOptions, Received, Stage, Wants,
+        self, Ending, FrameSink, GamepadChannel, LiveError, LiveOptions, Received, Stage, Wants,
     },
     loading,
     platform_output::{self, SystemClipboard},
+    reconnect::{self, Reconnect},
     recording::{self, Recorder},
     recording_badge,
     screens::{self, Action, ConsoleEntry, Ended, Job, SignInStage, UiScreen},
@@ -1053,61 +1054,98 @@ async fn run_screens(
                     screen
                         .draw_screen(&mut shown, &manager.state())
                         .map_err(StreamFault::from)?;
-                    let (end, ended_by_user) = oneshot::channel();
-                    screen.bar = Some(SessionBar::new(end, options.recordings_folder.clone()));
-                    // Beneath "Loading" until the first picture.
-                    screen.loading_detail = Some(console.name.clone());
-                    let mut closed = false;
-                    let ended = stream_console(
-                        signed_in,
-                        options,
-                        Some(&console.server_id),
-                        None,
-                        screen,
-                        async {
-                            tokio::select! {
-                                // A closed window, or a window thread that has gone.
-                                _ = &mut stopped => closed = true,
-                                // "End session".
-                                _ = ended_by_user => {}
+                    let mut reconnect = Reconnect::default();
+                    let mut attempt = None;
+                    let ended = loop {
+                        if let Some(number) = attempt {
+                            tracing::info!(number, of = reconnect::TRIES, "reconnecting");
+                            // Beneath "Loading" while it waits and tries.
+                            screen.loading_detail = Some(format!(
+                                "Reconnecting to {}, try {number} of {}",
+                                console.name,
+                                reconnect::TRIES
+                            ));
+                            screen.progress = Progress::default();
+                            if !wait_to_reconnect(screen, &mut stopped, &mut spinner).await? {
+                                return Ok(());
                             }
-                        },
-                        &mut keyboard_mouse,
-                    )
-                    .await;
-                    if let Some(mut bar) = screen.bar.take() {
-                        bar.recorder.stop();
-                    }
-                    if closed {
-                        return Ok(());
-                    }
-                    let ended = match ended {
-                        Ok(received) => {
-                            tracing::info!(
-                                frames = received.frames,
-                                after_gap = received.after_gap,
-                                ending = ?received.ending,
-                                "the session ended"
-                            );
-                            session_end::after_stream(received.ending).map_or(
-                                Ended::ByUser,
-                                |reason| Ended::WithReason {
-                                    reason,
-                                    stage: None,
-                                },
-                            )
+                        } else {
+                            // Beneath "Loading" until the first picture.
+                            screen.loading_detail = Some(console.name.clone());
                         }
-                        Err(error) => {
-                            tracing::warn!(%error, "the session failed");
-                            // The stage that a start had reached when it
-                            // failed, before the first picture.
-                            let stage = (!screen.picture_shown)
-                                .then(|| screen.progress.current(Instant::now()))
-                                .flatten();
-                            Ended::WithReason {
-                                reason: session_end::reason(&error),
-                                stage,
+                        let (end, ended_by_user) = oneshot::channel();
+                        screen.bar = Some(SessionBar::new(end, options.recordings_folder.clone()));
+                        let mut closed = false;
+                        let streamed = stream_console(
+                            signed_in,
+                            options,
+                            Some(&console.server_id),
+                            None,
+                            screen,
+                            async {
+                                tokio::select! {
+                                    // A closed window, or a window thread that has gone.
+                                    _ = &mut stopped => closed = true,
+                                    // "End session".
+                                    _ = ended_by_user => {}
+                                }
+                            },
+                            &mut keyboard_mouse,
+                        )
+                        .await;
+                        if let Some(mut bar) = screen.bar.take() {
+                            bar.recorder.stop();
+                        }
+                        if closed {
+                            return Ok(());
+                        }
+                        // The stage that a start had reached when it
+                        // failed, before the first picture.
+                        let stage = (!screen.picture_shown)
+                            .then(|| screen.progress.current(Instant::now()))
+                            .flatten();
+                        let outcome = reconnect::Outcome {
+                            connection_lost: matches!(
+                                &streamed,
+                                Ok(received) if received.ending == Ending::ConnectionLost
+                            ),
+                            failed: streamed.is_err(),
+                            picture_shown: screen.picture_shown,
+                        };
+                        let ended = match streamed {
+                            Ok(received) => {
+                                tracing::info!(
+                                    frames = received.frames,
+                                    after_gap = received.after_gap,
+                                    ending = ?received.ending,
+                                    "the session ended"
+                                );
+                                session_end::after_stream(received.ending).map_or(
+                                    Ended::ByUser,
+                                    |reason| Ended::WithReason {
+                                        reason,
+                                        stage: None,
+                                    },
+                                )
                             }
+                            Err(error) => {
+                                tracing::warn!(%error, "the session failed");
+                                Ended::WithReason {
+                                    reason: session_end::reason(&error),
+                                    stage: stage.clone(),
+                                }
+                            }
+                        };
+                        match reconnect.after(outcome) {
+                            reconnect::Next::Try(number) => attempt = Some(number),
+                            reconnect::Next::GiveUp => {
+                                tracing::warn!("the tries to reconnect failed");
+                                break Ended::WithReason {
+                                    reason: session_end::RECONNECT_FAILED,
+                                    stage,
+                                };
+                            }
+                            reconnect::Next::End => break ended,
                         }
                     };
                     (shown, next_job) = screens::after_session(ended);
@@ -1205,6 +1243,27 @@ async fn run_screens(
             // controller's outline fades.
             _ = spinner.tick(), if matches!(shown, UiScreen::Checking)
                 || screens::shows_press(&shown, Instant::now()) => {}
+        }
+    }
+}
+
+/// Shows the loading screen for the gap before a try to reconnect. False
+/// when the window closed meanwhile.
+async fn wait_to_reconnect(
+    screen: &mut Screen,
+    stopped: &mut Pin<&mut oneshot::Receiver<()>>,
+    spinner: &mut tokio::time::Interval,
+) -> Result<bool, StreamFault> {
+    let gap = tokio::time::sleep(reconnect::GAP);
+    tokio::pin!(gap);
+    loop {
+        screen.draw_loading().map_err(StreamFault::from)?;
+        tokio::select! {
+            // A closed window, or a window thread that has gone.
+            _ = stopped.as_mut() => return Ok(false),
+            () = &mut gap => return Ok(true),
+            _ = spinner.tick() => {}
+            () = screen.next_input() => {}
         }
     }
 }
