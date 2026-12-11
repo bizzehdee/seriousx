@@ -28,6 +28,13 @@ pub(crate) fn decoders() -> Vec<Candidate<dyn DecoderBackend>> {
             backend: Box::new(seriousx_decoder_gpu_video::GpuVideoBackend),
             override_only: false,
         },
+        // Where the user has installed FFmpeg; refused with the reason
+        // elsewhere.
+        #[cfg(feature = "ffmpeg")]
+        Candidate {
+            backend: Box::new(seriousx_decoder_ffmpeg::FfmpegBackend),
+            override_only: false,
+        },
         #[cfg(feature = "test-pattern")]
         Candidate {
             backend: Box::new(seriousx_decoder_test_pattern::TestPatternBackend),
@@ -56,13 +63,25 @@ pub(crate) fn renderers(present_mode: PresentMode) -> Vec<Candidate<dyn Renderer
 }
 
 /// The names of the decoders that the selection tries without an
-/// override, in order.
+/// override, in order. FFmpeg's is among them only where it is installed, so that
+/// the settings window offers it only then.
 pub fn decoder_names() -> Vec<&'static str> {
     decoders()
         .iter()
         .filter(|candidate| !candidate.override_only)
+        .filter(|candidate| present(candidate.backend.name()))
         .map(|candidate| candidate.backend.name())
         .collect()
+}
+
+/// Whether the backend named `name` can be offered on this machine.
+fn present(name: &str) -> bool {
+    #[cfg(feature = "ffmpeg")]
+    if name == seriousx_decoder_ffmpeg::FfmpegBackend::NAME {
+        return seriousx_decoder_ffmpeg::installed();
+    }
+    let _ = name;
+    true
 }
 
 /// The names of the renderers that the selection tries without an
@@ -107,7 +126,14 @@ mod names_tests {
         let decoders: Vec<&str> = vec![
             #[cfg(feature = "gpu-video")]
             "gpu-video",
+            #[cfg(feature = "ffmpeg")]
+            "ffmpeg",
         ];
+        #[cfg(feature = "ffmpeg")]
+        let decoders: Vec<&str> = decoders
+            .into_iter()
+            .filter(|name| *name != "ffmpeg" || seriousx_decoder_ffmpeg::installed())
+            .collect();
         let renderers: Vec<&str> = vec![
             #[cfg(feature = "renderer-wgpu")]
             "wgpu",

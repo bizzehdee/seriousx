@@ -30,7 +30,7 @@ Status: done (M6) for the keyboard, seen by the owner on Linux: arrows, Enter, E
 
 ### Backend selection and manual override
 At startup the client selects one decoder and one renderer from a candidate list. `decoder` and `renderer` in the `[video]` table of `seriousx.toml`, which the settings window sets, override the selection, and `--decoder=<name>` and `--renderer=<name>` override the file. Design: [Architecture](architecture.md).
-Status: done (M4, T111): the selection, the options and the file's keys, the `gpu-video` decoder and the renderer for both kinds of picture exist, and the live stream uses them. The renderer `software` (T131) draws on `wgpu`'s software adapter, WARP on Windows and llvmpipe on Linux, and is taken only when named; it needs a decoder that gives pictures in memory, so the settings window refuses it with `gpu-video` ([record](decisions/m9-software-rendering.md)). A software decoder through FFmpeg is planned (M9, T128 and T129), as the owner asked: the client loads FFmpeg's libraries at run time when the user has FFmpeg installed and offers the decoder only then; it is never needed to build the client or shipped with it.
+Status: done (M4, T111): the selection, the options and the file's keys, the `gpu-video` decoder and the renderer for both kinds of picture exist, and the live stream uses them. The renderer `software` (T131) draws on `wgpu`'s software adapter, WARP on Windows and llvmpipe on Linux, and is taken only when named; it needs a decoder that gives pictures in memory, so the settings window refuses it with `gpu-video` ([record](decisions/m9-software-rendering.md)). The decoder `ffmpeg` (T129) decodes on the CPU with the user's installed FFmpeg 4.4 to 9.1: the client loads its libraries at run time, on Windows from the folders of `PATH` and on Linux through the system's library search, and lists the decoder, in the selection and the settings window, only where they load; FFmpeg is never needed to build the client or shipped with it. Choosing it forces software decoding, and with `software` it gives a stream drawn in software.
 
 ### Test-pattern decoder
 A decoder that ignores its input and returns moving NV12 frames in system memory. It tests the renderer and backend selection without a console. Design: [Architecture](architecture.md).
@@ -115,6 +115,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Backend selection: the `ffmpeg` decoder (T129). |
 | 2026-12-11 | Changed | Backend selection: the FFmpeg decoder is loaded at run time and offered only when installed. |
 | 2026-12-11 | Added | Scaling filter, planned, as the owner asked. |
 | 2026-12-11 | Changed | Settings window, window modes and the notice: the owner's names for the options ("Resolution", "Session Auto Start", "Windowed full screen"). |

@@ -4,6 +4,7 @@ The client is written in Rust. One crate is selected per layer. Versions were co
 
 | Layer | Crate | Reason |
 |---|---|---|
+| 2026-12-11 | Added | Software video decode: FFmpeg, loaded at run time (T129). |
 | 2026-12-11 | Changed | Command line: the binary's own parser in place of `clap` (T127). |
 | 2026-12-11 | Changed | Logging: the binary's own log writer in place of `tracing-subscriber` (T126). |
 | 2026-12-11 | Changed | Configuration file: `toml_edit` reads the files too, in place of `toml` (T125). |
@@ -19,6 +20,7 @@ The client is written in Rust. One crate is selected per layer. Versions were co
 | Signalling | Own crate | No maintained Rust crate exists. Port the logic from `xbox-xcloud-player`. |
 | Transport (WebRTC) | [`str0m`](https://docs.rs/crate/str0m/latest) | Sans-IO design. No internal threads or queues, so the client controls all timing. Supports data channels with a custom protocol string, opened in-band or with a fixed ID. Pinned at 0.26.0, with default features off and the `aws-lc-rs` feature; see [the desk check](decisions/m3-str0m-desk-check.md). |
 | Video decode | [`gpu-video`](https://docs.rs/crate/gpu-video/latest) 0.5.0 | H.264 decode through Vulkan Video. Returns frames as `wgpu` textures in NV12 format. Frames stay in GPU memory. |
+| Software video decode | An installed FFmpeg's `avcodec` and `avutil` (4.4 to 9.1), loaded at run time with `libloading` 0.8.9 | H.264 decode on the CPU, pictures in system memory. Neither needed to build nor shipped; offered only where FFmpeg is found (T128, T129). |
 | Render | `wgpu` 30 on its Vulkan backend | Required by `gpu-video` 0.5.0, which does not accept `wgpu` 31. Also supports DirectX 12, Metal and OpenGL for future fallbacks. |
 | Window | `winit` 0.30 | Standard window crate for `wgpu` and `egui`. The newer 0.31 is a beta, and `egui` 0.38 needs 0.30. |
 | UI | `egui` 0.38, with `egui-winit` 0.38 | Sign-in screen, console picker, overlay. `egui-winit` turns window events into `egui` input; of its features only `links` is on, to open the sign-in address in the browser. `arboard` 3.7.0, without its default features, copies the sign-in code as text; see the [desk check](decisions/m7-link-and-clipboard-desk-check.md). The overlay uses a monospace font of the system; no font is bundled, as the owner decided. |

@@ -195,14 +195,18 @@ mod tests {
     async fn the_test_pattern_is_taken_only_when_named() {
         let gfx = graphics_without_gpu().await;
 
-        let unnamed = select_decoder(&gfx, None).err();
+        let unnamed = select_decoder(&gfx, None);
         let (name, _) = select_decoder(&gfx, Some("test-pattern")).expect("it works everywhere");
 
+        // Without a name the test pattern is never taken: on the GPU-free
+        // device the selection fails, or, where FFmpeg is installed, takes
+        // FFmpeg's decoder, which needs no GPU.
         match unnamed {
-            Some(SelectionError::NoDecoder(passed)) => {
+            Ok((name, _)) => assert_ne!(name, "test-pattern"),
+            Err(SelectionError::NoDecoder(passed)) => {
                 assert!(passed.iter().all(|p| p.backend != "test-pattern"));
             }
-            other => panic!("on the noop backend no decoder works without a name: {other:?}"),
+            Err(other) => panic!("unexpected: {other:?}"),
         }
         assert_eq!(name, "test-pattern");
     }

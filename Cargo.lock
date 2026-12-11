@@ -3918,6 +3918,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "seriousx-decoder-ffmpeg"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "seriousx-core",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "seriousx-decoder-gpu-video"
 version = "0.1.0"
 dependencies = [
@@ -3950,6 +3961,7 @@ name = "seriousx-pipeline"
 version = "0.1.0"
 dependencies = [
  "seriousx-core",
+ "seriousx-decoder-ffmpeg",
  "seriousx-decoder-gpu-video",
  "seriousx-decoder-test-pattern",
  "seriousx-renderer-wgpu",

@@ -18,6 +18,7 @@ crates/
   audio/                    Opus decode, audio output
   pipeline/                 backend selection, fallback, keyframe recovery
   decoder-gpu-video/        first decoder backend
+  decoder-ffmpeg/            FFmpeg's decoder, loaded at run time when installed
   decoder-test-pattern/     generates NV12 frames in system memory
   renderer-wgpu/            first renderer backend
   app/                      window, UI, wiring
@@ -151,6 +152,7 @@ The `wgpu` device must be requested through `gpu-video` when `gpu-video` is to d
 
 | Order | Decoder | Renderer |
 |---|---|---|
+| 2026-12-11 | Changed | Workspace layout: the `decoder-ffmpeg` crate (T129). |
 | 2026-12-11 | Changed | Workspace layout: the `packaging/` folder (T89). |
 | 1 | `decoder-gpu-video` | `renderer-wgpu` |
 | 2 | `decoder-test-pattern` (only when selected by override) | `renderer-wgpu` |
