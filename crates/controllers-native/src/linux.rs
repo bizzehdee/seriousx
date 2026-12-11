@@ -78,6 +78,9 @@ const IOC_READ: u64 = 2;
 fn eviocgid() -> u64 {
     ioc(IOC_READ, 0x02, std::mem::size_of::<libc::input_id>() as u64)
 }
+fn eviocgkey(length: usize) -> u64 {
+    ioc(IOC_READ, 0x18, length as u64)
+}
 fn eviocgname(length: usize) -> u64 {
     ioc(IOC_READ, 0x06, length as u64)
 }
@@ -113,13 +116,24 @@ unsafe fn ioctl_into<T>(file: &File, request: u64, out: &mut T) -> bool {
 
 /// Which codes of one event kind a device has, as bits.
 fn bits(file: &File, kind: u16, highest: u16) -> Vec<bool> {
+    bitmap(file, highest, |length| eviocgbit(kind, length))
+}
+
+/// Which keys the device holds down now, as bits.
+fn keys_down(file: &File) -> Vec<bool> {
+    bitmap(file, KEY_MAX, eviocgkey)
+}
+
+/// A bitmap of codes 0 to `highest` that `request` writes; all clear when it
+/// fails.
+fn bitmap(file: &File, highest: u16, request: impl Fn(usize) -> u64) -> Vec<bool> {
     let mut bytes = vec![0u8; usize::from(highest) / 8 + 1];
-    // SAFETY: EVIOCGBIT writes at most the length it is given into the
-    // buffer, which is that long.
+    // SAFETY: the request (EVIOCGBIT or EVIOCGKEY) writes at most the length
+    // it is given into the buffer, which is that long.
     let ok = unsafe {
         libc::ioctl(
             file.as_raw_fd(),
-            eviocgbit(kind, bytes.len()) as _,
+            request(bytes.len()) as _,
             bytes.as_mut_ptr(),
         ) >= 0
     };
@@ -310,15 +324,92 @@ fn hat_after(bits: u8, is_y: bool, value: i32) -> u8 {
         }
 }
 
-struct Device {
-    id: ControllerId,
-    path: PathBuf,
-    file: File,
+/// A device's controls and their state, without the device: what its events
+/// and its state read in full do to the reading.
+struct Controls {
     layout: Layout,
     ranges: HashMap<u16, (i32, i32)>,
     raw: RawState,
     mapping: Mapping,
     last: Reading,
+}
+
+impl Controls {
+    fn new(layout: Layout, axes: &HashMap<u16, AxisInfo>, mapping: Mapping) -> Self {
+        let ranges = layout
+            .axes
+            .keys()
+            .filter_map(|code| Some((*code, axes.get(code)?)))
+            .map(|(code, info)| (code, (info.minimum, info.maximum)))
+            .collect();
+        Self {
+            raw: layout.raw_state(),
+            layout,
+            ranges,
+            mapping,
+            last: Reading::default(),
+        }
+    }
+
+    /// Sets the whole state: `keys` the keys held down, as bits, and
+    /// `values` each axis's value. The reading, when it changed.
+    fn set_state(&mut self, keys: &[bool], values: &HashMap<u16, i32>) -> Option<Reading> {
+        for (&code, &index) in &self.layout.buttons {
+            self.raw.buttons[index] = keys.get(usize::from(code)).copied().unwrap_or(false);
+        }
+        self.raw.hats.fill(0);
+        for (&code, &(hat, is_y)) in &self.layout.hats {
+            if let Some(&value) = values.get(&code) {
+                self.raw.hats[hat] = hat_after(self.raw.hats[hat], is_y, value);
+            }
+        }
+        for (&code, &index) in &self.layout.axes {
+            if let (Some(&value), Some(&(minimum, maximum))) =
+                (values.get(&code), self.ranges.get(&code))
+            {
+                self.raw.axes[index] = normalise(value, minimum, maximum);
+            }
+        }
+        self.changed()
+    }
+
+    /// The reading after one event, when it ends a report that changed it.
+    fn apply(&mut self, (kind, code, value): (u16, u16, i32)) -> Option<Reading> {
+        match kind {
+            EV_KEY => {
+                if let Some(&index) = self.layout.buttons.get(&code) {
+                    self.raw.buttons[index] = value != 0;
+                }
+            }
+            EV_ABS => {
+                if let Some(&(hat, is_y)) = self.layout.hats.get(&code) {
+                    self.raw.hats[hat] = hat_after(self.raw.hats[hat], is_y, value);
+                } else if let (Some(&index), Some(&(minimum, maximum))) =
+                    (self.layout.axes.get(&code), self.ranges.get(&code))
+                {
+                    self.raw.axes[index] = normalise(value, minimum, maximum);
+                }
+            }
+            EV_SYN if code == SYN_REPORT => return self.changed(),
+            _ => {}
+        }
+        None
+    }
+
+    fn changed(&mut self) -> Option<Reading> {
+        let reading = self.mapping.read(&self.raw);
+        (reading != self.last).then(|| {
+            self.last = reading;
+            reading
+        })
+    }
+}
+
+struct Device {
+    id: ControllerId,
+    path: PathBuf,
+    file: File,
+    controls: Controls,
     can_rumble: bool,
     effect: Option<i16>,
     rumble: Option<(Rumble, Instant)>,
@@ -405,24 +496,18 @@ impl Device {
             Some(mapping) => mapping.clone(),
             None => layout.kernel_mapping(&name)?,
         };
-        let mut raw = layout.raw_state();
-        let mut ranges = HashMap::new();
-        for (&code, &index) in &layout.axes {
-            if let Some(info) = axes.get(&code) {
-                ranges.insert(code, (info.minimum, info.maximum));
-                raw.axes[index] = normalise(info.value, info.minimum, info.maximum);
-            }
-        }
-        let last = mapping.read(&raw);
+        let mut controls = Controls::new(layout, &axes, mapping);
+        // The state at this moment, buttons and d-pad included (B24).
+        let values = axes
+            .iter()
+            .map(|(code, info)| (*code, info.value))
+            .collect();
+        controls.set_state(&keys_down(&file), &values);
         let device = Self {
             id,
             path: path.to_owned(),
             file,
-            layout,
-            ranges,
-            raw,
-            mapping,
-            last,
+            controls,
             can_rumble,
             effect: None,
             rumble: None,
@@ -443,7 +528,7 @@ impl Device {
                 Ok(length) => {
                     for chunk in buffer[..length].chunks_exact(size) {
                         if let Some(event) = parse_event(chunk)
-                            && let Some(reading) = self.apply(event)
+                            && let Some(reading) = self.controls.apply(event)
                         {
                             changes.push(reading);
                         }
@@ -454,34 +539,6 @@ impl Device {
                 Err(_) => return Err(()),
             }
         }
-    }
-
-    fn apply(&mut self, (kind, code, value): (u16, u16, i32)) -> Option<Reading> {
-        match kind {
-            EV_KEY => {
-                if let Some(&index) = self.layout.buttons.get(&code) {
-                    self.raw.buttons[index] = value != 0;
-                }
-            }
-            EV_ABS => {
-                if let Some(&(hat, is_y)) = self.layout.hats.get(&code) {
-                    self.raw.hats[hat] = hat_after(self.raw.hats[hat], is_y, value);
-                } else if let (Some(&index), Some(&(minimum, maximum))) =
-                    (self.layout.axes.get(&code), self.ranges.get(&code))
-                {
-                    self.raw.axes[index] = normalise(value, minimum, maximum);
-                }
-            }
-            EV_SYN if code == SYN_REPORT => {
-                let reading = self.mapping.read(&self.raw);
-                if reading != self.last {
-                    self.last = reading;
-                    return Some(reading);
-                }
-            }
-            _ => {}
-        }
-        None
     }
 
     /// Sets the motors that the rumble wants now, when they change; the next
@@ -736,7 +793,7 @@ impl Reader {
                     self.next_id += 1;
                     tracing::info!(%name, "a native controller was connected");
                     let _ = self.events.send(Event::Connected(Controller { id, name }));
-                    let _ = self.events.send(Event::Changed(id, device.last));
+                    let _ = self.events.send(Event::Changed(id, device.controls.last));
                     self.devices.push(device);
                 }
                 None => {
@@ -756,7 +813,7 @@ impl Reader {
             .iter()
             .map(|device| Controller {
                 id: device.id,
-                name: device.mapping.name.clone(),
+                name: device.controls.mapping.name.clone(),
             })
             .collect();
     }
@@ -845,6 +902,7 @@ mod tests {
     fn the_request_numbers_are_the_kernels() {
         // From linux/input.h on a 64-bit system.
         assert_eq!(eviocgid(), 0x8008_4502);
+        assert_eq!(eviocgkey(96), 0x8060_4518);
         assert_eq!(eviocgname(256), 0x8100_4506);
         assert_eq!(eviocgbit(EV_KEY, 96), 0x8060_4521);
         assert_eq!(eviocgabs(ABS_Z), 0x8018_4542);
@@ -1005,5 +1063,26 @@ mod tests {
         ));
         assert!(!is_digital_hat(Some(&fuzzy), Some(&info(-1, 1))));
         assert!(!is_digital_hat(None, None));
+    }
+
+    #[test]
+    fn the_state_read_in_full_sets_buttons_hats_and_axes() {
+        let layout = xpad();
+        let mapping = layout.kernel_mapping("Some pad").expect("a mapping");
+        let mut controls = Controls::new(layout, &xpad_axes(), mapping);
+        let mut keys = vec![false; usize::from(KEY_MAX) + 1];
+        keys[usize::from(BTN_SOUTH)] = true;
+        let values = HashMap::from([(ABS_HAT0X, 1), (ABS_RZ, 255), (ABS_X, -32768)]);
+
+        let reading = controls.set_state(&keys, &values).expect("a change");
+
+        assert!(reading.buttons.contains(Buttons::A));
+        assert!(reading.buttons.contains(Buttons::DPAD_RIGHT));
+        assert_eq!(reading.right_trigger, 1.0);
+        assert_eq!(reading.left_stick.0, -1.0);
+        assert_eq!(controls.set_state(&keys, &values), None);
+
+        let released = controls.set_state(&[], &values).expect("a change");
+        assert!(!released.buttons.contains(Buttons::A));
     }
 }

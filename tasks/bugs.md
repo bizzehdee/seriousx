@@ -249,11 +249,14 @@
 
 ### B24: The native Linux reader does not read buttons and the d-pad when a controller connects
 - Reported: 2026-12-11, found by the agent in the same review; the owner called it a relevant finding.
-- Status: open
+- Status: fixed; to be checked on a controller in the owner's run of T149
 - Observed: `Device::open` reads each axis's value with `EVIOCGABS`, but starts every button and hat as released: it does not read `EVIOCGKEY`, nor the hat axes' values.
 - Expected: The reading at connection is the controller's state at that moment, buttons and d-pad included.
 - Reproduce: Not reproduced; read from the code. Hold a button while the controller connects with "Native" chosen: it reads as released until it changes.
 - Diagnosis: Confirmed by reading the code.
+- Spec: [spec-BUG-24](../specs/spec-BUG-24.md)
+- Summary: [summary-BUG-24](../summaries/summary-BUG-24.md)
+
 
 ### B25: The controller database's lookup takes a mapping of another bus
 - Reported: 2026-12-11, found by the agent in the same review; the owner called it a relevant finding.
