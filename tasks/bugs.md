@@ -178,3 +178,19 @@
 - Diagnosis: Candidate 1 is confirmed by elimination. `PlayWindow::open` in `crates/app/src/play.rs` creates the window visible (`window_attributes` sets no visibility), and the first frame comes only after the stream thread has chosen the GPU and made the decoder and renderer. In the owner's log that took 0.74 seconds after the UI font was loaded. Candidates: (1) Windows paints a visible window's client area white until the first frame is presented, while Wayland shows no window until its first frame; (2) the first frame waits for more than the GPU, such as the check of the stored sign-in, which ended 0.71 seconds later in the same log. The owner reported about a second of white, then the loading screen: the length of the GPU's set-up, and the loading screen comes before the check of the stored sign-in ends, which rules out candidate 2.
 - Spec: [spec-BUG-17](../specs/spec-BUG-17.md)
 - Summary: [summary-BUG-17](../summaries/summary-BUG-17.md)
+
+### B18: Back to windowed, the window keeps nearly the size of the screen
+- Reported: 2026-12-11, by the owner, while T135's notice was being written.
+- Status: open
+- Observed: Switching from windowed to full screen and back to windowed leaves the window close to the size of the screen, not the size it had before.
+- Expected: Back to windowed, the window has the size and position it had before the switch.
+- Reproduce: Run `seriousx`, press F11 until the window fills the screen, then press it until it is windowed again.
+- Diagnosis: Not started. Candidates: (1) `ModeSwitch` in `crates/app/src/window_mode.rs` sets `winit`'s full screen to none and does not set the earlier size, and the system keeps the size the window had while it filled the screen; (2) the system restores a maximised state rather than the earlier size.
+
+### B19: The window mode notice breaks over several lines
+- Reported: 2026-12-11, by the owner, on T135's notice.
+- Status: open
+- Observed: The notice that names the window mode after a switch shows its short text over several lines.
+- Expected: The notice is one line.
+- Reproduce: Run `seriousx` and press F11.
+- Diagnosis: Not started. Candidate: the notice's `egui::Area` gives its label a narrow width, so egui wraps the text; `ModeNotice::show` in `crates/app/src/mode_notice.rs` does not turn wrapping off.
