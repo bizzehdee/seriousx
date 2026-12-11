@@ -508,7 +508,18 @@ pub(crate) fn show(ui: &mut egui::Ui, screen: &mut UiScreen, auth: &AuthState) -
         }
         // A session that starts shows the loading screen, above.
         UiScreen::Consoles { ended, stage } => {
-            ui.heading("Consoles");
+            // The buttons share the heading's line, right-aligned, so that
+            // nothing below moves them (B22). "Settings" is at the far
+            // right, so that the question of "Sign out" opens to its left.
+            ui.horizontal(|ui| {
+                ui.heading("Consoles");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Settings").clicked() {
+                        action = Some(Action::OpenSettings);
+                    }
+                    action = sign_out_control(ui).or(action.take());
+                });
+            });
             ui.add_space(12.0);
             if let Some(Ended::WithReason { reason, stage }) = ended {
                 ui.label(match stage {
@@ -517,14 +528,7 @@ pub(crate) fn show(ui: &mut egui::Ui, screen: &mut UiScreen, auth: &AuthState) -
                 });
                 ui.add_space(8.0);
             }
-            action = show_picker(ui, stage);
-            ui.add_space(24.0);
-            ui.horizontal(|ui| {
-                if ui.button("Settings").clicked() {
-                    action = Some(Action::OpenSettings);
-                }
-                action = sign_out_control(ui).or(action.take());
-            });
+            action = show_picker(ui, stage).or(action.take());
         }
         UiScreen::Settings { draft, .. } => action = draft.show(ui).map(Action::Settings),
     });
@@ -532,7 +536,8 @@ pub(crate) fn show(ui: &mut egui::Ui, screen: &mut UiScreen, auth: &AuthState) -
 }
 
 /// A "Sign out" button that asks first, in its place, and gives the
-/// action only when the user confirms.
+/// action only when the user confirms. The question reads left to right in
+/// a right-to-left row too.
 fn sign_out_control(ui: &mut egui::Ui) -> Option<Action> {
     let id = egui::Id::unique("sign-out asked");
     let asked = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);
@@ -542,17 +547,21 @@ fn sign_out_control(ui: &mut egui::Ui) -> Option<Action> {
         }
         return None;
     }
-    ui.label("Sign out? The next sign-in needs a code.");
-    let mut action = None;
-    ui.horizontal(|ui| {
-        if ui.button("Sign out").clicked() {
-            action = Some(Action::SignOut);
-        }
-        if ui.button("Cancel").clicked() || action.is_some() {
-            ui.data_mut(|data| data.insert_temp(id, false));
-        }
-    });
-    action
+    let question = "Sign out? The next sign-in needs a code.";
+    let (confirmed, cancelled) = if ui.layout().prefer_right_to_left() {
+        let cancelled = ui.button("Cancel").clicked();
+        let confirmed = ui.button("Sign out").clicked();
+        ui.label(question);
+        (confirmed, cancelled)
+    } else {
+        ui.label(question);
+        let confirmed = ui.button("Sign out").clicked();
+        (confirmed, ui.button("Cancel").clicked())
+    };
+    if confirmed || cancelled {
+        ui.data_mut(|data| data.insert_temp(id, false));
+    }
+    confirmed.then_some(Action::SignOut)
 }
 
 fn show_picker(ui: &mut egui::Ui, stage: &PickerStage) -> Option<Action> {
@@ -1010,6 +1019,98 @@ mod tests {
             after_action(&starting, Action::SignOut),
             (starting.clone(), None)
         );
+    }
+
+    /// Where each text of `wanted` starts when `screen` is drawn in a
+    /// 1280 by 720 window, after `prepare` has set up the context.
+    fn text_positions(
+        mut screen: UiScreen,
+        prepare: impl FnOnce(&egui::Context),
+        wanted: &[&str],
+    ) -> Vec<Option<egui::Pos2>> {
+        let context = egui::Context::default();
+        prepare(&context);
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 720.0),
+            )),
+            ..egui::RawInput::default()
+        };
+        // The second frame, once egui knows every widget's size.
+        let mut output = context.run_ui(input(), |ui| {
+            show(ui, &mut screen, &AuthState::SignedOut);
+        });
+        output.textures_delta.clear();
+        let mut output = context.run_ui(input(), |ui| {
+            show(ui, &mut screen, &AuthState::SignedOut);
+        });
+        output.textures_delta.clear();
+        let mut texts = Vec::new();
+        let mut shapes: Vec<egui::Shape> = output
+            .shapes
+            .into_iter()
+            .map(|clipped| clipped.shape)
+            .collect();
+        while let Some(shape) = shapes.pop() {
+            match shape {
+                egui::Shape::Vec(inner) => shapes.extend(inner),
+                egui::Shape::Text(text) => texts.push((text.galley.text().to_owned(), text.pos)),
+                _ => {}
+            }
+        }
+        wanted
+            .iter()
+            .map(|want| {
+                texts
+                    .iter()
+                    .find(|(text, _)| text == want)
+                    .map(|(_, pos)| *pos)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn settings_and_sign_out_stay_put_whatever_the_picker_shows() {
+        let buttons = ["Settings", "Sign out"];
+        let consoles = vec![entry("Lounge"), entry("Den"), entry("Office")];
+        let screens = [
+            picker(None, PickerStage::Listing),
+            picker(Some(LOST), PickerStage::Choosing(consoles)),
+            picker(
+                None,
+                PickerStage::Failed("The consoles could not be listed."),
+            ),
+        ];
+
+        let places: Vec<_> = screens
+            .into_iter()
+            .map(|screen| text_positions(screen, |_| {}, &buttons))
+            .collect();
+
+        assert!(places[0].iter().all(Option::is_some), "{places:?}");
+        assert!(places.iter().all(|place| place == &places[0]), "{places:?}");
+        let (settings, sign_out) = (places[0][0].unwrap(), places[0][1].unwrap());
+        assert!(settings.x > 1000.0 && sign_out.x < settings.x, "{places:?}");
+    }
+
+    #[test]
+    fn the_sign_out_question_opens_left_of_settings_and_reads_left_to_right() {
+        let listing = || picker(None, PickerStage::Listing);
+        let question = "Sign out? The next sign-in needs a code.";
+        let before = text_positions(listing(), |_| {}, &["Settings"]);
+
+        let asked = text_positions(
+            listing(),
+            |context| {
+                context.data_mut(|data| data.insert_temp(egui::Id::unique("sign-out asked"), true));
+            },
+            &["Settings", question, "Sign out", "Cancel"],
+        );
+
+        assert_eq!(asked[0], before[0]);
+        let x: Vec<f32> = asked.iter().map(|pos| pos.expect("shown").x).collect();
+        assert!(x[1] < x[2] && x[2] < x[3] && x[3] < x[0], "{asked:?}");
     }
 
     #[test]

@@ -220,8 +220,10 @@
 
 ### B22: Settings and Sign out move when the console list appears
 - Reported: 2026-12-11, by the owner: "i dont like that the settings + sign out buttons move when the console button pops in, they should either be above it, or somewhere else entirely in a fixed positon".
-- Status: open
+- Status: fixed; the owner's check is pending
 - Observed: On the console picker, "Settings" and "Sign out" sit under "Asking for the consoles on the account" while the list loads, then jump down when the console buttons appear.
 - Expected: The two buttons stay in one place on the picker whatever it shows.
 - Reproduce: Run `seriousx` signed in, and watch the picker as the console list arrives.
 - Diagnosis: Confirmed by reading the code. `screens::show` draws the picker's text and console buttons (`show_picker`), then the row of "Settings" and "Sign out" below them, so the row moves down by the height of the list, and of the line naming why the last session ended.
+- Spec: [spec-BUG-22](../specs/spec-BUG-22.md)
+- Summary: [summary-BUG-22](../summaries/summary-BUG-22.md)
