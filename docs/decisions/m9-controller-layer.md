@@ -82,3 +82,17 @@ On 2026-12-11 the owner chose to build C as a second input system that the user 
 - GameInput v0's guide callback, and how the Game Bar setting affects it.
 - SDL3's delay and its fit with `winit`.
 - The Xbox Wireless Adapter on Linux, which needs a driver outside the kernel; not researched.
+
+## T145: probes on the target machines
+
+### Windows, 2026-12-11
+
+A throwaway probe on the Windows target machine read the owner's controller, a PDP "Xbox One Game Controller" (vendor `0e6f`, product `02ed`) on a USB cable, every 1 ms for 60 seconds while the owner pressed its buttons, then 30 seconds more with the Game Bar setting off.
+
+- **`XInputGetStateEx` reads the guide button**: bit `0x0400`, 9 presses of 9 with "Allow your controller to open Game Bar" on, and 6 of 6 with it off. With the setting on, the Game Bar opened as well: Windows takes the press, and the client sees it too. Every other button arrived with its usual bit.
+- **Its cost**: 14.7 and 14.0 µs per read of the slot in use, about 1.5 % of one processor core at a read every 1 ms. A read of an empty slot costs far more (the first run, which also read the three empty slots, averaged 184 µs), so only slots in use should be read every 1 ms.
+- **Windows.Gaming.Input** listed the controller as a `RawGameController` of 14 buttons, 6 axes and no switches, after 0.2 to 0.3 seconds, and each read took 0.4 µs, but no reading ever changed. The candidate, not tested: the probe was a console program with no window, and Windows.Gaming.Input gives a desktop program's readings only while one of its windows has focus. T148 tests it in the client's window.
+
+### Linux
+
+Not yet run: it needs the owner's controllers on the Linux target machine.
