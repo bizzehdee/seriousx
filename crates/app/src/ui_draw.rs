@@ -1,12 +1,17 @@
 //! The UI on the draw thread: the `egui` context, the input that the window
 //! thread sends, and the painter for the renderer's paint hook.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::{system_font, ui_painter::UiPainter};
 
 /// How the system's font is named to `egui`.
 const FONT_NAME: &str = "system-monospace";
+
+/// The shortest wait before a frame that egui asks for: one frame at 60 frames
+/// per second, so that a widget that asks for every frame, such as a
+/// spinner, does not keep a CPU core busy.
+pub(crate) const UI_FRAME: Duration = Duration::from_millis(16);
 
 /// A context with the system's monospace font for all text. Without one,
 /// `egui` draws a box for each character, with a warning.
@@ -41,6 +46,8 @@ pub(crate) struct UiDraw {
     /// The events not yet given to `egui`.
     events: Vec<egui::Event>,
     started: Instant,
+    /// When egui asked to be run again, after the last run.
+    repaint_at: Option<Instant>,
 }
 
 impl UiDraw {
@@ -55,6 +62,7 @@ impl UiDraw {
             base: egui::RawInput::default(),
             events: Vec::new(),
             started: Instant::now(),
+            repaint_at: None,
         }
     }
 
@@ -66,7 +74,8 @@ impl UiDraw {
 
     /// Runs `draw` for a target of `size` pixels at `scale` pixels for each
     /// point, with the input kept since the last run, and readies the
-    /// painter. Gives what the UI asks of the window.
+    /// painter. Gives what the UI asks of the window. Keeps when egui asks to be
+    /// run again, for [`Self::repaint_at`].
     pub(crate) fn run(
         &mut self,
         (width, height): (u32, u32),
@@ -89,12 +98,84 @@ impl UiDraw {
             .or_default()
             .native_pixels_per_point = Some(scale);
         let mut output = self.context.run_ui(input, draw);
+        self.repaint_at = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .and_then(|viewport| Instant::now().checked_add(viewport.repaint_delay.max(UI_FRAME)));
         let platform = std::mem::take(&mut output.platform_output);
         self.painter.set(&self.context, output);
         platform
     }
 
+    /// When egui asked, in the last run, to be run again, if it asked: a
+    /// popup or a change it shows a frame after an input needs that run.
+    pub(crate) fn repaint_at(&self) -> Option<Instant> {
+        self.repaint_at
+    }
+
     pub(crate) fn painter(&mut self) -> &mut UiPainter {
         &mut self.painter
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use seriousx_core::graphics_without_gpu;
+
+    use super::*;
+
+    const SIZE: (u32, u32) = (320, 180);
+
+    async fn ui() -> UiDraw {
+        let gfx = graphics_without_gpu().await;
+        UiDraw::new(
+            egui::Context::default(),
+            &gfx.device,
+            wgpu::TextureFormat::Rgba8Unorm,
+        )
+    }
+
+    /// Runs frames until egui stops asking for one by itself, as it does
+    /// while it lays out its first frames. False if it never stops.
+    fn settle(ui: &mut UiDraw) -> bool {
+        (0..10).any(|_| {
+            ui.run(SIZE, 1.0, |root| {
+                root.label("settled");
+            });
+            ui.repaint_at().is_none()
+        })
+    }
+
+    #[tokio::test]
+    async fn a_frame_that_asks_nothing_gives_no_time() {
+        let mut ui = ui().await;
+        assert!(settle(&mut ui));
+    }
+
+    #[tokio::test]
+    async fn a_repaint_at_once_comes_after_one_frame() {
+        let mut ui = ui().await;
+        assert!(settle(&mut ui));
+        let before = Instant::now();
+
+        ui.run(SIZE, 1.0, |root| root.ctx().request_repaint());
+
+        let at = ui.repaint_at().expect("a repaint was asked for");
+        assert!(at >= before + UI_FRAME, "{:?}", at - before);
+        assert!(at <= Instant::now() + UI_FRAME);
+    }
+
+    #[tokio::test]
+    async fn a_later_repaint_comes_after_its_delay() {
+        let mut ui = ui().await;
+        assert!(settle(&mut ui));
+        let delay = Duration::from_secs(1);
+        let before = Instant::now();
+
+        ui.run(SIZE, 1.0, |root| root.ctx().request_repaint_after(delay));
+
+        let at = ui.repaint_at().expect("a repaint was asked for");
+        assert!(at >= before + delay);
+        assert!(at <= Instant::now() + delay);
     }
 }

@@ -1217,6 +1217,8 @@ async fn run_screens(
         if next_job.is_some() {
             continue;
         }
+        // A popup or a change that egui shows a frame after an input (B16).
+        let repaint_at = screen.ui.repaint_at();
         tokio::select! {
             // A closed window, or a window thread that has gone.
             _ = &mut stopped => return Ok(()),
@@ -1249,12 +1251,22 @@ async fn run_screens(
                 }
             }
             () = screen.next_input() => {}
+            () = repaint_due(repaint_at) => {}
             _ = redraw.tick(), if matches!(shown, UiScreen::SignIn { stage: SignInStage::Waiting, .. }) => {}
             // The loading screen's spinner moves, and a press shown on the
             // controller's outline fades.
             _ = spinner.tick(), if matches!(shown, UiScreen::Checking)
                 || screens::shows_press(&shown, Instant::now()) => {}
         }
+    }
+}
+
+/// Waits until `at`, the frame egui asked for, or for ever when it asked for
+/// none.
+async fn repaint_due(at: Option<Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at.into()).await,
+        None => std::future::pending().await,
     }
 }
 

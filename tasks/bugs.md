@@ -158,8 +158,10 @@
 
 ### B16: The window's screens are slow to react
 - Reported: 2026-12-11, by the owner, on Windows at `ac3cff2` (debug build).
-- Status: open
+- Status: fixed; the owner's check is pending
 - Observed: On the screens of the window (`seriousx` with no command), a click on a dropdown takes a second or so before its list shows, and a click on any button feels delayed before it acts.
 - Expected: Each click shows its result at once, as in other programs.
 - Reproduce: Run `seriousx`, open the settings window, and click a dropdown.
-- Diagnosis: Candidates: (1) the screens loop in `crates/app/src/play.rs` draws once for each input from the window and then waits for the next input; `UiDraw::run` (`ui_draw.rs`) drops egui's `viewport_output`, whose `repaint_delay` asks for another frame, so a popup or a change that egui shows a frame later waits for the next input, such as a mouse move; (2) each frame is slow in the debug build; (3) the input waits between the window thread and the draw thread. Candidate 1 is read from the code and from egui 0.38's documentation of `repaint_delay`; not yet confirmed by a run.
+- Diagnosis: Candidates: (1) the screens loop in `crates/app/src/play.rs` draws once for each input from the window and then waits for the next input; `UiDraw::run` (`ui_draw.rs`) drops egui's `viewport_output`, whose `repaint_delay` asks for another frame, so a popup or a change that egui shows a frame later waits for the next input, such as a mouse move; (2) each frame is slow in the debug build; (3) the input waits between the window thread and the draw thread. Candidate 1 is confirmed: the owner reported that a dropdown's list shows as soon as the mouse moves after the click, so 2 and 3 are ruled out as the cause of the wait.
+- Spec: [spec-BUG-16](../specs/spec-BUG-16.md)
+- Summary: [summary-BUG-16](../summaries/summary-BUG-16.md)
