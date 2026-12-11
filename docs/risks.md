@@ -27,7 +27,7 @@ A10 is measured: 3.28 and about 2.95 MB per second in two runs, for a stream of 
 | A5 | `str0m` can set the fixed ID and protocol string of each data channel. Its test suite shows this, but not with a console. | M3 | Same as A4. |
 | A6 | The data channel IDs and protocol strings in [Protocol](protocol.md) are current. | M3 | Take the values from the current `xbox-xcloud-player` source. |
 | A7 | `gpu-video` returns each frame immediately. It contains a frame sorter that could hold frames. Holds at the desk for the recorded stream, when the decoder is told the end of each picture: see the [desk check](decisions/m4-decode-render-desk-check.md#frame-delay-a7). Holds on a GPU: measured on the NVIDIA GPU on Windows (T57) and the AMD GPU on Linux (T63). | M4 | Signal the end of each picture to the decoder. Log the number of frames the sorter holds; it follows a field of the console's stream. Each held frame adds about 16 ms at 60 frames per second. |
-| A8 | `gpu-video` works on the Windows target with the installed GPU driver. | M8 | Build the FFmpeg fallback decoder for Windows earlier than planned. |
+| A8 | `gpu-video` works on the Windows target with the installed GPU driver. Holds on the NVIDIA GPU of the Windows target machine: see the [A8 record](decisions/a8-gpu-video-on-windows.md). The Intel GPU of that machine cannot decode, and the client passes it over. | M8 | Build the FFmpeg fallback decoder for Windows earlier than planned. |
 | A9 | The client can wake a console that is in Sleep mode. | M2 | Document that the console must be on. |
 | A10 | A Remote Play stream needs about 1 to 3 MB per second. This is an estimate. | M3 | No design change. Record the measured value. |
 
@@ -49,6 +49,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | A8 holds on the NVIDIA GPU of the Windows target machine, from T85. |
 | 2026-12-10 | Changed | A7 holds on a GPU on both target machines, from T57 and T63. |
 | 2026-12-10 | Changed | A7 holds at the desk for the recorded stream, from the desk check of `gpu-video` 0.5.0. |
 | 2026-12-10 | Changed | A10: the figure of the second run. |
