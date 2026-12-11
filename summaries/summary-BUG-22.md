@@ -21,7 +21,7 @@
 
 ## Not verified
 
-- The owner's view of the picker as the list arrives.
+None. The owner ran the client and said the picker "Looks right".
 
 ## Follow-up
 
