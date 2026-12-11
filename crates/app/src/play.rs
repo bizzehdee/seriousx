@@ -106,6 +106,8 @@ pub struct PlayOptions {
     pub scaling_filter: ScalingFilter,
     /// How the sound catches up when it is late.
     pub audio_catch_up: CatchUp,
+    /// For the recovery test: the decoder fails this often (T97).
+    pub force_decoder_error: Option<Duration>,
     /// The name or the server ID of the console. Without it the account
     /// must have one console.
     pub console: Option<String>,
@@ -736,7 +738,10 @@ impl Screen {
             EventLoopProxy<ToWindow>,
         ),
     ) -> Result<Self, PlayError> {
-        let decoder = RecoveringDecoder::select(&gfx, options.decoder.as_deref())?;
+        let mut decoder = RecoveringDecoder::select(&gfx, options.decoder.as_deref())?;
+        if let Some(every) = options.force_decoder_error {
+            decoder = decoder.forcing_failures(every);
+        }
         let (renderer_name, renderer) = seriousx_pipeline::select_renderer(
             &gfx,
             options.renderer.as_deref(),

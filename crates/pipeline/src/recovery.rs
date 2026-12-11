@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use seriousx_core::{
     DecodeError, DecoderBackend, EncodedVideoFrame, GraphicsContext, VideoDecoder, VideoFrame,
 };
@@ -43,6 +45,14 @@ pub struct RecoveringDecoder {
     index: usize,
     decoder: Box<dyn VideoDecoder>,
     built_again: bool,
+    /// Failures forced for the recovery test (T97): every so often, and
+    /// the arrival time of the frame that fails next.
+    forced: Option<Forced>,
+}
+
+struct Forced {
+    every: Duration,
+    next: Option<Instant>,
 }
 
 impl RecoveringDecoder {
@@ -64,7 +74,40 @@ impl RecoveringDecoder {
             index,
             decoder,
             built_again: false,
+            forced: None,
         })
+    }
+
+    /// Makes the decoder fail `every` so often, counted by the frames'
+    /// arrival from the first picture, as if it could not go on: for the
+    /// recovery test of T101. Recovery answers as it does a real failure.
+    pub fn forcing_failures(mut self, every: Duration) -> Self {
+        tracing::warn!(every_secs = every.as_secs(), "decoder failures are forced");
+        self.forced = Some(Forced { every, next: None });
+        self
+    }
+
+    /// Whether the frame that arrived at `arrived` is the one to fail.
+    fn failure_due(&mut self, arrived: Instant) -> bool {
+        let Some(forced) = &mut self.forced else {
+            return false;
+        };
+        match forced.next {
+            Some(next) if arrived >= next => {
+                // From this failure, not from `next`: after a pause in the
+                // stream, two failures must not come one frame apart.
+                forced.next = Some(arrived + forced.every);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Starts the forced failures' clock at the first picture.
+    fn picture_arrived(&mut self, arrived: Instant) {
+        if let Some(forced) = &mut self.forced {
+            forced.next.get_or_insert(arrived + forced.every);
+        }
     }
 
     /// The name of the decoder in use.
@@ -73,10 +116,15 @@ impl RecoveringDecoder {
     }
 
     pub fn submit(&mut self, frame: &EncodedVideoFrame) -> Result<Decoded, RecoveryError> {
+        if self.failure_due(frame.received_at) {
+            let forced = DecodeError::Failed("forced by --force-decoder-error".to_owned());
+            return self.recover(&forced).map(|()| Decoded::KeyframeWanted);
+        }
         match self.decoder.submit(frame) {
             Ok(()) => Ok(match self.decoder.next_frame() {
                 Some(picture) => {
                     self.built_again = false;
+                    self.picture_arrived(frame.received_at);
                     Decoded::Picture(picture)
                 }
                 None => Decoded::Nothing,
@@ -366,5 +414,98 @@ mod tests {
             run(&mut decoder, 1),
             ["the a decoder failed and could not be replaced: the device is gone"]
         );
+    }
+
+    /// Submits a frame that arrived at each of `seconds` after `start`, and
+    /// names each outcome as `run` does.
+    fn run_at(decoder: &mut RecoveringDecoder, start: Instant, seconds: &[u64]) -> Vec<String> {
+        seconds
+            .iter()
+            .map(|&second| {
+                let frame = EncodedVideoFrame {
+                    received_at: start + Duration::from_secs(second),
+                    ..frame()
+                };
+                match decoder.submit(&frame) {
+                    Ok(Decoded::Picture(_)) => format!("picture from {}", decoder.name()),
+                    Ok(Decoded::Nothing) => "nothing".to_owned(),
+                    Ok(Decoded::KeyframeWanted) => format!("keyframe for {}", decoder.name()),
+                    Err(error) => error.to_string(),
+                }
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn forced_failures_come_every_so_often_from_the_first_picture_and_recover() {
+        let gfx = graphics_without_gpu().await;
+        let first = script(&[Step::Picture; 8]);
+        let second = script(&[Step::Picture; 8]);
+        let candidates = vec![
+            candidate("a", &first, false),
+            candidate("b", &second, false),
+        ];
+        let mut decoder = RecoveringDecoder::from_candidates(&gfx, candidates, None)
+            .unwrap()
+            .forcing_failures(Duration::from_secs(5));
+        let start = Instant::now();
+
+        let outcomes = run_at(&mut decoder, start, &[0, 4, 5, 6, 9, 11, 12]);
+
+        assert_eq!(
+            outcomes,
+            [
+                "picture from a",
+                "picture from a",
+                // 5 seconds after the first picture: the next decoder.
+                "keyframe for b",
+                "picture from b",
+                "picture from b",
+                // 5 seconds after that failure: none is left, so b is
+                // built again.
+                "keyframe for b",
+                "picture from b",
+            ]
+        );
+        assert_eq!((builds(&first), builds(&second)), (1, 2));
+    }
+
+    #[tokio::test]
+    async fn after_a_pause_one_failure_is_forced_and_the_next_waits_its_time() {
+        let gfx = graphics_without_gpu().await;
+        let only = script(&[Step::Picture; 8]);
+        let mut decoder =
+            RecoveringDecoder::from_candidates(&gfx, vec![candidate("a", &only, false)], None)
+                .unwrap()
+                .forcing_failures(Duration::from_secs(5));
+        let start = Instant::now();
+
+        // The stream pauses from 1 to 30 seconds.
+        let outcomes = run_at(&mut decoder, start, &[0, 1, 30, 31, 34, 35]);
+
+        assert_eq!(
+            outcomes,
+            [
+                "picture from a",
+                "picture from a",
+                "keyframe for a",
+                "picture from a",
+                "picture from a",
+                "keyframe for a",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn without_the_option_no_failure_is_forced() {
+        let gfx = graphics_without_gpu().await;
+        let only = script(&[Step::Picture; 3]);
+        let mut decoder =
+            RecoveringDecoder::from_candidates(&gfx, vec![candidate("a", &only, false)], None)
+                .unwrap();
+
+        let outcomes = run_at(&mut decoder, Instant::now(), &[0, 60, 600]);
+
+        assert_eq!(outcomes, ["picture from a"; 3]);
     }
 }

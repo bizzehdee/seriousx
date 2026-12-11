@@ -94,6 +94,7 @@ pub enum Command {
         max_resolution: Option<ResolutionSetting>,
         scaling_filter: Option<ScalingFilterSetting>,
         audio_catch_up: Option<CatchUpSetting>,
+        force_decoder_error: Option<u64>,
         config: Option<PathBuf>,
     },
 }
@@ -105,6 +106,7 @@ const CONFIG: OptSpec = OptSpec {
     default: None,
     values: &[],
     required: false,
+    hidden: false,
 };
 
 const CONSOLE: OptSpec = OptSpec {
@@ -114,6 +116,7 @@ const CONSOLE: OptSpec = OptSpec {
     default: None,
     values: &[],
     required: false,
+    hidden: false,
 };
 
 /// `--timeout` of `record` and `play`, which also bounds each answer of
@@ -125,6 +128,7 @@ const CONNECT_TIMEOUT: OptSpec = OptSpec {
     default: Some("60"),
     values: &[],
     required: false,
+    hidden: false,
 };
 
 /// `--max-resolution` of `record` and `play`.
@@ -138,6 +142,7 @@ const MAX_RESOLUTION: OptSpec = OptSpec {
         ("reduced", "720p"),
     ],
     required: false,
+    hidden: false,
 };
 
 /// `--scaling-filter` of `play`.
@@ -157,7 +162,24 @@ const SCALING_FILTER: OptSpec = OptSpec {
         ("lanczos3", "Lanczos with three lobes"),
     ],
     required: false,
+    hidden: false,
 };
+
+/// `--force-decoder-error` of `play`: for the recovery test (T97, T101), so
+/// left out of the help.
+const FORCE_DECODER_ERROR: OptSpec = OptSpec {
+    name: "force-decoder-error",
+    value: Some("SECONDS"),
+    help: "Make the decoder fail every SECONDS (5 to 3600), from the first picture, to test recovery.",
+    default: None,
+    values: &[],
+    required: false,
+    hidden: true,
+};
+
+/// The range of `--force-decoder-error`: below 5 seconds, failures could
+/// come faster than recovery.
+const FORCE_DECODER_ERROR_SECS: std::ops::RangeInclusive<u64> = 5..=3600;
 
 /// `--audio-catch-up` of `play`.
 const AUDIO_CATCH_UP: OptSpec = OptSpec {
@@ -173,6 +195,7 @@ const AUDIO_CATCH_UP: OptSpec = OptSpec {
         ),
     ],
     required: false,
+    hidden: false,
 };
 
 /// The command line: the program's help and options, and each subcommand's.
@@ -186,6 +209,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
         default: None,
         values: &[],
         required: false,
+        hidden: false,
     }],
     commands: &[
         CommandSpec {
@@ -220,6 +244,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                     default: Some("60"),
                     values: &[],
                     required: false,
+                    hidden: false,
                 },
                 CONFIG,
             ],
@@ -235,6 +260,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                     default: None,
                     values: &[],
                     required: true,
+                    hidden: false,
                 },
                 CONSOLE,
                 OptSpec {
@@ -244,6 +270,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                     default: Some("10"),
                     values: &[],
                     required: false,
+                    hidden: false,
                 },
                 CONNECT_TIMEOUT,
                 OptSpec {
@@ -253,6 +280,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                     default: None,
                     values: &[],
                     required: false,
+                    hidden: false,
                 },
                 MAX_RESOLUTION,
                 CONFIG,
@@ -271,6 +299,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                     default: None,
                     values: &[],
                     required: false,
+                    hidden: false,
                 },
                 OptSpec {
                     name: "renderer",
@@ -279,6 +308,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                     default: None,
                     values: &[],
                     required: false,
+                    hidden: false,
                 },
                 OptSpec {
                     name: "present-mode",
@@ -298,9 +328,11 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                         ("immediate", "At once. The picture can tear"),
                     ],
                     required: false,
+                    hidden: false,
                 },
                 SCALING_FILTER,
                 AUDIO_CATCH_UP,
+                FORCE_DECODER_ERROR,
                 OptSpec {
                     name: "input-device",
                     value: Some("NAME"),
@@ -308,6 +340,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                     default: None,
                     values: &[],
                     required: false,
+                    hidden: false,
                 },
                 MAX_RESOLUTION,
                 CONFIG,
@@ -389,6 +422,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
             max_resolution: values.max_resolution()?,
             scaling_filter: values.scaling_filter()?,
             audio_catch_up: values.audio_catch_up()?,
+            force_decoder_error: values.force_decoder_error()?,
             config: values.path("config"),
         },
         other => unreachable!("the subcommand {other} is in the table but not here"),
@@ -475,6 +509,21 @@ impl Values<'_> {
                 })
             })
             .transpose()
+    }
+
+    fn force_decoder_error(&self) -> Result<Option<u64>, ArgsError> {
+        let Some(text) = self.text("force-decoder-error")? else {
+            return Ok(None);
+        };
+        match text.parse::<u64>() {
+            Ok(seconds) if FORCE_DECODER_ERROR_SECS.contains(&seconds) => Ok(Some(seconds)),
+            _ => Err(self.invalid(
+                ErrorKind::ValueValidation,
+                "force-decoder-error",
+                &text,
+                "give a whole number of seconds from 5 to 3600",
+            )),
+        }
     }
 
     fn audio_catch_up(&self) -> Result<Option<CatchUpSetting>, ArgsError> {
@@ -727,6 +776,7 @@ pub fn run(cli: Cli) -> ExitCode {
             max_resolution,
             scaling_filter,
             audio_catch_up,
+            force_decoder_error,
             config,
         }) => load_config(config.as_deref()).and_then(|config| {
             let mut config = config;
@@ -739,6 +789,7 @@ pub fn run(cli: Cli) -> ExitCode {
                     console,
                     timeout: Duration::from_secs(timeout),
                     input,
+                    force_decoder_error: force_decoder_error.map(Duration::from_secs),
                     ..video_options(
                         Overrides {
                             decoder,
@@ -1099,6 +1150,7 @@ mod tests {
                 max_resolution: None,
                 scaling_filter: Some(ScalingFilterSetting::Fsr1Sharpened),
                 audio_catch_up: Some(CatchUpSetting::SpeedUp),
+                force_decoder_error: None,
                 config: None,
             })
         );
@@ -1130,6 +1182,7 @@ mod tests {
                 max_resolution: None,
                 scaling_filter: None,
                 audio_catch_up: None,
+                force_decoder_error: None,
                 config: Some(PathBuf::from("some.toml")),
             })
         );
@@ -1151,6 +1204,7 @@ mod tests {
                 max_resolution: None,
                 scaling_filter: None,
                 audio_catch_up: None,
+                force_decoder_error: None,
                 config: None,
             })
         );
@@ -1279,6 +1333,31 @@ mod tests {
             assert_eq!(scaling_filter, Some(setting));
         }
         assert!(Cli::try_parse_from(["seriousx", "play", "--scaling-filter", "nearest"]).is_err());
+    }
+
+    #[test]
+    fn the_forced_decoder_error_takes_5_to_3600_seconds_and_is_not_in_the_help() {
+        let cli = Cli::try_parse_from(["seriousx", "play", "--force-decoder-error", "30"]).unwrap();
+        let Some(Command::Play {
+            force_decoder_error,
+            ..
+        }) = cli.command
+        else {
+            panic!("not play: {:?}", cli.command);
+        };
+        assert_eq!(force_decoder_error, Some(30));
+        for refused in ["4", "3601", "soon"] {
+            assert!(
+                Cli::try_parse_from(["seriousx", "play", "--force-decoder-error", refused])
+                    .is_err(),
+                "{refused}"
+            );
+        }
+
+        let help = Cli::try_parse_from(["seriousx", "play", "--help"])
+            .unwrap_err()
+            .to_string();
+        assert!(!help.contains("force-decoder-error"), "{help}");
     }
 
     #[test]
@@ -1453,7 +1532,7 @@ mod tests {
     }
 
     #[test]
-    fn the_help_lists_every_subcommand_and_every_option() {
+    fn the_help_lists_every_subcommand_and_every_option_not_hidden() {
         let top = Cli::try_parse_from(["seriousx", "--help"])
             .unwrap_err()
             .to_string();
@@ -1468,8 +1547,9 @@ mod tests {
             assert_eq!(help.kind(), ErrorKind::DisplayHelp);
             let text = help.to_string();
             for option in command.options {
-                assert!(
+                assert_eq!(
                     text.contains(&format!("--{}", option.name)),
+                    !option.hidden,
                     "{}: {}",
                     command.name,
                     option.name

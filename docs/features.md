@@ -38,7 +38,8 @@ Status: done (M4).
 
 ### Stream recovery
 After a decoder error the client rebuilds the decoder and asks the console for a new keyframe. When the connection to the console is lost after a picture, the client starts a new session on the same console, up to 3 tries, 5, 15 and 30 seconds apart, with "Reconnecting to <console>, try <n> of 3" on the loading screen; a try that fails, or that drops less than 60 seconds after its first picture, uses one, and only a session that stays connected 60 seconds makes the count start again ([spec](../specs/spec-TASK-96.md), [B12](../specs/spec-BUG-12.md), [B14](../specs/spec-BUG-14.md)). After 3 failed tries the picker says so. A session that the user, the streaming service or the console ends is not reconnected; the console ends it, for example, when it is used in person, and the client answers its message as the reference does. Design: [Architecture](architecture.md).
-Status: in progress: the keyframe request and the decoder recovery exist (M4); reconnect is built (T96); error messages are planned (M9).
+For the recovery test, `seriousx play --force-decoder-error <SECONDS>` (5 to 3600) makes the decoder fail that often from the first picture, as if it could not go on, and recovery answers as for a real failure (T97). It is for tests only, so `--help` does not list it.
+Status: in progress: the keyframe request and the decoder recovery exist (M4); reconnect is built (T96); the error messages (T99) and the forced decoder error (T97) are done (M9).
 
 ### Latency overlay
 An overlay in the stream view shows the delay per stage, from "frame received" to "frame presented", the frames per second, the bitrate of the encoded video that arrived (`bitrate`, in Mbit/s), the size of the last picture (`resolution`), and the sound's buffer. It starts hidden. With `--verbose`, the log gets its figures every 5 seconds, shown or not: the mean and the worst delay of each stage over those 5 seconds, so that a hitch of one frame shows, with the frames per second, the bitrate, the resolution and the sound's buffer and underruns.
@@ -117,6 +118,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Stream recovery: the forced decoder error for the recovery test (T97), and the error messages done (T99). |
 | 2026-12-11 | Changed | User interface: the reason in a message box when the client cannot run, and clearer reasons for a console that cannot be reached and a sign-in that cannot be checked (T99). |
 | 2026-12-11 | Changed | Audio stream and Settings window: Audio Catch Up (T144). |
 | 2026-12-11 | Changed | Latency overlay: the bitrate and the resolution, the figures in the log with `--verbose`, and a hidden start (T141 to T143). |

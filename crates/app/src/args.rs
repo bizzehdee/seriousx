@@ -31,6 +31,9 @@ pub struct OptSpec {
     pub values: &'static [(&'static str, &'static str)],
     /// Whether the subcommand needs it.
     pub required: bool,
+    /// Left out of the help: an option purely for debugging or tests, which
+    /// is parsed as any other.
+    pub hidden: bool,
 }
 
 /// One subcommand.
@@ -343,7 +346,11 @@ pub fn help_text(program: &ProgramSpec, command: Option<&CommandSpec>) -> String
     }
     text.push_str("\nOptions:\n");
     let options = command.map_or(&[][..], |command| command.options);
-    for spec in options.iter().chain(program.global) {
+    for spec in options
+        .iter()
+        .chain(program.global)
+        .filter(|spec| !spec.hidden)
+    {
         option_help(&mut text, spec);
     }
     text.push_str("  -h, --help\n          Print help\n");
@@ -403,6 +410,7 @@ mod tests {
         default: None,
         values: &[],
         required: false,
+        hidden: false,
     }];
 
     const COMMANDS: &[CommandSpec] = &[CommandSpec {
@@ -416,6 +424,7 @@ mod tests {
                 default: None,
                 values: &[],
                 required: true,
+                hidden: false,
             },
             OptSpec {
                 name: "seconds",
@@ -424,6 +433,16 @@ mod tests {
                 default: Some("10"),
                 values: &[],
                 required: false,
+                hidden: false,
+            },
+            OptSpec {
+                name: "break-it",
+                value: Some("SECONDS"),
+                help: "Break it, for a test.",
+                default: None,
+                values: &[],
+                required: false,
+                hidden: true,
             },
         ],
     }];
@@ -561,5 +580,15 @@ mod tests {
             parse_strs(&["help", "nothing"]).unwrap_err().kind(),
             ErrorKind::InvalidSubcommand
         );
+    }
+
+    #[test]
+    fn a_hidden_option_is_parsed_but_left_out_of_the_help() {
+        let matches = parse_strs(&["record", "--output", "a.h264", "--break-it", "7"]).unwrap();
+        assert_eq!(matches.value("break-it"), Some(OsStr::new("7")));
+
+        let text = parse_strs(&["record", "--help"]).unwrap_err().to_string();
+        assert!(!text.contains("break-it"), "{text}");
+        assert!(text.contains("--seconds"), "{text}");
     }
 }

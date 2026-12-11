@@ -7,7 +7,7 @@ Add reconnect, keyframe recovery and error messages, a software decoder and a so
 ## Tasks
 
 - [ ] T96: Reconnect: after the connection drops, the client restores the stream without a restart of the client.
-- [ ] T97: An option that forces a decoder error, for the recovery test.
+- [x] T97: An option that forces a decoder error, for the recovery test. [Summary](../summaries/summary-TASK-97.md)
 - [x] T98: Keyframe recovery under packet loss: when a frame cannot be assembled or decoded, the client requests a keyframe and the picture recovers. Delivered by T57, T60 and T61. [Summary](../summaries/summary-TASK-98.md)
 - [x] T99: Error messages: each failure of sign-in, session start, connection and backend selection shows its reason to the user. [Summary](../summaries/summary-TASK-99.md)
 - [ ] T100: Packet loss test over Wi-Fi, with the result recorded in `docs/decisions/`. Needs the owner.
@@ -49,6 +49,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T97 is done: `--force-decoder-error`, hidden from the help. |
 | 2026-12-11 | Changed | T99 is done: error messages. |
 | 2026-12-11 | Changed | T144 is done: Audio Catch Up. |
 | 2026-12-11 | Added | T144: Audio Catch Up, as the owner asked, from B21. |
