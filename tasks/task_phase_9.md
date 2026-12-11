@@ -12,7 +12,7 @@ Fix build and runtime differences on Windows. Package the client for Windows and
 - [x] T88: Decision record for the packaging tools: the tool chosen for each of the six package formats, with its version and licence. [Record](../docs/decisions/m8-packaging-tools.md), [summary](../summaries/summary-TASK-88.md).
 - [x] T89: Windows zip archive with the binary, `LICENSE` and `NOTICE`. [Summary](../summaries/summary-TASK-89.md)
 - [ ] T90: Windows MSI installer.
-- [ ] T91: Linux `tar.gz` archive with the binary, `LICENSE` and `NOTICE`.
+- [x] T91: Linux `tar.gz` archive with the binary, `LICENSE` and `NOTICE`. [Summary](../summaries/summary-TASK-91.md)
 - [ ] T92: Linux deb package.
 - [ ] T93: Linux rpm package.
 - [ ] T94: Linux Flatpak package, built from source as Flathub builds it: a manifest for the application ID `com.bizzeh.seriousx` with the crates vendored by `flatpak-cargo-generator`, an AppStream metainfo file, a desktop file and an icon. It builds locally with `flatpak-builder`. Blocked until Flathub's Rust extension for the runtime reaches the workspace's Rust version, as the owner chose.
@@ -37,6 +37,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T91 is done: the Linux `tar.gz` archive. |
 | 2026-12-11 | Changed | T89 is done: the Windows zip archive. |
 | 2026-12-11 | Added | T136 to T138: the release workflow and Flathub, as the owner asked; T94 builds from source for Flathub. |
 | 2026-12-11 | Changed | T88 is done: the owner chose the tool for each package format. |
