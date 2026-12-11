@@ -101,7 +101,7 @@ Status: planned (M1 to M3).
 ### Packages
 On Windows: an MSI installer and a zip archive. On Linux: a Flatpak package, a deb package, an rpm package and a `tar.gz` archive.
 A tag `release/X.Y.Z` starts a release workflow that builds every package at version X.Y.Z and attaches all but the Flatpak to the GitHub release of the tag, replacing the packages of an earlier run. The Flatpak, with the application ID `com.bizzeh.seriousx`, is published on Flathub, which builds it from source; Flathub's update checker follows the release tags.
-Status: planned (M8); the tools are chosen ([record](decisions/m8-packaging-tools.md), T88). Built: the Windows zip (`packaging/windows/zip.ps1`, T89), the MSI (`packaging/windows/msi.ps1`, T90), the Linux `tar.gz` (`packaging/linux/tar.sh`, T91), the deb (`packaging/linux/deb.sh`, T92) and the rpm (`packaging/linux/rpm.sh`, T93).
+Status: planned (M8); the tools are chosen ([record](decisions/m8-packaging-tools.md), T88). Built: the Windows zip (`packaging/windows/zip.ps1`, T89), the MSI (`packaging/windows/msi.ps1`, T90), the Linux `tar.gz` (`packaging/linux/tar.sh`, T91), the deb (`packaging/linux/deb.sh`, T92) and the rpm (`packaging/linux/rpm.sh`, T93). The release workflow: `.github/workflows/release.yml` (T136), not yet run.
 
 ## Open questions
 
@@ -111,6 +111,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Packages: the release workflow (T136). |
 | 2026-12-11 | Changed | Packages: the MSI (T90). |
 | 2026-12-11 | Changed | Packages: the rpm (T93). |
 | 2026-12-11 | Changed | Packages: the deb (T92). |

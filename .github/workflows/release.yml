@@ -1,0 +1,165 @@
+name: Release
+
+# Runs when a tag release/X.Y.Z is pushed, and only then: the exception to the
+# manual-only rule that the owner asked for (docs/working-rules.md, "Automated
+# build"). It builds the five packages of T89 to T93 at version X.Y.Z and
+# attaches them to the tag's GitHub release. The Flatpak is published on
+# Flathub instead (T94, T137, T138).
+on:
+  push:
+    tags:
+      - "release/*"
+
+# Releases are repository contents; the token can do nothing else.
+permissions:
+  contents: write
+
+# Two pushes of the same tag never write to its release at once.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.100.1"
+
+jobs:
+  release:
+    name: Prepare the release
+    runs-on: ubuntu-26.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Read the version from the tag
+        id: version
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#release/}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::the tag must be release/X.Y.Z with three numbers; got $GITHUB_REF_NAME"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # A new tag gets a new release. A tag pushed again keeps its release,
+      # whose packages from the earlier run are removed here; the build jobs
+      # attach the new ones.
+      - name: Create the release or clear its packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' |
+              while IFS= read -r asset; do
+                gh release delete-asset "$GITHUB_REF_NAME" "$asset" --yes
+              done
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag \
+              --title "SeriousX $VERSION" --generate-notes
+          fi
+
+  linux:
+    name: Linux packages
+    needs: release
+    runs-on: ubuntu-26.04
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install ${{ env.RUST_TOOLCHAIN }} --profile minimal
+
+      - name: Select Rust toolchain
+        run: rustup default ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Update the package list
+        run: sudo apt-get update
+
+      # The build packages of docs/working-rules.md, and dpkg-dev, whose
+      # dpkg-shlibdeps finds the deb's library dependencies.
+      - name: Install the build packages
+        run: sudo apt-get install --yes --no-install-recommends pkg-config libasound2-dev libudev-dev dpkg-dev
+
+      - name: Install cargo-deb
+        run: cargo install --locked cargo-deb --version 3.8.0
+
+      - name: Install cargo-generate-rpm
+        run: cargo install --locked cargo-generate-rpm --version 0.21.1
+
+      - name: Set the version
+        run: bash packaging/set-version.sh "$VERSION"
+
+      - name: Build
+        run: cargo build --release --locked -p seriousx-app
+
+      - name: Make the tar.gz archive
+        run: bash packaging/linux/tar.sh "$VERSION"
+
+      - name: Make the deb package
+        run: bash packaging/linux/deb.sh "$VERSION"
+
+      - name: Make the rpm package
+        run: bash packaging/linux/rpm.sh "$VERSION"
+
+      - name: Attach the packages to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$GITHUB_REF_NAME" target/package/*.tar.gz target/package/*.deb target/package/*.rpm --clobber
+
+  windows:
+    name: Windows packages
+    needs: release
+    runs-on: windows-2025
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # One command per step: in PowerShell a failed command does not stop a
+      # multi-line script.
+      - name: Install Rust toolchain
+        run: rustup toolchain install ${{ env.RUST_TOOLCHAIN }} --profile minimal
+
+      - name: Select Rust toolchain
+        run: rustup default ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Install WiX
+        run: dotnet tool install --global wix --version 7.0.1
+
+      - name: Put the dotnet tools on the path
+        run: Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:USERPROFILE '.dotnet\tools')
+
+      - name: Set the version
+        shell: bash
+        run: bash packaging/set-version.sh "$VERSION"
+
+      - name: Build
+        run: cargo build --release --locked -p seriousx-app
+
+      - name: Make the zip archive
+        run: ./packaging/windows/zip.ps1 -Version $env:VERSION
+
+      # Accepts the WiX Toolset EULA for this build only, as the owner
+      # decided (docs/decisions/m8-packaging-tools.md).
+      - name: Make the MSI installer
+        run: ./packaging/windows/msi.ps1 -Version $env:VERSION
+
+      - name: Attach the packages to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload $env:GITHUB_REF_NAME target/package/seriousx-$env:VERSION-windows-x86_64.zip target/package/seriousx-$env:VERSION-windows-x86_64.msi --clobber
