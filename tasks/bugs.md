@@ -292,3 +292,13 @@
 - Diagnosis: Confirmed by reading the code.
 - Spec: [spec-BUG-27](../specs/spec-BUG-27.md)
 - Summary: [summary-BUG-27](../summaries/summary-BUG-27.md)
+
+### B28: The window, the taskbar and the program show the system's default icon, not the logo
+- Reported: 2026-12-11, by the owner: "windows taskbar, and the window icon both have the default windows icon, rather than the app icon. same for the gnome taskbar".
+- Status: fixed
+- Observed: On Windows the title bar and the taskbar button show Windows' default program icon. On GNOME the taskbar shows the default icon.
+- Expected: Each shows the SeriousX logo ([logo.md](../docs/design/logo.md)).
+- Reproduce: Start `seriousx` on Windows or on GNOME and look at the window and the taskbar.
+- Diagnosis: Confirmed by reading the code and the packages. No icon exists in any form but `docs/design/logo.svg`. The window is made without an icon (`window_attributes` in `crates/app/src/play.rs`), `seriousx.exe` has no icon resource, and the deb, rpm and tar packages install no desktop file and no icon. On Wayland `winit` 0.30.13 drops a window's icon (`set_window_icon` is empty in `src/platform_impl/linux/wayland/window/mod.rs`), so GNOME finds the icon only through an installed desktop file named after the window's application ID.
+- Spec: [spec-BUG-28](../specs/spec-BUG-28.md)
+- Summary: [summary-BUG-28](../summaries/summary-BUG-28.md)
