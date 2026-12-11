@@ -155,3 +155,11 @@
 - Expected: The console's sound plays in the session that a reconnect starts, as in the first session.
 - Reproduce: In a session from `seriousx`, make the connection drop, for example by starting a session on the same console from another client, and wait for the reconnect.
 - Diagnosis: Not started. Each session in the window opens a new decoder and output in `stream_console` (`Sound::open`), and drops them when the session ends. Candidates: (1) the output fails to open the second time, which logs "the session goes on without sound"; (2) the output opens but no audio packets reach it in the new session; (3) packets arrive and are decoded, but the output plays nothing; (4) the same happens to any second session in the window, not only after a reconnect.
+
+### B16: The window's screens are slow to react
+- Reported: 2026-12-11, by the owner, on Windows at `ac3cff2` (debug build).
+- Status: open
+- Observed: On the screens of the window (`seriousx` with no command), a click on a dropdown takes a second or so before its list shows, and a click on any button feels delayed before it acts.
+- Expected: Each click shows its result at once, as in other programs.
+- Reproduce: Run `seriousx`, open the settings window, and click a dropdown.
+- Diagnosis: Candidates: (1) the screens loop in `crates/app/src/play.rs` draws once for each input from the window and then waits for the next input; `UiDraw::run` (`ui_draw.rs`) drops egui's `viewport_output`, whose `repaint_delay` asks for another frame, so a popup or a change that egui shows a frame later waits for the next input, such as a mouse move; (2) each frame is slow in the debug build; (3) the input waits between the window thread and the draw thread. Candidate 1 is read from the code and from egui 0.38's documentation of `repaint_delay`; not yet confirmed by a run.
