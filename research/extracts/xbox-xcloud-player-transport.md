@@ -1,6 +1,6 @@
 # The WebRTC connection of `xbox-xcloud-player`
 
-Extract for phase 4 (offer, SDP and ICE exchange, data channels, handshakes, keepalive). Source: `research/sources/xbox-xcloud-player-a6511a64/`, commit `a6511a645736f4988f77323284c6f0f36bf93aef`. Line numbers refer to the archived files. The requests use the host, token and headers of [the session requests](xbox-xcloud-player-session-requests.md).
+Extract for phase 4 (offer, SDP and ICE exchange, data channels, handshakes, keepalive). Source: `unknownskl/xbox-xcloud-player` at commit `a6511a645736f4988f77323284c6f0f36bf93aef`. Line numbers refer to the files at that commit. The requests use the host, token and headers of [the session requests](xbox-xcloud-player-session-requests.md).
 
 The reference runs in a browser. The browser writes the offer and performs ICE, DTLS and SCTP. The source shows only what the reference asks the browser for.
 

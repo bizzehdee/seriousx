@@ -1,6 +1,6 @@
 # xal-node: the requests of the device code sign-in chain
 
-Source: `research/sources/xal-node-c59ae43b/src/msal.ts` and `src/lib/tokens/*.ts`, commit `c59ae43b`, retrieved 2026-12-10. MIT licence.
+Source: `unknownskl/xal-node` at commit `c59ae43b`, `src/msal.ts` and `src/lib/tokens/*.ts`, retrieved 2026-12-10. MIT licence.
 
 Written for tasks T7 to T10 and T16 to T19. `xal-node` has a second chain in `src/xal.ts` (SISU, with device and title tokens and signed requests). The device code flow does not use it.
 

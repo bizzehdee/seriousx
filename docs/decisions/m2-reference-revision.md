@@ -12,7 +12,7 @@ Checked on 2026-12-10, without any live request.
 | Licence | MIT, **declared in `package.json` only**. The repository has no `LICENSE` file at this commit, and the GitHub API reports no licence. | `package.json`, the root tree of the commit |
 | Author | Jim Kroon (UnknownSKL) | `package.json` |
 
-The archive is in `research/sources/xbox-xcloud-player-a6511a64/`.
+Its code is read in the project's repository at that commit; `research/sources/xbox-xcloud-player-a6511a64/` keeps only its README and `package.json`.
 
 ## Where each request of phase 3 is
 

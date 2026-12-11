@@ -30,7 +30,7 @@ The video processors of the GPU makers are the other hardware way:
 | AMD CAS | Sharpening, with optional up-sampling | — | One compute pass | MIT |
 | mpv's elliptical (EWA) Lanczos | "Very good quality", "relatively slow" | Not measured | One | — (an algorithm; mpv's code is not used) |
 
-Sources: AMD's `ffx_fsr1.h` header notes, NVIDIA's NIS README, AMD's CAS README and mpv's scaler documentation, all archived in `research/sources/t139-scaling-2026-12-11/`.
+Sources: AMD's `ffx_fsr1.h` header notes (`GPUOpen-Effects/FidelityFX-FSR` at commit `a21ffb8f`, read in its repository), and NVIDIA's NIS README, AMD's CAS README, FSR 1's readme and licence, libva's scaling modes and mpv's scaler documentation, archived in `research/sources/t139-scaling-2026-12-11/`.
 
 Not considered: FSR 2 and later, DLSS and XeSS, which need motion vectors and depth from a game's renderer that a video stream does not have.
 

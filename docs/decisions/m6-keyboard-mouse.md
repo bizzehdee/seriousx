@@ -4,7 +4,7 @@ Task T107 in [Phase 7](../../tasks/task_phase_7.md). It answers the phase's open
 
 ## What the reference sends
 
-From `xbox-xcloud-player` at commit `a6511a64`, archived in `research/sources/xbox-xcloud-player-a6511a64/src/`.
+From `xbox-xcloud-player` at commit `a6511a64`, read in its repository.
 
 **Attaching the device.** `MouseKeyboard.attach` (`input/mousekeyboard.ts`, line 24) calls `sendGamepadState(index, true)`, which sends the same control-channel message as for a gamepad: `{"message": "gamepadChanged", "gamepadIndex": <index>, "wasAdded": true}` (`channel/control.ts`, lines 61 to 78). `detach` sends it with `wasAdded` false (line 53).
 

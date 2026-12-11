@@ -38,7 +38,7 @@ Each has the same declaration in FFmpeg 4.4 to 9.1. A missing function means tha
 
 ## What is kept away from version changes
 
-The size and layout of FFmpeg's structures change between releases. The client reads only the first seven fields of `AVFrame`: `data[8]`, `linesize[8]`, `extended_data`, `width`, `height`, `nb_samples` and `format`. They are the same, in the same order, in the `frame.h` of n4.4, n5.1, n6.1, n7.1, n8.0 and n9.1 (archived in `ffmpeg-headers/`). It writes no field of any structure:
+The size and layout of FFmpeg's structures change between releases. The client reads only the first seven fields of `AVFrame`: `data[8]`, `linesize[8]`, `extended_data`, `width`, `height`, `nb_samples` and `format`. They are the same, in the same order, in the `frame.h` of n4.4, n5.1, n6.1, n7.1, n8.0 and n9.1 (`libavutil/frame.h` in FFmpeg's repository at those tags). It writes no field of any structure:
 
 - A packet is filled by `av_packet_from_data`, from a buffer of `av_malloc` with FFmpeg's 64 bytes of padding.
 - The decoder's options are set by name with `av_opt_set`: `flags` `+low_delay`, `thread_type` `slice` and `threads` `0`, so that the decoder never holds a frame back for another.

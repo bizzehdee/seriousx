@@ -1,6 +1,6 @@
 # The session requests of `xbox-xcloud-player`
 
-Extract for phase 3 (console list, session start, session state, MSAL delivery). Source: `research/sources/xbox-xcloud-player-a6511a64/`, commit `a6511a645736f4988f77323284c6f0f36bf93aef` of 2025-11-04. Line numbers refer to the archived files. The failure state comes from `greenlight`, commit `ed35a59dbf3ab600a57da480983bb681f5520ac9`.
+Extract for phase 3 (console list, session start, session state, MSAL delivery). Source: `unknownskl/xbox-xcloud-player` at commit `a6511a645736f4988f77323284c6f0f36bf93aef` of 2025-11-04. Line numbers refer to the files at that commit. The failure state comes from `greenlight`, commit `ed35a59dbf3ab600a57da480983bb681f5520ac9`.
 
 ## Host and token
 

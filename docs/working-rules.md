@@ -10,6 +10,7 @@
 6. Never write a token to a log, a test fixture, a commit or an error message.
 7. Stop and ask the owner when a step needs the Microsoft account, the console or a target machine.
 8. List in `NOTICE` each open-source project that logic is ported from or data is taken from, once: its licence, the source files used, and where they are used. A new use of a listed project extends its entry.
+    Do not store other projects' source code in the repository, `research/` included: cite the repository, the commit and the file's path, and quote only what a record needs.
 9. Keep unsafe code inside backend crates. Add a comment that states why each unsafe block is correct.
 10. Keep the builds for Linux and Windows passing after every milestone.
 11. Report the measured delay per stage at the end of M4, M8 and M9.
@@ -40,6 +41,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Other projects' source code is cited, not stored, as the owner asked. |
 | 2026-12-11 | Changed | `NOTICE` lists each project once, as the owner asked. |
 | 2026-12-11 | Changed | Automated build: the release workflow runs on a pushed release tag, as the owner asked. |
 | 2026-12-10 | Changed | Automated build: the system packages a Linux build needs. |

@@ -1,6 +1,6 @@
 # Only the head of FFmpeg's `AVFrame` is the same in every release
 
-Established: 2026-12-11, from FFmpeg's `libavutil/frame.h` at n4.4, n5.1, n6.1, n7.1, n8.0 and n9.1 (archived in `research/sources/t128-software-decoder-2026-12-11/ffmpeg-headers/`), for T128.
+Established: 2026-12-11, from FFmpeg's `libavutil/frame.h` at n4.4, n5.1, n6.1, n7.1, n8.0 and n9.1 (read in FFmpeg's repository at those tags), for T128.
 
 The client loads FFmpeg at run time, so one build must work with any FFmpeg from 4.4 to 9.1. Structure layouts differ between those releases, so the client must not read or write a field past the ones below.
 

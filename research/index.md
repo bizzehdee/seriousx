@@ -1,5 +1,7 @@
 # Research index
 
+Other projects' source code is not kept here, as the owner asked on 2026-12-11. The code files that rows below name (`.ts`, `.py`, `.c` and `.h` files) were removed then: read them in the project's repository at the commit the row gives. The folders keep the licences, READMEs, `package.json` files, documents and data.
+
 | Source | Version or date | Archived at | Origin | Extract |
 |---|---|---|---|---|
 | `xal-node` source: `src/msal.ts`, `src/xal.ts`, `src/tokenstore.ts`, `src/lib/http.ts`, `src/lib/token.ts`, `src/lib/tokens/*.ts`, `LICENSE` (MIT) | Commit `c59ae43b8da08850c6f7628aa91a19331ec56132`, retrieved 2026-12-10 | `sources/xal-node-c59ae43b/` | <https://github.com/unknownskl/xal-node> | [xal-node sign-in requests](extracts/xal-node-sign-in-requests.md) |
