@@ -33,6 +33,7 @@ mod session_progress;
 mod settings_screen;
 pub mod sign_in;
 pub mod sign_out;
+mod startup_error;
 pub mod store;
 pub mod stored_sign_in;
 mod stream_bar;

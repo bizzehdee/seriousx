@@ -25,12 +25,35 @@ pub(crate) fn after_stream(ending: Ending) -> Option<&'static str> {
 pub(crate) const RECONNECT_FAILED: &str =
     "The connection to the console was lost, and the client used its 3 tries to reconnect.";
 
+/// The service's code when it could not reach the console, for example
+/// one asleep that did not wake (`.learnings/session-start-wns-error.md`).
+const WNS_ERROR: &str = "WNSError";
+/// The picker's line for [`WNS_ERROR`] (T99).
+const WNS_REASON: &str = "The streaming service could not reach the console. It may be asleep and unable to wake: turn it on and try again.";
+
+/// The code and the message that the streaming service gave when it
+/// reported that the session failed, for the log: neither holds an address
+/// or an ID.
+pub(crate) fn service_reason(error: &PlayError) -> Option<(Option<&str>, Option<&str>)> {
+    match error {
+        PlayError::Live(LiveError::Session(SessionError::NotReady(
+            SignallingError::SessionFailed { code, message },
+        ))) => Some((code.as_deref(), message.as_deref())),
+        _ => None,
+    }
+}
+
 /// Why the session that `error` ended failed, for the picker to show.
 pub(crate) fn reason(error: &PlayError) -> &'static str {
     match error {
         PlayError::Live(LiveError::Session(SessionError::NotReady(
             SignallingError::SessionTimedOut { .. },
         ))) => "The session did not become ready in time.",
+        PlayError::Live(LiveError::Session(SessionError::NotReady(
+            SignallingError::SessionFailed {
+                code: Some(code), ..
+            },
+        ))) if code == WNS_ERROR => WNS_REASON,
         PlayError::Live(LiveError::Session(SessionError::NotReady(_))) => {
             "The session did not become ready."
         }
@@ -77,6 +100,37 @@ mod tests {
             reason(&live(LiveError::Session(SessionError::NotReady(
                 SignallingError::SessionFailed {
                     code: None,
+                    message: None,
+                }
+            )))),
+            "The session did not become ready."
+        );
+        assert_eq!(
+            reason(&live(LiveError::Session(SessionError::NotReady(
+                SignallingError::SessionFailed {
+                    code: Some("WNSError".to_owned()),
+                    message: Some("Send command failed".to_owned()),
+                }
+            )))),
+            WNS_REASON
+        );
+        assert_eq!(
+            service_reason(&live(LiveError::Session(SessionError::NotReady(
+                SignallingError::SessionFailed {
+                    code: Some("WNSError".to_owned()),
+                    message: Some("Send command failed".to_owned()),
+                }
+            )))),
+            Some((Some("WNSError"), Some("Send command failed")))
+        );
+        assert_eq!(
+            service_reason(&live(LiveError::Session(SessionError::ConsoleNotFound))),
+            None
+        );
+        assert_eq!(
+            reason(&live(LiveError::Session(SessionError::NotReady(
+                SignallingError::SessionFailed {
+                    code: Some("OtherError".to_owned()),
                     message: None,
                 }
             )))),

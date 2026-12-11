@@ -1234,6 +1234,13 @@ async fn run_screens(
                             }
                             Err(error) => {
                                 tracing::warn!(%error, "the session failed");
+                                if let Some((code, message)) = session_end::service_reason(&error) {
+                                    tracing::warn!(
+                                        code = code.unwrap_or("none"),
+                                        message = message.unwrap_or("none"),
+                                        "the streaming service gave its reason"
+                                    );
+                                }
                                 Ended::WithReason {
                                     reason: session_end::reason(&error),
                                     stage: stage.clone(),

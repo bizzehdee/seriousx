@@ -217,6 +217,9 @@ pub(crate) fn after_check(check: &Result<(), StoredSignInError>) -> (UiScreen, O
         Ok(()) => return listing(None),
         Err(StoredSignInError::Missing) => None,
         Err(StoredSignInError::Rejected) => Some("The stored sign-in no longer works."),
+        Err(StoredSignInError::Auth(AuthError::Transport { .. })) => {
+            Some("Microsoft could not be reached, so the stored sign-in could not be checked.")
+        }
         Err(StoredSignInError::Auth(_)) => Some("The stored sign-in could not be used."),
     };
     requesting(note)
@@ -754,6 +757,13 @@ mod tests {
         };
 
         assert_eq!(failure_reason(&error), "Microsoft could not be reached.");
+        assert_eq!(
+            after_check(&Err(StoredSignInError::Auth(error))).0,
+            sign_in(
+                Some("Microsoft could not be reached, so the stored sign-in could not be checked."),
+                SignInStage::Requesting
+            )
+        );
     }
 
     #[test]

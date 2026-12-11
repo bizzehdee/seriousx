@@ -35,6 +35,7 @@ use crate::{
     session::{self, SessionError},
     sign_in::{self, SignInError},
     sign_out::{self, SignOutError},
+    startup_error,
     store::{self, OpenedStore},
     stored_sign_in::{self, StoredSignInError},
 };
@@ -677,6 +678,8 @@ impl From<AuthError> for CliError {
 /// Runs the parsed command line and returns the exit status of the process.
 pub fn run(cli: Cli) -> ExitCode {
     logging::init(cli.verbose);
+    // The window's runs, which a launcher may start with no terminal.
+    let in_window = matches!(cli.command, None | Some(Command::Play { .. }));
     let result = match cli.command {
         Some(Command::SignIn { config }) => run_sign_in(config.as_deref()),
         Some(Command::SignOut) => run_sign_out(),
@@ -766,6 +769,9 @@ pub fn run(cli: Cli) -> ExitCode {
         Err(error) => {
             // Nothing more can be done when standard error is closed.
             let _ = write_error(&mut io::stderr().lock(), &error);
+            if in_window {
+                startup_error::show(&error);
+            }
             ExitCode::FAILURE
         }
     }
