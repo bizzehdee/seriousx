@@ -233,6 +233,9 @@ enum ToWindow {
     KeyboardMouse(Option<mpsc::UnboundedSender<KeyboardMouseInput>>),
     /// The client's own keys that the settings saved.
     SetKeys(KeyBindings),
+    /// The first frame is presented: the window, hidden until then on
+    /// Windows, shows (B17).
+    Show,
 }
 
 struct PlayWindow {
@@ -433,6 +436,11 @@ impl ApplicationHandler<ToWindow> for PlayWindow {
             ToWindow::SetKeys(keys) => {
                 self.keys = keys;
                 self.watch.clear();
+            }
+            ToWindow::Show => {
+                if let Some(window) = &self.window {
+                    window.set_visible(true);
+                }
             }
             ToWindow::Title(title) => {
                 if let Some(window) = &self.window {
@@ -691,6 +699,8 @@ struct Screen {
     progress: Progress,
     /// Where the console's titles go to be named, during a session.
     titles: Option<mpsc::UnboundedSender<TitleInfo>>,
+    /// Whether a frame has been presented, which shows the window.
+    presented: bool,
     // Dropped last: the decoder and the renderer use its device and
     // surface.
     _gfx: GraphicsContext,
@@ -741,6 +751,7 @@ impl Screen {
             picture_at: None,
             progress: Progress::default(),
             titles: None,
+            presented: false,
             _gfx: gfx,
         })
     }
@@ -765,6 +776,7 @@ impl Screen {
                 self.bar = bar;
                 self.window.pre_present_notify();
                 self.renderer.present(picture, self.ui.painter())?;
+                self.first_present();
                 if let Some(summary) = self.meter.record(received_at, decoded_at, Instant::now()) {
                     self.delay_lines = summary.lines();
                     if let Some(sound) = &self.sound {
@@ -832,6 +844,7 @@ impl Screen {
         self.run_ui(size, |ui, _| action = screens::show(ui, shown, auth));
         self.window.pre_present_notify();
         self.renderer.redraw(self.ui.painter())?;
+        self.first_present();
         Ok(action)
     }
 
@@ -845,7 +858,19 @@ impl Screen {
                 .show(ui, |ui| loading::show(ui, detail.as_deref(), &progress));
         });
         self.window.pre_present_notify();
-        self.renderer.redraw(self.ui.painter())
+        self.renderer.redraw(self.ui.painter())?;
+        self.first_present();
+        Ok(())
+    }
+
+    /// After a present: the first shows the window, which Windows paints
+    /// white until then.
+    fn first_present(&mut self) {
+        if !self.presented {
+            self.presented = true;
+            // The window thread has gone when the window is closing.
+            let _ = self.proxy.send_event(ToWindow::Show);
+        }
     }
 
     /// Waits for the window's next input for the UI, and keeps it. Never
@@ -1726,6 +1751,11 @@ fn window_attributes() -> WindowAttributes {
     let attributes = Window::default_attributes()
         .with_title(window_title::APP_TITLE)
         .with_inner_size(WINDOW_SIZE);
+    // Windows paints a visible window white until its first frame, which
+    // comes after the GPU is set up: the window shows with that frame
+    // (B17). Wayland shows no window before its first frame anyway.
+    #[cfg(windows)]
+    let attributes = attributes.with_visible(false);
     // The Wayland and the X11 extension set the same name.
     #[cfg(target_os = "linux")]
     let attributes = {

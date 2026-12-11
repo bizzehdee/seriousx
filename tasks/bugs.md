@@ -170,7 +170,7 @@
 
 ### B17: The window is white at first on Windows
 - Reported: 2026-12-11, by the owner, during T87, on Windows at `6fd3aa7` (debug build).
-- Status: open
+- Status: fixed; the owner's check is pending
 - Observed: `seriousx --verbose` opens a window that shows white before its first screen. The owner does not remember it on Linux.
 - Expected: The window shows the client's own screen from the start, as the loading screen of T121 intends.
 - Reproduce: On Windows, run `target\debug\seriousx.exe`.
