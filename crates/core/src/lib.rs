@@ -37,7 +37,7 @@ pub use ice_candidate::IceCandidate;
 pub use nv12_planes::{Nv12Planes, Nv12SizeError};
 pub use present_mode::PresentMode;
 pub use render_error::RenderError;
-pub use renderer::{NoPainter, OverPainter, PaintTarget, Renderer};
+pub use renderer::{NoPainter, OverPainter, PaintTarget, Renderer, SLOW_PRESENT_STEP};
 pub use renderer_backend::RendererBackend;
 pub use scaling_filter::ScalingFilter;
 pub use transport::{Transport, TransportEvent};

@@ -25,7 +25,7 @@ use seriousx_audio::{AudioDecoder, AudioOutput};
 use seriousx_auth::{AuthError, AuthState, DeviceCode, TokenManager};
 use seriousx_core::{
     EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, PresentMode, RenderError, Renderer,
-    ScalingFilter, TransportError,
+    SLOW_PRESENT_STEP, ScalingFilter, TransportError,
 };
 use seriousx_input::{
     Button, ButtonMaps, DeviceChoice, GamepadChange, Gamepads, KeyboardMouseInput, Rumble,
@@ -787,18 +787,25 @@ impl Screen {
                 self.picture_shown = true;
                 self.picture_at.get_or_insert_with(Instant::now);
                 let (received_at, decoded_at) = (picture.received_at, picture.decoded_at);
+                note_slow_step("hand over the decoder's picture", decoded_at);
                 let picture_size = picture.size();
                 let held = self.state.pointer_held.load(Ordering::Relaxed);
                 let mut bar = self.bar.take();
+                let started = Instant::now();
                 self.run_ui(size, |ui, lines| {
                     delay_overlay::show(ui, lines);
                     if let Some(bar) = &mut bar {
                         bar.show(ui, Instant::now(), held);
                     }
                 });
+                note_slow_step("run the UI", started);
                 self.bar = bar;
+                let started = Instant::now();
                 self.window.pre_present_notify();
+                note_slow_step("notify the window", started);
+                let started = Instant::now();
                 self.renderer.present(picture, self.ui.painter())?;
+                note_slow_step("render and present", started);
                 self.first_present();
                 let now = Instant::now();
                 if let Some(summary) = self.meter.record(received_at, decoded_at, now) {
@@ -1946,6 +1953,19 @@ fn pack(width: u32, height: u32) -> u64 {
 
 fn unpack(size: u64) -> (u32, u32) {
     ((size >> 32) as u32, size as u32)
+}
+
+/// Logs `step` as slow when it has taken longer than [`SLOW_PRESENT_STEP`]
+/// since `started` (bug B21).
+fn note_slow_step(step: &'static str, started: Instant) {
+    let took = started.elapsed();
+    if took > SLOW_PRESENT_STEP {
+        tracing::warn!(
+            step,
+            ms = took.as_secs_f64() * 1000.0,
+            "a step of presenting was slow"
+        );
+    }
 }
 
 /// Logs the overlay's figures of the last stretch, with `--verbose` (T142).

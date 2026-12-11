@@ -1,8 +1,8 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 
 use seriousx_core::{
     FrameData, GraphicsContext, OverPainter, PaintTarget, PresentMode, RenderError, Renderer,
-    ScalingFilter, Unsupported, VideoFrame,
+    SLOW_PRESENT_STEP, ScalingFilter, Unsupported, VideoFrame,
 };
 
 use crate::{Nv12Painter, present_mode_choice};
@@ -90,7 +90,10 @@ impl WgpuRenderer {
         picture: Option<&FrameData>,
         over: &mut dyn OverPainter,
     ) -> Result<(), RenderError> {
-        match self.surface.get_current_texture() {
+        let started = Instant::now();
+        let acquired = self.surface.get_current_texture();
+        note_slow_step("acquire the surface texture", started);
+        match acquired {
             wgpu::CurrentSurfaceTexture::Success(texture) => {
                 self.draw_and_present(texture, picture, over);
             }
@@ -124,6 +127,7 @@ impl WgpuRenderer {
             format: Some(self.target_format()),
             ..Default::default()
         });
+        let started = Instant::now();
         draw_frame(
             &self.device,
             &self.queue,
@@ -133,7 +137,23 @@ impl WgpuRenderer {
             picture,
             over,
         );
+        note_slow_step("draw and submit", started);
+        let started = Instant::now();
         self.queue.present(texture);
+        note_slow_step("present the surface texture", started);
+    }
+}
+
+/// Logs `step` as slow when it has taken longer than [`SLOW_PRESENT_STEP`]
+/// since `started` (bug B21).
+fn note_slow_step(step: &'static str, started: Instant) {
+    let took = started.elapsed();
+    if took > SLOW_PRESENT_STEP {
+        tracing::warn!(
+            step,
+            ms = took.as_secs_f64() * 1000.0,
+            "a step of presenting was slow"
+        );
     }
 }
 

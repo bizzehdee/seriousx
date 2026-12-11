@@ -1,4 +1,10 @@
+use std::time::Duration;
+
 use crate::{RenderError, VideoFrame};
+
+/// A step of presenting a frame that takes longer than this is logged as
+/// slow (bug B21): one frame at 60 frames per second.
+pub const SLOW_PRESENT_STEP: Duration = Duration::from_millis(17);
 
 /// Shows pictures in the window.
 pub trait Renderer {
