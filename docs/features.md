@@ -37,7 +37,7 @@ A decoder that ignores its input and returns moving NV12 frames in system memory
 Status: done (M4).
 
 ### Stream recovery
-After a decoder error the client rebuilds the decoder and asks the console for a new keyframe. When the connection to the console is lost after a picture, the client starts a new session on the same console, with "Reconnecting to <console>, try <n> of 3" on the loading screen, 3 seconds before each try. A session gets 3 tries in all: a try that loses its picture again uses another, and after the third the picker says so ([spec](../specs/spec-TASK-96.md), [B12](../specs/spec-BUG-12.md)). A session that the user, the streaming service or the console ends is not reconnected; the console ends it, for example, when it is used in person, and the client answers its message as the reference does. Design: [Architecture](architecture.md).
+After a decoder error the client rebuilds the decoder and asks the console for a new keyframe. When the connection to the console is lost after a picture, the client starts a new session on the same console, up to 3 tries, 5, 15 and 30 seconds apart, with "Reconnecting to <console>, try <n> of 3" on the loading screen; a try that fails, or that drops less than 60 seconds after its first picture, uses one, and only a session that stays connected 60 seconds makes the count start again ([spec](../specs/spec-TASK-96.md), [B12](../specs/spec-BUG-12.md), [B14](../specs/spec-BUG-14.md)). After 3 failed tries the picker says so. A session that the user, the streaming service or the console ends is not reconnected; the console ends it, for example, when it is used in person, and the client answers its message as the reference does. Design: [Architecture](architecture.md).
 Status: in progress: the keyframe request and the decoder recovery exist (M4); reconnect is built (T96); error messages are planned (M9).
 
 ### Latency overlay
@@ -110,6 +110,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Stream recovery: reconnect backs off 5, 15 and 30 seconds, and its count starts again only after 60 seconds connected (B14). |
 | 2026-12-11 | Added | Backend selection: a software decoder and renderer to force; Highest stream resolution, planned, as the owner asked. |
 | 2026-12-11 | Changed | Stream recovery: the console's own disconnect ends the session, and reconnect has 3 tries in all (B12). |
 | 2026-12-11 | Changed | Stream recovery: reconnect after a lost connection, up to 3 tries (T96). |

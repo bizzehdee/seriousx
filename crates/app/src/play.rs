@@ -685,6 +685,8 @@ struct Screen {
     /// Whether the session has shown a picture, which ends the loading
     /// screen.
     picture_shown: bool,
+    /// When the session showed its first picture.
+    picture_at: Option<Instant>,
     /// The stages that the session's start has reached.
     progress: Progress,
     /// Where the console's titles go to be named, during a session.
@@ -736,6 +738,7 @@ impl Screen {
             bar: None,
             loading_detail: None,
             picture_shown: false,
+            picture_at: None,
             progress: Progress::default(),
             titles: None,
             _gfx: gfx,
@@ -749,6 +752,7 @@ impl Screen {
             Decoded::Picture(picture) => {
                 self.awaiting_keyframe = false;
                 self.picture_shown = true;
+                self.picture_at.get_or_insert_with(Instant::now);
                 let (received_at, decoded_at) = (picture.received_at, picture.decoded_at);
                 let held = self.state.pointer_held.load(Ordering::Relaxed);
                 let mut bar = self.bar.take();
@@ -1066,7 +1070,14 @@ async fn run_screens(
                                 reconnect::TRIES
                             ));
                             screen.progress = Progress::default();
-                            if !wait_to_reconnect(screen, &mut stopped, &mut spinner).await? {
+                            if !wait_to_reconnect(
+                                screen,
+                                reconnect::gap(number),
+                                &mut stopped,
+                                &mut spinner,
+                            )
+                            .await?
+                            {
                                 return Ok(());
                             }
                         } else {
@@ -1110,7 +1121,7 @@ async fn run_screens(
                                 Ok(received) if received.ending == Ending::ConnectionLost
                             ),
                             failed: streamed.is_err(),
-                            picture_shown: screen.picture_shown,
+                            shown_for: screen.picture_at.map(|at| at.elapsed()),
                         };
                         let ended = match streamed {
                             Ok(received) => {
@@ -1247,14 +1258,15 @@ async fn run_screens(
     }
 }
 
-/// Shows the loading screen for the gap before a try to reconnect. False
-/// when the window closed meanwhile.
+/// Shows the loading screen for `gap`, the wait before a try to
+/// reconnect. False when the window closed meanwhile.
 async fn wait_to_reconnect(
     screen: &mut Screen,
+    gap: Duration,
     stopped: &mut Pin<&mut oneshot::Receiver<()>>,
     spinner: &mut tokio::time::Interval,
 ) -> Result<bool, StreamFault> {
-    let gap = tokio::time::sleep(reconnect::GAP);
+    let gap = tokio::time::sleep(gap);
     tokio::pin!(gap);
     loop {
         screen.draw_loading().map_err(StreamFault::from)?;
@@ -1605,6 +1617,7 @@ async fn stream_console(
     };
     screen.sound = Sound::open();
     screen.picture_shown = false;
+    screen.picture_at = None;
     screen.progress = Progress::default();
     let (mut gamepad, reader) = gamepad_reader(options.input.clone(), options.button_maps.clone());
     gamepad.keyboard_mouse = keyboard_mouse.take();

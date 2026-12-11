@@ -140,8 +140,10 @@
 
 ### B14: Reconnect never gives up when each try shows a picture and then drops
 - Reported: 2026-12-11, found by the agent from the owner's log of B13.
-- Status: open
+- Status: fixed; not yet run against the console
 - Observed: In B13's log the client started seven sessions in a row without giving up. `Reconnect::after` in `crates/app/src/reconnect.rs` sets the tries used back to 0 whenever a session showed a picture, so a session that shows a picture and drops each time gets 3 new tries each time.
 - Expected: A connection that drops again and again ends in "gave up", as T96's 3 tries intend, rather than starting sessions on the console without end.
 - Reproduce: The unit tests of `reconnect.rs` with a series of `DROPPED` outcomes; or B13's run.
-- Diagnosis: Read from the code. Which rule should end the series is the owner's choice.
+- Diagnosis: Read from the code. The owner chose the rule: at most 3 retries, 5, 15 and 30 seconds apart, and a count that starts again only after 60 seconds connected.
+- Spec: [spec-BUG-14](../specs/spec-BUG-14.md)
+- Summary: [summary-BUG-14](../summaries/summary-BUG-14.md)
