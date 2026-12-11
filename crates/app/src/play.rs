@@ -31,7 +31,7 @@ use seriousx_input::{
     Button, ButtonMaps, DeviceChoice, GamepadChange, Gamepads, KeyboardMouseInput, Rumble,
 };
 use seriousx_pipeline::{
-    Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
+    DataRate, Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
 };
 use seriousx_signalling::{KEEPALIVE_INTERVAL, SignallingClient, SignallingError};
 use seriousx_transport::{KEYFRAME_INTERVAL, WebRtcTransport};
@@ -61,6 +61,7 @@ use crate::{
     },
     loading,
     mode_notice::ModeNotice,
+    overlay_log::{Figures, OverlayLog},
     platform_output::{self, SystemClipboard},
     reconnect::{self, Reconnect},
     recording::{self, Recorder},
@@ -290,7 +291,7 @@ impl PlayWindow {
         let inner = window.inner_size();
         self.state.set_size(inner.width, inner.height);
         self.state.set_scale(window.scale_factor());
-        self.state.overlay_shown.store(true, Ordering::Relaxed);
+        // The overlay starts hidden; its key shows it (T143).
         // Made here: on Windows, `winit` gives the window's handle only on
         // the window's own thread.
         let instance = seriousx_pipeline::create_instance();
@@ -684,7 +685,10 @@ struct Screen {
     shown_size: u64,
     awaiting_keyframe: bool,
     meter: DelayMeter,
-    /// The overlay's lines from the last summary of the meter.
+    /// The encoded video that arrived, for the overlay's bitrate.
+    data_rate: DataRate,
+    /// The overlay's figures, gathered for the log.
+    overlay_log: OverlayLog,
     delay_lines: Vec<String>,
     /// The UI, drawn over each frame through the renderer's paint hook.
     ui: UiDraw,
@@ -753,6 +757,8 @@ impl Screen {
             shown_size: 0,
             awaiting_keyframe: false,
             meter: DelayMeter::new(),
+            data_rate: DataRate::new(),
+            overlay_log: OverlayLog::default(),
             delay_lines: Vec::new(),
             ui,
             inputs,
@@ -774,12 +780,14 @@ impl Screen {
     /// Decodes one frame and shows the picture it gives.
     fn show(&mut self, frame: EncodedVideoFrame) -> Result<Wants, StreamFault> {
         let size = self.follow_size();
+        self.data_rate.add(frame.data.len(), frame.received_at);
         match self.decoder.submit(&frame)? {
             Decoded::Picture(picture) => {
                 self.awaiting_keyframe = false;
                 self.picture_shown = true;
                 self.picture_at.get_or_insert_with(Instant::now);
                 let (received_at, decoded_at) = (picture.received_at, picture.decoded_at);
+                let picture_size = picture.size();
                 let held = self.state.pointer_held.load(Ordering::Relaxed);
                 let mut bar = self.bar.take();
                 self.run_ui(size, |ui, lines| {
@@ -792,10 +800,21 @@ impl Screen {
                 self.window.pre_present_notify();
                 self.renderer.present(picture, self.ui.painter())?;
                 self.first_present();
-                if let Some(summary) = self.meter.record(received_at, decoded_at, Instant::now()) {
+                let now = Instant::now();
+                if let Some(summary) = self.meter.record(received_at, decoded_at, now) {
                     self.delay_lines = summary.lines();
-                    if let Some(sound) = &self.sound {
-                        self.delay_lines.push(sound.output.stats().line());
+                    let bits = self.data_rate.take(now);
+                    if let Some(bits) = bits {
+                        self.delay_lines.push(seriousx_pipeline::bitrate_line(bits));
+                    }
+                    self.delay_lines
+                        .push(seriousx_pipeline::resolution_line(picture_size));
+                    let audio = self.sound.as_ref().map(|sound| sound.output.stats());
+                    if let Some(audio) = &audio {
+                        self.delay_lines.push(audio.line());
+                    }
+                    if let Some(figures) = self.overlay_log.add(&summary, bits, picture_size, now) {
+                        log_figures(&figures, audio.as_ref());
                     }
                 }
                 Ok(Wants::Nothing)
@@ -1927,6 +1946,27 @@ fn pack(width: u32, height: u32) -> u64 {
 
 fn unpack(size: u64) -> (u32, u32) {
     ((size >> 32) as u32, size as u32)
+}
+
+/// Logs the overlay's figures of the last stretch, with `--verbose` (T142).
+fn log_figures(figures: &Figures, audio: Option<&seriousx_audio::PlayoutStats>) {
+    let ms = |duration: Duration| (duration.as_secs_f64() * 10_000.0).round() / 10.0;
+    tracing::debug!(
+        frames_per_second = format_args!("{:.1}", figures.frames_per_second),
+        decode_mean_ms = ms(figures.decode.mean),
+        decode_max_ms = ms(figures.decode.max),
+        present_mean_ms = ms(figures.present.mean),
+        present_max_ms = ms(figures.present.max),
+        total_mean_ms = ms(figures.total.mean),
+        total_max_ms = ms(figures.total.max),
+        bitrate_mbit = figures
+            .bits_per_second
+            .map(|bits| (bits / 100_000.0).round() / 10.0),
+        resolution = format_args!("{}x{}", figures.resolution.0, figures.resolution.1),
+        audio_ms = audio.map(|stats| (stats.level_ms() * 10.0).round() / 10.0),
+        audio_underruns = audio.map(|stats| stats.underruns),
+        "overlay figures"
+    );
 }
 
 #[cfg(test)]

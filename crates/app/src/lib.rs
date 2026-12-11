@@ -19,6 +19,7 @@ mod loading;
 pub mod logging;
 mod logo;
 mod mode_notice;
+mod overlay_log;
 mod platform_output;
 pub mod play;
 mod reconnect;

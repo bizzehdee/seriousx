@@ -41,8 +41,8 @@ After a decoder error the client rebuilds the decoder and asks the console for a
 Status: in progress: the keyframe request and the decoder recovery exist (M4); reconnect is built (T96); error messages are planned (M9).
 
 ### Latency overlay
-An overlay in the stream view shows the delay per stage, from "frame received" to "frame presented".
-Status: done (M4): drawn with a monospace font of the system, seen by the owner on Windows and on Linux; its key, F3 by default and set in the settings window (T119), hides and shows it. The figures measured on Linux and on Windows are in [the delay record](decisions/m4-delay-per-stage.md). Planned (T141), as the owner asked: the stream's data rate and the size of the picture.
+An overlay in the stream view shows the delay per stage, from "frame received" to "frame presented", the frames per second, the bitrate of the encoded video that arrived (`bitrate`, in Mbit/s), the size of the last picture (`resolution`), and the sound's buffer. It starts hidden. With `--verbose`, the log gets its figures every 5 seconds, shown or not: the mean and the worst delay of each stage over those 5 seconds, so that a hitch of one frame shows, with the frames per second, the bitrate, the resolution and the sound's buffer and underruns.
+Status: done (M4, T141 to T143): drawn with a monospace font of the system, seen by the owner on Windows and on Linux; its key, F3 by default and set in the settings window (T119), hides and shows it. The figures measured on Linux and on Windows are in [the delay record](decisions/m4-delay-per-stage.md). The bitrate, the resolution, the log and the hidden start (T141 to T143) are unverified in a live session.
 
 ### User interface
 A sign-in screen, a console picker, a stream view with recording and the progress of a session start, a settings window, and sign-out. A loading screen with the logo, the name and a spinner shows until the console's first picture. Every user action of the command-line tool has an equivalent in the UI. Every frontend shows the name "SeriousX".
@@ -115,6 +115,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Latency overlay: the bitrate and the resolution, the figures in the log with `--verbose`, and a hidden start (T141 to T143). |
 | 2026-12-11 | Changed | User interface: "Settings" and "Sign out" at the top right of the console picker (B22). |
 | 2026-12-11 | Changed | Scaling filter and Settings window: the option, done (T140). |
 | 2026-12-11 | Changed | Scaling filter: the four filters the owner chose (T139). |

@@ -67,13 +67,18 @@ impl Default for Playout {
 }
 
 impl PlayoutStats {
+    /// The smoothed level in milliseconds.
+    pub fn level_ms(&self) -> f64 {
+        self.level * 1000.0 / f64::from(SAMPLE_RATE)
+    }
+
     /// The overlay's line: the smoothed level in milliseconds and the
     /// playback rate's distance from the device's.
     pub fn line(&self) -> String {
         format!(
             "{:<8}{:>6.1} ms {:+.2} %",
             "audio",
-            self.level * 1000.0 / f64::from(SAMPLE_RATE),
+            self.level_ms(),
             (self.rate - 1.0) * 100.0
         )
     }
