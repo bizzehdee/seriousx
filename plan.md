@@ -18,12 +18,13 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 - Keyboard and mouse input, and a choice of the input device.
 - A minimal UI: sign-in screen, console picker, stream view, latency overlay, settings window. The stream window runs windowed or fills the screen.
 - Packages for Windows and Linux. See [Features](docs/features.md#packages).
+- A software decoder and a software renderer, which the user can force, and a choice of the highest stream resolution if the service offers one.
 
 **Out of scope for version 1**
 
 - Xbox Cloud Gaming (xCloud).
 - macOS. It comes later, when the owner has a Mac to test with.
-- Fallback decoders and fallback renderers. They are planned, not built. See [Future backends](docs/future-backends.md).
+- Fallback decoders and fallback renderers other than the software decoder and the software renderer. They are planned, not built. See [Future backends](docs/future-backends.md).
 - Touch controls, voice chat, friends list.
 
 ## Documents
@@ -54,6 +55,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | A software decoder, a software renderer and a choice of the highest stream resolution are in scope for version 1, as the owner asked. Fallback backends were all out of scope before. |
 | 2026-12-10 | Changed | The document index names the logo's design document (T121). |
 | 2026-12-10 | Changed | Keyboard and mouse input, the settings window and the window modes are in scope for version 1, as the owner asked. Keyboard and mouse were out of scope before. |
 | 2026-12-10 | Added | Packages for Windows and Linux are in scope for version 1, as the owner decided. |

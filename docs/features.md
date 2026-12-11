@@ -30,7 +30,7 @@ Status: done (M6) for the keyboard, seen by the owner on Linux: arrows, Enter, E
 
 ### Backend selection and manual override
 At startup the client selects one decoder and one renderer from a candidate list. `decoder` and `renderer` in the `[video]` table of `seriousx.toml`, which the settings window sets, override the selection, and `--decoder=<name>` and `--renderer=<name>` override the file. Design: [Architecture](architecture.md).
-Status: done (M4, T111): the selection, the options and the file's keys, the `gpu-video` decoder and the renderer for both kinds of picture exist, and the live stream uses them.
+Status: done (M4, T111): the selection, the options and the file's keys, the `gpu-video` decoder and the renderer for both kinds of picture exist, and the live stream uses them. A software decoder and a software renderer, which these options will force, are planned (M9, T128 to T131), as the owner asked.
 
 ### Test-pattern decoder
 A decoder that ignores its input and returns moving NV12 frames in system memory. It tests the renderer and backend selection without a console. Design: [Architecture](architecture.md).
@@ -55,6 +55,10 @@ Below the console list, "Sign out" asks "Sign out? The next sign-in needs a code
 The window is titled "SeriousX". On Linux it also has the application name "SeriousX" (the Wayland application ID and the X11 window class), which the desktop uses to name it, for example in Alt+Tab; a desktop file for the program would be named `SeriousX.desktop`.
 While the window waits, it shows the loading screen: the [logo](design/logo.md), "SeriousX", "Loading" and a moving spinner. It shows when the window opens, while the stored sign-in is checked, and while a session starts until the console's first picture, with the console's name in small type beneath when the session was started from the picker. Beneath it, while a session starts, one line for each stage: the finished ones with how long they took ("Session ready after 12.3 s", "Connected after 1.1 s") and the current one with its running time ("Starting the session", "Connecting to the console", "Waiting for the first picture"). When a start fails before the first picture, the picker's reason line ends with the stage it had reached and how long it ran, for example "The session did not become ready in time. (Starting the session: 60.0 s)". `seriousx play` shows it from the moment its window can draw until the first picture.
 Status: in progress (M7): the start-up flow (T78), the sign-in screen (T79 and T124), the console picker (T80), the stream view (T81), the sign-out control (T82), the name in the window (T83), the loading screen (T121), the session progress (T118) recording in the stream view (T117), the window modes (T110) and the running title in the window title (T114).
+
+### Highest stream resolution
+An option sets the highest resolution of the video the client accepts from the console, if the streaming service lets the client ask for one. Whether it does, and which values it accepts, is to be read from the current source of the reference projects (T132).
+Status: planned (M9, T132 and T133), as the owner asked.
 
 ### Window modes
 The window runs windowed, as a borderless window that fills the screen, or in exclusive full screen at the monitor's current resolution and refresh rate. The key of the next window mode, F11 by default, goes from one to the next on every screen of the window, in `seriousx` and `seriousx play`, and is not sent to the console; the settings window also sets the mode. On Wayland, where `winit` ignores exclusive full screen, the key switches between windowed and filling the screen, and a remembered exclusive mode fills the screen. The window opens in the last mode set, which the client keeps in `window.toml` in its state folder (`$XDG_STATE_HOME/seriousx`, else `~/.local/state/seriousx`; `%LOCALAPPDATA%\seriousx` on Windows); it never writes `seriousx.toml`.
@@ -106,6 +110,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Added | Backend selection: a software decoder and renderer to force; Highest stream resolution, planned, as the owner asked. |
 | 2026-12-11 | Changed | Stream recovery: the console's own disconnect ends the session, and reconnect has 3 tries in all (B12). |
 | 2026-12-11 | Changed | Stream recovery: reconnect after a lost connection, up to 3 tries (T96). |
 | 2026-12-10 | Changed | Gamepad input and settings window: controller button remapping per controller, on an outline of the controller (T120). |

@@ -1,22 +1,23 @@
 # Future backends and platforms
 
-None of this work is part of version 1. The version 1 design must allow each item as a new crate.
+None of this work is part of version 1, except the software H.264 decoder and the software renderer, which version 1 has so that the user can force them (T128 to T131 in [Phase 10](../tasks/task_phase_10.md)). The version 1 design must allow each item as a new crate.
 
 ## Decoders
 
 | Backend | Platforms | Frame output | Build when |
 |---|---|---|---|
+| 2026-12-11 | Changed | The software H.264 decoder and the software renderer are in version 1, as the owner asked. |
 | libva through [`cros-codecs`](https://docs.rs/crate/cros-codecs/latest) | Linux | `Cpu` first, DMA-BUF later | A Linux driver has no Vulkan Video. |
 | FFmpeg (VA-API on Linux, D3D11VA on Windows) | Linux, Windows | `Cpu` first | libva also fails on Linux, or `gpu-video` fails on Windows. |
 | VideoToolbox | macOS | `Cpu` first, IOSurface later | macOS work starts. `gpu-video` may already cover this. |
-| Software H.264 | All | `Cpu` | No hardware decoder works. Last option. |
+| Software H.264 | All | `Cpu` | Version 1, as the owner asked: the user can force it. Also the last option when no hardware decoder works. |
 
 ## Renderers
 
 | Backend | Platforms | Build when |
 |---|---|---|
 | `wgpu` on DirectX 12, Metal or OpenGL | All | Vulkan is not available on a device. The same renderer code runs with `Cpu` frames. |
-| Software or SDL3 renderer | All | No GPU backend works. Last option. |
+| Software or SDL3 renderer | All | Version 1, as the owner asked: the user can force software rendering. Also the last option when no GPU backend works. |
 
 ## macOS
 

@@ -2,7 +2,7 @@
 
 ## Goal
 
-Add reconnect, keyframe recovery and error messages. Test packet loss over Wi-Fi. This phase completes [Stream recovery](../docs/features.md#stream-recovery). The owner must run the acceptance tests against the real console.
+Add reconnect, keyframe recovery and error messages, a software decoder and a software renderer that the user can force, and a choice of the highest stream resolution. Test packet loss over Wi-Fi. This phase completes [Stream recovery](../docs/features.md#stream-recovery). The owner must run the acceptance tests against the real console.
 
 ## Tasks
 
@@ -18,12 +18,20 @@ Add reconnect, keyframe recovery and error messages. Test packet loss over Wi-Fi
 - [ ] T126: An own log writer in place of `tracing-subscriber`, keeping the filter that writes only the workspace's messages, as the owner chose in T106.
 - [ ] T127: An own command-line parser in place of `clap`, with the same subcommands, options, help and version text and range checks, as the owner chose in T106.
 - [ ] T122: Decision record for an own controller layer in place of `gilrs`, as the owner asked: what each system offers for Xbox controllers (on Windows, Windows.Gaming.Input with trigger rumble, XInput and its undocumented call that reads the guide button, and Microsoft's GameInput; on Linux, evdev from the kernel's Xbox drivers, and hidraw for trigger rumble), what `gilrs` leaves out, the unsafe code each path needs, and the cost of keeping it. The owner decides whether to build it.
+- [ ] T128: Decision record for the software H.264 decoder: the crate or library, its version and licence, the unsafe code it brings, and whether it decodes the console's stream in time on both target machines. The owner approves the dependency.
+- [ ] T129: Software H.264 decoder backend, in its own crate, giving pictures in system memory. Choosing it in the settings window's decoder option or with `--decoder` forces software decoding, as the owner asked.
+- [ ] T130: Decision record for software rendering: `wgpu` on a CPU adapter (WARP through DirectX 12 on Windows, llvmpipe through Vulkan on Linux) or another renderer, what each needs on the target machines, and its delay.
+- [ ] T131: Software renderer backend. Choosing it in the settings window's renderer option or with `--renderer` forces software rendering, as the owner asked.
+- [ ] T132: Decision record for the stream resolution: whether the streaming service lets the client ask for a resolution, read from the current source of the reference projects, which values it accepts, and what the console sends for each.
+- [ ] T133: An option for the highest stream resolution the client accepts, in the settings window, `seriousx.toml` and the command line, if T132 finds a way. The owner asked for it.
 
 ## Done when
 
 - A 60-minute session completes.
 - A forced decoder error recovers without a restart.
 - The measured delay per stage is reported to the owner.
+- Software decoding and software rendering can each be forced, and a live stream runs with each.
+- The highest stream resolution can be set, or the T132 record shows that the service offers no such choice.
 
 ## Open questions
 
@@ -33,6 +41,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Added | T128 to T133: a software decoder and a software renderer that the user can force, and the highest stream resolution, as the owner asked. |
 | 2026-12-11 | Changed | T106 done: the owner chose to replace `toml`, `tracing-subscriber` and `clap` (T125 to T127) and to keep `wiremock`. |
 | 2026-12-11 | Changed | T106: the review is recorded in [t106-crate-review](../docs/decisions/t106-crate-review.md); no crate was unused; four wait on the owner's decision. |
 | 2026-12-10 | Added | T122: a decision record for an own controller layer, as the owner asked. |
