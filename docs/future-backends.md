@@ -6,11 +6,12 @@ None of this work is part of version 1, except the software H.264 decoder and th
 
 | Backend | Platforms | Frame output | Build when |
 |---|---|---|---|
+| 2026-12-11 | Changed | The software decoder is FFmpeg's, loaded at run time when installed, as the owner chose. |
 | 2026-12-11 | Changed | The software H.264 decoder and the software renderer are in version 1, as the owner asked. |
 | libva through [`cros-codecs`](https://docs.rs/crate/cros-codecs/latest) | Linux | `Cpu` first, DMA-BUF later | A Linux driver has no Vulkan Video. |
-| FFmpeg (VA-API on Linux, D3D11VA on Windows) | Linux, Windows | `Cpu` first | libva also fails on Linux, or `gpu-video` fails on Windows. |
+| FFmpeg (software; VA-API on Linux, D3D11VA on Windows later) | Linux, Windows | `Cpu` first | Version 1, for software decoding, as the owner chose: loaded at run time from an installed FFmpeg, never shipped (T128, T129). Hardware decoding through it later. |
 | VideoToolbox | macOS | `Cpu` first, IOSurface later | macOS work starts. `gpu-video` may already cover this. |
-| Software H.264 | All | `Cpu` | Version 1, as the owner asked: the user can force it. Also the last option when no hardware decoder works. |
+| Software H.264 | All | `Cpu` | Version 1, through FFmpeg (row above), as the owner chose. |
 
 ## Renderers
 
