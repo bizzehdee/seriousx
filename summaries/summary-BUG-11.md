@@ -15,7 +15,8 @@ None.
 ## Verification
 
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` pass on Linux.
-- Not built for Windows: no Windows target is installed on the owner's Linux machine, and the agent did not install one. Unverified until the owner's next Windows build or a CI run.
+- Not built for Windows at the time of the fix: no Windows target is installed on the owner's Linux machine, and the agent did not install one.
+- Later, on 2026-12-11 on the owner's Windows machine at `1b3e7e6`: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo build --workspace --all-targets --locked` and `cargo test --workspace --locked` pass, 565 tests passed and none failed.
 
 ## Follow-up
 

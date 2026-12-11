@@ -110,7 +110,7 @@
 
 ### B11: The Windows build fails in the settings file writer
 - Reported: 2026-12-10, found by the agent while starting T120.
-- Status: fixed; checked by reading, as no Windows build is at hand
+- Status: fixed; checked by a Windows build on 2026-12-11
 - Observed: In `crates/app/src/config_edit.rs`, T112 put `use crate::key_bindings::{ClientAction, KeyBindings};` between `#[cfg(unix)]` and `use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};`. The attribute then applies to the new line, and the Unix-only line is built everywhere.
 - Expected: The crate builds on Windows, where `std::os::unix` does not exist.
 - Reproduce: Not reproduced; read from the code. Build the workspace for a Windows target from `9886a76` or later.
