@@ -28,6 +28,7 @@ Add reconnect, keyframe recovery and error messages, a software decoder and a so
 - [x] T135: A notice in the window after each switch of the window mode, by its key or by the settings window, that names the mode now in use: windowed, borderless full screen or exclusive full screen. It shows for a moment over any screen and over the stream, and is not sent to the console. The owner asked for it. [Summary](../summaries/summary-TASK-135.md)
 - [ ] T139: Decision record for the scaling of the picture to the window: the filters that can run on the GPU in the renderer's draw (the bilinear filtering of today, bicubic, Lanczos, AMD FidelityFX Super Resolution 1 and others), the quality of each when the picture is made smaller or larger, the time each adds per frame on both target machines, and each one's licence. The owner chooses which to offer. The owner asked for it.
 - [ ] T140: An option for the scaling filter, in the settings window, `seriousx.toml` and the command line, with the filters T139 chooses, run on the GPU in the renderer's draw so that it adds no copy and no queue.
+- [ ] T141: The latency overlay (F3) also shows the stream's data rate and the size of the picture, as the owner asked.
 
 ## Done when
 
@@ -45,6 +46,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Added | T141: the data rate and the picture size in the latency overlay, as the owner asked. |
 | 2026-12-11 | Changed | T128 is done, closed by the owner on the measurements in WSL and on Windows. |
 | 2026-12-11 | Changed | T129 is done: the FFmpeg decoder. T128's record exists; its speed on Windows and on the Linux target machine is still to measure. |
 | 2026-12-11 | Changed | T128 and T129: FFmpeg, loaded at run time when installed and offered only then, as the owner chose. |
