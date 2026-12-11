@@ -24,6 +24,7 @@ Add reconnect, keyframe recovery and error messages, a software decoder and a so
 - [ ] T131: Software renderer backend. Choosing it in the settings window's renderer option or with `--renderer` forces software rendering, as the owner asked.
 - [ ] T132: Decision record for the stream resolution: whether the streaming service lets the client ask for a resolution, read from the current source of the reference projects, which values it accepts, and what the console sends for each.
 - [ ] T133: An option for the highest stream resolution the client accepts, in the settings window, `seriousx.toml` and the command line, if T132 finds a way. The owner asked for it.
+- [ ] T134: A setting for the start of a session when the console picker opens: start on the only console when the account has one, start on the console of the last session, or never start without the user. In the settings window and `seriousx.toml`. The default keeps today's behaviour, the only console. The owner asked for it.
 
 ## Done when
 
@@ -41,6 +42,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Added | T134: the setting for starting a session by itself, as the owner asked. |
 | 2026-12-11 | Added | T128 to T133: a software decoder and a software renderer that the user can force, and the highest stream resolution, as the owner asked. |
 | 2026-12-11 | Changed | T106 done: the owner chose to replace `toml`, `tracing-subscriber` and `clap` (T125 to T127) and to keep `wiremock`. |
 | 2026-12-11 | Changed | T106: the review is recorded in [t106-crate-review](../docs/decisions/t106-crate-review.md); no crate was unused; four wait on the owner's decision. |
