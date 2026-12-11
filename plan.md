@@ -20,6 +20,7 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 - Packages for Windows and Linux. See [Features](docs/features.md#packages).
 - A software decoder and a software renderer, which the user can force, and a choice of the highest stream resolution if the service offers one.
 - A second controller input system of the client's own, on each system's interfaces, which the user can choose in place of `gilrs`; `gilrs` stays the default until the owner is happy with it. See [Features](docs/features.md#controller-input-system).
+- An optimisation pass over the project's own code and its crates, for less delay, processor and GPU use, and failure, with every feature kept. See [Tasks](task.md).
 
 **Out of scope for version 1**
 
@@ -56,6 +57,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Added | An optimisation pass is in scope, as the owner asked. |
 | 2026-12-11 | Added | An own controller input system, chosen beside `gilrs`, is in scope, as the owner asked after T122. |
 | 2026-12-11 | Changed | A software decoder, a software renderer and a choice of the highest stream resolution are in scope for version 1, as the owner asked. Fallback backends were all out of scope before. |
 | 2026-12-10 | Changed | The document index names the logo's design document (T121). |

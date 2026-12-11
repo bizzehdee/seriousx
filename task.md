@@ -17,6 +17,7 @@ Phase `n` is milestone `M(n-1)` of the owner's handover. The plan documents refe
 | 9 | M8 Windows: the same behaviour on Windows, and packages for Windows and Linux. | in progress | [Phase 9](tasks/task_phase_9.md) |
 | 10 | M9 Stability: reconnect, recovery and error messages, software decoding and rendering, and the highest stream resolution. | in progress | [Phase 10](tasks/task_phase_10.md) |
 | 11 | M10 Own controller input: a second controller input system on each system's interfaces, chosen by a setting beside `gilrs`. | planned | [Phase 11](tasks/task_phase_11.md) |
+| 12 | M11 Optimisation pass: less delay, processor and GPU use, and failure across the project's own code, and crates replaced with code made for this project. | planned | [Phase 12](tasks/task_phase_12.md) |
 
 Bugs: [tasks/bugs.md](tasks/bugs.md)
 
@@ -24,6 +25,7 @@ Bugs: [tasks/bugs.md](tasks/bugs.md)
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Added | Phase 12 (M11): an optimisation pass, as the owner asked. |
 | 2026-12-11 | Added | Phase 11 (M10): an own controller input system, as the owner asked after T122. Phase 10 is in progress. Two revision rows that sat in the phase table are moved here. |
 | 2026-12-11 | Changed | Phase 8 is done: T84, the last task, passed in the owner's run on Windows. |
 | 2026-12-11 | Changed | The goal of phase 10 names the software decoder and renderer and the stream resolution the owner added. |
