@@ -123,6 +123,13 @@ pub(crate) fn full_strength_by_id(input_class: &Path, vendor: u16, product: u16)
         .unwrap_or(u16::MAX)
 }
 
+/// Whether a device with the key codes `keys` is a gamepad: it has the
+/// gamepad's first button, `BTN_GAMEPAD` (`BTN_SOUTH`). A keyboard's
+/// interface that udev tags as a joystick has none.
+fn is_gamepad(keys: &[bool]) -> bool {
+    keys.get(usize::from(BTN_SOUTH)).copied().unwrap_or(false)
+}
+
 /// A motor's strength from 0 to 1 as a magnitude, `full` at full strength.
 fn strength(value: f32, full: u16) -> u16 {
     (value.clamp(0.0, 1.0) * f32::from(full)) as u16
@@ -530,7 +537,7 @@ impl Device {
             ),
         };
         let keys = bits(&file, EV_KEY, KEY_MAX);
-        if !keys.get(usize::from(BTN_SOUTH)).copied().unwrap_or(false) {
+        if !is_gamepad(&keys) {
             return None;
         }
         let axis_bits = bits(&file, EV_ABS, ABS_MAX);
@@ -1114,6 +1121,24 @@ mod tests {
         }
         assert_eq!(strength(1.0, u16::MAX), u16::MAX);
         assert_eq!(strength(0.5, u16::MAX), u16::MAX / 2);
+    }
+
+    #[test]
+    fn only_a_device_with_the_gamepad_button_is_a_gamepad() {
+        let mut pad = vec![false; usize::from(KEY_MAX) + 1];
+        for code in [BTN_SOUTH, BTN_EAST, BTN_MODE] {
+            pad[usize::from(code)] = true;
+        }
+        // A keyboard's "System Control" interface: KEY_POWER, KEY_SLEEP,
+        // KEY_WAKEUP.
+        let mut system_control = vec![false; usize::from(KEY_MAX) + 1];
+        for code in [116usize, 142, 143] {
+            system_control[code] = true;
+        }
+
+        assert!(is_gamepad(&pad));
+        assert!(!is_gamepad(&system_control));
+        assert!(!is_gamepad(&[]));
     }
 
     #[test]
