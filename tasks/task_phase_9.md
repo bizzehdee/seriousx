@@ -10,7 +10,7 @@ Fix build and runtime differences on Windows. Package the client for Windows and
 - [x] T86: Adapter selection on Windows: the decoder runs on a GPU that exposes the four required extensions, not on the first adapter that Vulkan lists. See [the M0 record](../docs/decisions/m0-vulkan-video-extensions.md).
 - [x] T87: Windows runs of the M1 to M7 acceptance tests, with each difference from Linux recorded as a bug or as a new task. Needs the owner.
 - [x] T88: Decision record for the packaging tools: the tool chosen for each of the six package formats, with its version and licence. [Record](../docs/decisions/m8-packaging-tools.md), [summary](../summaries/summary-TASK-88.md).
-- [ ] T89: Windows zip archive with the binary, `LICENSE` and `NOTICE`.
+- [x] T89: Windows zip archive with the binary, `LICENSE` and `NOTICE`. [Summary](../summaries/summary-TASK-89.md)
 - [ ] T90: Windows MSI installer.
 - [ ] T91: Linux `tar.gz` archive with the binary, `LICENSE` and `NOTICE`.
 - [ ] T92: Linux deb package.
@@ -37,6 +37,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T89 is done: the Windows zip archive. |
 | 2026-12-11 | Added | T136 to T138: the release workflow and Flathub, as the owner asked; T94 builds from source for Flathub. |
 | 2026-12-11 | Changed | T88 is done: the owner chose the tool for each package format. |
 | 2026-12-11 | Changed | T87 is done: M1 to M7 work on Windows; the one difference from Linux, B17, has a fix that the owner has yet to see. |

@@ -8,6 +8,7 @@ The project is one Cargo workspace at the repository root. Each backend is its o
 Cargo.toml
 NOTICE                      attribution for ported code
 docs/decisions/             one short file per verified assumption
+packaging/                  scripts and files that build the packages, per system
 crates/
   core/                     traits, VideoFrame, errors
   auth/                     device code flow, token chain, credential store
@@ -150,6 +151,7 @@ The `wgpu` device must be requested through `gpu-video` when `gpu-video` is to d
 
 | Order | Decoder | Renderer |
 |---|---|---|
+| 2026-12-11 | Changed | Workspace layout: the `packaging/` folder (T89). |
 | 1 | `decoder-gpu-video` | `renderer-wgpu` |
 | 2 | `decoder-test-pattern` (only when selected by override) | `renderer-wgpu` |
 

@@ -54,3 +54,8 @@ seriousx-pipeline = { path = "crates/pipeline" }
 seriousx-signalling = { path = "crates/signalling" }
 seriousx-renderer-wgpu = { path = "crates/renderer-wgpu" }
 seriousx-transport = { path = "crates/transport" }
+
+# Release builds drop their symbols, so that every package ships the same,
+# smaller binary (T89 to T93).
+[profile.release]
+strip = true
