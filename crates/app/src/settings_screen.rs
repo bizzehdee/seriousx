@@ -599,11 +599,11 @@ impl SettingsDraft {
     fn window_mode_row(&mut self, ui: &mut egui::Ui) {
         ui.label("Window mode");
         let mut modes = vec![
-            (WindowMode::Windowed, "Windowed"),
-            (WindowMode::FillScreen, "Fill the screen"),
+            (WindowMode::Windowed, WindowMode::Windowed.label()),
+            (WindowMode::FillScreen, WindowMode::FillScreen.label()),
         ];
         if self.exclusive_offered {
-            modes.push((WindowMode::Exclusive, "Exclusive full screen"));
+            modes.push((WindowMode::Exclusive, WindowMode::Exclusive.label()));
         }
         let shown = modes
             .iter()

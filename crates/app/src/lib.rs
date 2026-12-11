@@ -18,6 +18,7 @@ pub mod live_session;
 mod loading;
 pub mod logging;
 mod logo;
+mod mode_notice;
 mod platform_output;
 pub mod play;
 mod reconnect;

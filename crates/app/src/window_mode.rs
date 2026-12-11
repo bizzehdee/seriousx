@@ -77,6 +77,16 @@ impl WindowMode {
         }
     }
 
+    /// The mode's name for the user, in the settings window and the notice
+    /// after a switch.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Windowed => "Windowed",
+            Self::FillScreen => "Fill the screen",
+            Self::Exclusive => "Exclusive full screen",
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             Self::Windowed => "windowed",

@@ -60,6 +60,7 @@ use crate::{
         self, Ending, FrameSink, GamepadChannel, LiveError, LiveOptions, Received, Stage, Wants,
     },
     loading,
+    mode_notice::ModeNotice,
     platform_output::{self, SystemClipboard},
     reconnect::{self, Reconnect},
     recording::{self, Recorder},
@@ -704,6 +705,8 @@ struct Screen {
     titles: Option<mpsc::UnboundedSender<TitleInfo>>,
     /// Whether a frame has been presented, which shows the window.
     presented: bool,
+    /// The notice that names the window mode after a switch.
+    mode_notice: ModeNotice,
     // Dropped last: the decoder and the renderer use its device and
     // surface.
     _gfx: GraphicsContext,
@@ -755,6 +758,7 @@ impl Screen {
             progress: Progress::default(),
             titles: None,
             presented: false,
+            mode_notice: ModeNotice::default(),
             _gfx: gfx,
         })
     }
@@ -825,7 +829,13 @@ impl Screen {
         } else {
             &[]
         };
-        let output = self.ui.run(size, self.state.scale(), |ui| draw(ui, lines));
+        let now = Instant::now();
+        self.mode_notice.update(self.state.mode(), now);
+        let notice = &self.mode_notice;
+        let output = self.ui.run(size, self.state.scale(), |ui| {
+            draw(ui, lines);
+            notice.show(ui, now);
+        });
         // Most frames ask nothing of the window; only a command or a new
         // pointer shape is sent.
         if !output.commands.is_empty() || output.cursor_icon != self.cursor {
