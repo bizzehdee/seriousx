@@ -4,6 +4,7 @@ The client is written in Rust. One crate is selected per layer. Versions were co
 
 | Layer | Crate | Reason |
 |---|---|---|
+| 2026-12-11 | Changed | Command line: the binary's own parser in place of `clap` (T127). |
 | 2026-12-11 | Changed | Logging: the binary's own log writer in place of `tracing-subscriber` (T126). |
 | 2026-12-11 | Changed | Configuration file: `toml_edit` reads the files too, in place of `toml` (T125). |
 | Runtime and HTTP | `tokio`, `reqwest` with `rustls` | API calls for sign-in and signalling. |
@@ -11,7 +12,7 @@ The client is written in Rust. One crate is selected per layer. Versions were co
 | Serialisation | `serde`, `serde_json` | Request and response bodies. |
 | Errors | `thiserror` | Error types of each crate. |
 | Configuration file | `toml_edit` | Reading and editing the user's `seriousx.toml` and the window-mode state file. See [Data](data.md). |
-| Command line | `clap` | Subcommands and options of the `seriousx` binary. |
+| Command line | The binary's own parser (`crates/app/src/args.rs`) | Subcommands and options of the `seriousx` binary, read against a table in `cli.rs` that also gives the help (T127, in place of `clap`). |
 | Logging | `tracing`, with the binary's own writer (`crates/app/src/logging.rs`) | Structured logs. The writer puts one line per message on standard error, and writes the messages of the client's own crates only (T126, in place of `tracing-subscriber`). |
 | Tests | `wiremock` (development only) | A local HTTP server, so that tests run the real request code. |
 | Credential storage | `keyring-core`, with `windows-native-keyring-store` and `zbus-secret-service-keyring-store` | Credential Manager on Windows, Secret Service on Linux. The `keyring` crate wraps the same three crates but cannot set the persistence of a Windows credential. |

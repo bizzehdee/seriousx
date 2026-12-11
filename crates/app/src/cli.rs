@@ -10,7 +10,8 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use clap::{Parser, Subcommand, ValueEnum};
+use std::ffi::OsString;
+
 use seriousx_auth::{AuthClient, AuthError, Endpoints, StoreError, TokenManager};
 use seriousx_core::PresentMode;
 use seriousx_input::{DeviceChoice, GamepadError, controller_names};
@@ -20,8 +21,9 @@ use tokio::runtime::Runtime;
 
 use crate::settings_screen::InputPick;
 use crate::{
+    args::{self, ArgsError, CommandSpec, ErrorKind, Matches, OptSpec, ProgramSpec},
     capture::Capture,
-    config::{self, Config, ConfigError, InputDeviceName, InputDeviceNameError},
+    config::{self, Config, ConfigError, InputDeviceName},
     console_prompt,
     consoles::{self, ConsolesError},
     controllers, logging,
@@ -44,155 +46,387 @@ const MAX_RECORD_SECS: u64 = 3600;
 /// SeriousX: a native Xbox Remote Play client.
 ///
 /// Without a command, the window of the UI opens.
-#[derive(Debug, Parser)]
-#[command(name = "seriousx", version)]
+#[derive(Debug)]
 pub struct Cli {
     /// Write the client's progress messages to standard error.
-    ///
-    /// They hold no token, session description or network address.
-    #[arg(long, global = true)]
     pub verbose: bool,
     /// The command to run. Without one, the UI opens.
-    #[command(subcommand)]
     pub command: Option<Command>,
 }
 
-/// The subcommands of the binary.
-#[derive(Debug, Subcommand, PartialEq, Eq)]
+/// The subcommands of the binary. Each one's help and options are in
+/// [`PROGRAM`], which the parser and the help both read.
+#[derive(Debug, PartialEq, Eq)]
 pub enum Command {
-    /// Sign in with a Microsoft account and print when the tokens expire.
-    ///
-    /// Uses the stored sign-in when there is one, and stores a new one.
     SignIn {
-        /// The configuration file to read in place of the default one. Without a
-        /// configuration file, the built-in settings apply.
-        #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
     },
-    /// Delete the stored sign-in. Needs no configuration file.
     SignOut,
-    /// List the connected controllers by the names that `--input-device` takes.
-    ///
-    /// Needs no configuration file, no sign-in and no network.
     Controllers,
-    /// List the consoles on the account.
-    ///
-    /// Uses the stored sign-in. Run `sign-in` first.
     Consoles {
-        /// The configuration file to read in place of the default one. Without a
-        /// configuration file, the built-in settings apply.
-        #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
     },
-    /// Start a session on a console, report when it is ready, and stop it.
-    ///
-    /// Uses the stored sign-in. Run `sign-in` first.
     Session {
-        /// The console: its name or its server ID, as `consoles` prints them.
-        /// Not needed when the account has one console.
-        #[arg(long, value_name = "NAME_OR_ID")]
         console: Option<String>,
-        /// How many seconds to wait for the session to be ready.
-        #[arg(
-            long,
-            value_name = "SECONDS",
-            default_value_t = DEFAULT_SESSION_TIMEOUT_SECS,
-            value_parser = clap::value_parser!(u64).range(1..=MAX_SESSION_TIMEOUT_SECS)
-        )]
         timeout: u64,
-        /// The configuration file to read in place of the default one. Without a
-        /// configuration file, the built-in settings apply.
-        #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
     },
-    /// Connect to a console and write its video to a file.
-    ///
-    /// The file is a raw H.264 stream, which `ffplay` plays. It shows what the
-    /// console screen showed. Uses the stored sign-in. Run `sign-in` first.
     Record {
-        /// The file to write. It must not exist.
-        #[arg(long, value_name = "PATH")]
         output: PathBuf,
-        /// The console: its name or its server ID, as `consoles` prints them.
-        /// Not needed when the account has one console.
-        #[arg(long, value_name = "NAME_OR_ID")]
         console: Option<String>,
-        /// How many seconds of video to write.
-        #[arg(
-            long,
-            value_name = "SECONDS",
-            default_value_t = DEFAULT_RECORD_SECS,
-            value_parser = clap::value_parser!(u64).range(1..=MAX_RECORD_SECS)
-        )]
         seconds: u64,
-        /// How many seconds to wait for the session to be ready, and for each
-        /// answer of the console while connecting.
-        #[arg(
-            long,
-            value_name = "SECONDS",
-            default_value_t = DEFAULT_SESSION_TIMEOUT_SECS,
-            value_parser = clap::value_parser!(u64).range(1..=MAX_SESSION_TIMEOUT_SECS)
-        )]
         timeout: u64,
-        /// A new folder for what the console sends besides video: its session
-        /// description and network addresses while connecting, and each message
-        /// on the message channel. It must not exist.
-        ///
-        /// For recording test fixtures. The files hold network addresses and can
-        /// name what the console is running. Keep the folder private.
-        #[arg(long, value_name = "FOLDER")]
         capture: Option<PathBuf>,
-        /// The configuration file to read in place of the default one. Without a
-        /// configuration file, the built-in settings apply.
-        #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
     },
-    /// Open a window that shows the video of a console.
-    ///
-    /// Uses the stored sign-in. Run `sign-in` first. Closing the window ends the
-    /// session. With `--decoder=test-pattern` it shows the test pattern and needs
-    /// no sign-in and no console.
     Play {
-        /// The console: its name or its server ID, as `consoles` prints them.
-        /// Not needed when the account has one console.
-        #[arg(long, value_name = "NAME_OR_ID")]
         console: Option<String>,
-        /// How many seconds to wait for the session to be ready, and for each
-        /// answer of the console while connecting.
-        #[arg(
-            long,
-            value_name = "SECONDS",
-            default_value_t = DEFAULT_SESSION_TIMEOUT_SECS,
-            value_parser = clap::value_parser!(u64).range(1..=MAX_SESSION_TIMEOUT_SECS)
-        )]
         timeout: u64,
-        /// The only decoder to try, by name. Replaces `decoder` of the
-        /// configuration file. Without either, the client selects one.
-        #[arg(long, value_name = "NAME")]
         decoder: Option<String>,
-        /// The only renderer to try, by name. Replaces `renderer` of the
-        /// configuration file. Without either, the client selects one.
-        #[arg(long, value_name = "NAME")]
         renderer: Option<String>,
-        /// How finished pictures reach the display. Replaces `present_mode`
-        /// of the configuration file. Without either, no-tearing.
-        #[arg(long, value_name = "MODE", value_enum)]
         present_mode: Option<PresentModeArg>,
-        /// The controller to follow, by its name as `controllers` prints it,
-        /// or "keyboard and mouse" to send the window's keyboard and mouse.
-        /// Replaces `input_device` of the configuration file. Without either,
-        /// the first controller is followed.
-        #[arg(long, value_name = "NAME", value_parser = parse_input_device)]
         input_device: Option<InputDeviceName>,
-        /// The configuration file to read in place of the default one. Without a
-        /// configuration file, the built-in settings apply.
-        #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
     },
 }
 
-fn parse_input_device(name: &str) -> Result<InputDeviceName, InputDeviceNameError> {
-    InputDeviceName::new(name)
+const CONFIG: OptSpec = OptSpec {
+    name: "config",
+    value: Some("PATH"),
+    help: "The configuration file to read in place of the default one. Without a configuration file, the built-in settings apply.",
+    default: None,
+    values: &[],
+    required: false,
+};
+
+const CONSOLE: OptSpec = OptSpec {
+    name: "console",
+    value: Some("NAME_OR_ID"),
+    help: "The console: its name or its server ID, as `consoles` prints them. Not needed when the account has one console.",
+    default: None,
+    values: &[],
+    required: false,
+};
+
+/// `--timeout` of `record` and `play`, which also bounds each answer of
+/// the console.
+const CONNECT_TIMEOUT: OptSpec = OptSpec {
+    name: "timeout",
+    value: Some("SECONDS"),
+    help: "How many seconds to wait for the session to be ready, and for each answer of the console while connecting.",
+    default: Some("60"),
+    values: &[],
+    required: false,
+};
+
+/// The command line: the program's help and options, and each subcommand's.
+pub static PROGRAM: ProgramSpec = ProgramSpec {
+    help: "SeriousX: a native Xbox Remote Play client.\n\nWithout a command, the window of the UI opens.",
+    version: env!("CARGO_PKG_VERSION"),
+    global: &[OptSpec {
+        name: "verbose",
+        value: None,
+        help: "Write the client's progress messages to standard error.\n\nThey hold no token, session description or network address.",
+        default: None,
+        values: &[],
+        required: false,
+    }],
+    commands: &[
+        CommandSpec {
+            name: "sign-in",
+            help: "Sign in with a Microsoft account and print when the tokens expire.\n\nUses the stored sign-in when there is one, and stores a new one.",
+            options: &[CONFIG],
+        },
+        CommandSpec {
+            name: "sign-out",
+            help: "Delete the stored sign-in. Needs no configuration file.",
+            options: &[],
+        },
+        CommandSpec {
+            name: "controllers",
+            help: "List the connected controllers by the names that `--input-device` takes.\n\nNeeds no configuration file, no sign-in and no network.",
+            options: &[],
+        },
+        CommandSpec {
+            name: "consoles",
+            help: "List the consoles on the account.\n\nUses the stored sign-in. Run `sign-in` first.",
+            options: &[CONFIG],
+        },
+        CommandSpec {
+            name: "session",
+            help: "Start a session on a console, report when it is ready, and stop it.\n\nUses the stored sign-in. Run `sign-in` first.",
+            options: &[
+                CONSOLE,
+                OptSpec {
+                    name: "timeout",
+                    value: Some("SECONDS"),
+                    help: "How many seconds to wait for the session to be ready.",
+                    default: Some("60"),
+                    values: &[],
+                    required: false,
+                },
+                CONFIG,
+            ],
+        },
+        CommandSpec {
+            name: "record",
+            help: "Connect to a console and write its video to a file.\n\nThe file is a raw H.264 stream, which `ffplay` plays. It shows what the console screen showed. Uses the stored sign-in. Run `sign-in` first.",
+            options: &[
+                OptSpec {
+                    name: "output",
+                    value: Some("PATH"),
+                    help: "The file to write. It must not exist.",
+                    default: None,
+                    values: &[],
+                    required: true,
+                },
+                CONSOLE,
+                OptSpec {
+                    name: "seconds",
+                    value: Some("SECONDS"),
+                    help: "How many seconds of video to write.",
+                    default: Some("10"),
+                    values: &[],
+                    required: false,
+                },
+                CONNECT_TIMEOUT,
+                OptSpec {
+                    name: "capture",
+                    value: Some("FOLDER"),
+                    help: "A new folder for what the console sends besides video: its session description and network addresses while connecting, and each message on the message channel. It must not exist.\n\nFor recording test fixtures. The files hold network addresses and can name what the console is running. Keep the folder private.",
+                    default: None,
+                    values: &[],
+                    required: false,
+                },
+                CONFIG,
+            ],
+        },
+        CommandSpec {
+            name: "play",
+            help: "Open a window that shows the video of a console.\n\nUses the stored sign-in. Run `sign-in` first. Closing the window ends the session. With `--decoder=test-pattern` it shows the test pattern and needs no sign-in and no console.",
+            options: &[
+                CONSOLE,
+                CONNECT_TIMEOUT,
+                OptSpec {
+                    name: "decoder",
+                    value: Some("NAME"),
+                    help: "The only decoder to try, by name. Replaces `decoder` of the configuration file. Without either, the client selects one.",
+                    default: None,
+                    values: &[],
+                    required: false,
+                },
+                OptSpec {
+                    name: "renderer",
+                    value: Some("NAME"),
+                    help: "The only renderer to try, by name. Replaces `renderer` of the configuration file. Without either, the client selects one.",
+                    default: None,
+                    values: &[],
+                    required: false,
+                },
+                OptSpec {
+                    name: "present-mode",
+                    value: Some("MODE"),
+                    help: "How finished pictures reach the display. Replaces `present_mode` of the configuration file. Without either, no-tearing.",
+                    default: None,
+                    values: &[
+                        (
+                            "no-tearing",
+                            "The newest picture at the next refresh, without tearing, where the driver allows; otherwise vsync",
+                        ),
+                        ("vsync", "Every picture in turn, one for each refresh"),
+                        (
+                            "mailbox",
+                            "The newest picture at the next refresh; an older one is dropped",
+                        ),
+                        ("immediate", "At once. The picture can tear"),
+                    ],
+                    required: false,
+                },
+                OptSpec {
+                    name: "input-device",
+                    value: Some("NAME"),
+                    help: "The controller to follow, by its name as `controllers` prints it, or \"keyboard and mouse\" to send the window's keyboard and mouse. Replaces `input_device` of the configuration file. Without either, the first controller is followed.",
+                    default: None,
+                    values: &[],
+                    required: false,
+                },
+                CONFIG,
+            ],
+        },
+    ],
+};
+
+impl Cli {
+    /// The process's command line; prints the help, the version or the
+    /// usage error and ends the process when it is not one to run.
+    pub fn parse() -> Self {
+        Self::try_parse_from(std::env::args_os()).unwrap_or_else(|error| error.exit())
+    }
+
+    /// Reads `arguments`, whose first item is the program's path.
+    pub fn try_parse_from<I, T>(arguments: I) -> Result<Self, ArgsError>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString>,
+    {
+        let matches = args::parse(&PROGRAM, arguments)?;
+        let command = match matches.command {
+            None => None,
+            Some(spec) => Some(command_of(spec, &matches)?),
+        };
+        Ok(Self {
+            verbose: matches.flag("verbose"),
+            command,
+        })
+    }
+}
+
+/// The typed subcommand that `matches` gives for `spec`.
+fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, ArgsError> {
+    let values = Values { spec, matches };
+    Ok(match spec.name {
+        "sign-in" => Command::SignIn {
+            config: values.path("config"),
+        },
+        "sign-out" => Command::SignOut,
+        "controllers" => Command::Controllers,
+        "consoles" => Command::Consoles {
+            config: values.path("config"),
+        },
+        "session" => Command::Session {
+            console: values.text("console")?,
+            timeout: values.seconds(
+                "timeout",
+                DEFAULT_SESSION_TIMEOUT_SECS,
+                MAX_SESSION_TIMEOUT_SECS,
+            )?,
+            config: values.path("config"),
+        },
+        "record" => Command::Record {
+            output: values.path("output").unwrap_or_default(),
+            console: values.text("console")?,
+            seconds: values.seconds("seconds", DEFAULT_RECORD_SECS, MAX_RECORD_SECS)?,
+            timeout: values.seconds(
+                "timeout",
+                DEFAULT_SESSION_TIMEOUT_SECS,
+                MAX_SESSION_TIMEOUT_SECS,
+            )?,
+            capture: values.path("capture"),
+            config: values.path("config"),
+        },
+        "play" => Command::Play {
+            console: values.text("console")?,
+            timeout: values.seconds(
+                "timeout",
+                DEFAULT_SESSION_TIMEOUT_SECS,
+                MAX_SESSION_TIMEOUT_SECS,
+            )?,
+            decoder: values.text("decoder")?,
+            renderer: values.text("renderer")?,
+            present_mode: values.present_mode()?,
+            input_device: values.input_device()?,
+            config: values.path("config"),
+        },
+        other => unreachable!("the subcommand {other} is in the table but not here"),
+    })
+}
+
+/// The values of one subcommand's options, read into their types.
+struct Values<'a> {
+    spec: &'static CommandSpec,
+    matches: &'a Matches,
+}
+
+impl Values<'_> {
+    fn path(&self, name: &str) -> Option<PathBuf> {
+        self.matches.value(name).map(PathBuf::from)
+    }
+
+    fn text(&self, name: &str) -> Result<Option<String>, ArgsError> {
+        self.matches
+            .value(name)
+            .map(|value| {
+                value.to_str().map(str::to_owned).ok_or_else(|| {
+                    self.invalid(
+                        ErrorKind::ValueValidation,
+                        name,
+                        &value.to_string_lossy(),
+                        "it is not valid UTF-8",
+                    )
+                })
+            })
+            .transpose()
+    }
+
+    /// A number of seconds from 1 to `max`, else `default`.
+    fn seconds(&self, name: &str, default: u64, max: u64) -> Result<u64, ArgsError> {
+        let Some(text) = self.text(name)? else {
+            return Ok(default);
+        };
+        match text.parse::<u64>() {
+            Ok(seconds) if (1..=max).contains(&seconds) => Ok(seconds),
+            Ok(seconds) => Err(self.invalid(
+                ErrorKind::ValueValidation,
+                name,
+                &text,
+                &format!("{seconds} is not in 1..={max}"),
+            )),
+            Err(error) => {
+                Err(self.invalid(ErrorKind::ValueValidation, name, &text, &error.to_string()))
+            }
+        }
+    }
+
+    fn present_mode(&self) -> Result<Option<PresentModeArg>, ArgsError> {
+        let Some(text) = self.text("present-mode")? else {
+            return Ok(None);
+        };
+        let mode = match text.as_str() {
+            "no-tearing" => PresentModeArg::NoTearing,
+            "vsync" => PresentModeArg::Vsync,
+            "mailbox" => PresentModeArg::Mailbox,
+            "immediate" => PresentModeArg::Immediate,
+            _ => {
+                return Err(self.invalid(
+                    ErrorKind::InvalidValue,
+                    "present-mode",
+                    &text,
+                    "the possible values are no-tearing, vsync, mailbox and immediate",
+                ));
+            }
+        };
+        Ok(Some(mode))
+    }
+
+    fn input_device(&self) -> Result<Option<InputDeviceName>, ArgsError> {
+        self.text("input-device")?
+            .map(|text| {
+                InputDeviceName::new(&text).map_err(|error| {
+                    self.invalid(
+                        ErrorKind::ValueValidation,
+                        "input-device",
+                        &text,
+                        &error.to_string(),
+                    )
+                })
+            })
+            .transpose()
+    }
+
+    fn invalid(&self, kind: ErrorKind, name: &str, value: &str, reason: &str) -> ArgsError {
+        let value_name = self
+            .spec
+            .options
+            .iter()
+            .find(|option| option.name == name)
+            .and_then(|option| option.value)
+            .unwrap_or("VALUE");
+        ArgsError::usage(
+            kind,
+            &format!("invalid value '{value}' for '--{name} <{value_name}>': {reason}"),
+            Some(self.spec),
+        )
+    }
 }
 
 /// The controller to follow: the option's, else the configuration's, else
@@ -239,7 +473,7 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
 }
 
 /// The values of `--present-mode`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PresentModeArg {
     /// The newest picture at the next refresh, without tearing, where the
     /// driver allows; otherwise vsync.
@@ -662,8 +896,6 @@ fn write_error(out: &mut impl Write, error: &dyn Error) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use clap::error::ErrorKind;
-
     use super::*;
 
     /// A whole path on this platform, as text that needs no escaping in TOML.
@@ -994,12 +1226,63 @@ mod tests {
     fn help_is_still_printed_with_the_option() {
         let error = Cli::try_parse_from(["seriousx", "--help"]).unwrap_err();
 
-        assert_eq!(error.kind(), clap::error::ErrorKind::DisplayHelp);
+        assert_eq!(error.kind(), ErrorKind::DisplayHelp);
         assert!(
             error
                 .to_string()
                 .contains("Without a command, the window of the UI opens.")
         );
+    }
+
+    #[test]
+    fn the_help_lists_every_subcommand_and_every_option() {
+        let top = Cli::try_parse_from(["seriousx", "--help"])
+            .unwrap_err()
+            .to_string();
+        for command in PROGRAM.commands {
+            assert!(
+                top.contains(&format!("  {} ", command.name)),
+                "{}",
+                command.name
+            );
+
+            let help = Cli::try_parse_from(["seriousx", command.name, "--help"]).unwrap_err();
+            assert_eq!(help.kind(), ErrorKind::DisplayHelp);
+            let text = help.to_string();
+            for option in command.options {
+                assert!(
+                    text.contains(&format!("--{}", option.name)),
+                    "{}: {}",
+                    command.name,
+                    option.name
+                );
+            }
+            assert!(text.contains("--verbose"), "{}", command.name);
+        }
+    }
+
+    #[test]
+    fn the_defaults_in_the_help_are_the_ones_used() {
+        let default_of = |command: &str, option: &str| {
+            PROGRAM
+                .commands
+                .iter()
+                .find(|spec| spec.name == command)
+                .and_then(|spec| spec.options.iter().find(|spec| spec.name == option))
+                .and_then(|spec| spec.default)
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+        };
+
+        for command in ["session", "record", "play"] {
+            assert_eq!(
+                default_of(command, "timeout"),
+                DEFAULT_SESSION_TIMEOUT_SECS,
+                "{command}"
+            );
+        }
+        assert_eq!(default_of("record", "seconds"), DEFAULT_RECORD_SECS);
     }
 
     #[test]

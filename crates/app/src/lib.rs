@@ -1,5 +1,6 @@
 //! The SeriousX application: window, UI and wiring.
 
+pub mod args;
 pub mod capture;
 pub mod cli;
 pub mod config;

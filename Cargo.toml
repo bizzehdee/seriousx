@@ -17,7 +17,6 @@ unsafe_code = "forbid"
 # Exact pins: docs/working-rules.md, rule 5.
 [workspace.dependencies]
 arboard = { version = "=3.7.0", default-features = false }
-clap = { version = "=4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 cpal = "=0.18.2"
 egui = "=0.38.0"
 egui-wgpu = { version = "=0.38.0", default-features = false }
