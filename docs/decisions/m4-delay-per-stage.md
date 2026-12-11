@@ -36,4 +36,17 @@ The means and the maxima were read in two separate sets of three, so a row's mea
 
 ## Windows target machine
 
-Not recorded. The owner saw the overlay on Windows in M4 (T62), but its figures were not written down. M8 records them.
+Measured on 2026-12-11 in task T95, in one live session with moving video on the console. The owner read the overlay three times, each reading's means and maxima together.
+
+- Machine: the Windows target machine of the [M0 record](m0-vulkan-video-extensions.md#windows-target-machine), whose NVIDIA RTX PRO 500 Blackwell GPU (driver 597.34) the client selects for decoding ([A8 record](a8-gpu-video-on-windows.md)).
+- Not known from this run: the session's log was not written, so the GPU, backends, present mode and build of this session are not confirmed by its own log, and the frames-per-second line was not read. The client's default on this machine is the `gpu-video` decoder, the `wgpu` renderer and the `no-tearing` present mode, set up as Mailbox (T85 to T87).
+
+| Reading | decode mean | present mean | total mean | decode max | present max | total max |
+|---|---|---|---|---|---|---|
+| 1 | 1.2 ms | 1.5 ms | 2.7 ms | 2.0 ms | 2.6 ms | 4.6 ms |
+| 2 | 1.3 ms | 1.6 ms | 2.9 ms | 2.5 ms | 2.5 ms | 5.0 ms |
+| 3 | 1.3 ms | 1.9 ms | 3.0 ms | 3.0 ms | 3.0 ms | 5.1 ms |
+
+In readings 1 and 2 the total mean is the sum of the decode and present means, as each frame's total is its decode plus its present. In reading 3 the sum is 3.2 ms against a total of 3.0 ms, more than rounding explains: its lines were most likely read across one of the overlay's refreshes, once a second.
+
+**Result.** On Windows the client adds about 2.7 to 3.0 ms on average, and at most 5.1 ms in the seconds read, between a frame's last packet and its hand-over to the display: about twice the Linux figures (1.5 ms mean, 2.6 ms max), in both the decode and the present stage. That is under a third of one frame interval at 60 frames per second (16.7 ms). Why Windows takes longer is not investigated; the GPUs, drivers and systems all differ. Whether either meets a limit is open question R4 in [Constraints](../constraints.md).

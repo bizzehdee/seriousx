@@ -42,7 +42,7 @@ Status: in progress: the keyframe request and the decoder recovery exist (M4); r
 
 ### Latency overlay
 An overlay in the stream view shows the delay per stage, from "frame received" to "frame presented".
-Status: done (M4): drawn with a monospace font of the system, seen by the owner on Windows and on Linux; its key, F3 by default and set in the settings window (T119), hides and shows it. The figures measured on Linux are in [the delay record](decisions/m4-delay-per-stage.md).
+Status: done (M4): drawn with a monospace font of the system, seen by the owner on Windows and on Linux; its key, F3 by default and set in the settings window (T119), hides and shows it. The figures measured on Linux and on Windows are in [the delay record](decisions/m4-delay-per-stage.md).
 
 ### User interface
 A sign-in screen, a console picker, a stream view with recording and the progress of a session start, a settings window, and sign-out. A loading screen with the logo, the name and a spinner shows until the console's first picture. Every user action of the command-line tool has an equivalent in the UI. Every frontend shows the name "SeriousX".
@@ -111,6 +111,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Latency overlay: the figures measured on Windows (T95). |
 | 2026-12-11 | Changed | Packages: the release workflow (T136). |
 | 2026-12-11 | Changed | Packages: the MSI (T90). |
 | 2026-12-11 | Changed | Packages: the rpm (T93). |
