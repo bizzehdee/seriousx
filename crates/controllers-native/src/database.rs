@@ -292,22 +292,28 @@ impl Database {
     }
 
     /// The mapping of a controller: its exact GUID first, then its vendor and
-    /// product on its bus with any version, then on any bus.
+    /// product on its bus with any version, the lowest first. A line of
+    /// another bus is not taken: on Linux the driver, and so the numbering
+    /// of the buttons, can differ between buses for the same device (B25).
     pub fn find(&self, guid: Guid) -> Option<&Mapping> {
-        if let Some(mapping) = self.mappings.get(&guid) {
-            return Some(mapping);
-        }
-        let same_device =
-            |other: &&Guid| other.vendor == guid.vendor && other.product == guid.product;
-        let best = |on_bus: bool| {
-            self.mappings
-                .keys()
-                .filter(same_device)
-                .filter(|other| !on_bus || other.bus == guid.bus)
-                .min_by_key(|other| (other.bus, other.version))
-        };
-        best(true)
-            .or_else(|| best(false))
+        self.mappings.get(&guid).or_else(|| self.best(guid, true))
+    }
+
+    /// As `find`, then on any bus: for a system that does not tell the
+    /// controller's bus, as Windows.Gaming.Input does not, so that `guid`
+    /// names a bus only as a guess.
+    pub fn find_on_any_bus(&self, guid: Guid) -> Option<&Mapping> {
+        self.find(guid).or_else(|| self.best(guid, false))
+    }
+
+    /// The line of `guid`'s vendor and product with the lowest bus and
+    /// version, on `guid`'s bus when `same_bus`.
+    fn best(&self, guid: Guid, same_bus: bool) -> Option<&Mapping> {
+        self.mappings
+            .keys()
+            .filter(|other| other.vendor == guid.vendor && other.product == guid.product)
+            .filter(|other| !same_bus || other.bus == guid.bus)
+            .min_by_key(|other| (other.bus, other.version))
             .and_then(|key| self.mappings.get(key))
     }
 }
@@ -415,7 +421,7 @@ mod tests {
     }
 
     #[test]
-    fn the_lookup_falls_back_to_any_version_then_any_bus() {
+    fn the_lookup_falls_back_to_any_version_and_only_on_request_to_any_bus() {
         let database = Database::parse(&pad_line(), "Linux");
         let other_version = Guid {
             bus: 3,
@@ -433,8 +439,10 @@ mod tests {
         };
 
         assert!(database.find(other_version).is_some());
-        assert!(database.find(bluetooth).is_some());
+        assert!(database.find(bluetooth).is_none());
+        assert!(database.find_on_any_bus(bluetooth).is_some());
         assert!(database.find(other_product).is_none());
+        assert!(database.find_on_any_bus(other_product).is_none());
     }
 
     #[test]

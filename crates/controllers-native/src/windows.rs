@@ -359,7 +359,7 @@ impl Reader {
                         product: device.1,
                         version: 0,
                     };
-                    match self.database.find(guid) {
+                    match self.database.find_on_any_bus(guid) {
                         Some(mapping) => Kind::Mapped(mapping.clone()),
                         None => {
                             tracing::info!(

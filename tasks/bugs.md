@@ -263,11 +263,14 @@
 
 ### B25: The controller database's lookup takes a mapping of another bus
 - Reported: 2026-12-11, found by the agent in the same review; the owner called it a relevant finding.
-- Status: open
+- Status: fixed on Linux; the Windows call is checked by reading only
 - Observed: `Database::find` in `crates/controllers-native/src/database.rs` falls back from the exact GUID to the same vendor and product on the same bus, then on any bus. On Linux a controller's buttons are numbered by its driver, which can differ between USB and Bluetooth for the same vendor and product, so another bus's line can name the wrong buttons.
 - Expected: No mapping from another bus; a controller with no line for its bus is read by the kernel's layout, as one the database lacks.
 - Reproduce: Not reproduced; read from the code.
 - Diagnosis: Confirmed by reading the code; no controller has been found yet whose layouts differ.
+- Spec: [spec-BUG-25](../specs/spec-BUG-25.md)
+- Summary: [summary-BUG-25](../summaries/summary-BUG-25.md)
+
 
 ### B26: The native Linux reader numbers buttons and hats differently from SDL
 - Reported: 2026-12-11, found by the agent in the same review; the owner called it a relevant finding.
