@@ -64,3 +64,17 @@ assets = [
     ["../../NOTICE", "usr/share/doc/seriousx/", "644"],
 ]
 
+[package.metadata.generate-rpm]
+name = "seriousx"
+# No install scripts, so no shell is needed.
+require-sh = false
+summary = "A native Xbox Remote Play client"
+url = "https://github.com/bizzehdee/seriousx"
+assets = [
+    { source = "target/release/seriousx", dest = "/usr/bin/seriousx", mode = "755" },
+    { source = "LICENSE", dest = "/usr/share/licenses/seriousx/LICENSE", mode = "644", doc = true },
+    { source = "NOTICE", dest = "/usr/share/doc/seriousx/NOTICE", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.recommends]
+mesa-vulkan-drivers = "*"

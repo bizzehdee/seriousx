@@ -14,7 +14,7 @@ Fix build and runtime differences on Windows. Package the client for Windows and
 - [ ] T90: Windows MSI installer.
 - [x] T91: Linux `tar.gz` archive with the binary, `LICENSE` and `NOTICE`. [Summary](../summaries/summary-TASK-91.md)
 - [x] T92: Linux deb package. [Summary](../summaries/summary-TASK-92.md)
-- [ ] T93: Linux rpm package.
+- [x] T93: Linux rpm package. [Summary](../summaries/summary-TASK-93.md)
 - [ ] T94: Linux Flatpak package, built from source as Flathub builds it: a manifest for the application ID `com.bizzeh.seriousx` with the crates vendored by `flatpak-cargo-generator`, an AppStream metainfo file, a desktop file and an icon. It builds locally with `flatpak-builder`. Blocked until Flathub's Rust extension for the runtime reaches the workspace's Rust version, as the owner chose.
 - [ ] T95: Report of the measured delay per stage on Windows. Needs the owner.
 - [ ] T136: Release workflow: a push of a tag `release/X.Y.Z` starts it; it sets the version X.Y.Z in the workspace, builds on Linux and on Windows, makes the zip, MSI, `tar.gz`, deb and rpm packages of T89 to T93, creates the GitHub release for the tag, or, when it exists, removes its packages, and attaches the five new ones. The Flatpak is not attached. The owner asked for it.
@@ -37,6 +37,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T93 is done: the Linux rpm package. |
 | 2026-12-11 | Changed | T92 is done: the Linux deb package. |
 | 2026-12-11 | Changed | T91 is done: the Linux `tar.gz` archive. |
 | 2026-12-11 | Changed | T89 is done: the Windows zip archive. |
