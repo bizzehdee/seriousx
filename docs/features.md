@@ -96,7 +96,7 @@ Subcommands of the `seriousx` binary, for work before the UI exists. Without a s
 
 `seriousx controllers` exists. It prints the name of each connected controller, one to a line, as `input_device` and `--input-device` take it, or says that none is connected. It needs no configuration file, no sign-in and no network. `play --input-device <name>` follows that controller and replaces `input_device` of the configuration file for one run; an empty name or one over 256 bytes is refused. `play` now reads its configuration file before the window opens, so an invalid file stops `play --decoder=test-pattern` too.
 
-`seriousx record --capture <folder>` also saves, as files in a new folder, the console's two raw replies while connecting (its session description and its network addresses) and each message that the console sends on the `message` channel, up to 100 in one run. They are the material for test fixtures and for learning what the console sends. The folder must not exist. The files hold the network addresses of the console and can name what it is running, so the folder is private: on Linux only the user can open it, and `/captures/` in the repository is ignored by Git.
+`seriousx record --capture <folder>`, which `--help` does not list because it is for recording test fixtures, also saves, as files in a new folder, the console's two raw replies while connecting (its session description and its network addresses) and each message that the console sends on the `message` channel, up to 100 in one run. They are the material for test fixtures and for learning what the console sends. The folder must not exist. The files hold the network addresses of the console and can name what it is running, so the folder is private: on Linux only the user can open it, and `/captures/` in the repository is ignored by Git.
 
 When the account has more than one console and `--console` is absent, `session`, `record` and `play` list the consoles with numbers and their power state and ask which one to use, if standard input is a terminal; otherwise they end with the message that names `--console`.
 
@@ -118,6 +118,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Command-line tool: `record --capture` is left out of the help, as the owner asked. |
 | 2026-12-11 | Changed | Stream recovery: the forced decoder error for the recovery test (T97), and the error messages done (T99). |
 | 2026-12-11 | Changed | User interface: the reason in a message box when the client cannot run, and clearer reasons for a console that cannot be reached and a sign-in that cannot be checked (T99). |
 | 2026-12-11 | Changed | Audio stream and Settings window: Audio Catch Up (T144). |

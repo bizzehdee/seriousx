@@ -280,7 +280,8 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                     default: None,
                     values: &[],
                     required: false,
-                    hidden: false,
+                    // For recording test fixtures only (T97's rule).
+                    hidden: true,
                 },
                 MAX_RESOLUTION,
                 CONFIG,

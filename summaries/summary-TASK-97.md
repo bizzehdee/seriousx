@@ -28,4 +28,4 @@
 
 ## Follow-up
 
-- Whether `record --capture` is purely for debugging, and so should also be hidden: asked of the owner.
+- None. `record --capture`, for recording test fixtures, is hidden too, as the owner chose.
