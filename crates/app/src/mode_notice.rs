@@ -57,10 +57,15 @@ impl ModeNotice {
                     .inner_margin(6)
                     .corner_radius(4)
                     .show(ui, |ui| {
-                        ui.label(
-                            egui::RichText::new(text)
-                                .color(egui::Color32::WHITE)
-                                .strong(),
+                        // One line: the area keeps the width of the last
+                        // notice, which a longer name would wrap in (B19).
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(text)
+                                    .color(egui::Color32::WHITE)
+                                    .strong(),
+                            )
+                            .extend(),
                         );
                     });
             });
@@ -71,6 +76,46 @@ impl ModeNotice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The height of the notice's area after a frame drawn at `now`.
+    fn notice_height(context: &egui::Context, notice: &ModeNotice, now: Instant) -> f32 {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 720.0),
+            )),
+            ..egui::RawInput::default()
+        };
+        let mut output = context.run_ui(input, |ui| notice.show(ui, now));
+        // No painter takes the textures in a test.
+        output.textures_delta.clear();
+        context
+            .memory(|memory| memory.area_rect(egui::Id::unique("window mode notice")))
+            .unwrap()
+            .height()
+    }
+
+    #[test]
+    fn the_notice_is_one_line_whatever_was_shown_before() {
+        let context = egui::Context::default();
+        let start = Instant::now();
+        let mut notice = ModeNotice::default();
+        notice.update(WindowMode::Windowed, start);
+        notice.update(WindowMode::FillScreen, start);
+        let mut short = 0.0;
+        for _ in 0..3 {
+            short = notice_height(&context, &notice, start);
+        }
+
+        notice.update(WindowMode::Exclusive, start);
+        let mut long = 0.0;
+        for _ in 0..3 {
+            long = notice_height(&context, &notice, start);
+        }
+
+        assert!(short > 0.0);
+        assert_eq!(long, short, "the longer name took more lines");
+    }
 
     #[test]
     fn the_start_shows_no_notice() {

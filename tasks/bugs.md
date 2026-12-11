@@ -189,8 +189,10 @@
 
 ### B19: The window mode notice breaks over several lines
 - Reported: 2026-12-11, by the owner, on T135's notice.
-- Status: open
+- Status: fixed; the owner's check is pending
 - Observed: The notice that names the window mode after a switch shows its short text over several lines.
 - Expected: The notice is one line.
 - Reproduce: Run `seriousx` and press F11.
-- Diagnosis: Not started. Candidate: the notice's `egui::Area` gives its label a narrow width, so egui wraps the text; `ModeNotice::show` in `crates/app/src/mode_notice.rs` does not turn wrapping off.
+- Diagnosis: Candidate 1 is confirmed by a test of the layout: "Exclusive full screen" after "Fill the screen" was two lines high. Candidate: the notice's `egui::Area` gives its label a narrow width, so egui wraps the text; `ModeNotice::show` in `crates/app/src/mode_notice.rs` does not turn wrapping off.
+- Spec: [spec-BUG-19](../specs/spec-BUG-19.md)
+- Summary: [summary-BUG-19](../summaries/summary-BUG-19.md)
