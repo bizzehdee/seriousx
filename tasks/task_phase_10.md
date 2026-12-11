@@ -30,6 +30,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T106: the review is recorded in [t106-crate-review](../docs/decisions/t106-crate-review.md); no crate was unused; four wait on the owner's decision. |
 | 2026-12-10 | Added | T122: a decision record for an own controller layer, as the owner asked. |
 | 2026-12-10 | Added | T106: review of the added crates for unused and replaceable ones, as the owner asked. |
 | 2026-12-10 | Added | Tasks T96 to T102 drafted. |
