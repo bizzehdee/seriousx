@@ -167,3 +167,11 @@
 - Diagnosis: Candidates: (1) the screens loop in `crates/app/src/play.rs` draws once for each input from the window and then waits for the next input; `UiDraw::run` (`ui_draw.rs`) drops egui's `viewport_output`, whose `repaint_delay` asks for another frame, so a popup or a change that egui shows a frame later waits for the next input, such as a mouse move; (2) each frame is slow in the debug build; (3) the input waits between the window thread and the draw thread. Candidate 1 is confirmed: the owner reported that a dropdown's list shows as soon as the mouse moves after the click, so 2 and 3 are ruled out as the cause of the wait.
 - Spec: [spec-BUG-16](../specs/spec-BUG-16.md)
 - Summary: [summary-BUG-16](../summaries/summary-BUG-16.md)
+
+### B17: The window is white at first on Windows
+- Reported: 2026-12-11, by the owner, during T87, on Windows at `6fd3aa7` (debug build).
+- Status: open
+- Observed: `seriousx --verbose` opens a window that shows white before its first screen. The owner does not remember it on Linux.
+- Expected: The window shows the client's own screen from the start, as the loading screen of T121 intends.
+- Reproduce: On Windows, run `target\debug\seriousx.exe`.
+- Diagnosis: Not confirmed. `PlayWindow::open` in `crates/app/src/play.rs` creates the window visible (`window_attributes` sets no visibility), and the first frame comes only after the stream thread has chosen the GPU and made the decoder and renderer. In the owner's log that took 0.74 seconds after the UI font was loaded. Candidates: (1) Windows paints a visible window's client area white until the first frame is presented, while Wayland shows no window until its first frame; (2) the first frame waits for more than the GPU, such as the check of the stored sign-in, which ended 0.71 seconds later in the same log.
