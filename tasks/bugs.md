@@ -208,3 +208,11 @@
 - Diagnosis: Confirmed by reading the code and by the probe. `open` in `crates/decoder-ffmpeg/src/library.rs` on Windows takes only the first folder of `PATH` with both files, and turns the loader's error into "nothing here" (`.ok()?`), so `load` reports the same reason as when no file exists. T129's spec asks the log to say why no FFmpeg was used.
 - Spec: [spec-BUG-20](../specs/spec-BUG-20.md)
 - Summary: [summary-BUG-20](../summaries/summary-BUG-20.md)
+
+### B21: The stream hitches on the Windows laptop when a system sound plays or a program uses the processor briefly
+- Reported: 2026-12-11, by the owner: "i keep getting hitches on this laptop that i didnt get on the desktop yesterday. seems to happen when i get system sounds trying to play, or when something seems to want to use the cpu for a second, nothing taxing".
+- Status: open
+- Observed: Short hitches in the live stream on the Windows target machine, a laptop, at moments when Windows plays a system sound or another program uses the processor for a moment. Not seen on the desktop the day before.
+- Expected: The stream plays smoothly through system sounds and short bursts of work by other programs.
+- Reproduce: Not yet on demand. Run `seriousx` on the laptop, start a session, and trigger a system sound.
+- Diagnosis: None run. Candidates, none tested: (1) the laptop's network, if it is on Wi-Fi where the desktop was wired: a background scan delays packets; (2) the laptop's power plan or battery, which lowers the clocks of the processor or the GPU; (3) the picture is drawn on the NVIDIA GPU and shown through the Intel GPU that drives the laptop's screen, so a busy Intel GPU delays presentation; (4) a system sound makes Windows's audio engine change or restart the shared output, and the client's audio output stalls the thread that also handles video; (5) the decoder or the draw waits on the processor at those moments. The overlay's stage figures and the log during a hitch tell the stages apart.
