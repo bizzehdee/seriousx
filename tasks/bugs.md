@@ -158,7 +158,7 @@
 
 ### B16: The window's screens are slow to react
 - Reported: 2026-12-11, by the owner, on Windows at `ac3cff2` (debug build).
-- Status: fixed; the owner's check is pending
+- Status: fixed; checked by the owner on 2026-12-11
 - Observed: On the screens of the window (`seriousx` with no command), a click on a dropdown takes a second or so before its list shows, and a click on any button feels delayed before it acts.
 - Expected: Each click shows its result at once, as in other programs.
 - Reproduce: Run `seriousx`, open the settings window, and click a dropdown.

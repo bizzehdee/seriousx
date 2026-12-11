@@ -16,11 +16,11 @@
 
 ## Verification
 
+- The owner reported on 2026-12-11 that dropdowns and buttons react at once.
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo build --workspace --all-targets --locked` and `cargo test --workspace --locked` pass on Windows: 571 tests passed, none failed.
 
 ## Not verified
 
-- The owner's check that dropdowns and buttons react at once.
 - The Linux checks: not run for this change, which has no platform-specific code.
 - The CPU use on the loading screen of the screens loop, where the spinner now draws up to 60 frames per second instead of 30.
 
