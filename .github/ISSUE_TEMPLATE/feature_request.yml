@@ -1,0 +1,36 @@
+name: Feature request
+description: Something SeriousX does not do yet.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is public: everything you write here can be read by anyone.
+        Do not post a token, your console's name or ID, a network address, your
+        gamertag or your email address.
+  - type: textarea
+    id: request
+    attributes:
+      label: What you would like
+      description: What SeriousX should do, as you would use it.
+    validations:
+      required: true
+  - type: textarea
+    id: reason
+    attributes:
+      label: Why
+      description: The problem it solves, or what you cannot do today.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways you have tried or thought of, if any.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Private data
+      options:
+        - label: This request holds no token, console name or ID, network address or personal detail.
+          required: true

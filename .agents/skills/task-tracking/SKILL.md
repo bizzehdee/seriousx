@@ -24,6 +24,23 @@ Opening, editing, commenting on and closing issues publishes text. The owner
 asked on 2026-12-11 for the work to be tracked there; still say in chat each issue
 you open or close, with its number.
 
+## Issue forms
+
+Every issue starts from one of the forms in `.github/ISSUE_TEMPLATE/`, whoever opens
+it: the owner, an agent or the public. Blank issues are off on the website.
+
+| Form | Label | Headings of the body |
+|---|---|---|
+| Bug report | `bug` | `### What happened`, `### What you expected`, `### Steps to reproduce`, `### SeriousX version`, `### Operating system`, `### System details`, `### Log`, `### Private data` |
+| Feature request | `enhancement` | `### What you would like`, `### Why`, `### Alternatives`, `### Private data` |
+
+- `gh issue create` does not fill a form. An agent writes the same headings, in
+  the same order, in the body it passes, and leaves out a heading it has nothing
+  for only when the form does not require it. `### Private data` holds the
+  form's checkbox, ticked: `- [x] I removed every token, ...` as the form words it.
+- The spec goes below the form's headings, as `## Spec` (see Specs).
+- Change a form only with the owner's agreement; this table follows the forms.
+
 ## Delivery phases
 
 Each phase is a milestone, titled `Phase <n>: <name> (M<x>)`. Its description
@@ -49,7 +66,10 @@ holds, in this order:
 
 ## Tasks
 
-Each task is an issue labelled `task`, in its phase's milestone.
+Each task is an issue labelled `task`, in its phase's milestone. A task is opened
+with the Feature request form's headings. A feature request from the public
+becomes a task when the owner accepts it: add the `task` label and the milestone
+then. A request the owner declines is closed as not planned, with the reason.
 
 - Issues #1 to #163 are tasks T1 to T163, moved from the old task documents; their
   titles keep the `T<n>:` prefix, and T<n> is issue #n. Issues #164 to #191 are
@@ -154,17 +174,13 @@ description fits both, ask which it is.
 
 ## Bug issues
 
-A bug's body starts with its report, before its spec:
+A bug's body is the Bug report form's headings, then its spec. When an agent
+records a bug the owner reported in chat, `### What happened` starts with the
+owner's words, with anything private removed.
 
-```markdown
-- Reported: 2026-03-05, by the owner: "<their words, with anything private removed>"
-- Observed: The export returns a 500 error.
-- Expected: An export containing only the header row.
-- Reproduce: Schedule an export of a report filtered to no rows.
-- Diagnosis: <the candidates and what ruled each in or out>
-```
-
-- `Reported` is an absolute ISO date, `YYYY-MM-DD`.
+- The diagnosis, its candidates and what ruled each in or out, goes in a
+  comment headed `## Diagnosis` before the spec is written; it is the spec's
+  Source.
 - Evidence found after the spec, such as a new log, goes in a comment, with its
   date.
 - A bug is fixed when the regression test fails without the fix and passes with

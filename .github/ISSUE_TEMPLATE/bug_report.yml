@@ -1,0 +1,74 @@
+name: Bug report
+description: Something in SeriousX does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is public: everything you write here can be read by anyone.
+        Do not post a token, a sign-in code, your console's name or ID, a network
+        address, your gamertag, your email address, or a file path that contains
+        your name. SeriousX's log names the console it connects to: remove that
+        name before you paste the log.
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened
+      description: What you saw, heard or felt, and when it happens.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The steps that make it happen, from starting SeriousX. Say if it happens every time or only sometimes.
+      placeholder: |
+        1. Start `seriousx` and sign in.
+        2. Start a session.
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: SeriousX version
+      description: The output of `seriousx --version`.
+      placeholder: seriousx 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux, Wayland
+        - Linux, X11
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: System details
+      description: Anything that may matter, for example the Linux distribution and version, the GPU, the controller, the decoder and renderer if you chose them, and whether the network is wired or Wi-Fi.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Run SeriousX with `--verbose` until it happens, then paste the lines around it. Remove the console's name first.
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Private data
+      options:
+        - label: I removed every token, sign-in code, console name and ID, network address and personal detail from this report.
+          required: true
