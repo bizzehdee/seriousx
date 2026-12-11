@@ -37,7 +37,6 @@ const FF_RUMBLE: u16 = 0x50;
 
 const KEY_MAX: u16 = 0x2ff;
 const ABS_MAX: u16 = 0x3f;
-const BTN_MISC: u16 = 0x100;
 const BTN_JOYSTICK: u16 = 0x120;
 const ABS_HAT0X: u16 = 0x10;
 const ABS_HAT3Y: u16 = 0x17;
@@ -132,10 +131,38 @@ fn bits(file: &File, kind: u16, highest: u16) -> Vec<bool> {
         .collect()
 }
 
-/// SDL's numbering of a device's controls (its Linux joystick driver): the
-/// buttons from `BTN_JOYSTICK` to `KEY_MAX`, then from `BTN_MISC` to
-/// `BTN_JOYSTICK`; the axes in code order without the hats; a hat for each
-/// pair of `ABS_HAT0X` to `ABS_HAT3Y` that the device has.
+/// What `EVIOCGABS` gives for one axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct AxisInfo {
+    value: i32,
+    minimum: i32,
+    maximum: i32,
+    fuzz: i32,
+    flat: i32,
+    resolution: i32,
+}
+
+/// Whether a hat pair's axes are a digital hat, as SDL guesses it
+/// (`GuessIfAxesAreDigitalHat`): both ranges -1 to 1, or neither axis with
+/// `fuzz`, `flat` or `resolution`. `None` for an axis the device lacks.
+fn is_digital_hat(x: Option<&AxisInfo>, y: Option<&AxisInfo>) -> bool {
+    if x.is_none() && y.is_none() {
+        return false;
+    }
+    let unit =
+        |info: Option<&AxisInfo>| info.is_none_or(|info| info.minimum == -1 && info.maximum == 1);
+    let plain = |info: Option<&AxisInfo>| {
+        info.is_none_or(|info| info.fuzz == 0 && info.flat == 0 && info.resolution == 0)
+    };
+    (unit(x) && unit(y)) || (plain(x) && plain(y))
+}
+
+/// SDL's numbering of a device's controls (its Linux joystick driver at
+/// `d9b6d25f`, see `research/extracts/sdl-linux-joystick-evdev.md`): the
+/// buttons from `BTN_JOYSTICK` to below `KEY_MAX`, then from 0 to below
+/// `BTN_JOYSTICK`, keyboard codes included; a hat for each pair of
+/// `ABS_HAT0X` to `ABS_HAT3Y` whose axes look digital; the axes below
+/// `ABS_MAX` in code order without a digital hat's.
 #[derive(Debug, Default, Clone, PartialEq)]
 struct Layout {
     buttons: HashMap<u16, usize>,
@@ -145,30 +172,29 @@ struct Layout {
 }
 
 impl Layout {
-    fn of(keys: &[bool], axes: &[bool]) -> Self {
-        let has = |list: &[bool], code: u16| list.get(usize::from(code)).copied().unwrap_or(false);
+    /// `keys` holds the device's key codes as bits; `axes` the information
+    /// of each axis the device has and whose information reads.
+    fn of(keys: &[bool], axes: &HashMap<u16, AxisInfo>) -> Self {
+        let has = |code: u16| keys.get(usize::from(code)).copied().unwrap_or(false);
         let mut layout = Self::default();
-        for code in (BTN_JOYSTICK..=KEY_MAX).chain(BTN_MISC..BTN_JOYSTICK) {
-            if has(keys, code) {
+        for code in (BTN_JOYSTICK..KEY_MAX).chain(0..BTN_JOYSTICK) {
+            if has(code) {
                 let next = layout.buttons.len();
                 layout.buttons.insert(code, next);
             }
         }
-        for code in 0..=ABS_MAX {
-            if (ABS_HAT0X..=ABS_HAT3Y).contains(&code) {
-                continue;
-            }
-            if has(axes, code) {
-                let next = layout.axes.len();
-                layout.axes.insert(code, next);
-            }
-        }
         let mut hat = 0;
         for x in (ABS_HAT0X..=ABS_HAT3Y).step_by(2) {
-            if has(axes, x) || has(axes, x + 1) {
+            if is_digital_hat(axes.get(&x), axes.get(&(x + 1))) {
                 layout.hats.insert(x, (hat, false));
                 layout.hats.insert(x + 1, (hat, true));
                 hat += 1;
+            }
+        }
+        for code in 0..ABS_MAX {
+            if axes.contains_key(&code) && !layout.hats.contains_key(&code) {
+                let next = layout.axes.len();
+                layout.axes.insert(code, next);
             }
         }
         layout
@@ -322,7 +348,32 @@ impl Device {
         if !keys.get(usize::from(BTN_SOUTH)).copied().unwrap_or(false) {
             return None;
         }
-        let axes = bits(&file, EV_ABS, ABS_MAX);
+        let axis_bits = bits(&file, EV_ABS, ABS_MAX);
+        let mut axes = HashMap::new();
+        for code in (0..ABS_MAX).filter(|code| axis_bits[usize::from(*code)]) {
+            let mut info = libc::input_absinfo {
+                value: 0,
+                minimum: 0,
+                maximum: 0,
+                fuzz: 0,
+                flat: 0,
+                resolution: 0,
+            };
+            // SAFETY: EVIOCGABS's argument is an `input_absinfo`.
+            if unsafe { ioctl_into(&file, eviocgabs(code), &mut info) } {
+                axes.insert(
+                    code,
+                    AxisInfo {
+                        value: info.value,
+                        minimum: info.minimum,
+                        maximum: info.maximum,
+                        fuzz: info.fuzz,
+                        flat: info.flat,
+                        resolution: info.resolution,
+                    },
+                );
+            }
+        }
         let mut name_bytes = [0u8; 256];
         // SAFETY: EVIOCGNAME writes at most the length it is given.
         let named = unsafe { ioctl_into(&file, eviocgname(name_bytes.len()), &mut name_bytes) };
@@ -357,16 +408,7 @@ impl Device {
         let mut raw = layout.raw_state();
         let mut ranges = HashMap::new();
         for (&code, &index) in &layout.axes {
-            let mut info = libc::input_absinfo {
-                value: 0,
-                minimum: 0,
-                maximum: 0,
-                fuzz: 0,
-                flat: 0,
-                resolution: 0,
-            };
-            // SAFETY: EVIOCGABS's argument is an `input_absinfo`.
-            if unsafe { ioctl_into(&file, eviocgabs(code), &mut info) } {
+            if let Some(info) = axes.get(&code) {
                 ranges.insert(code, (info.minimum, info.maximum));
                 raw.axes[index] = normalise(info.value, info.minimum, info.maximum);
             }
@@ -818,13 +860,35 @@ mod tests {
         ] {
             keys[usize::from(code)] = true;
         }
-        let mut axes = vec![false; usize::from(ABS_MAX) + 1];
-        for code in [
-            ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_HAT0X, ABS_HAT0Y,
-        ] {
-            axes[usize::from(code)] = true;
+        Layout::of(&keys, &xpad_axes())
+    }
+
+    /// An axis's information with `range` and no fuzz, flat or resolution.
+    fn info(minimum: i32, maximum: i32) -> AxisInfo {
+        AxisInfo {
+            minimum,
+            maximum,
+            ..AxisInfo::default()
         }
-        Layout::of(&keys, &axes)
+    }
+
+    /// The axes of an `xpad` controller, as its driver sets them up.
+    fn xpad_axes() -> HashMap<u16, AxisInfo> {
+        let stick = AxisInfo {
+            fuzz: 16,
+            flat: 128,
+            ..info(-32768, 32767)
+        };
+        HashMap::from([
+            (ABS_X, stick),
+            (ABS_Y, stick),
+            (ABS_RX, stick),
+            (ABS_RY, stick),
+            (ABS_Z, info(0, 255)),
+            (ABS_RZ, info(0, 255)),
+            (ABS_HAT0X, info(-1, 1)),
+            (ABS_HAT0Y, info(-1, 1)),
+        ])
     }
 
     #[test]
@@ -890,5 +954,56 @@ mod tests {
 
         assert_eq!(parse_event(&bytes), Some((EV_ABS, ABS_RZ, -7)));
         assert_eq!(parse_event(&bytes[1..]), None);
+    }
+
+    #[test]
+    fn key_codes_below_the_joystick_buttons_are_numbered_after_them() {
+        const KEY_RECORD: u16 = 167;
+        let mut keys = vec![false; usize::from(KEY_MAX) + 1];
+        for code in [BTN_SOUTH, BTN_EAST, KEY_RECORD, KEY_MAX] {
+            keys[usize::from(code)] = true;
+        }
+
+        let layout = Layout::of(&keys, &HashMap::new());
+
+        assert_eq!(layout.buttons[&BTN_SOUTH], 0);
+        assert_eq!(layout.buttons[&BTN_EAST], 1);
+        assert_eq!(layout.buttons[&KEY_RECORD], 2);
+        assert!(!layout.buttons.contains_key(&KEY_MAX));
+    }
+
+    #[test]
+    fn an_analog_hat_pair_is_numbered_as_axes() {
+        let analog = AxisInfo {
+            fuzz: 4,
+            ..info(-128, 127)
+        };
+        let axes = HashMap::from([
+            (ABS_X, info(-128, 127)),
+            (ABS_HAT0X, analog),
+            (ABS_HAT0Y, analog),
+        ]);
+
+        let layout = Layout::of(&[], &axes);
+
+        assert!(layout.hats.is_empty());
+        assert_eq!(layout.axes[&ABS_X], 0);
+        assert_eq!(layout.axes[&ABS_HAT0X], 1);
+        assert_eq!(layout.axes[&ABS_HAT0Y], 2);
+    }
+
+    #[test]
+    fn a_hat_is_digital_when_its_range_is_one_or_it_has_no_fuzz() {
+        let fuzzy = AxisInfo {
+            fuzz: 1,
+            ..info(-100, 100)
+        };
+        assert!(is_digital_hat(Some(&info(-1, 1)), None));
+        assert!(is_digital_hat(
+            Some(&info(-100, 100)),
+            Some(&info(-100, 100))
+        ));
+        assert!(!is_digital_hat(Some(&fuzzy), Some(&info(-1, 1))));
+        assert!(!is_digital_hat(None, None));
     }
 }

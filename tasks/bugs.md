@@ -265,11 +265,14 @@
 
 ### B26: The native Linux reader numbers buttons and hats differently from SDL
 - Reported: 2026-12-11, found by the agent in the same review; the owner called it a relevant finding.
-- Status: open
+- Status: fixed; not checked on a controller that reports a key code
 - Observed: `Layout::of` in `crates/controllers-native/src/linux.rs` numbers the buttons from `BTN_JOYSTICK` to `KEY_MAX` inclusive and then from `BTN_MISC`, and counts every hat axis as a hat. SDL, whose numbering the database's lines use, numbers to `KEY_MAX` exclusive and then from code 0, keyboard codes such as `KEY_BACK` and `KEY_RECORD` included; counts a hat pair as a hat only when its axes look digital, and otherwise as two axes; and counts axes below `ABS_MAX` exclusive ([extract](../research/extracts/sdl-linux-joystick-evdev.md)).
 - Expected: The same numbering as SDL, so that a database line that names a key-coded button (for example a Bluetooth controller's Share button reported as `KEY_RECORD`) reads it, and the indices after it are right.
 - Reproduce: Not reproduced on a controller; read from the code against SDL's source at `d9b6d25f`.
 - Diagnosis: Confirmed by reading both.
+- Spec: [spec-BUG-26](../specs/spec-BUG-26.md)
+- Summary: [summary-BUG-26](../summaries/summary-BUG-26.md)
+
 
 ### B27: The native backend lists controllers by another name than it reports them
 - Reported: 2026-12-11, found by the agent in the same review; the owner called it a relevant finding.
