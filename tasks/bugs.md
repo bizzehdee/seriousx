@@ -217,3 +217,11 @@
 - Reproduce: Not yet on demand. Run `seriousx` on the laptop, start a session, and trigger a system sound.
 - Owner's answers, 2026-12-11: both machines wired; the laptop on its charger; during a hitch the picture freezes, the sound cuts out, the controller lags, and the F3 overlay shows a jump.
 - Diagnosis so far: Candidate 1 (Wi-Fi) is ruled out: both machines are wired. Candidate 2 holds only through the power plan, since the laptop was on its charger. Picture, sound and input all stop together, and the audio output runs on its own thread (`cpal`'s callback), so the sound cutting out means audio packets stopped arriving or being handled: the stall is upstream of both outputs, in the network path or in the client's receive loop, not in candidate 4's audio output alone. Candidates left: (2) the power plan; (3) presentation through the Intel GPU blocking the loop; (5) the decoder or draw waiting on the processor; (6) the laptop's wired network adapter or its driver delaying packets when the processor is busy. Next: which overlay line jumps during a hitch (decode, present or frames per second), and a log with `--verbose` that marks the time of a hitch.
+
+### B22: Settings and Sign out move when the console list appears
+- Reported: 2026-12-11, by the owner: "i dont like that the settings + sign out buttons move when the console button pops in, they should either be above it, or somewhere else entirely in a fixed positon".
+- Status: open
+- Observed: On the console picker, "Settings" and "Sign out" sit under "Asking for the consoles on the account" while the list loads, then jump down when the console buttons appear.
+- Expected: The two buttons stay in one place on the picker whatever it shows.
+- Reproduce: Run `seriousx` signed in, and watch the picker as the console list arrives.
+- Diagnosis: Confirmed by reading the code. `screens::show` draws the picker's text and console buttons (`show_picker`), then the row of "Settings" and "Sign out" below them, so the row moves down by the height of the list, and of the line naming why the last session ended.
