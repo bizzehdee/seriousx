@@ -32,6 +32,7 @@ Add reconnect, keyframe recovery and error messages, a software decoder and a so
 - [x] T142: With `--verbose`, the log gets the latency overlay's figures every few seconds, whether the overlay is shown or not, as the owner asked. [Summary](../summaries/summary-TASK-142.md)
 - [x] T143: The latency overlay starts hidden, as the owner asked. [Summary](../summaries/summary-TASK-143.md)
 - [x] T144: "Audio Catch Up": when the sound falls behind the picture, as after a system sound on Windows (B21), drop the late sound at once ("Drop Late Audio", the default) or play it fast for a moment ("Speed Up Audio"), in the settings window, `seriousx.toml` and the command line, as the owner asked. [Summary](../summaries/summary-TASK-144.md)
+- [ ] T163: Settings in a session, as the owner asked on 2026-12-11: a Settings button on the stream bar opens the Settings window over the stream. A setting that can change live takes effect at once; one that cannot (such as the decoder, the stream resolution or the input system) is saved and marked as applying to the next session.
 
 ## Done when
 
@@ -49,6 +50,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Added | T163: settings in a session, from the stream bar, as the owner asked. |
 | 2026-12-11 | Changed | T122 is done: the controller layer record; the owner decides whether to build it. |
 | 2026-12-11 | Changed | T97 is done: `--force-decoder-error`, hidden from the help. |
 | 2026-12-11 | Changed | T99 is done: error messages. |
