@@ -281,7 +281,7 @@ impl PlayWindow {
                 .create_window(window_attributes())
                 .map_err(PlayError::Window)?,
         );
-        let modes = ModeSwitch::new(event_loop);
+        let modes = ModeSwitch::new(event_loop, WINDOW_SIZE);
         modes.apply(&window);
         self.state.set_mode(modes.mode(), modes.exclusive_offered());
         self.modes = Some(modes);

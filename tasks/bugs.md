@@ -181,11 +181,13 @@
 
 ### B18: Back to windowed, the window keeps nearly the size of the screen
 - Reported: 2026-12-11, by the owner, while T135's notice was being written.
-- Status: open
+- Status: fixed; the owner's check is pending
 - Observed: Switching from windowed to full screen and back to windowed leaves the window close to the size of the screen, not the size it had before.
 - Expected: Back to windowed, the window has the size and position it had before the switch.
 - Reproduce: Run `seriousx`, press F11 until the window fills the screen, then press it until it is windowed again.
-- Diagnosis: Not started. Candidates: (1) `ModeSwitch` in `crates/app/src/window_mode.rs` sets `winit`'s full screen to none and does not set the earlier size, and the system keeps the size the window had while it filled the screen; (2) the system restores a maximised state rather than the earlier size.
+- Diagnosis: Candidate 1 is tested by the fix, which keeps the windowed size and position and gives them back. Candidates: (1) `ModeSwitch` in `crates/app/src/window_mode.rs` sets `winit`'s full screen to none and does not set the earlier size, and the system keeps the size the window had while it filled the screen; (2) the system restores a maximised state rather than the earlier size.
+- Spec: [spec-BUG-18](../specs/spec-BUG-18.md)
+- Summary: [summary-BUG-18](../summaries/summary-BUG-18.md)
 
 ### B19: The window mode notice breaks over several lines
 - Reported: 2026-12-11, by the owner, on T135's notice.

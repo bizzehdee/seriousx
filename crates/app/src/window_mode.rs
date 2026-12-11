@@ -12,6 +12,7 @@ use std::{
 
 use serde::Deserialize;
 use winit::{
+    dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event_loop::ActiveEventLoop,
     monitor::MonitorHandle,
     window::{Fullscreen, Window},
@@ -184,6 +185,38 @@ pub(crate) fn folder_builder() -> DirBuilder {
     builder
 }
 
+/// Where a windowed window was: its inner size and outer position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Place {
+    pub(crate) size: PhysicalSize<u32>,
+    /// None where the system does not tell it, as on Wayland.
+    pub(crate) position: Option<PhysicalPosition<i32>>,
+}
+
+/// The place of the window while it was last windowed, to go back to
+/// after full screen (B18): the system's own memory of it can be the
+/// full-screen size.
+#[derive(Debug, Default)]
+pub(crate) struct WindowedPlace {
+    saved: Option<Place>,
+}
+
+impl WindowedPlace {
+    /// Before a switch away from `from`: keeps `current` when the window
+    /// is leaving windowed.
+    pub(crate) fn before_switch(&mut self, from: WindowMode, current: impl FnOnce() -> Place) {
+        if from == WindowMode::Windowed {
+            self.saved = Some(current());
+        }
+    }
+
+    /// The place to give the window back in windowed; none when it was
+    /// never windowed, for the default size.
+    pub(crate) fn saved(&self) -> Option<Place> {
+        self.saved
+    }
+}
+
 /// The window's mode, where it is remembered, and whether the platform
 /// offers exclusive full screen.
 pub(crate) struct ModeSwitch {
@@ -191,11 +224,14 @@ pub(crate) struct ModeSwitch {
     /// None when the environment names no state folder.
     path: Option<PathBuf>,
     exclusive_offered: bool,
+    windowed: WindowedPlace,
+    /// The size of a window that was never windowed, in windowed.
+    default_size: LogicalSize<f64>,
 }
 
 impl ModeSwitch {
     /// The remembered mode, as it is used on this platform.
-    pub(crate) fn new(event_loop: &ActiveEventLoop) -> Self {
+    pub(crate) fn new(event_loop: &ActiveEventLoop, default_size: LogicalSize<f64>) -> Self {
         let exclusive_offered = exclusive_offered(event_loop);
         let path =
             user_dirs::user_state_dir(|name| std::env::var_os(name)).map(|dir| state_file(&dir));
@@ -204,6 +240,8 @@ impl ModeSwitch {
             mode: mode.offered(exclusive_offered),
             path,
             exclusive_offered,
+            windowed: WindowedPlace::default(),
+            default_size,
         }
     }
 
@@ -236,13 +274,39 @@ impl ModeSwitch {
         if mode == self.mode {
             return;
         }
+        self.windowed.before_switch(self.mode, || Place {
+            size: window.inner_size(),
+            position: window.outer_position().ok(),
+        });
         self.mode = mode;
         window.set_fullscreen(fullscreen(self.mode, window));
+        if self.mode == WindowMode::Windowed {
+            self.restore_windowed(window);
+        }
         tracing::info!(mode = self.mode.name(), "the window mode changed");
         if let Some(path) = &self.path
             && let Err(error) = save(path, self.mode)
         {
             tracing::warn!(kind = ?error.kind(), "the window mode could not be remembered");
+        }
+    }
+}
+
+impl ModeSwitch {
+    /// Gives a window that is windowed again its earlier place, or the
+    /// default size when it never was windowed.
+    fn restore_windowed(&self, window: &Window) {
+        match self.windowed.saved() {
+            Some(place) => {
+                // The size comes with a later resize event; none to use here.
+                let _ = window.request_inner_size(place.size);
+                if let Some(position) = place.position {
+                    window.set_outer_position(position);
+                }
+            }
+            None => {
+                let _ = window.request_inner_size(self.default_size);
+            }
         }
     }
 }
@@ -326,6 +390,34 @@ mod tests {
         assert_eq!(WindowMode::Exclusive.offered(false), WindowMode::FillScreen);
         assert_eq!(WindowMode::Exclusive.offered(true), WindowMode::Exclusive);
         assert_eq!(WindowMode::Windowed.offered(false), WindowMode::Windowed);
+    }
+
+    fn place(width: u32) -> Place {
+        Place {
+            size: PhysicalSize::new(width, 720),
+            position: Some(PhysicalPosition::new(40, 30)),
+        }
+    }
+
+    #[test]
+    fn the_place_before_full_screen_is_the_one_kept() {
+        let mut windowed = WindowedPlace::default();
+
+        windowed.before_switch(WindowMode::Windowed, || place(1280));
+        // Fill the screen, then exclusive: the full-screen size is not kept.
+        windowed.before_switch(WindowMode::FillScreen, || place(2560));
+        windowed.before_switch(WindowMode::Exclusive, || place(2560));
+
+        assert_eq!(windowed.saved(), Some(place(1280)));
+    }
+
+    #[test]
+    fn a_window_that_started_full_screen_has_no_place() {
+        let mut windowed = WindowedPlace::default();
+
+        windowed.before_switch(WindowMode::FillScreen, || place(2560));
+
+        assert_eq!(windowed.saved(), None);
     }
 
     #[test]
