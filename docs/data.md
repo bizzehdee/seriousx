@@ -10,6 +10,7 @@ The client has no database. It holds these items.
 | Web token, streaming token, MSAL token | Memory only. | Derived from the refresh token. See [Authentication](authentication.md). |
 | Client ID | A built-in default: the client ID of the reference project `xal-node`, one constant in `crates/app/src/config.rs`. The key `client_id` in the `[auth]` table of the user's `seriousx.toml` replaces it. The file is optional. The file is in `%APPDATA%\seriousx\` on Windows, and in `$XDG_CONFIG_HOME/seriousx/` or `~/.config/seriousx/` on Linux. | The owner decided on 2026-12-10 to build the default in. A client ID is not a secret. The client does not write the file. See risk K1 in [Risks](risks.md). |
 | Input device | The key `input_device` in the `[input]` table of the user's `seriousx.toml`, optional: the name of a controller as `seriousx controllers` prints it, or `keyboard and mouse`. The option `--input-device` of `play` replaces it for one run. | Decided by the owner on 2026-12-10 (T109). Without it, the client follows the first connected controller. The client does not write the file. |
+| Input system | The key `system` in the `[input]` table of `seriousx.toml`, optional: `compatible` (the default, `gilrs`) or `native`. `--input-system` of `play` replaces it. | Used only by the client; never sent. |
 | Highest stream resolution | The key `max_resolution` in the `[video]` table of `seriousx.toml`, optional: `full` (the default) or `reduced`. `--max-resolution` of `play` and `record` replaces it. | Sent to the service only as the system name in `x-ms-device-info`. |
 | Scaling filter | The key `scaling_filter` in the `[video]` table of `seriousx.toml`, optional: `bilinear` (the default), `catmull-rom`, `fsr1`, `fsr1-sharpened` or `lanczos3`. `--scaling-filter` of `play` replaces it. | Used only by the renderer; never sent. |
 | Audio catch-up | The key `catch_up` in the `[audio]` table of `seriousx.toml`, optional: `drop` (the default) or `speed-up`. `--audio-catch-up` of `play` replaces it. | Used only by the sound's output; never sent. |
@@ -26,6 +27,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Added | The input system setting (T146). |
 | 2026-12-11 | Added | The audio catch-up setting (T144). |
 | 2026-12-11 | Added | The scaling filter setting (T140). |
 | 2026-12-10 | Changed | The input device setting also takes `keyboard and mouse`, as the owner decided for T108. |

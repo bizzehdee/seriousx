@@ -1,0 +1,894 @@
+//! The Linux backend (T149): the kernel's evdev devices under `/dev/input`,
+//! found by scanning and through `inotify`, read with `poll` on a thread of
+//! its own, mapped through SDL's controller database with SDL's numbering of
+//! a device's buttons, axes and hats, and rumbled through `FF_RUMBLE`.
+
+use std::{
+    collections::{HashMap, HashSet},
+    fs::{File, OpenOptions},
+    io::{ErrorKind, Read, Write},
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::fs::OpenOptionsExt,
+    },
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, Sender},
+    },
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+
+use crate::{
+    Controller, ControllerId, Database, Event, Guid, Mapping, Motors, NativeError, RawState,
+    Reading, Rumble, rumble_is_on,
+};
+
+const INPUT_FOLDER: &str = "/dev/input";
+
+const EV_SYN: u16 = 0x00;
+const EV_KEY: u16 = 0x01;
+const EV_ABS: u16 = 0x03;
+const EV_FF: u16 = 0x15;
+const SYN_REPORT: u16 = 0;
+const FF_RUMBLE: u16 = 0x50;
+
+const KEY_MAX: u16 = 0x2ff;
+const ABS_MAX: u16 = 0x3f;
+const BTN_MISC: u16 = 0x100;
+const BTN_JOYSTICK: u16 = 0x120;
+const ABS_HAT0X: u16 = 0x10;
+const ABS_HAT3Y: u16 = 0x17;
+
+const BTN_SOUTH: u16 = 0x130;
+const BTN_EAST: u16 = 0x131;
+const BTN_NORTH: u16 = 0x133;
+const BTN_WEST: u16 = 0x134;
+const BTN_TL: u16 = 0x136;
+const BTN_TR: u16 = 0x137;
+const BTN_TL2: u16 = 0x138;
+const BTN_TR2: u16 = 0x139;
+const BTN_SELECT: u16 = 0x13a;
+const BTN_START: u16 = 0x13b;
+const BTN_MODE: u16 = 0x13c;
+const BTN_THUMBL: u16 = 0x13d;
+const BTN_THUMBR: u16 = 0x13e;
+const BTN_DPAD_UP: u16 = 0x220;
+const BTN_DPAD_DOWN: u16 = 0x221;
+const BTN_DPAD_LEFT: u16 = 0x222;
+const BTN_DPAD_RIGHT: u16 = 0x223;
+const ABS_X: u16 = 0x00;
+const ABS_Y: u16 = 0x01;
+const ABS_Z: u16 = 0x02;
+const ABS_RX: u16 = 0x03;
+const ABS_RY: u16 = 0x04;
+const ABS_RZ: u16 = 0x05;
+
+/// The longest the thread waits before it looks at its stop flag.
+const WAKE: Duration = Duration::from_millis(100);
+
+/// An `ioctl` request number, as the kernel's `_IOC` builds it.
+const fn ioc(direction: u64, number: u64, size: u64) -> u64 {
+    (direction << 30) | (size << 16) | ((b'E' as u64) << 8) | number
+}
+const IOC_WRITE: u64 = 1;
+const IOC_READ: u64 = 2;
+
+fn eviocgid() -> u64 {
+    ioc(IOC_READ, 0x02, std::mem::size_of::<libc::input_id>() as u64)
+}
+fn eviocgname(length: usize) -> u64 {
+    ioc(IOC_READ, 0x06, length as u64)
+}
+fn eviocgbit(kind: u16, length: usize) -> u64 {
+    ioc(IOC_READ, 0x20 + u64::from(kind), length as u64)
+}
+fn eviocgabs(axis: u16) -> u64 {
+    ioc(
+        IOC_READ,
+        0x40 + u64::from(axis),
+        std::mem::size_of::<libc::input_absinfo>() as u64,
+    )
+}
+fn eviocsff() -> u64 {
+    ioc(
+        IOC_WRITE,
+        0x80,
+        std::mem::size_of::<libc::ff_effect>() as u64,
+    )
+}
+
+/// Runs an `ioctl` whose result is written into `out`.
+///
+/// # Safety
+///
+/// `request` must be one whose argument is a pointer to a `T`, or to
+/// `size_of::<T>()` bytes.
+unsafe fn ioctl_into<T>(file: &File, request: u64, out: &mut T) -> bool {
+    // SAFETY: the caller pairs the request with `T`; `out` is valid for
+    // writes of its size, and the file's descriptor is open.
+    unsafe { libc::ioctl(file.as_raw_fd(), request as _, out as *mut T) >= 0 }
+}
+
+/// Which codes of one event kind a device has, as bits.
+fn bits(file: &File, kind: u16, highest: u16) -> Vec<bool> {
+    let mut bytes = vec![0u8; usize::from(highest) / 8 + 1];
+    // SAFETY: EVIOCGBIT writes at most the length it is given into the
+    // buffer, which is that long.
+    let ok = unsafe {
+        libc::ioctl(
+            file.as_raw_fd(),
+            eviocgbit(kind, bytes.len()) as _,
+            bytes.as_mut_ptr(),
+        ) >= 0
+    };
+    if !ok {
+        bytes.fill(0);
+    }
+    (0..=highest)
+        .map(|code| bytes[usize::from(code / 8)] & (1 << (code % 8)) != 0)
+        .collect()
+}
+
+/// SDL's numbering of a device's controls (its Linux joystick driver): the
+/// buttons from `BTN_JOYSTICK` to `KEY_MAX`, then from `BTN_MISC` to
+/// `BTN_JOYSTICK`; the axes in code order without the hats; a hat for each
+/// pair of `ABS_HAT0X` to `ABS_HAT3Y` that the device has.
+#[derive(Debug, Default, Clone, PartialEq)]
+struct Layout {
+    buttons: HashMap<u16, usize>,
+    axes: HashMap<u16, usize>,
+    /// Each hat axis's code, and its hat's number and whether it is the y.
+    hats: HashMap<u16, (usize, bool)>,
+}
+
+impl Layout {
+    fn of(keys: &[bool], axes: &[bool]) -> Self {
+        let has = |list: &[bool], code: u16| list.get(usize::from(code)).copied().unwrap_or(false);
+        let mut layout = Self::default();
+        for code in (BTN_JOYSTICK..=KEY_MAX).chain(BTN_MISC..BTN_JOYSTICK) {
+            if has(keys, code) {
+                let next = layout.buttons.len();
+                layout.buttons.insert(code, next);
+            }
+        }
+        for code in 0..=ABS_MAX {
+            if (ABS_HAT0X..=ABS_HAT3Y).contains(&code) {
+                continue;
+            }
+            if has(axes, code) {
+                let next = layout.axes.len();
+                layout.axes.insert(code, next);
+            }
+        }
+        let mut hat = 0;
+        for x in (ABS_HAT0X..=ABS_HAT3Y).step_by(2) {
+            if has(axes, x) || has(axes, x + 1) {
+                layout.hats.insert(x, (hat, false));
+                layout.hats.insert(x + 1, (hat, true));
+                hat += 1;
+            }
+        }
+        layout
+    }
+
+    fn raw_state(&self) -> RawState {
+        RawState {
+            buttons: vec![false; self.buttons.len()],
+            axes: vec![0.0; self.axes.len()],
+            hats: vec![0; self.hats.len() / 2],
+        }
+    }
+
+    /// A mapping in the database's words for a device the database does not
+    /// know, from the kernel's gamepad layout (the buttons by position:
+    /// `BTN_NORTH` the top one, Y, and `BTN_WEST` the left one, X).
+    fn kernel_mapping(&self, name: &str) -> Option<Mapping> {
+        let button = |code: u16| self.buttons.get(&code).map(|index| format!("b{index}"));
+        let axis = |code: u16| self.axes.get(&code).map(|index| format!("a{index}"));
+        let mut fields = Vec::new();
+        for (target, source) in [
+            ("a", button(BTN_SOUTH)),
+            ("b", button(BTN_EAST)),
+            ("x", button(BTN_WEST)),
+            ("y", button(BTN_NORTH)),
+            ("leftshoulder", button(BTN_TL)),
+            ("rightshoulder", button(BTN_TR)),
+            ("back", button(BTN_SELECT)),
+            ("start", button(BTN_START)),
+            ("guide", button(BTN_MODE)),
+            ("leftstick", button(BTN_THUMBL)),
+            ("rightstick", button(BTN_THUMBR)),
+            ("leftx", axis(ABS_X)),
+            ("lefty", axis(ABS_Y)),
+            ("rightx", axis(ABS_RX)),
+            ("righty", axis(ABS_RY)),
+            ("lefttrigger", axis(ABS_Z).or_else(|| button(BTN_TL2))),
+            ("righttrigger", axis(ABS_RZ).or_else(|| button(BTN_TR2))),
+        ] {
+            if let Some(source) = source {
+                fields.push(format!("{target}:{source}"));
+            }
+        }
+        if self.hats.contains_key(&ABS_HAT0X) {
+            fields.extend(
+                ["dpup:h0.1", "dpright:h0.2", "dpdown:h0.4", "dpleft:h0.8"].map(str::to_owned),
+            );
+        } else {
+            for (target, code) in [
+                ("dpup", BTN_DPAD_UP),
+                ("dpdown", BTN_DPAD_DOWN),
+                ("dpleft", BTN_DPAD_LEFT),
+                ("dpright", BTN_DPAD_RIGHT),
+            ] {
+                if let Some(source) = button(code) {
+                    fields.push(format!("{target}:{source}"));
+                }
+            }
+        }
+        let line = format!(
+            "03000000010000000100000001000000,{},{},platform:Linux,",
+            name.replace(',', " "),
+            fields.join(",")
+        );
+        crate::database::parse_line(&line, "Linux").map(|(_, mapping)| mapping)
+    }
+}
+
+/// An axis's value from its range to -1 to 1.
+fn normalise(value: i32, minimum: i32, maximum: i32) -> f32 {
+    if maximum <= minimum {
+        return 0.0;
+    }
+    let span = f64::from(maximum) - f64::from(minimum);
+    ((2.0 * (f64::from(value) - f64::from(minimum)) / span - 1.0) as f32).clamp(-1.0, 1.0)
+}
+
+/// One input event from its bytes: its type, code and value, which end the
+/// kernel's `input_event` after its time.
+fn parse_event(bytes: &[u8]) -> Option<(u16, u16, i32)> {
+    let size = std::mem::size_of::<libc::input_event>();
+    if bytes.len() < size {
+        return None;
+    }
+    let at = size - 8;
+    Some((
+        u16::from_ne_bytes([bytes[at], bytes[at + 1]]),
+        u16::from_ne_bytes([bytes[at + 2], bytes[at + 3]]),
+        i32::from_ne_bytes([bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]]),
+    ))
+}
+
+/// The bytes of an input event with no time, for writing to a device.
+fn event_bytes(kind: u16, code: u16, value: i32) -> Vec<u8> {
+    let size = std::mem::size_of::<libc::input_event>();
+    let mut bytes = vec![0u8; size];
+    let at = size - 8;
+    bytes[at..at + 2].copy_from_slice(&kind.to_ne_bytes());
+    bytes[at + 2..at + 4].copy_from_slice(&code.to_ne_bytes());
+    bytes[at + 4..at + 8].copy_from_slice(&value.to_ne_bytes());
+    bytes
+}
+
+/// A hat's direction bits after one of its axes moved to `value`.
+fn hat_after(bits: u8, is_y: bool, value: i32) -> u8 {
+    let (negative, positive) = if is_y { (1, 4) } else { (8, 2) };
+    let cleared = bits & !(negative | positive);
+    cleared
+        | match value.signum() {
+            -1 => negative,
+            1 => positive,
+            _ => 0,
+        }
+}
+
+struct Device {
+    id: ControllerId,
+    path: PathBuf,
+    file: File,
+    layout: Layout,
+    ranges: HashMap<u16, (i32, i32)>,
+    raw: RawState,
+    mapping: Mapping,
+    last: Reading,
+    can_rumble: bool,
+    effect: Option<i16>,
+    rumble: Option<(Rumble, Instant)>,
+    motors: Motors,
+}
+
+impl Device {
+    /// Opens `path` when it is a gamepad, with its mapping.
+    fn open(path: &Path, id: ControllerId, database: &Database) -> Option<(Self, String)> {
+        let (file, can_rumble) = match OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(path)
+        {
+            Ok(file) => (file, true),
+            Err(_) => (
+                OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+                    .open(path)
+                    .ok()?,
+                false,
+            ),
+        };
+        let keys = bits(&file, EV_KEY, KEY_MAX);
+        if !keys.get(usize::from(BTN_SOUTH)).copied().unwrap_or(false) {
+            return None;
+        }
+        let axes = bits(&file, EV_ABS, ABS_MAX);
+        let mut name_bytes = [0u8; 256];
+        // SAFETY: EVIOCGNAME writes at most the length it is given.
+        let named = unsafe { ioctl_into(&file, eviocgname(name_bytes.len()), &mut name_bytes) };
+        let name = if named {
+            let end = name_bytes
+                .iter()
+                .position(|byte| *byte == 0)
+                .unwrap_or(name_bytes.len());
+            String::from_utf8_lossy(&name_bytes[..end]).into_owned()
+        } else {
+            "Controller".to_owned()
+        };
+        let mut device_id = libc::input_id {
+            bustype: 0,
+            vendor: 0,
+            product: 0,
+            version: 0,
+        };
+        // SAFETY: EVIOCGID's argument is an `input_id`.
+        unsafe { ioctl_into(&file, eviocgid(), &mut device_id) };
+        let layout = Layout::of(&keys, &axes);
+        let guid = Guid {
+            bus: device_id.bustype,
+            vendor: device_id.vendor,
+            product: device_id.product,
+            version: device_id.version,
+        };
+        let mapping = match database.find(guid) {
+            Some(mapping) => mapping.clone(),
+            None => layout.kernel_mapping(&name)?,
+        };
+        let mut raw = layout.raw_state();
+        let mut ranges = HashMap::new();
+        for (&code, &index) in &layout.axes {
+            let mut info = libc::input_absinfo {
+                value: 0,
+                minimum: 0,
+                maximum: 0,
+                fuzz: 0,
+                flat: 0,
+                resolution: 0,
+            };
+            // SAFETY: EVIOCGABS's argument is an `input_absinfo`.
+            if unsafe { ioctl_into(&file, eviocgabs(code), &mut info) } {
+                ranges.insert(code, (info.minimum, info.maximum));
+                raw.axes[index] = normalise(info.value, info.minimum, info.maximum);
+            }
+        }
+        let last = mapping.read(&raw);
+        let device = Self {
+            id,
+            path: path.to_owned(),
+            file,
+            layout,
+            ranges,
+            raw,
+            mapping,
+            last,
+            can_rumble,
+            effect: None,
+            rumble: None,
+            motors: Motors::default(),
+        };
+        Some((device, name))
+    }
+
+    /// Reads every waiting event; the reading after each report that
+    /// changed it. `Err` when the device is gone.
+    fn read(&mut self) -> Result<Vec<Reading>, ()> {
+        let size = std::mem::size_of::<libc::input_event>();
+        let mut buffer = vec![0u8; size * 64];
+        let mut changes = Vec::new();
+        loop {
+            match self.file.read(&mut buffer) {
+                Ok(0) => return Err(()),
+                Ok(length) => {
+                    for chunk in buffer[..length].chunks_exact(size) {
+                        if let Some(event) = parse_event(chunk)
+                            && let Some(reading) = self.apply(event)
+                        {
+                            changes.push(reading);
+                        }
+                    }
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(changes),
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(_) => return Err(()),
+            }
+        }
+    }
+
+    fn apply(&mut self, (kind, code, value): (u16, u16, i32)) -> Option<Reading> {
+        match kind {
+            EV_KEY => {
+                if let Some(&index) = self.layout.buttons.get(&code) {
+                    self.raw.buttons[index] = value != 0;
+                }
+            }
+            EV_ABS => {
+                if let Some(&(hat, is_y)) = self.layout.hats.get(&code) {
+                    self.raw.hats[hat] = hat_after(self.raw.hats[hat], is_y, value);
+                } else if let (Some(&index), Some(&(minimum, maximum))) =
+                    (self.layout.axes.get(&code), self.ranges.get(&code))
+                {
+                    self.raw.axes[index] = normalise(value, minimum, maximum);
+                }
+            }
+            EV_SYN if code == SYN_REPORT => {
+                let reading = self.mapping.read(&self.raw);
+                if reading != self.last {
+                    self.last = reading;
+                    return Some(reading);
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// Sets the motors that the rumble wants now, when they change; the next
+    /// time it must look again.
+    fn play(&mut self, now: Instant) -> Option<Instant> {
+        let (wanted, next) = match self.rumble {
+            Some((rumble, start)) => {
+                let elapsed = now - start;
+                let period = rumble.on + rumble.off;
+                let whole = period * u32::from(rumble.times);
+                if elapsed >= whole || period.is_zero() {
+                    self.rumble = None;
+                    (Motors::default(), None)
+                } else {
+                    let into =
+                        Duration::from_nanos((elapsed.as_nanos() % period.as_nanos()) as u64);
+                    let on = rumble_is_on(&rumble, elapsed);
+                    let wait = if on { rumble.on - into } else { period - into };
+                    (
+                        if on { rumble.motors } else { Motors::default() },
+                        Some(now + wait),
+                    )
+                }
+            }
+            None => (Motors::default(), None),
+        };
+        if wanted != self.motors && self.can_rumble {
+            self.set_motors(wanted);
+        }
+        self.motors = wanted;
+        next
+    }
+
+    fn set_motors(&mut self, motors: Motors) {
+        let still = motors == Motors::default();
+        if still {
+            if let Some(id) = self.effect {
+                let _ = self.file.write_all(&event_bytes(EV_FF, id as u16, 0));
+            }
+            return;
+        }
+        let strength = |value: f32| (value.clamp(0.0, 1.0) * f32::from(u16::MAX)) as u16;
+        let mut effect = libc::ff_effect {
+            type_: FF_RUMBLE,
+            id: self.effect.unwrap_or(-1),
+            direction: 0,
+            trigger: libc::ff_trigger {
+                button: 0,
+                interval: 0,
+            },
+            replay: libc::ff_replay {
+                length: u16::MAX,
+                delay: 0,
+            },
+            u: Default::default(),
+        };
+        // The union's rumble member: strong, then weak magnitude.
+        let mut union = [0u8; std::mem::size_of::<libc::ff_rumble_effect>()];
+        union[..2].copy_from_slice(&strength(motors.left).to_ne_bytes());
+        union[2..4].copy_from_slice(&strength(motors.right).to_ne_bytes());
+        // SAFETY: `u` is the kernel's union, at least as large as an
+        // `ff_rumble_effect`, whose bytes are copied to its start.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                union.as_ptr(),
+                effect.u.as_mut_ptr().cast::<u8>(),
+                union.len(),
+            );
+        }
+        // SAFETY: EVIOCSFF's argument is an `ff_effect`; the kernel writes
+        // the effect's ID into it.
+        if !unsafe { ioctl_into(&self.file, eviocsff(), &mut effect) } {
+            tracing::debug!("the controller did not take the rumble");
+            return;
+        }
+        self.effect = Some(effect.id);
+        if self
+            .file
+            .write_all(&event_bytes(EV_FF, effect.id as u16, 1))
+            .is_err()
+        {
+            tracing::debug!("the controller did not rumble");
+        }
+    }
+}
+
+/// `inotify` on `/dev/input`, for devices that appear or become readable.
+struct Watch {
+    file: File,
+}
+
+impl Watch {
+    fn new() -> Option<Self> {
+        // SAFETY: plain system calls; the descriptor is checked before it is
+        // owned, and the path is a NUL-terminated constant.
+        unsafe {
+            let fd = libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC);
+            if fd < 0 {
+                return None;
+            }
+            let file = File::from(OwnedFd::from_raw_fd(fd));
+            let watched = libc::inotify_add_watch(
+                fd,
+                c"/dev/input".as_ptr(),
+                libc::IN_CREATE | libc::IN_ATTRIB,
+            );
+            (watched >= 0).then_some(Self { file })
+        }
+    }
+
+    /// Whether anything changed, after taking every waiting notice.
+    fn drain(&mut self) -> bool {
+        let mut buffer = [0u8; 4096];
+        let mut any = false;
+        while let Ok(length) = self.file.read(&mut buffer) {
+            if length == 0 {
+                break;
+            }
+            any = true;
+        }
+        any
+    }
+}
+
+/// The thread that reads the controllers.
+struct Reader {
+    database: Database,
+    devices: Vec<Device>,
+    /// Paths tried that are not gamepads or could not be opened, until
+    /// `inotify` reports a change.
+    passed: HashSet<PathBuf>,
+    next_id: u64,
+    watch: Option<Watch>,
+    events: Sender<Event>,
+    rumbles: Receiver<(ControllerId, Rumble)>,
+    controllers: Arc<Mutex<Vec<Controller>>>,
+}
+
+impl Reader {
+    fn run(mut self, stop: &AtomicBool) {
+        self.scan();
+        let mut deadline: Option<Instant> = None;
+        while !stop.load(Ordering::Relaxed) {
+            let now = Instant::now();
+            let wait = deadline
+                .map(|at| at.saturating_duration_since(now))
+                .unwrap_or(WAKE)
+                .min(WAKE);
+            let mut fds: Vec<libc::pollfd> = self
+                .watch
+                .iter()
+                .map(|watch| watch.file.as_raw_fd())
+                .chain(self.devices.iter().map(|device| device.file.as_raw_fd()))
+                .map(|fd| libc::pollfd {
+                    fd,
+                    events: libc::POLLIN,
+                    revents: 0,
+                })
+                .collect();
+            // SAFETY: a valid array of `pollfd`s of the length given.
+            let ready = unsafe {
+                libc::poll(
+                    fds.as_mut_ptr(),
+                    fds.len() as libc::nfds_t,
+                    wait.as_millis().min(i32::MAX as u128) as i32,
+                )
+            };
+            if ready > 0 {
+                let offset = usize::from(self.watch.is_some());
+                if offset == 1
+                    && fds[0].revents != 0
+                    && self.watch.as_mut().is_some_and(Watch::drain)
+                {
+                    self.passed.clear();
+                    self.scan();
+                }
+                let woken: Vec<usize> = fds[offset..]
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, fd)| fd.revents != 0)
+                    .map(|(index, _)| index)
+                    .collect();
+                self.read_devices(&woken);
+            }
+            let now = Instant::now();
+            while let Ok((id, rumble)) = self.rumbles.try_recv() {
+                if let Some(device) = self.devices.iter_mut().find(|device| device.id == id) {
+                    device.rumble = Some((rumble, now));
+                }
+            }
+            deadline = self
+                .devices
+                .iter_mut()
+                .filter_map(|device| device.play(now))
+                .min();
+        }
+        for device in &mut self.devices {
+            device.rumble = None;
+            device.play(Instant::now());
+        }
+    }
+
+    fn read_devices(&mut self, woken: &[usize]) {
+        let mut gone = Vec::new();
+        for &index in woken {
+            let Some(device) = self.devices.get_mut(index) else {
+                continue;
+            };
+            match device.read() {
+                Ok(changes) => {
+                    for reading in changes {
+                        let _ = self.events.send(Event::Changed(device.id, reading));
+                    }
+                }
+                Err(()) => gone.push(device.id),
+            }
+        }
+        if gone.is_empty() {
+            return;
+        }
+        self.devices.retain(|device| !gone.contains(&device.id));
+        for id in gone {
+            tracing::info!("a native controller was disconnected");
+            let _ = self.events.send(Event::Disconnected(id));
+        }
+        self.publish();
+    }
+
+    /// Opens every gamepad under `/dev/input` not open yet.
+    fn scan(&mut self) {
+        let Ok(entries) = std::fs::read_dir(INPUT_FOLDER) else {
+            return;
+        };
+        let mut paths: Vec<PathBuf> = entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("event"))
+            })
+            .collect();
+        paths.sort();
+        for path in paths {
+            if self.passed.contains(&path) || self.devices.iter().any(|device| device.path == path)
+            {
+                continue;
+            }
+            let id = ControllerId(self.next_id);
+            match Device::open(&path, id, &self.database) {
+                Some((device, name)) => {
+                    self.next_id += 1;
+                    tracing::info!(%name, "a native controller was connected");
+                    let _ = self.events.send(Event::Connected(Controller { id, name }));
+                    let _ = self.events.send(Event::Changed(id, device.last));
+                    self.devices.push(device);
+                }
+                None => {
+                    self.passed.insert(path);
+                }
+            }
+        }
+        self.publish();
+    }
+
+    fn publish(&self) {
+        *self
+            .controllers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = self
+            .devices
+            .iter()
+            .map(|device| Controller {
+                id: device.id,
+                name: device.mapping.name.clone(),
+            })
+            .collect();
+    }
+}
+
+pub(crate) struct Backend {
+    events: Receiver<Event>,
+    rumbles: Sender<(ControllerId, Rumble)>,
+    controllers: Arc<Mutex<Vec<Controller>>>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Backend {
+    pub(crate) fn new() -> Result<Self, NativeError> {
+        let (events_in, events) = mpsc::channel();
+        let (rumbles, rumbles_out) = mpsc::channel();
+        let controllers = Arc::new(Mutex::new(Vec::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let watch = Watch::new();
+        if watch.is_none() {
+            tracing::info!(
+                "controllers connected later are not seen: /dev/input cannot be watched"
+            );
+        }
+        let reader = Reader {
+            database: Database::bundled(),
+            devices: Vec::new(),
+            passed: HashSet::new(),
+            next_id: 0,
+            watch,
+            events: events_in,
+            rumbles: rumbles_out,
+            controllers: Arc::clone(&controllers),
+        };
+        let thread_stop = Arc::clone(&stop);
+        let thread = std::thread::Builder::new()
+            .name("native controllers".to_owned())
+            .spawn(move || reader.run(&thread_stop))
+            .map_err(|error| NativeError::System(error.to_string()))?;
+        Ok(Self {
+            events,
+            rumbles,
+            controllers,
+            stop,
+            thread: Some(thread),
+        })
+    }
+
+    pub(crate) fn next_event(&mut self, timeout: Option<Duration>) -> Option<Event> {
+        match timeout {
+            Some(timeout) => self.events.recv_timeout(timeout).ok(),
+            None => self.events.recv().ok(),
+        }
+    }
+
+    pub(crate) fn controllers(&self) -> Vec<Controller> {
+        self.controllers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(crate) fn rumble(&mut self, id: ControllerId, rumble: Rumble) {
+        let _ = self.rumbles.send((id, rumble));
+    }
+}
+
+impl Drop for Backend {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Buttons;
+
+    const ABS_HAT0Y: u16 = 0x11;
+
+    #[test]
+    fn the_request_numbers_are_the_kernels() {
+        // From linux/input.h on a 64-bit system.
+        assert_eq!(eviocgid(), 0x8008_4502);
+        assert_eq!(eviocgname(256), 0x8100_4506);
+        assert_eq!(eviocgbit(EV_KEY, 96), 0x8060_4521);
+        assert_eq!(eviocgabs(ABS_Z), 0x8018_4542);
+        assert_eq!(eviocsff(), 0x4030_4580);
+    }
+
+    /// The codes of an `xpad` controller.
+    fn xpad() -> Layout {
+        let mut keys = vec![false; usize::from(KEY_MAX) + 1];
+        for code in [
+            BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_TL, BTN_TR, BTN_SELECT, BTN_START,
+            BTN_MODE, BTN_THUMBL, BTN_THUMBR,
+        ] {
+            keys[usize::from(code)] = true;
+        }
+        let mut axes = vec![false; usize::from(ABS_MAX) + 1];
+        for code in [
+            ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_HAT0X, ABS_HAT0Y,
+        ] {
+            axes[usize::from(code)] = true;
+        }
+        Layout::of(&keys, &axes)
+    }
+
+    #[test]
+    fn the_numbering_is_sdls() {
+        let layout = xpad();
+
+        // xpad's BTN_X is BTN_NORTH (0x133), so the database's "x:b2" for
+        // its controllers names it.
+        assert_eq!(layout.buttons[&BTN_SOUTH], 0);
+        assert_eq!(layout.buttons[&BTN_EAST], 1);
+        assert_eq!(layout.buttons[&BTN_NORTH], 2);
+        assert_eq!(layout.buttons[&BTN_WEST], 3);
+        assert_eq!(layout.buttons[&BTN_MODE], 8);
+        assert_eq!(layout.axes[&ABS_Z], 2);
+        assert_eq!(layout.axes[&ABS_RZ], 5);
+        assert_eq!(layout.hats[&ABS_HAT0X], (0, false));
+        assert_eq!(layout.hats[&ABS_HAT0Y], (0, true));
+        assert_eq!(layout.hats.len(), 2);
+    }
+
+    #[test]
+    fn a_device_the_database_lacks_is_read_by_the_kernels_layout() {
+        let layout = xpad();
+        let mapping = layout.kernel_mapping("Some pad").expect("a mapping");
+        let mut raw = layout.raw_state();
+        raw.buttons[layout.buttons[&BTN_WEST]] = true;
+        raw.buttons[layout.buttons[&BTN_MODE]] = true;
+        raw.axes[layout.axes[&ABS_Y]] = -1.0;
+        raw.axes[layout.axes[&ABS_RZ]] = 1.0;
+        raw.axes[layout.axes[&ABS_Z]] = -1.0;
+        raw.hats[0] = hat_after(0, true, -1);
+
+        let reading = mapping.read(&raw);
+
+        assert!(reading.buttons.contains(Buttons::X));
+        assert!(reading.buttons.contains(Buttons::GUIDE));
+        assert!(reading.buttons.contains(Buttons::DPAD_UP));
+        assert_eq!(reading.left_stick, (0.0, 1.0));
+        assert_eq!((reading.left_trigger, reading.right_trigger), (0.0, 1.0));
+    }
+
+    #[test]
+    fn axes_are_normalised_from_their_range() {
+        assert_eq!(normalise(0, 0, 255), -1.0);
+        assert_eq!(normalise(255, 0, 255), 1.0);
+        assert_eq!(normalise(0, -32768, 32767), (1.0f64 / 65535.0) as f32);
+        assert_eq!(normalise(5, 5, 5), 0.0);
+    }
+
+    #[test]
+    fn a_hat_axis_sets_and_clears_its_direction() {
+        let up = hat_after(0, true, -1);
+        let up_right = hat_after(up, false, 1);
+
+        assert_eq!(up, 1);
+        assert_eq!(up_right, 1 | 2);
+        assert_eq!(hat_after(up_right, true, 0), 2);
+    }
+
+    #[test]
+    fn an_event_round_trips_through_its_bytes() {
+        let bytes = event_bytes(EV_ABS, ABS_RZ, -7);
+
+        assert_eq!(parse_event(&bytes), Some((EV_ABS, ABS_RZ, -7)));
+        assert_eq!(parse_event(&bytes[1..]), None);
+    }
+}

@@ -9,8 +9,8 @@ The owner's criteria: low latency and maximum compatibility, with as few librari
 ## Tasks
 
 - [ ] T145: Probes on the target machines, recorded in the controller layer record, before any backend is built. Needs the owner's controllers and presses. On Windows: whether `XInputGetStateEx` reads the guide button with the Game Bar's "Allow your controller to open Game Bar" on and off, whether Windows.Gaming.Input's `RawGameController` shows the guide button, and the cost of polling every 1 ms. On Linux: the evdev devices and events of the owner's controllers, and whether the trigger motors answer a hidraw report over Bluetooth.
-- [ ] T146: The choice of input system: a backend interface in the `input` crate over controller reading and rumble, with `gilrs` behind it unchanged and the default; a setting in the settings window, `seriousx.toml` and the command line that picks the own system, with names that the owner chooses. Its unsafe code goes in a backend crate, as the dependency rules require.
-- [ ] T147: SDL's controller database as data: the file bundled with the client, with its licence in `NOTICE`; an own parser and the mapping of a controller's buttons and axes by its vendor, product and version, with tests.
+- [x] T146: The choice of input system: a backend interface in the `input` crate over controller reading and rumble, with `gilrs` behind it unchanged and the default; a setting in the settings window, `seriousx.toml` and the command line that picks the own system, with names that the owner chooses. Its unsafe code goes in a backend crate, as the dependency rules require. [Summary](../summaries/summary-TASK-146.md)
+- [x] T147: SDL's controller database as data: the file bundled with the client, with its licence in `NOTICE`; an own parser and the mapping of a controller's buttons and axes by its vendor, product and version, with tests. [Summary](../summaries/summary-TASK-147.md)
 - [ ] T148: The Windows backend: Windows.Gaming.Input, `Gamepad` for Xbox controllers and `RawGameController` mapped by T147's database for others, polled every 1 ms; connection and disconnection; names; rumble with all four motors; the guide button through `XInputGetStateEx` if T145 confirms it.
 - [ ] T149: The Linux backend: the evdev devices under `/dev/input`, found by scanning and watched with `inotify`, read with `epoll`; the guide button (`BTN_MODE`); rumble through `FF_RUMBLE`; T147's database for controllers the kernel does not lay out as an Xbox controller.
 - [ ] T150: The trigger motors over Bluetooth on Linux, through hidraw, if T145 confirms them; the udev rule that lets the user open the device, in the deb and the rpm, and what the Flatpak can and cannot do.
@@ -31,4 +31,5 @@ The owner's criteria: low latency and maximum compatibility, with as few librari
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T146 and T147 are done; T148 and T149 are built and wait for the owner's runs; T145's Windows half is recorded. |
 | 2026-12-11 | Created | T145 to T152: an own controller input system beside `gilrs`, chosen by a setting, as the owner asked after T122. |

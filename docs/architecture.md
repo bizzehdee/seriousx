@@ -14,7 +14,8 @@ crates/
   auth/                     device code flow, token chain, credential store
   signalling/               console list, session start, SDP and ICE exchange
   transport/                WebRTC, frame assembly, data channels
-  input/                    gamepad state, input packets, rumble
+  input/                    gamepad state, input packets, rumble; chooses the input system
+  controllers-native/       the own controller input on each system's interfaces
   audio/                    Opus decode, audio output
   pipeline/                 backend selection, fallback, keyframe recovery
   decoder-gpu-video/        first decoder backend
@@ -33,7 +34,7 @@ Each package is named `seriousx-<directory>`, for example `seriousx-core`. The `
 3. `pipeline` is the only crate that knows the list of backends.
 4. `app` contains no sign-in logic and no decoder logic. It displays state and forwards user actions.
 5. Unsafe code is allowed only inside backend crates.
-6. `signalling` depends on `auth`: it takes the streaming token and the MSAL token from `TokenManager`, which also applies the HTTP 401 rule, and it sends every request through the HTTP exchange of `auth`. `auth` does not depend on `signalling`. `signalling` also depends on `core`, for the `IceCandidate` type that it exchanges and that `transport` produces and consumes.
+. `input` is the only crate that knows the controller backends: `gilrs` for the "Compatible" input system, and `controllers-native`, a backend crate that depends on no project crate and gives plain readings, for "Native" (T146).
 
 A future backend is one new crate plus one new entry in the candidate list in `pipeline`.
 
@@ -179,6 +180,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Workspace layout and dependency rules: the `controllers-native` crate, and `input` choosing the controller backend (T146). |
 | 2026-12-10 | Changed | Core interfaces: `Renderer` takes an `OverPainter`, has `redraw` and `target_format`, and no longer `set_overlay`; the overlay is part of `app`'s UI. |
 | 2026-12-10 | Added | Threads of the UI: the draw thread draws every screen, as the owner decided for phase 8. |
 | 2026-12-10 | Changed | Core interfaces: `Renderer::set_overlay`, the text drawn over the video. |

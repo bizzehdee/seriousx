@@ -24,8 +24,8 @@ use crate::{
     args::{self, ArgsError, CommandSpec, ErrorKind, Matches, OptSpec, ProgramSpec},
     capture::Capture,
     config::{
-        self, CatchUpSetting, Config, ConfigError, InputDeviceName, ResolutionSetting,
-        ScalingFilterSetting,
+        self, CatchUpSetting, Config, ConfigError, InputDeviceName, InputSystemSetting,
+        ResolutionSetting, ScalingFilterSetting,
     },
     console_prompt,
     consoles::{self, ConsolesError},
@@ -95,6 +95,7 @@ pub enum Command {
         scaling_filter: Option<ScalingFilterSetting>,
         audio_catch_up: Option<CatchUpSetting>,
         force_decoder_error: Option<u64>,
+        input_system: Option<InputSystemSetting>,
         config: Option<PathBuf>,
     },
 }
@@ -180,6 +181,26 @@ const FORCE_DECODER_ERROR: OptSpec = OptSpec {
 /// The range of `--force-decoder-error`: below 5 seconds, failures could
 /// come faster than recovery.
 const FORCE_DECODER_ERROR_SECS: std::ops::RangeInclusive<u64> = 5..=3600;
+
+/// `--input-system` of `play`.
+const INPUT_SYSTEM: OptSpec = OptSpec {
+    name: "input-system",
+    value: Some("SYSTEM"),
+    help: "Which system reads the controllers. Replaces `system` of the `[input]` table of the configuration file. Without either, compatible.",
+    default: None,
+    values: &[
+        (
+            "compatible",
+            "The gilrs library, which knows the most controllers",
+        ),
+        (
+            "native",
+            "The client's own, on each system's interfaces: the guide button and the trigger motors",
+        ),
+    ],
+    required: false,
+    hidden: false,
+};
 
 /// `--audio-catch-up` of `play`.
 const AUDIO_CATCH_UP: OptSpec = OptSpec {
@@ -333,6 +354,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                 },
                 SCALING_FILTER,
                 AUDIO_CATCH_UP,
+                INPUT_SYSTEM,
                 FORCE_DECODER_ERROR,
                 OptSpec {
                     name: "input-device",
@@ -424,6 +446,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
             scaling_filter: values.scaling_filter()?,
             audio_catch_up: values.audio_catch_up()?,
             force_decoder_error: values.force_decoder_error()?,
+            input_system: values.input_system()?,
             config: values.path("config"),
         },
         other => unreachable!("the subcommand {other} is in the table but not here"),
@@ -527,6 +550,21 @@ impl Values<'_> {
         }
     }
 
+    fn input_system(&self) -> Result<Option<InputSystemSetting>, ArgsError> {
+        self.text("input-system")?
+            .map(|text| {
+                InputSystemSetting::from_name(&text).ok_or_else(|| {
+                    self.invalid(
+                        ErrorKind::InvalidValue,
+                        "input-system",
+                        &text,
+                        "the possible values are compatible and native",
+                    )
+                })
+            })
+            .transpose()
+    }
+
     fn audio_catch_up(&self) -> Result<Option<CatchUpSetting>, ArgsError> {
         self.text("audio-catch-up")?
             .map(|text| {
@@ -603,6 +641,7 @@ struct Overrides {
     present_mode: Option<PresentModeArg>,
     scaling_filter: Option<ScalingFilterSetting>,
     audio_catch_up: Option<CatchUpSetting>,
+    input_system: Option<InputSystemSetting>,
 }
 
 /// The decoder, the renderer, the present mode and the recordings folder:
@@ -630,6 +669,11 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
         audio_catch_up: overrides
             .audio_catch_up
             .or(config.audio.catch_up)
+            .unwrap_or_default()
+            .into(),
+        input_system: overrides
+            .input_system
+            .or(config.input.system)
             .unwrap_or_default()
             .into(),
         recordings_folder: config
@@ -778,6 +822,7 @@ pub fn run(cli: Cli) -> ExitCode {
             scaling_filter,
             audio_catch_up,
             force_decoder_error,
+            input_system,
             config,
         }) => load_config(config.as_deref()).and_then(|config| {
             let mut config = config;
@@ -798,6 +843,7 @@ pub fn run(cli: Cli) -> ExitCode {
                             present_mode,
                             scaling_filter,
                             audio_catch_up,
+                            input_system,
                         },
                         &config,
                     )
@@ -1075,7 +1121,14 @@ fn run_ui() -> Result<(), CliError> {
 }
 
 fn run_controllers() -> Result<(), CliError> {
-    let names = controller_names()?;
+    // The system the configuration file names, so that the names are those
+    // that its input_device takes.
+    let system = load_config(None)
+        .ok()
+        .and_then(|config| config.input.system)
+        .unwrap_or_default()
+        .into();
+    let names = controller_names(system)?;
     controllers::list_controllers(&names, &mut io::stdout().lock())?;
     Ok(())
 }
@@ -1136,6 +1189,8 @@ mod tests {
             "fsr1-sharpened",
             "--audio-catch-up",
             "speed-up",
+            "--input-system",
+            "native",
         ])
         .unwrap();
 
@@ -1152,6 +1207,7 @@ mod tests {
                 scaling_filter: Some(ScalingFilterSetting::Fsr1Sharpened),
                 audio_catch_up: Some(CatchUpSetting::SpeedUp),
                 force_decoder_error: None,
+                input_system: Some(InputSystemSetting::Native),
                 config: None,
             })
         );
@@ -1184,6 +1240,7 @@ mod tests {
                 scaling_filter: None,
                 audio_catch_up: None,
                 force_decoder_error: None,
+                input_system: None,
                 config: Some(PathBuf::from("some.toml")),
             })
         );
@@ -1206,6 +1263,7 @@ mod tests {
                 scaling_filter: None,
                 audio_catch_up: None,
                 force_decoder_error: None,
+                input_system: None,
                 config: None,
             })
         );
@@ -1649,6 +1707,7 @@ mod tests {
                 present_mode: Some(PresentModeArg::Immediate),
                 scaling_filter: Some(ScalingFilterSetting::Lanczos3),
                 audio_catch_up: Some(CatchUpSetting::SpeedUp),
+                input_system: Some(InputSystemSetting::Native),
             },
             &config,
         );
@@ -1658,6 +1717,7 @@ mod tests {
         assert_eq!(options.present_mode, PresentMode::Immediate);
         assert_eq!(options.scaling_filter, ScalingFilter::Lanczos3);
         assert_eq!(options.audio_catch_up, CatchUp::SpeedUp);
+        assert_eq!(options.input_system, seriousx_input::InputSystem::Native);
     }
 
     #[test]
@@ -1669,6 +1729,10 @@ mod tests {
         assert_eq!(options.present_mode, PresentMode::NoTearing);
         assert_eq!(options.scaling_filter, ScalingFilter::Bilinear);
         assert_eq!(options.audio_catch_up, CatchUp::Drop);
+        assert_eq!(
+            options.input_system,
+            seriousx_input::InputSystem::Compatible
+        );
         assert_eq!(options.recordings_folder, None);
     }
 }

@@ -14,12 +14,12 @@ const DEAD_ZONE: f32 = 0.2;
 /// A trigger amount below this reads as released. With the Linux `xpad`
 /// driver's range of 0 to 255, `gilrs` reads a released trigger axis 1/256
 /// short of -1, an amount of 0.004.
-const TRIGGER_REST: f32 = 0.01;
+pub(crate) const TRIGGER_REST: f32 = 0.01;
 
 /// The gamepad library could not start.
 #[derive(Debug, thiserror::Error)]
 #[error("the gamepads could not be read: {0}")]
-pub struct GamepadError(String);
+pub struct GamepadError(pub(crate) String);
 
 /// What happened to the followed gamepad.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,9 +47,9 @@ impl DeviceChoice {
     pub const KEYBOARD_MOUSE_NAME: &'static str = "keyboard and mouse";
 }
 
-/// Reads the gamepads and follows the controller that a [`DeviceChoice`]
-/// names.
-pub struct Gamepads {
+/// Reads the gamepads through `gilrs` and follows the controller that a
+/// [`DeviceChoice`] names: the "Compatible" input system.
+pub(crate) struct GilrsGamepads {
     gilrs: Gilrs,
     choice: DeviceChoice,
     followed: Option<GamepadId>,
@@ -60,7 +60,7 @@ pub struct Gamepads {
     map: ButtonMap,
 }
 
-impl Gamepads {
+impl GilrsGamepads {
     /// Follows the controller that `choice` names, with its mapping in
     /// `maps`, or the default.
     pub fn new(choice: DeviceChoice, maps: ButtonMaps) -> Result<Self, GamepadError> {
@@ -195,11 +195,11 @@ impl Gamepads {
     }
 }
 
-impl Gamepads {
+impl GilrsGamepads {
     /// Waits up to `timeout` for an event, and gives the controller button
     /// that it pressed on the followed controller, before any mapping.
     /// Following a controller that connects is the same as in
-    /// [`Gamepads::next_change`]; triggers and sticks give nothing.
+    /// [`GilrsGamepads::next_change`]; triggers and sticks give nothing.
     pub fn next_press(&mut self, timeout: Option<Duration>) -> Option<Button> {
         let event = self.gilrs.next_event_blocking(timeout)?;
         match event.event {
@@ -328,7 +328,7 @@ pub(crate) fn chosen<K, D: Controls>(
 
 /// The names of the connected controllers, in the order the system lists
 /// them: the names that [`DeviceChoice::Named`] takes.
-pub fn controller_names() -> Result<Vec<String>, GamepadError> {
+pub(crate) fn gilrs_controller_names() -> Result<Vec<String>, GamepadError> {
     let gilrs = Gilrs::new().map_err(|error| GamepadError(error.to_string()))?;
     Ok(gilrs
         .gamepads()
@@ -407,7 +407,7 @@ fn magnitude(strength: f32) -> u16 {
 }
 
 /// Zero inside the dead zone, and the rest rescaled to the full range.
-fn dead_zone(value: f32) -> f32 {
+pub(crate) fn dead_zone(value: f32) -> f32 {
     if value.abs() < DEAD_ZONE {
         return 0.0;
     }

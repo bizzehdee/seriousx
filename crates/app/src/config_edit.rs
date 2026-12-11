@@ -15,8 +15,8 @@ use toml_edit::{DocumentMut, Item, Table, value};
 
 use crate::{
     config::{
-        CatchUpSetting, Config, PresentModeSetting, ResolutionSetting, SENDS_NOTHING,
-        ScalingFilterSetting, SessionStart,
+        CatchUpSetting, Config, InputSystemSetting, PresentModeSetting, ResolutionSetting,
+        SENDS_NOTHING, ScalingFilterSetting, SessionStart,
     },
     key_bindings::{ClientAction, KeyBindings},
 };
@@ -32,6 +32,7 @@ const FILE_MODE: u32 = 0o600;
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Settings {
     pub(crate) input_device: Option<String>,
+    pub(crate) input_system: Option<InputSystemSetting>,
     pub(crate) decoder: Option<String>,
     pub(crate) renderer: Option<String>,
     pub(crate) present_mode: Option<PresentModeSetting>,
@@ -55,6 +56,7 @@ impl Settings {
                 .input_device
                 .as_ref()
                 .map(|name| name.as_str().to_owned()),
+            input_system: config.input.system,
             decoder: config
                 .video
                 .decoder
@@ -137,6 +139,12 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         "input",
         "input_device",
         settings.input_device.clone(),
+    );
+    set(
+        document,
+        "input",
+        "system",
+        settings.input_system.map(|system| system.name().to_owned()),
     );
     set(document, "video", "decoder", settings.decoder.clone());
     set(document, "video", "renderer", settings.renderer.clone());
@@ -314,6 +322,7 @@ mod tests {
     fn all() -> Settings {
         Settings {
             input_device: Some("Generic X-Box pad".to_owned()),
+            input_system: Some(InputSystemSetting::Native),
             decoder: Some("gpu-video".to_owned()),
             renderer: Some("wgpu".to_owned()),
             present_mode: Some(PresentModeSetting::Vsync),
@@ -375,6 +384,7 @@ mod tests {
         assert!(!text.contains("max_resolution"));
         assert!(!text.contains("scaling_filter"));
         assert!(!text.contains("catch_up"));
+        assert!(!text.contains("system ="));
         assert!(text.contains("client_id"));
     }
 

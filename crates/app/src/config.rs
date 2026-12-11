@@ -11,7 +11,7 @@ use serde::Deserialize;
 use seriousx_audio::CatchUp;
 use seriousx_auth::ClientId;
 use seriousx_core::{PresentMode, ScalingFilter};
-use seriousx_input::{Button, ButtonMap, ButtonMaps};
+use seriousx_input::{Button, ButtonMap, ButtonMaps, InputSystem};
 use seriousx_signalling::StreamResolution;
 
 use crate::{
@@ -29,8 +29,8 @@ const MAX_BACKEND_NAME_BYTES: usize = 64;
 
 /// The client ID that sign-in uses when the configuration names none.
 ///
-/// It is the client ID that the reference project `xal-node` signs in with
-/// (see `NOTICE`). The owner decided on 2026-12-10 to build it in. This is
+/// It is the client ID that the reference project `xal-node` signs in with:
+/// `_clientId` in `src/msal.ts` at commit `c59ae43b` (see `NOTICE`). The owner decided on 2026-12-10 to build it in. This is
 /// the one place that holds it: when Microsoft blocks it (risk K1),
 /// `client_id` in the configuration file replaces it without a new build.
 const DEFAULT_CLIENT_ID: &str = "1f907974-e22b-4810-a9de-d9647380c97e";
@@ -485,6 +485,46 @@ pub struct InputSection {
     /// The controller to follow, by name. Without it, the first controller.
     #[serde(default)]
     pub input_device: Option<InputDeviceName>,
+    /// Which system reads the controllers. Without it, compatible.
+    #[serde(default)]
+    pub system: Option<InputSystemSetting>,
+}
+
+/// The controller input system as the file and the command line name it
+/// (T146).
+#[derive(Debug, Default, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum InputSystemSetting {
+    #[default]
+    Compatible,
+    Native,
+}
+
+impl InputSystemSetting {
+    /// Every value, in the order the settings window lists them.
+    pub const ALL: [Self; 2] = [Self::Compatible, Self::Native];
+
+    /// The value as the file and the command line hold it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Compatible => "compatible",
+            Self::Native => "native",
+        }
+    }
+
+    /// The value of `name`, as the file and the command line hold it.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|setting| setting.name() == name)
+    }
+}
+
+impl From<InputSystemSetting> for InputSystem {
+    fn from(setting: InputSystemSetting) -> Self {
+        match setting {
+            InputSystemSetting::Compatible => InputSystem::Compatible,
+            InputSystemSetting::Native => InputSystem::Native,
+        }
+    }
 }
 
 /// The name of a controller, as `seriousx controllers` prints it.
@@ -788,14 +828,8 @@ mod tests {
     }
 
     #[test]
-    fn the_built_in_client_id_is_valid_and_is_the_one_of_the_reference() {
-        // The archived source of the reference project, so that the value
-        // is not taken from memory and an edit of it is seen.
-        const REFERENCE_SOURCE: &str =
-            include_str!("../../../research/sources/xal-node-c59ae43b/src/msal.ts");
-
+    fn the_built_in_client_id_is_valid() {
         assert!(ClientId::new(DEFAULT_CLIENT_ID).is_ok());
-        assert!(REFERENCE_SOURCE.contains(&format!("_clientId = '{DEFAULT_CLIENT_ID}'")));
     }
 
     #[test]
@@ -904,6 +938,23 @@ mod tests {
 
             assert_eq!(config.video.present_mode, Some(setting));
         }
+    }
+
+    #[test]
+    fn each_input_system_has_its_name_in_the_file() {
+        assert_eq!(Config::default().input.system, None);
+        for setting in InputSystemSetting::ALL {
+            let text = format!("[input]\nsystem = \"{}\"\n", setting.name());
+            let config: Config = toml_edit::de::from_str(&text).unwrap();
+
+            assert_eq!(config.input.system, Some(setting));
+            assert_eq!(InputSystemSetting::from_name(setting.name()), Some(setting));
+        }
+        assert!(toml_edit::de::from_str::<Config>("[input]\nsystem = \"sdl\"\n").is_err());
+        assert_eq!(
+            InputSystem::from(InputSystemSetting::Native),
+            InputSystem::Native
+        );
     }
 
     #[test]

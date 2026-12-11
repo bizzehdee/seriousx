@@ -1,0 +1,30 @@
+[package]
+name = "seriousx-controllers-native"
+description = "SeriousX's own controller input, on each system's interfaces."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "std",
+    "Foundation_Collections",
+    "Gaming_Input",
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Input_XboxController",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
+# Empty on purpose: a backend crate does not inherit the workspace lint that
+# forbids unsafe code (docs/architecture.md, dependency rule 5). This crate
+# calls the systems' input interfaces.
+[lints]

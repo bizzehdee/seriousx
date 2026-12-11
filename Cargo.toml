@@ -34,11 +34,13 @@ tokio = { version = "=1.54.1", default-features = false }
 toml_edit = { version = "=0.25.21", default-features = false, features = ["parse", "display", "serde"] }
 rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal", "wayland"] }
 libloading = "=0.8.9"
+libc = "=0.2.191"
 tracing = "=0.1.44"
 uuid = { version = "=1.29.3", default-features = false, features = ["std", "v4"] }
 wgpu = { version = "=30.0.2", default-features = false, features = ["std", "parking_lot", "vulkan", "dx12", "wgsl"] }
 wiremock = "=0.6.5"
 windows-native-keyring-store = "=1.1.0"
+windows = { version = "=0.62.2", default-features = false }
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
 zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-rust"] }
 
@@ -46,6 +48,7 @@ seriousx-audio = { path = "crates/audio" }
 seriousx-auth = { path = "crates/auth" }
 seriousx-core = { path = "crates/core" }
 seriousx-decoder-ffmpeg = { path = "crates/decoder-ffmpeg" }
+seriousx-controllers-native = { path = "crates/controllers-native" }
 seriousx-decoder-gpu-video = { path = "crates/decoder-gpu-video" }
 seriousx-decoder-test-pattern = { path = "crates/decoder-test-pattern" }
 seriousx-input = { path = "crates/input" }

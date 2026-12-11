@@ -28,7 +28,8 @@ use seriousx_core::{
     SLOW_PRESENT_STEP, ScalingFilter, TransportError,
 };
 use seriousx_input::{
-    Button, ButtonMaps, DeviceChoice, GamepadChange, Gamepads, KeyboardMouseInput, Rumble,
+    Button, ButtonMaps, DeviceChoice, GamepadChange, Gamepads, InputSystem, KeyboardMouseInput,
+    Rumble,
 };
 use seriousx_pipeline::{
     DataRate, Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
@@ -106,6 +107,8 @@ pub struct PlayOptions {
     pub scaling_filter: ScalingFilter,
     /// How the sound catches up when it is late.
     pub audio_catch_up: CatchUp,
+    /// Which system reads the controllers.
+    pub input_system: InputSystem,
     /// For the recovery test: the decoder fails this often (T97).
     pub force_decoder_error: Option<Duration>,
     /// The name or the server ID of the console. Without it the account
@@ -1318,7 +1321,7 @@ async fn run_screens(
         screen.state.set_capturing(screens::is_capturing(&shown));
         let wanted = screens::read_controller(&shown);
         if button_reader.as_ref().map(|reader| &reader.controller) != wanted.as_ref() {
-            button_reader = wanted.map(read_buttons);
+            button_reader = wanted.map(|controller| read_buttons(controller, options.input_system));
         }
         if next_job.is_some() {
             continue;
@@ -1408,10 +1411,12 @@ fn settings_draft(state: &WindowState) -> SettingsDraft {
             (Settings::default(), Some(SaveError::Unreadable.line()))
         }
     };
-    let controllers = seriousx_input::controller_names().unwrap_or_else(|error| {
-        tracing::info!(%error, "no controllers are listed in the settings");
-        Vec::new()
-    });
+    let controllers =
+        seriousx_input::controller_names(settings.input_system.unwrap_or_default().into())
+            .unwrap_or_else(|error| {
+                tracing::info!(%error, "no controllers are listed in the settings");
+                Vec::new()
+            });
     let mut draft = SettingsDraft::new(
         &settings,
         Offered {
@@ -1463,6 +1468,7 @@ fn save_settings(settings: &Settings, options: &mut PlayOptions) -> Result<(), &
     options.button_maps = settings.button_maps.clone();
     options.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
     options.audio_catch_up = settings.audio_catch_up.unwrap_or_default().into();
+    options.input_system = settings.input_system.unwrap_or_default().into();
     Ok(())
 }
 
@@ -1577,7 +1583,7 @@ impl Drop for ButtonReader {
 }
 
 /// Starts reading the button presses of `controller`.
-fn read_buttons(controller: String) -> ButtonReader {
+fn read_buttons(controller: String, system: InputSystem) -> ButtonReader {
     let stop = Arc::new(AtomicBool::new(false));
     let (sender, presses) = mpsc::unbounded_channel();
     let choice = DeviceChoice::Named(controller.clone());
@@ -1585,7 +1591,7 @@ fn read_buttons(controller: String) -> ButtonReader {
     let started = std::thread::Builder::new()
         .name("seriousx buttons".to_owned())
         .spawn(move || {
-            let mut gamepads = match Gamepads::new(choice, ButtonMaps::new()) {
+            let mut gamepads = match Gamepads::new(choice, ButtonMaps::new(), system) {
                 Ok(gamepads) => gamepads,
                 Err(error) => {
                     tracing::warn!(%error, "the controller's buttons cannot be read");
@@ -1744,7 +1750,11 @@ async fn stream_console(
     screen.picture_shown = false;
     screen.picture_at = None;
     screen.progress = Progress::default();
-    let (mut gamepad, reader) = gamepad_reader(options.input.clone(), options.button_maps.clone());
+    let (mut gamepad, reader) = gamepad_reader(
+        options.input.clone(),
+        options.button_maps.clone(),
+        options.input_system,
+    );
     gamepad.keyboard_mouse = keyboard_mouse.take();
     let naming = name_titles(signed_in, screen);
     let received = live_session::run_live(
@@ -1921,13 +1931,14 @@ const GAMEPAD_POLL: Duration = Duration::from_millis(10);
 fn gamepad_reader(
     choice: DeviceChoice,
     maps: ButtonMaps,
+    system: InputSystem,
 ) -> (GamepadChannel, Option<JoinHandle<()>>) {
     let (sender, receiver) = mpsc::unbounded_channel();
     let (rumble, rumbles) = std::sync::mpsc::channel::<Rumble>();
     let reader = std::thread::Builder::new()
         .name("seriousx gamepad".to_owned())
         .spawn(move || {
-            let mut gamepads = match Gamepads::new(choice, maps) {
+            let mut gamepads = match Gamepads::new(choice, maps, system) {
                 Ok(gamepads) => gamepads,
                 Err(error) => {
                     tracing::warn!(%error, "the session goes on without a gamepad");
