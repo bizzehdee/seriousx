@@ -19,4 +19,4 @@
 
 - `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings` pass on Linux.
 - `cargo test --workspace --locked`: 700 passed, 0 failed, 8 ignored.
-- Unverified: the Windows build of the one changed call.
+- Windows, 2026-12-11, after B23 to B27: `cargo fmt`, `cargo clippy` with `-D warnings`, the build and `cargo test --workspace --locked` pass (670 passed, 0 failed). The owner ran the client with `--input-system native` on the Windows target machine, and the controller still works.
