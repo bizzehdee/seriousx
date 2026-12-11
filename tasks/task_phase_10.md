@@ -8,7 +8,7 @@ Add reconnect, keyframe recovery and error messages, a software decoder and a so
 
 - [ ] T96: Reconnect: after the connection drops, the client restores the stream without a restart of the client.
 - [ ] T97: An option that forces a decoder error, for the recovery test.
-- [ ] T98: Keyframe recovery under packet loss: when a frame cannot be assembled or decoded, the client requests a keyframe and the picture recovers.
+- [x] T98: Keyframe recovery under packet loss: when a frame cannot be assembled or decoded, the client requests a keyframe and the picture recovers. Delivered by T57, T60 and T61. [Summary](../summaries/summary-TASK-98.md)
 - [ ] T99: Error messages: each failure of sign-in, session start, connection and backend selection shows its reason to the user.
 - [ ] T100: Packet loss test over Wi-Fi, with the result recorded in `docs/decisions/`. Needs the owner.
 - [ ] T101: Acceptance run: a 60-minute session completes, and a forced decoder error recovers without a restart. Needs the owner.
@@ -43,6 +43,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T98 is done: delivered by T57, T60 and T61, found in the audit of open tasks. |
 | 2026-12-11 | Added | T135: a notice naming the window mode after each switch, as the owner asked. |
 | 2026-12-11 | Added | T134: the setting for starting a session by itself, as the owner asked. |
 | 2026-12-11 | Added | T128 to T133: a software decoder and a software renderer that the user can force, and the highest stream resolution, as the owner asked. |
