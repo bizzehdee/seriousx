@@ -969,6 +969,10 @@ impl SessionBar {
 struct Sound {
     decoder: AudioDecoder,
     output: AudioOutput,
+    /// Packets decoded into sound for the output.
+    decoded: u64,
+    /// Packets skipped as undecodable.
+    skipped: u64,
 }
 
 impl Sound {
@@ -979,7 +983,12 @@ impl Sound {
             .map_err(|error| error.to_string())
             .and_then(|decoder| {
                 AudioOutput::open_default()
-                    .map(|output| Self { decoder, output })
+                    .map(|output| Self {
+                        decoder,
+                        output,
+                        decoded: 0,
+                        skipped: 0,
+                    })
                     .map_err(|error| error.to_string())
             });
         match opened {
@@ -994,11 +1003,15 @@ impl Sound {
     fn play(&mut self, packet: &EncodedAudioPacket) {
         match self.decoder.decode(packet) {
             Ok(blocks) => {
+                self.decoded += 1;
                 for block in &blocks {
                     self.output.push(block);
                 }
             }
-            Err(error) => tracing::debug!(%error, "audio packet skipped"),
+            Err(error) => {
+                self.skipped += 1;
+                tracing::debug!(%error, "audio packet skipped");
+            }
         }
     }
 }
@@ -1128,6 +1141,7 @@ async fn run_screens(
                                 tracing::info!(
                                     frames = received.frames,
                                     after_gap = received.after_gap,
+                                    audio_packets = received.audio_packets,
                                     ending = ?received.ending,
                                     "the session ended"
                                 );
@@ -1651,6 +1665,13 @@ async fn stream_console(
         let _ = reader.join();
     }
     // The console's sound stops with the session.
+    if let Some(sound) = &screen.sound {
+        tracing::info!(
+            decoded = sound.decoded,
+            skipped = sound.skipped,
+            "the session's sound stopped"
+        );
+    }
     screen.sound = None;
     screen.loading_detail = None;
     screen.titles = None;

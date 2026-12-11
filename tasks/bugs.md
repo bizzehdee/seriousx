@@ -154,7 +154,9 @@
 - Observed: On Windows at `ac3cff2` (debug build), in the window, after the connection was lost and the client reconnected (T96, B14), the stream came back with no sound.
 - Expected: The console's sound plays in the session that a reconnect starts, as in the first session.
 - Reproduce: In a session from `seriousx`, make the connection drop, for example by starting a session on the same console from another client, and wait for the reconnect.
-- Diagnosis: Not started. Each session in the window opens a new decoder and output in `stream_console` (`Sound::open`), and drops them when the session ends. Candidates: (1) the output fails to open the second time, which logs "the session goes on without sound"; (2) the output opens but no audio packets reach it in the new session; (3) packets arrive and are decoded, but the output plays nothing; (4) the same happens to any second session in the window, not only after a reconnect.
+- Diagnosis: Each session in the window opens a new decoder and output in `stream_console` (`Sound::open`), and drops them when the session ends. Candidates: (1) the output fails to open the second time, which logs "the session goes on without sound"; (2) the output opens but no audio packets reach it in the new session; (3) packets arrive and are decoded, but the output plays nothing; (4) the same happens to any second session in the window, not only after a reconnect. In the owner's second run with a reconnect, on 2026-12-11, the sound came back: the log shows "audio output open" for both sessions and no warning, so candidate 1 did not happen there. Since the commit that closes this spec's work (after `0249ec8`), the `--verbose` log gives, for each session, `audio_packets` in "the session ended", and `decoded` and `skipped` in "the session's sound stopped". For a silent session: no audio packets points to candidate 2; packets decoded with no sound heard points to candidate 3.
+- Spec: [spec-BUG-15](../specs/spec-BUG-15.md)
+- Summary: [summary-BUG-15](../summaries/summary-BUG-15.md)
 
 ### B16: The window's screens are slow to react
 - Reported: 2026-12-11, by the owner, on Windows at `ac3cff2` (debug build).

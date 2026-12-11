@@ -17,7 +17,8 @@ use seriousx_app::{
     title_info::TitleInfo,
 };
 use seriousx_core::{
-    Channel, EncodedVideoFrame, IceCandidate, Transport, TransportError, TransportEvent,
+    Channel, EncodedAudioPacket, EncodedVideoFrame, IceCandidate, Transport, TransportError,
+    TransportEvent,
 };
 use seriousx_input::{
     Button, GamepadChange, GamepadState, KeyChange, KeyboardMouseInput, MouseChange,
@@ -561,6 +562,48 @@ async fn a_sink_takes_each_frame_until_the_caller_ends_the_session() {
          Connected.\n\
          The session is stopped.\n"
     );
+}
+
+/// An audio packet, as the transport gives it.
+fn audio_packet() -> TransportEvent {
+    TransportEvent::AudioPacket(EncodedAudioPacket {
+        data: Arc::from([0xfc_u8, 0xff, 0xfe].as_slice()),
+        timestamp: 960,
+        received_at: Instant::now(),
+        contiguous: true,
+    })
+}
+
+#[tokio::test]
+async fn the_audio_packets_of_a_session_are_counted() {
+    // B15: the log of a silent session says whether its sound arrived.
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let mut events = stream();
+    events.extend([audio_packet(), audio_packet()]);
+    let mut transport = Scripted::new(events, false);
+    let mut sink = Collecting {
+        frames: Vec::new(),
+        fails_at: None,
+        asks: false,
+    };
+
+    let received = run_live(
+        &client,
+        &mut transport,
+        &live_options(),
+        &mut sink,
+        None,
+        tokio::time::sleep(SHORT),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(received.audio_packets, 2);
+    assert_eq!(received.frames, 2);
 }
 
 /// How a session that `transport` serves ends, with `keepalive`, if any,

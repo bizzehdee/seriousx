@@ -165,6 +165,8 @@ pub struct Received {
     pub bytes: u64,
     /// Frames that followed a gap in the stream.
     pub after_gap: u64,
+    /// Audio packets, whether or not the sink plays them.
+    pub audio_packets: u64,
     pub first: Option<Instant>,
     pub last: Option<Instant>,
     /// How a session that ended without an error ended.
@@ -241,6 +243,7 @@ impl<S: FrameSink> Stream<'_, S> {
                 }
             }
             TransportEvent::AudioPacket(packet) => {
+                self.received.audio_packets += 1;
                 self.sink.take_audio(packet).map_err(LiveError::Frames)?;
             }
             TransportEvent::Closed => self.closed = true,
