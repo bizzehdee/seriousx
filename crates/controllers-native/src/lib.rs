@@ -184,6 +184,20 @@ impl NativeControllers {
     }
 }
 
+/// The rumble magnitude that is a motor's full strength on the controllers
+/// of `vendor` and `product`: below `u16::MAX` where the system's driver
+/// would send more than the controller takes, as `xpad` does to the Xbox One
+/// family (#192). For `gilrs`, which gives no device of its own to look at.
+pub fn rumble_full_strength(vendor: u16, product: u16) -> u16 {
+    #[cfg(target_os = "linux")]
+    return linux::full_strength_by_id(std::path::Path::new(linux::INPUT_CLASS), vendor, product);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (vendor, product);
+        u16::MAX
+    }
+}
+
 /// Whether the motors at `elapsed` into `rumble` are on: on for `on`, then
 /// off for `off`, `times` times.
 pub fn rumble_is_on(rumble: &Rumble, elapsed: Duration) -> bool {

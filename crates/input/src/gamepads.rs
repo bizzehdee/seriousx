@@ -58,6 +58,9 @@ pub(crate) struct GilrsGamepads {
     /// The mappings by controller name, and the followed controller's.
     maps: ButtonMaps,
     map: ButtonMap,
+    /// The magnitude of a motor's full strength on the followed controller
+    /// (#192).
+    rumble_full: u16,
 }
 
 impl GilrsGamepads {
@@ -72,6 +75,7 @@ impl GilrsGamepads {
             rumbling: None,
             maps,
             map: ButtonMap::default(),
+            rumble_full: u16::MAX,
         };
         gamepads.follow(chosen(&gamepads.choice, gamepads.gilrs.gamepads()));
         if let (DeviceChoice::Named(name), None) = (&gamepads.choice, gamepads.followed) {
@@ -87,9 +91,14 @@ impl GilrsGamepads {
     fn follow(&mut self, id: Option<GamepadId>) {
         self.followed = id;
         self.map = ButtonMap::default();
+        self.rumble_full = u16::MAX;
         match id {
             Some(id) => {
                 let gamepad = self.gilrs.gamepad(id);
+                if let (Some(vendor), Some(product)) = (gamepad.vendor_id(), gamepad.product_id()) {
+                    self.rumble_full =
+                        seriousx_controllers_native::rumble_full_strength(vendor, product);
+                }
                 let name = gamepad.name();
                 if let Some(map) = self.maps.get(name) {
                     self.map = *map;
@@ -143,10 +152,10 @@ impl GilrsGamepads {
         let whole = (rumble.duration + rumble.delay) * (u32::from(rumble.repeat) + 1);
         let effect = EffectBuilder::new()
             .add_effect(motor(BaseEffectType::Strong {
-                magnitude: magnitude(strong),
+                magnitude: magnitude(strong, self.rumble_full),
             }))
             .add_effect(motor(BaseEffectType::Weak {
-                magnitude: magnitude(weak),
+                magnitude: magnitude(weak, self.rumble_full),
             }))
             .gamepads(&[id])
             .repeat(Repeat::For(millis(whole)))
@@ -401,9 +410,10 @@ fn trigger(reading: &impl Reading, button: Pad, axis: Axis) -> f32 {
     if amount < TRIGGER_REST { 0.0 } else { amount }
 }
 
-/// A motor's strength from 0 to 1 as `gilrs`'s magnitude.
-fn magnitude(strength: f32) -> u16 {
-    (strength.clamp(0.0, 1.0) * f32::from(u16::MAX)) as u16
+/// A motor's strength from 0 to 1 as `gilrs`'s magnitude, `full` at full
+/// strength.
+fn magnitude(strength: f32, full: u16) -> u16 {
+    (strength.clamp(0.0, 1.0) * f32::from(full)) as u16
 }
 
 /// Zero inside the dead zone, and the rest rescaled to the full range.
@@ -444,6 +454,16 @@ mod tests {
         fn known_axis(&self, axis: Axis) -> Option<f32> {
             self.known_axes.get(&axis).copied()
         }
+    }
+
+    #[test]
+    fn a_motor_scales_into_the_controllers_full_strength() {
+        // An Xbox One pad on xpad: full strength is 100 * 512 (#192).
+        assert_eq!(magnitude(1.0, 0xC800), 0xC800);
+        assert_eq!(magnitude(0.5, 0xC800), 0x6400);
+        assert_eq!(magnitude(2.0, 0xC800), 0xC800);
+        assert_eq!(magnitude(1.0, u16::MAX), u16::MAX);
+        assert_eq!(magnitude(-1.0, u16::MAX), 0);
     }
 
     #[test]

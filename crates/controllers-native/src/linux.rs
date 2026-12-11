@@ -69,6 +69,65 @@ const ABS_RZ: u16 = 0x05;
 /// The longest the thread waits before it looks at its stop flag.
 const WAKE: Duration = Duration::from_millis(100);
 
+/// The input devices in sysfs, by the same names as under `/dev/input`.
+pub(crate) const INPUT_CLASS: &str = "/sys/class/input";
+
+/// The magnitude that is a motor's full strength on an Xbox One-family
+/// controller on `xpad`: the driver divides a magnitude by 512, and the
+/// controller drops a rumble stronger than 100 (#192).
+const XBOX_ONE_FULL: u16 = 100 * 512;
+
+/// The magnitude that is a motor's full strength on the device whose USB
+/// interface is the sysfs folder `interface` (#192).
+fn full_strength(interface: &Path) -> u16 {
+    let on_xpad = std::fs::read_link(interface.join("driver"))
+        .ok()
+        .is_some_and(|driver| driver.file_name().is_some_and(|name| name == "xpad"));
+    let read = |file: &str| {
+        std::fs::read_to_string(interface.join(file))
+            .map(|text| text.trim().to_owned())
+            .unwrap_or_default()
+    };
+    // Class, subclass and protocol of the Xbox One family's interface.
+    let xbox_one = read("bInterfaceClass") == "ff"
+        && read("bInterfaceSubClass") == "47"
+        && read("bInterfaceProtocol") == "d0";
+    if on_xpad && xbox_one {
+        XBOX_ONE_FULL
+    } else {
+        u16::MAX
+    }
+}
+
+/// The full strength of the controllers of `vendor` and `product` among the
+/// devices of `input_class`, sysfs's input folder: the lowest of any of them,
+/// and `u16::MAX` when none is found (#192).
+pub(crate) fn full_strength_by_id(input_class: &Path, vendor: u16, product: u16) -> u16 {
+    let Ok(entries) = std::fs::read_dir(input_class) else {
+        return u16::MAX;
+    };
+    let id = |input: &Path, file: &str| {
+        std::fs::read_to_string(input.join("id").join(file))
+            .ok()
+            .and_then(|text| u16::from_str_radix(text.trim(), 16).ok())
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("event"))
+        .map(|entry| entry.path().join("device"))
+        .filter(|input| {
+            id(input, "vendor") == Some(vendor) && id(input, "product") == Some(product)
+        })
+        .map(|input| full_strength(&input.join("device")))
+        .min()
+        .unwrap_or(u16::MAX)
+}
+
+/// A motor's strength from 0 to 1 as a magnitude, `full` at full strength.
+fn strength(value: f32, full: u16) -> u16 {
+    (value.clamp(0.0, 1.0) * f32::from(full)) as u16
+}
+
 /// An `ioctl` request number, as the kernel's `_IOC` builds it.
 const fn ioc(direction: u64, number: u64, size: u64) -> u64 {
     (direction << 30) | (size << 16) | ((b'E' as u64) << 8) | number
@@ -447,6 +506,8 @@ struct Device {
     effect: Option<i16>,
     rumble: Option<(Rumble, Instant)>,
     motors: Motors,
+    /// The magnitude of a motor's full strength (#192).
+    full: u16,
 }
 
 impl Device {
@@ -530,6 +591,9 @@ impl Device {
             None => layout.kernel_mapping(&name)?,
         };
         let mut controls = Controls::new(layout, &axes, mapping);
+        let full = path.file_name().map_or(u16::MAX, |event| {
+            full_strength(&Path::new(INPUT_CLASS).join(event).join("device/device"))
+        });
         // The state at this moment, buttons and d-pad included (B24).
         let values = axes
             .iter()
@@ -546,6 +610,7 @@ impl Device {
             effect: None,
             rumble: None,
             motors: Motors::default(),
+            full,
         };
         Some((device, name))
     }
@@ -645,7 +710,6 @@ impl Device {
             }
             return;
         }
-        let strength = |value: f32| (value.clamp(0.0, 1.0) * f32::from(u16::MAX)) as u16;
         let mut effect = libc::ff_effect {
             type_: FF_RUMBLE,
             id: self.effect.unwrap_or(-1),
@@ -662,8 +726,8 @@ impl Device {
         };
         // The union's rumble member: strong, then weak magnitude.
         let mut union = [0u8; std::mem::size_of::<libc::ff_rumble_effect>()];
-        union[..2].copy_from_slice(&strength(motors.left).to_ne_bytes());
-        union[2..4].copy_from_slice(&strength(motors.right).to_ne_bytes());
+        union[..2].copy_from_slice(&strength(motors.left, self.full).to_ne_bytes());
+        union[2..4].copy_from_slice(&strength(motors.right, self.full).to_ne_bytes());
         // SAFETY: `u` is the kernel's union, at least as large as an
         // `ff_rumble_effect`, whose bytes are copied to its start.
         unsafe {
@@ -962,6 +1026,95 @@ mod tests {
     use crate::Buttons;
 
     const ABS_HAT0Y: u16 = 0x11;
+
+    /// A sysfs folder of one USB interface, made under the system's
+    /// temporary folder: its driver's name and its class, subclass and
+    /// protocol, each left out when `None`.
+    fn interface(name: &str, driver: Option<&str>, class: Option<[&str; 3]>) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("seriousx-sysfs-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root.join("interface");
+        std::fs::create_dir_all(&folder).unwrap();
+        if let Some(driver) = driver {
+            let target = root.join("drivers").join(driver);
+            std::fs::create_dir_all(&target).unwrap();
+            std::os::unix::fs::symlink(&target, folder.join("driver")).unwrap();
+        }
+        if let Some([class, subclass, protocol]) = class {
+            for (file, value) in [
+                ("bInterfaceClass", class),
+                ("bInterfaceSubClass", subclass),
+                ("bInterfaceProtocol", protocol),
+            ] {
+                std::fs::write(folder.join(file), format!("{value}\n")).unwrap();
+            }
+        }
+        folder
+    }
+
+    fn remove(folder: &Path) {
+        let _ = std::fs::remove_dir_all(folder.parent().unwrap());
+    }
+
+    #[test]
+    fn an_xbox_one_pad_on_xpad_is_never_sent_more_than_it_takes() {
+        // xpad sends magnitude / 512; the pad drops anything above 100.
+        let folder = interface("xbox-one", Some("xpad"), Some(["ff", "47", "d0"]));
+        let full = full_strength(&folder);
+        remove(&folder);
+        assert_eq!(full, XBOX_ONE_FULL);
+        assert_eq!(strength(1.0, full) / 512, 100);
+        assert_eq!(strength(0.5, full) / 512, 50);
+    }
+
+    #[test]
+    fn the_full_strength_is_found_by_vendor_and_product() {
+        let class =
+            std::env::temp_dir().join(format!("seriousx-sysfs-{}-by-id", std::process::id()));
+        let _ = std::fs::remove_dir_all(&class);
+        let pad = interface("by-id-pad", Some("xpad"), Some(["ff", "47", "d0"]));
+        let keyboard = interface("by-id-keyboard", Some("usbhid"), Some(["03", "01", "01"]));
+        for (event, vendor, product, folder) in [
+            ("event3", "3434", "0a10", &keyboard),
+            ("event7", "0e6f", "02ed", &pad),
+        ] {
+            let input = class.join(event).join("device");
+            std::fs::create_dir_all(input.join("id")).unwrap();
+            std::fs::write(input.join("id/vendor"), format!("{vendor}\n")).unwrap();
+            std::fs::write(input.join("id/product"), format!("{product}\n")).unwrap();
+            std::os::unix::fs::symlink(folder, input.join("device")).unwrap();
+        }
+        let pad_full = full_strength_by_id(&class, 0x0e6f, 0x02ed);
+        let keyboard_full = full_strength_by_id(&class, 0x3434, 0x0a10);
+        let unknown_full = full_strength_by_id(&class, 0x045e, 0x0b12);
+        let missing_full = full_strength_by_id(&class.join("missing"), 0x0e6f, 0x02ed);
+        let _ = std::fs::remove_dir_all(&class);
+        remove(&pad);
+        remove(&keyboard);
+        assert_eq!(pad_full, XBOX_ONE_FULL);
+        assert_eq!(keyboard_full, u16::MAX);
+        assert_eq!(unknown_full, u16::MAX);
+        assert_eq!(missing_full, u16::MAX);
+    }
+
+    #[test]
+    fn other_devices_keep_the_whole_range() {
+        let cases = [
+            ("xbox-360", Some("xpad"), Some(["ff", "5d", "01"])),
+            ("other-driver", Some("xone"), Some(["ff", "47", "d0"])),
+            ("no-driver", None, Some(["ff", "47", "d0"])),
+            ("no-class", Some("xpad"), None),
+        ];
+        for (name, driver, class) in cases {
+            let folder = interface(name, driver, class);
+            let full = full_strength(&folder);
+            remove(&folder);
+            assert_eq!(full, u16::MAX, "{name}");
+        }
+        assert_eq!(strength(1.0, u16::MAX), u16::MAX);
+        assert_eq!(strength(0.5, u16::MAX), u16::MAX / 2);
+    }
 
     #[test]
     fn the_request_numbers_are_the_kernels() {
