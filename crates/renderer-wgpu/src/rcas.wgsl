@@ -1,17 +1,20 @@
 // FSR 1's RCAS, the sharpening pass that follows EASU, ported from AMD's
 // FidelityFX Super Resolution 1, `ffx_fsr1.h` (MIT; see NOTICE). It reads
-// EASU's output, gamma-encoded RGB of the output's size, without the
-// optional noise reduction.
+// EASU's output, gamma-encoded RGB of the size of the part of the target
+// the picture fills, without the optional noise reduction.
 
 struct Params {
+    // The top left corner of the part of the target the picture fills.
+    output_origin: vec2<f32>,
     // Linear sharpness: exp2(-stops), 1.0 being the sharpest.
     sharpness: f32,
-    _pad: vec3<f32>,
+    _pad: f32,
 };
 
 @group(0) @binding(0) var scaled: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> params: Params;
 
+// One triangle that covers the viewport.
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     let x = f32((index << 1u) & 2u);
@@ -28,11 +31,11 @@ const RCAS_LIMIT: f32 = 0.25 - 1.0 / 16.0;
 
 @fragment
 fn fs_rcas(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    let sp = vec2<i32>(floor(position.xy));
+    let sp = vec2<i32>(floor(position.xy - params.output_origin));
     let last = vec2<i32>(textureDimensions(scaled)) - vec2<i32>(1);
     let b = textureLoad(scaled, clamp(sp + vec2<i32>(0, -1), vec2<i32>(0), last), 0).rgb;
     let d = textureLoad(scaled, clamp(sp + vec2<i32>(-1, 0), vec2<i32>(0), last), 0).rgb;
-    let e = textureLoad(scaled, sp, 0).rgb;
+    let e = textureLoad(scaled, clamp(sp, vec2<i32>(0), last), 0).rgb;
     let f = textureLoad(scaled, clamp(sp + vec2<i32>(1, 0), vec2<i32>(0), last), 0).rgb;
     let h = textureLoad(scaled, clamp(sp + vec2<i32>(0, 1), vec2<i32>(0), last), 0).rgb;
     let mn4 = min(min(b, d), min(f, h));

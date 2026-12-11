@@ -448,20 +448,17 @@ async fn each_scaling_filter_is_timed_and_drawn() {
 
     let scaling = gpu
         .device
-        .create_shader_module(wgpu::include_wgsl!("scaling/scaling.wgsl"));
+        .create_shader_module(wgpu::include_wgsl!("../src/scaling.wgsl"));
     let rcas = gpu
         .device
-        .create_shader_module(wgpu::include_wgsl!("scaling/rcas.wgsl"));
+        .create_shader_module(wgpu::include_wgsl!("../src/rcas.wgsl"));
     let rcas_pipeline = pipeline(&gpu, &rcas, "fs_rcas", FORMAT);
     let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
         ..Default::default()
     });
-    let rcas_params = uniform(
-        &gpu,
-        &[(-RCAS_STOPS).exp2(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-    );
+    let rcas_params = uniform(&gpu, &[0.0, 0.0, (-RCAS_STOPS).exp2(), 0.0]);
 
     for case in &CASES {
         let (luma, chroma) = planes(&gpu, &folder, case.source);

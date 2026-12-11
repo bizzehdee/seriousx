@@ -14,7 +14,10 @@ use seriousx_input::{Button, ButtonMaps};
 use toml_edit::{DocumentMut, Item, Table, value};
 
 use crate::{
-    config::{Config, PresentModeSetting, ResolutionSetting, SENDS_NOTHING, SessionStart},
+    config::{
+        Config, PresentModeSetting, ResolutionSetting, SENDS_NOTHING, ScalingFilterSetting,
+        SessionStart,
+    },
     key_bindings::{ClientAction, KeyBindings},
 };
 
@@ -33,6 +36,7 @@ pub(crate) struct Settings {
     pub(crate) renderer: Option<String>,
     pub(crate) present_mode: Option<PresentModeSetting>,
     pub(crate) max_resolution: Option<ResolutionSetting>,
+    pub(crate) scaling_filter: Option<ScalingFilterSetting>,
     pub(crate) recordings_folder: Option<PathBuf>,
     pub(crate) keys: KeyBindings,
     /// The controllers' mappings; a controller at the default has none.
@@ -62,6 +66,7 @@ impl Settings {
                 .map(|name| name.as_str().to_owned()),
             present_mode: config.video.present_mode,
             max_resolution: config.video.max_resolution,
+            scaling_filter: config.video.scaling_filter,
             recordings_folder: config
                 .recording
                 .folder
@@ -144,6 +149,14 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         "video",
         "max_resolution",
         settings.max_resolution.map(|level| level.name().to_owned()),
+    );
+    set(
+        document,
+        "video",
+        "scaling_filter",
+        settings
+            .scaling_filter
+            .map(|filter| filter.name().to_owned()),
     );
     set(document, "recording", "folder", folder);
     for action in ClientAction::ALL {
@@ -295,6 +308,7 @@ mod tests {
             renderer: Some("wgpu".to_owned()),
             present_mode: Some(PresentModeSetting::Vsync),
             max_resolution: Some(ResolutionSetting::Reduced),
+            scaling_filter: Some(ScalingFilterSetting::Fsr1Sharpened),
             recordings_folder: Some(PathBuf::from(CLIPS)),
             keys: KeyBindings {
                 window_mode: "Ctrl+KeyM".parse().unwrap(),
@@ -348,6 +362,7 @@ mod tests {
         assert!(!text.contains("[buttons"));
         assert!(!text.contains("start ="));
         assert!(!text.contains("max_resolution"));
+        assert!(!text.contains("scaling_filter"));
         assert!(text.contains("client_id"));
     }
 

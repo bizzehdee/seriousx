@@ -11,7 +11,7 @@ use seriousx_input::DeviceChoice;
 use seriousx_input::{Button, ButtonMap, ButtonMaps};
 
 use crate::{
-    config::{PresentModeSetting, ResolutionSetting, SessionStart},
+    config::{PresentModeSetting, ResolutionSetting, ScalingFilterSetting, SessionStart},
     config_edit::Settings,
     controller_outline,
     key_bindings::{Binding, ClientAction, KeyBindings, KeysError},
@@ -85,6 +85,8 @@ pub(crate) struct SettingsDraft {
     pub(crate) renderer: Option<String>,
     pub(crate) renderers: Vec<&'static str>,
     pub(crate) present_mode: PresentModeSetting,
+    /// How the picture is scaled to the window.
+    pub(crate) scaling_filter: ScalingFilterSetting,
     /// The highest stream resolution.
     pub(crate) max_resolution: ResolutionSetting,
     /// When the picker starts a session by itself.
@@ -164,6 +166,7 @@ impl SettingsDraft {
                 .unwrap_or(PresentModeSetting::NoTearing),
             session_start: settings.session_start.unwrap_or_default(),
             max_resolution: settings.max_resolution.unwrap_or_default(),
+            scaling_filter: settings.scaling_filter.unwrap_or_default(),
             folder: settings
                 .recordings_folder
                 .as_ref()
@@ -218,6 +221,8 @@ impl SettingsDraft {
             recordings_folder,
             max_resolution: (self.max_resolution != ResolutionSetting::default())
                 .then_some(self.max_resolution),
+            scaling_filter: (self.scaling_filter != ScalingFilterSetting::default())
+                .then_some(self.scaling_filter),
             // The default is stored as no key.
             session_start: (self.session_start != SessionStart::default())
                 .then_some(self.session_start),
@@ -507,6 +512,7 @@ impl SettingsDraft {
                 backend_row(ui, "Decoder", &mut self.decoder, &self.decoders);
                 backend_row(ui, "Renderer", &mut self.renderer, &self.renderers);
                 self.present_mode_row(ui);
+                self.scaling_filter_row(ui);
                 self.resolution_row(ui);
                 self.session_start_row(ui);
                 ui.label("Recordings folder");
@@ -632,6 +638,23 @@ impl SettingsDraft {
         ui.end_row();
     }
 
+    fn scaling_filter_row(&mut self, ui: &mut egui::Ui) {
+        ui.label("Scaling Filter");
+        egui::ComboBox::from_id_salt("scaling filter")
+            .width(VALUE_WIDTH)
+            .selected_text(scaling_filter_text(self.scaling_filter))
+            .show_ui(ui, |ui| {
+                for filter in ScalingFilterSetting::ALL {
+                    ui.selectable_value(
+                        &mut self.scaling_filter,
+                        filter,
+                        scaling_filter_text(filter),
+                    );
+                }
+            });
+        ui.end_row();
+    }
+
     fn resolution_row(&mut self, ui: &mut egui::Ui) {
         ui.label("Resolution");
         egui::ComboBox::from_id_salt("highest resolution")
@@ -733,6 +756,16 @@ fn resolution_text(level: ResolutionSetting) -> &'static str {
     }
 }
 
+fn scaling_filter_text(filter: ScalingFilterSetting) -> &'static str {
+    match filter {
+        ScalingFilterSetting::Bilinear => "Bilinear",
+        ScalingFilterSetting::CatmullRom => "Catmull-Rom",
+        ScalingFilterSetting::Fsr1 => "FSR 1",
+        ScalingFilterSetting::Fsr1Sharpened => "FSR 1 (sharpened)",
+        ScalingFilterSetting::Lanczos3 => "Lanczos-3",
+    }
+}
+
 fn session_start_text(start: SessionStart) -> &'static str {
     match start {
         SessionStart::OnlyConsole => "Auto Start with Single Console",
@@ -786,6 +819,7 @@ mod tests {
             button_maps: ButtonMaps::new(),
             session_start: Some(SessionStart::Never),
             max_resolution: Some(ResolutionSetting::Reduced),
+            scaling_filter: Some(ScalingFilterSetting::Lanczos3),
         }
     }
 
@@ -821,12 +855,32 @@ mod tests {
         assert_eq!(draft.input, InputPick::FirstController);
         assert_eq!(draft.present_mode, PresentModeSetting::NoTearing);
         assert_eq!(draft.session_start, SessionStart::OnlyConsole);
+        assert_eq!(draft.scaling_filter, ScalingFilterSetting::Bilinear);
         assert_eq!(
             draft.settings(|_| true),
             Ok(Settings {
                 present_mode: Some(PresentModeSetting::NoTearing),
                 ..Settings::default()
             })
+        );
+    }
+
+    #[test]
+    fn the_scaling_filters_are_listed_with_the_owners_names() {
+        let names: Vec<&str> = ScalingFilterSetting::ALL
+            .into_iter()
+            .map(scaling_filter_text)
+            .collect();
+
+        assert_eq!(
+            names,
+            [
+                "Bilinear",
+                "Catmull-Rom",
+                "FSR 1",
+                "FSR 1 (sharpened)",
+                "Lanczos-3"
+            ]
         );
     }
 

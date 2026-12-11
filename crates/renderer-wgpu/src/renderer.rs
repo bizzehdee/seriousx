@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use seriousx_core::{
     FrameData, GraphicsContext, OverPainter, PaintTarget, PresentMode, RenderError, Renderer,
-    Unsupported, VideoFrame,
+    ScalingFilter, Unsupported, VideoFrame,
 };
 
 use crate::{Nv12Painter, present_mode_choice};
@@ -21,7 +21,11 @@ pub struct WgpuRenderer {
 }
 
 impl WgpuRenderer {
-    pub fn new(gfx: &GraphicsContext, present_mode: PresentMode) -> Result<Self, Unsupported> {
+    pub fn new(
+        gfx: &GraphicsContext,
+        present_mode: PresentMode,
+        scaling: ScalingFilter,
+    ) -> Result<Self, Unsupported> {
         let surface = gfx
             .surface
             .clone()
@@ -66,7 +70,7 @@ impl WgpuRenderer {
             device: gfx.device.clone(),
             queue: gfx.queue.clone(),
             surface,
-            painter: Nv12Painter::new(&gfx.device, target_format),
+            painter: Nv12Painter::new(&gfx.device, target_format, scaling),
             config,
             configured: false,
         })
@@ -123,7 +127,7 @@ impl WgpuRenderer {
         draw_frame(
             &self.device,
             &self.queue,
-            &self.painter,
+            &mut self.painter,
             &view,
             (self.config.width, self.config.height),
             picture,
@@ -138,7 +142,7 @@ impl WgpuRenderer {
 fn draw_frame(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    painter: &Nv12Painter,
+    painter: &mut Nv12Painter,
     view: &wgpu::TextureView,
     size: (u32, u32),
     picture: Option<&FrameData>,
@@ -146,10 +150,10 @@ fn draw_frame(
 ) {
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     match picture {
-        None => painter.clear(&mut encoder, view, size),
-        Some(FrameData::Cpu(_)) => painter.draw(&mut encoder, view, size),
+        None => painter.clear(&mut encoder, view),
+        Some(FrameData::Cpu(_)) => painter.draw(device, queue, &mut encoder, view, size),
         Some(FrameData::Gpu(gpu)) => {
-            painter.draw_gpu_picture(device, &mut encoder, view, size, gpu);
+            painter.draw_gpu_picture(device, queue, &mut encoder, view, size, gpu);
         }
     }
     let before = over.paint(PaintTarget {
@@ -252,7 +256,11 @@ mod tests {
     #[tokio::test]
     async fn the_painter_paints_once_over_black_and_over_each_picture() {
         let gfx = graphics_without_gpu().await;
-        let mut painter = Nv12Painter::new(&gfx.device, wgpu::TextureFormat::Rgba8Unorm);
+        let mut painter = Nv12Painter::new(
+            &gfx.device,
+            wgpu::TextureFormat::Rgba8Unorm,
+            ScalingFilter::default(),
+        );
         let planes = Nv12Planes::new((2, 2), vec![16; 4], vec![128; 2]).unwrap();
         painter.upload(&gfx.device, &gfx.queue, &planes);
         let gpu = gpu_picture(&gfx.device);
@@ -264,7 +272,7 @@ mod tests {
             draw_frame(
                 &gfx.device,
                 &gfx.queue,
-                &painter,
+                &mut painter,
                 &view,
                 (64, 36),
                 picture,

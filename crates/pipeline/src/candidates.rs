@@ -1,7 +1,7 @@
 //! The backends that this build holds, in the order they are tried. This is
 //! the only place that names them.
 
-use seriousx_core::{DecoderBackend, PresentMode, RendererBackend};
+use seriousx_core::{DecoderBackend, PresentMode, RendererBackend, ScalingFilter};
 
 /// A backend, and whether it is taken only when an override names it.
 pub(crate) struct Candidate<B: ?Sized> {
@@ -43,20 +43,29 @@ pub(crate) fn decoders() -> Vec<Candidate<dyn DecoderBackend>> {
     ]
 }
 
-pub(crate) fn renderers(present_mode: PresentMode) -> Vec<Candidate<dyn RendererBackend>> {
+pub(crate) fn renderers(
+    present_mode: PresentMode,
+    scaling: ScalingFilter,
+) -> Vec<Candidate<dyn RendererBackend>> {
     #[cfg(not(feature = "renderer-wgpu"))]
-    let _ = present_mode;
+    let _ = (present_mode, scaling);
     vec![
         #[cfg(feature = "renderer-wgpu")]
         Candidate {
-            backend: Box::new(seriousx_renderer_wgpu::WgpuRendererBackend { present_mode }),
+            backend: Box::new(seriousx_renderer_wgpu::WgpuRendererBackend {
+                present_mode,
+                scaling,
+            }),
             override_only: false,
         },
         // Only when named: it needs a GPU context on the software adapter,
         // which `create_graphics` makes for it alone.
         #[cfg(feature = "renderer-wgpu")]
         Candidate {
-            backend: Box::new(seriousx_renderer_wgpu::SoftwareRendererBackend { present_mode }),
+            backend: Box::new(seriousx_renderer_wgpu::SoftwareRendererBackend {
+                present_mode,
+                scaling,
+            }),
             override_only: true,
         },
     ]
@@ -87,7 +96,7 @@ fn present(name: &str) -> bool {
 /// The names of the renderers that the selection tries without an
 /// override, in order.
 pub fn renderer_names() -> Vec<&'static str> {
-    renderers(PresentMode::default())
+    renderers(PresentMode::default(), ScalingFilter::default())
         .iter()
         .filter(|candidate| !candidate.override_only)
         .map(|candidate| candidate.backend.name())
@@ -97,7 +106,7 @@ pub fn renderer_names() -> Vec<&'static str> {
 /// Every renderer of this build, those taken only when named included, for
 /// the settings window's choice.
 pub fn renderer_choices() -> Vec<&'static str> {
-    renderers(PresentMode::default())
+    renderers(PresentMode::default(), ScalingFilter::default())
         .iter()
         .map(|candidate| candidate.backend.name())
         .collect()

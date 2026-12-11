@@ -199,5 +199,5 @@ project, its licence and the source file.
    Source file: ffx-fsr/ffx_fsr1.h (FsrEasuF, FsrEasuSetF, FsrEasuTapF,
                 FsrRcasF), ffx-fsr/ffx_a.h (APrxLoRcpF1, APrxLoRsqF1,
                 APrxMedRcpF1)
-   Ported to:   crates/renderer-wgpu/tests/scaling/scaling.wgsl,
-                crates/renderer-wgpu/tests/scaling/rcas.wgsl
+   Ported to:   crates/renderer-wgpu/src/scaling.wgsl,
+                crates/renderer-wgpu/src/rcas.wgsl

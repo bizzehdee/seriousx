@@ -1,4 +1,6 @@
-use seriousx_core::{GraphicsContext, PresentMode, Renderer, RendererBackend, Unsupported};
+use seriousx_core::{
+    GraphicsContext, PresentMode, Renderer, RendererBackend, ScalingFilter, Unsupported,
+};
 
 use crate::WgpuRenderer;
 
@@ -6,6 +8,7 @@ use crate::WgpuRenderer;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WgpuRendererBackend {
     pub present_mode: PresentMode,
+    pub scaling: ScalingFilter,
 }
 
 impl WgpuRendererBackend {
@@ -18,7 +21,11 @@ impl RendererBackend for WgpuRendererBackend {
     }
 
     fn probe(&self, gfx: &GraphicsContext) -> Result<Box<dyn Renderer>, Unsupported> {
-        Ok(Box::new(WgpuRenderer::new(gfx, self.present_mode)?))
+        Ok(Box::new(WgpuRenderer::new(
+            gfx,
+            self.present_mode,
+            self.scaling,
+        )?))
     }
 }
 
@@ -27,6 +34,7 @@ impl RendererBackend for WgpuRendererBackend {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SoftwareRendererBackend {
     pub present_mode: PresentMode,
+    pub scaling: ScalingFilter,
 }
 
 impl SoftwareRendererBackend {
@@ -49,7 +57,11 @@ impl RendererBackend for SoftwareRendererBackend {
                 "the graphics context is not on a software adapter",
             ));
         }
-        Ok(Box::new(WgpuRenderer::new(gfx, self.present_mode)?))
+        Ok(Box::new(WgpuRenderer::new(
+            gfx,
+            self.present_mode,
+            self.scaling,
+        )?))
     }
 }
 

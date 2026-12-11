@@ -1,7 +1,8 @@
-// The scaling filters that T139 measures, each drawing an NV12 picture as
-// RGB into a target of the output's size, in one pass as the renderer does
-// (RCAS, a second pass, is in rcas.wgsl). The colour conversion is the renderer's:
-// BT.709 in limited range, gamma-encoded output.
+// The renderer's scaling filters (docs/decisions/m9-scaling-filter.md),
+// each drawing an NV12 picture as RGB into the part of the target it fills,
+// in one pass (RCAS, the second pass of "FSR 1 (sharpened)", is in
+// rcas.wgsl). The values are BT.709 in limited range, and the result is
+// gamma-encoded, so the target must not add sRGB encoding.
 //
 // EASU and RCAS are ported from AMD's FidelityFX Super Resolution 1,
 // `ffx_fsr1.h` (MIT; see NOTICE). EASU runs on the luma plane only, with
@@ -12,9 +13,10 @@ struct Params {
     luma_size: vec2<f32>,
     // The chroma plane's size, in texels.
     chroma_size: vec2<f32>,
-    // The output's size, in pixels.
+    // The size of the part of the target the picture fills, in pixels.
     output_size: vec2<f32>,
-    _pad: vec2<f32>,
+    // Its top left corner in the target, in pixels.
+    output_origin: vec2<f32>,
 };
 
 @group(0) @binding(0) var luma: texture_2d<f32>;
@@ -27,6 +29,7 @@ struct VertexOut {
     @location(0) uv: vec2<f32>,
 };
 
+// One triangle that covers the viewport, with (0, 0) at its top left.
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32) -> VertexOut {
     let x = f32((index << 1u) & 2u);
@@ -257,7 +260,7 @@ fn easu_luma(ip: vec2<f32>) -> f32 {
 
 @fragment
 fn fs_easu(in: VertexOut) -> @location(0) vec4<f32> {
-    let y = easu_luma(floor(in.position.xy));
+    let y = easu_luma(floor(in.position.xy - params.output_origin));
     let c = textureSample(chroma, linear_sampler, in.uv).rg;
     return to_rgb(y, c);
 }

@@ -1,7 +1,8 @@
 use std::fmt;
 
 use seriousx_core::{
-    DecoderBackend, GraphicsContext, PresentMode, Renderer, Unsupported, VideoDecoder,
+    DecoderBackend, GraphicsContext, PresentMode, Renderer, ScalingFilter, Unsupported,
+    VideoDecoder,
 };
 
 use crate::candidates::{self, Candidate};
@@ -68,13 +69,14 @@ pub(crate) fn select_decoder_from(
 }
 
 /// The first renderer that works on `gfx`, with its name. `wanted` names
-/// the only renderer to try.
+/// the only renderer to try; `scaling` is how it scales the picture.
 pub fn select_renderer(
     gfx: &GraphicsContext,
     wanted: Option<&str>,
     present_mode: PresentMode,
+    scaling: ScalingFilter,
 ) -> Result<(&'static str, Box<dyn Renderer>), SelectionError> {
-    let candidates = candidates::renderers(present_mode);
+    let candidates = candidates::renderers(present_mode, scaling);
     pick(
         &candidates,
         wanted,
@@ -182,7 +184,13 @@ mod tests {
     async fn an_unknown_renderer_name_is_refused_with_the_names() {
         let gfx = graphics_without_gpu().await;
 
-        let refused = select_renderer(&gfx, Some("no-such-renderer"), PresentMode::default()).err();
+        let refused = select_renderer(
+            &gfx,
+            Some("no-such-renderer"),
+            PresentMode::default(),
+            ScalingFilter::default(),
+        )
+        .err();
 
         assert!(matches!(
             refused,
@@ -216,7 +224,8 @@ mod tests {
     async fn without_a_window_no_renderer_works_and_the_reason_is_given() {
         let gfx = graphics_without_gpu().await;
 
-        let refused = select_renderer(&gfx, None, PresentMode::default()).err();
+        let refused =
+            select_renderer(&gfx, None, PresentMode::default(), ScalingFilter::default()).err();
 
         assert_eq!(
             refused,

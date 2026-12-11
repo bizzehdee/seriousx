@@ -23,7 +23,7 @@ use crate::settings_screen::InputPick;
 use crate::{
     args::{self, ArgsError, CommandSpec, ErrorKind, Matches, OptSpec, ProgramSpec},
     capture::Capture,
-    config::{self, Config, ConfigError, InputDeviceName, ResolutionSetting},
+    config::{self, Config, ConfigError, InputDeviceName, ResolutionSetting, ScalingFilterSetting},
     console_prompt,
     consoles::{self, ConsolesError},
     controllers, logging,
@@ -88,6 +88,7 @@ pub enum Command {
         present_mode: Option<PresentModeArg>,
         input_device: Option<InputDeviceName>,
         max_resolution: Option<ResolutionSetting>,
+        scaling_filter: Option<ScalingFilterSetting>,
         config: Option<PathBuf>,
     },
 }
@@ -130,6 +131,25 @@ const MAX_RESOLUTION: OptSpec = OptSpec {
     values: &[
         ("full", "The console's own output size"),
         ("reduced", "720p"),
+    ],
+    required: false,
+};
+
+/// `--scaling-filter` of `play`.
+const SCALING_FILTER: OptSpec = OptSpec {
+    name: "scaling-filter",
+    value: Some("FILTER"),
+    help: "How the picture is scaled to the window. Replaces `scaling_filter` of the configuration file. Without either, bilinear.",
+    default: None,
+    values: &[
+        ("bilinear", "The GPU's bilinear filtering"),
+        ("catmull-rom", "Catmull-Rom's bicubic filter"),
+        (
+            "fsr1",
+            "AMD's FSR 1 when the picture is enlarged; Catmull-Rom when it is shrunk",
+        ),
+        ("fsr1-sharpened", "As fsr1, sharpened after enlarging"),
+        ("lanczos3", "Lanczos with three lobes"),
     ],
     required: false,
 };
@@ -258,6 +278,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                     ],
                     required: false,
                 },
+                SCALING_FILTER,
                 OptSpec {
                     name: "input-device",
                     value: Some("NAME"),
@@ -344,6 +365,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
             present_mode: values.present_mode()?,
             input_device: values.input_device()?,
             max_resolution: values.max_resolution()?,
+            scaling_filter: values.scaling_filter()?,
             config: values.path("config"),
         },
         other => unreachable!("the subcommand {other} is in the table but not here"),
@@ -432,6 +454,21 @@ impl Values<'_> {
             .transpose()
     }
 
+    fn scaling_filter(&self) -> Result<Option<ScalingFilterSetting>, ArgsError> {
+        self.text("scaling-filter")?
+            .map(|text| {
+                ScalingFilterSetting::from_name(&text).ok_or_else(|| {
+                    self.invalid(
+                        ErrorKind::InvalidValue,
+                        "scaling-filter",
+                        &text,
+                        "the possible values are bilinear, catmull-rom, fsr1, fsr1-sharpened and lanczos3",
+                    )
+                })
+            })
+            .transpose()
+    }
+
     fn input_device(&self) -> Result<Option<InputDeviceName>, ArgsError> {
         self.text("input-device")?
             .map(|text| {
@@ -476,6 +513,7 @@ struct Overrides {
     decoder: Option<String>,
     renderer: Option<String>,
     present_mode: Option<PresentModeArg>,
+    scaling_filter: Option<ScalingFilterSetting>,
 }
 
 /// The decoder, the renderer, the present mode and the recordings folder:
@@ -495,6 +533,11 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
             .map(PresentMode::from)
             .or_else(|| video.present_mode.map(PresentMode::from))
             .unwrap_or_default(),
+        scaling_filter: overrides
+            .scaling_filter
+            .or(video.scaling_filter)
+            .unwrap_or_default()
+            .into(),
         recordings_folder: config
             .recording
             .folder
@@ -636,6 +679,7 @@ pub fn run(cli: Cli) -> ExitCode {
             present_mode,
             input_device,
             max_resolution,
+            scaling_filter,
             config,
         }) => load_config(config.as_deref()).and_then(|config| {
             let mut config = config;
@@ -653,6 +697,7 @@ pub fn run(cli: Cli) -> ExitCode {
                             decoder,
                             renderer,
                             present_mode,
+                            scaling_filter,
                         },
                         &config,
                     )
@@ -952,6 +997,7 @@ fn write_error(out: &mut impl Write, error: &dyn Error) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use seriousx_core::ScalingFilter;
 
     /// A whole path on this platform, as text that needs no escaping in TOML.
     const CLIPS: &str = if cfg!(windows) {
@@ -982,6 +1028,8 @@ mod tests {
             "--renderer=wgpu",
             "--present-mode",
             "immediate",
+            "--scaling-filter",
+            "fsr1-sharpened",
         ])
         .unwrap();
 
@@ -995,6 +1043,7 @@ mod tests {
                 present_mode: Some(PresentModeArg::Immediate),
                 input_device: None,
                 max_resolution: None,
+                scaling_filter: Some(ScalingFilterSetting::Fsr1Sharpened),
                 config: None,
             })
         );
@@ -1024,6 +1073,7 @@ mod tests {
                 present_mode: None,
                 input_device: None,
                 max_resolution: None,
+                scaling_filter: None,
                 config: Some(PathBuf::from("some.toml")),
             })
         );
@@ -1043,6 +1093,7 @@ mod tests {
                 present_mode: None,
                 input_device: None,
                 max_resolution: None,
+                scaling_filter: None,
                 config: None,
             })
         );
@@ -1158,6 +1209,19 @@ mod tests {
     #[test]
     fn play_refuses_an_unknown_present_mode() {
         assert!(Cli::try_parse_from(["seriousx", "play", "--present-mode", "fast"]).is_err());
+    }
+
+    #[test]
+    fn play_takes_each_scaling_filter_and_refuses_an_unknown_one() {
+        for setting in ScalingFilterSetting::ALL {
+            let cli = Cli::try_parse_from(["seriousx", "play", "--scaling-filter", setting.name()])
+                .unwrap();
+            let Some(Command::Play { scaling_filter, .. }) = cli.command else {
+                panic!("not play: {:?}", cli.command);
+            };
+            assert_eq!(scaling_filter, Some(setting));
+        }
+        assert!(Cli::try_parse_from(["seriousx", "play", "--scaling-filter", "nearest"]).is_err());
     }
 
     #[test]
@@ -1417,7 +1481,7 @@ mod tests {
     #[test]
     fn the_file_gives_the_video_options_and_the_recordings_folder() {
         let config = config_from(&format!(
-            "[video]\ndecoder = \"gpu-video\"\nrenderer = \"wgpu\"\npresent_mode = \"vsync\"\n[recording]\nfolder = \"{CLIPS}\"\n"
+            "[video]\ndecoder = \"gpu-video\"\nrenderer = \"wgpu\"\npresent_mode = \"vsync\"\nscaling_filter = \"fsr1\"\n[recording]\nfolder = \"{CLIPS}\"\n"
         ));
 
         let options = video_options(Overrides::default(), &config);
@@ -1425,18 +1489,22 @@ mod tests {
         assert_eq!(options.decoder.as_deref(), Some("gpu-video"));
         assert_eq!(options.renderer.as_deref(), Some("wgpu"));
         assert_eq!(options.present_mode, PresentMode::Vsync);
+        assert_eq!(options.scaling_filter, ScalingFilter::Fsr1);
         assert_eq!(options.recordings_folder, Some(PathBuf::from(CLIPS)));
     }
 
     #[test]
     fn the_command_line_replaces_the_files_video_options() {
-        let config = config_from("[video]\ndecoder = \"gpu-video\"\npresent_mode = \"vsync\"\n");
+        let config = config_from(
+            "[video]\ndecoder = \"gpu-video\"\npresent_mode = \"vsync\"\nscaling_filter = \"catmull-rom\"\n",
+        );
 
         let options = video_options(
             Overrides {
                 decoder: Some("test-pattern".to_owned()),
                 renderer: Some("wgpu".to_owned()),
                 present_mode: Some(PresentModeArg::Immediate),
+                scaling_filter: Some(ScalingFilterSetting::Lanczos3),
             },
             &config,
         );
@@ -1444,6 +1512,7 @@ mod tests {
         assert_eq!(options.decoder.as_deref(), Some("test-pattern"));
         assert_eq!(options.renderer.as_deref(), Some("wgpu"));
         assert_eq!(options.present_mode, PresentMode::Immediate);
+        assert_eq!(options.scaling_filter, ScalingFilter::Lanczos3);
     }
 
     #[test]
@@ -1453,6 +1522,7 @@ mod tests {
         assert_eq!(options.decoder, None);
         assert_eq!(options.renderer, None);
         assert_eq!(options.present_mode, PresentMode::NoTearing);
+        assert_eq!(options.scaling_filter, ScalingFilter::Bilinear);
         assert_eq!(options.recordings_folder, None);
     }
 }

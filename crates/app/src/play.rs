@@ -25,7 +25,7 @@ use seriousx_audio::{AudioDecoder, AudioOutput};
 use seriousx_auth::{AuthError, AuthState, DeviceCode, TokenManager};
 use seriousx_core::{
     EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, PresentMode, RenderError, Renderer,
-    TransportError,
+    ScalingFilter, TransportError,
 };
 use seriousx_input::{
     Button, ButtonMaps, DeviceChoice, GamepadChange, Gamepads, KeyboardMouseInput, Rumble,
@@ -101,6 +101,8 @@ pub struct PlayOptions {
     /// The only renderer to try. Without it, the selection decides.
     pub renderer: Option<String>,
     pub present_mode: PresentMode,
+    /// How the picture is scaled to the window.
+    pub scaling_filter: ScalingFilter,
     /// The name or the server ID of the console. Without it the account
     /// must have one console.
     pub console: Option<String>,
@@ -733,11 +735,13 @@ impl Screen {
             &gfx,
             options.renderer.as_deref(),
             options.present_mode,
+            options.scaling_filter,
         )?;
         tracing::info!(
             decoder = decoder.name(),
             renderer = renderer_name,
             present_mode = ?options.present_mode,
+            scaling_filter = ?options.scaling_filter,
             "decoder and renderer selected"
         );
         let ui = UiDraw::new(context, &gfx.device, renderer.target_format());
@@ -1417,6 +1421,7 @@ fn save_settings(settings: &Settings, options: &mut PlayOptions) -> Result<(), &
     options.input = InputPick::of(settings.input_device.as_deref()).choice();
     options.recordings_folder = settings.recordings_folder.clone();
     options.button_maps = settings.button_maps.clone();
+    options.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
     Ok(())
 }
 

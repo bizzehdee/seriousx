@@ -1,16 +1,28 @@
-use seriousx_core::{GpuTexture, Nv12Planes};
+use seriousx_core::{GpuTexture, Nv12Planes, ScalingFilter};
 
-use crate::fit;
+use crate::fit::{Viewport, fit};
+
+/// FSR 1's default sharpness for RCAS: 0.2 stops below the sharpest
+/// (`ffx_fsr1.h`).
+const RCAS_STOPS: f32 = 0.2;
 
 /// Draws NV12 pictures into a target of one format, from system memory or
-/// from GPU memory.
+/// from GPU memory, scaled with one filter.
 ///
 /// For pictures from system memory it keeps one texture for each plane and
 /// makes new ones only when the picture size changes.
 pub struct Nv12Painter {
-    pipeline: wgpu::RenderPipeline,
+    target_format: wgpu::TextureFormat,
+    /// For a picture drawn at its size or larger.
+    larger: wgpu::RenderPipeline,
+    /// For a picture drawn smaller.
+    smaller: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    /// The shader's `Params`, written before each draw.
+    params: wgpu::Buffer,
+    /// RCAS, for "FSR 1 (sharpened)".
+    sharpen: Option<Sharpen>,
     planes: Option<PlaneTextures>,
 }
 
@@ -21,11 +33,63 @@ struct PlaneTextures {
     bind_group: wgpu::BindGroup,
 }
 
+/// FSR 1's second pass and the texture it reads: EASU's output at the size
+/// the picture is drawn, remade only when that size changes.
+struct Sharpen {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    params: wgpu::Buffer,
+    scaled: Option<Scaled>,
+}
+
+struct Scaled {
+    size: (u32, u32),
+    view: wgpu::TextureView,
+    bind_group: wgpu::BindGroup,
+}
+
+/// The fragment entry points of `filter`'s pipelines: for a picture drawn
+/// at its size or larger, and for one drawn smaller. EASU and the 9-tap
+/// Catmull-Rom only enlarge, so a smaller picture takes the full
+/// Catmull-Rom.
+fn entry_points(filter: ScalingFilter) -> (&'static str, &'static str) {
+    match filter {
+        ScalingFilter::Bilinear => ("fs_bilinear", "fs_bilinear"),
+        ScalingFilter::CatmullRom => ("fs_catmull_rom_9", "fs_catmull_rom"),
+        ScalingFilter::Fsr1 | ScalingFilter::Fsr1Sharpened => ("fs_easu", "fs_catmull_rom"),
+        ScalingFilter::Lanczos3 => ("fs_lanczos3", "fs_lanczos3"),
+    }
+}
+
+/// Whether `picture` is drawn at its size or larger in `viewport`.
+fn enlarges(picture: (u32, u32), viewport: Viewport) -> bool {
+    viewport.width >= picture.0 as f32 && viewport.height >= picture.1 as f32
+}
+
+/// The texture size of a viewport: its size rounded, at least one pixel.
+fn rounded((width, height): (f32, f32)) -> (u32, u32) {
+    (
+        (width.round() as u32).max(1),
+        (height.round() as u32).max(1),
+    )
+}
+
+fn floats_to_bytes(floats: &[f32]) -> Vec<u8> {
+    floats
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
 impl Nv12Painter {
     /// `target_format` must be a format without sRGB encoding: the shader's
     /// output is gamma-encoded already.
-    pub fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("nv12.wgsl"));
+    pub fn new(
+        device: &wgpu::Device,
+        target_format: wgpu::TextureFormat,
+        filter: ScalingFilter,
+    ) -> Self {
+        let shader = device.create_shader_module(wgpu::include_wgsl!("scaling.wgsl"));
         let plane_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -47,48 +111,28 @@ impl Nv12Painter {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                uniform_entry(3),
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("nv12 painter"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("nv12 painter"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: target_format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let (larger, smaller) = entry_points(filter);
+        let larger = render_pipeline(device, &shader, &layout, larger, target_format);
+        let smaller = render_pipeline(device, &shader, &layout, smaller, target_format);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("nv12 planes"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        let sharpen =
+            (filter == ScalingFilter::Fsr1Sharpened).then(|| Sharpen::new(device, target_format));
         Self {
-            pipeline,
+            target_format,
+            larger,
+            smaller,
             layout,
             sampler,
+            params: uniform_buffer(device, "scaling", 32),
+            sharpen,
             planes: None,
         }
     }
@@ -113,89 +157,124 @@ impl Nv12Painter {
         );
     }
 
-    /// Records a pass that clears `target` to black and draws the last
+    /// Records the passes that clear `target` to black and draw the last
     /// uploaded picture into it, scaled to fit with its shape kept. Without
     /// an uploaded picture the target is only cleared.
     pub fn draw(
-        &self,
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         target_size: (u32, u32),
     ) {
-        let picture = self
-            .planes
-            .as_ref()
-            .map(|planes| (&planes.bind_group, planes.size));
-        self.record_pass(encoder, target, target_size, picture);
+        let Some(planes) = &self.planes else {
+            clear_pass(encoder, target);
+            return;
+        };
+        let picture = (planes.bind_group.clone(), planes.size);
+        self.draw_picture(
+            (device, queue),
+            encoder,
+            target,
+            target_size,
+            (&picture.0, picture.1),
+        );
     }
 
     /// Records a pass that only clears `target` to black.
-    pub fn clear(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-        target_size: (u32, u32),
-    ) {
-        self.record_pass(encoder, target, target_size, None);
+    pub fn clear(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
+        clear_pass(encoder, target);
     }
 
-    /// Records the same pass for a picture in GPU memory. Its views must
+    /// Records the same passes for a picture in GPU memory. Its views must
     /// belong to the device that made this painter.
     pub fn draw_gpu_picture(
-        &self,
+        &mut self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         target_size: (u32, u32),
         picture: &GpuTexture,
     ) {
         let bind_group = self.bind_planes(device, &picture.y, &picture.uv);
-        self.record_pass(
+        self.draw_picture(
+            (device, queue),
             encoder,
             target,
             target_size,
-            Some((&bind_group, picture.size)),
+            (&bind_group, picture.size),
         );
     }
 
-    fn record_pass(
-        &self,
+    /// Records the passes for a picture of `size` whose planes `planes` binds.
+    fn draw_picture(
+        &mut self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         target_size: (u32, u32),
-        picture: Option<(&wgpu::BindGroup, (u32, u32))>,
+        (planes, size): (&wgpu::BindGroup, (u32, u32)),
     ) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("nv12 painter"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        let Some((bind_group, size)) = picture else {
-            return;
-        };
         let viewport = fit(size, target_size);
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, bind_group, &[]);
-        pass.set_viewport(
-            viewport.x,
-            viewport.y,
-            viewport.width,
-            viewport.height,
-            0.0,
-            1.0,
-        );
-        pass.draw(0..3, 0..1);
+        let larger = enlarges(size, viewport);
+        let chroma = (size.0.div_ceil(2) as f32, size.1.div_ceil(2) as f32);
+        let picture = (size.0 as f32, size.1 as f32);
+        match (&mut self.sharpen, larger) {
+            (Some(sharpen), true) => {
+                // EASU into a texture of the drawn size, then RCAS from it
+                // into the target.
+                let scaled_size = rounded((viewport.width, viewport.height));
+                let scaled = sharpen.scaled(device, self.target_format, scaled_size);
+                let (scaled_view, scaled_group) = (scaled.view.clone(), scaled.bind_group.clone());
+                queue.write_buffer(
+                    &self.params,
+                    0,
+                    &floats_to_bytes(&[
+                        picture.0,
+                        picture.1,
+                        chroma.0,
+                        chroma.1,
+                        scaled_size.0 as f32,
+                        scaled_size.1 as f32,
+                        0.0,
+                        0.0,
+                    ]),
+                );
+                queue.write_buffer(
+                    &sharpen.params,
+                    0,
+                    &floats_to_bytes(&[viewport.x, viewport.y, (-RCAS_STOPS).exp2(), 0.0]),
+                );
+                let full = Viewport {
+                    x: 0.0,
+                    y: 0.0,
+                    width: scaled_size.0 as f32,
+                    height: scaled_size.1 as f32,
+                };
+                picture_pass(encoder, &scaled_view, &self.larger, planes, full);
+                picture_pass(encoder, target, &sharpen.pipeline, &scaled_group, viewport);
+            }
+            _ => {
+                queue.write_buffer(
+                    &self.params,
+                    0,
+                    &floats_to_bytes(&[
+                        picture.0,
+                        picture.1,
+                        chroma.0,
+                        chroma.1,
+                        viewport.width,
+                        viewport.height,
+                        viewport.x,
+                        viewport.y,
+                    ]),
+                );
+                let pipeline = if larger { &self.larger } else { &self.smaller };
+                picture_pass(encoder, target, pipeline, planes, viewport);
+            }
+        }
     }
 
     fn bind_planes(
@@ -219,6 +298,10 @@ impl Nv12Painter {
                 wgpu::BindGroupEntry {
                     binding: 2,
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.params.as_entire_binding(),
                 },
             ],
         })
@@ -244,6 +327,192 @@ impl Nv12Painter {
             bind_group,
         }
     }
+}
+
+impl Sharpen {
+    fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::include_wgsl!("rcas.wgsl"));
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rcas"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                uniform_entry(1),
+            ],
+        });
+        let pipeline = render_pipeline(device, &shader, &layout, "fs_rcas", target_format);
+        Self {
+            pipeline,
+            layout,
+            params: uniform_buffer(device, "rcas", 16),
+            scaled: None,
+        }
+    }
+
+    /// The texture EASU draws into, of `size`, made when the size changes.
+    fn scaled(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        size: (u32, u32),
+    ) -> &Scaled {
+        if self.scaled.as_ref().map(|scaled| scaled.size) != Some(size) {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("easu output"),
+                size: wgpu::Extent3d {
+                    width: size.0,
+                    height: size.1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("rcas"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: self.params.as_entire_binding(),
+                    },
+                ],
+            });
+            self.scaled = Some(Scaled {
+                size,
+                view,
+                bind_group,
+            });
+        }
+        self.scaled.as_ref().expect("made above")
+    }
+}
+
+fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+fn uniform_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+fn render_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::BindGroupLayout,
+    fragment: &str,
+    target_format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(fragment),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(fragment),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fragment),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: target_format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+fn begin_pass<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    target: &wgpu::TextureView,
+) -> wgpu::RenderPass<'a> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("nv12 painter"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
+}
+
+fn clear_pass(encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
+    begin_pass(encoder, target);
+}
+
+/// A pass that clears `target` to black and draws with `pipeline` into
+/// `viewport`.
+fn picture_pass(
+    encoder: &mut wgpu::CommandEncoder,
+    target: &wgpu::TextureView,
+    pipeline: &wgpu::RenderPipeline,
+    bind_group: &wgpu::BindGroup,
+    viewport: Viewport,
+) {
+    let mut pass = begin_pass(encoder, target);
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, bind_group, &[]);
+    pass.set_viewport(
+        viewport.x,
+        viewport.y,
+        viewport.width,
+        viewport.height,
+        0.0,
+        1.0,
+    );
+    pass.draw(0..3, 0..1);
 }
 
 fn plane_texture(
@@ -322,34 +591,51 @@ mod tests {
         Nv12Planes::new(size, vec![y; luma], uv).unwrap()
     }
 
-    /// Uploads each picture and draws it into a target of `target_size`,
-    /// and returns the first validation error of `wgpu`.
+    const FILTERS: [ScalingFilter; 5] = [
+        ScalingFilter::Bilinear,
+        ScalingFilter::CatmullRom,
+        ScalingFilter::Fsr1,
+        ScalingFilter::Fsr1Sharpened,
+        ScalingFilter::Lanczos3,
+    ];
+
+    /// Uploads each picture and draws it into a target of `target_size`
+    /// with `filter`, and returns the first validation error of `wgpu`.
     async fn paint(
         gfx: &GraphicsContext,
         pictures: &[Nv12Planes],
         target_size: (u32, u32),
+        filter: ScalingFilter,
     ) -> (wgpu::Texture, Option<wgpu::Error>) {
         let scope = gfx.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let mut painter = Nv12Painter::new(&gfx.device, TARGET_FORMAT);
+        let mut painter = Nv12Painter::new(&gfx.device, TARGET_FORMAT, filter);
         let target = target(&gfx.device, target_size);
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        if pictures.is_empty() {
+            let mut encoder = gfx
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+            painter.draw(&gfx.device, &gfx.queue, &mut encoder, &view, target_size);
+            gfx.queue.submit([encoder.finish()]);
+        }
         for picture in pictures {
             painter.upload(&gfx.device, &gfx.queue, picture);
             let mut encoder = gfx
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-            painter.draw(&mut encoder, &view, target_size);
+            painter.draw(&gfx.device, &gfx.queue, &mut encoder, &view, target_size);
             gfx.queue.submit([encoder.finish()]);
         }
         (target, scope.pop().await)
     }
 
     /// Puts a picture in plane textures of its own, as a decoder does, and
-    /// draws it from their views into a target of `target_size`.
+    /// draws it from their views into a target of `target_size` with `filter`.
     async fn paint_gpu_picture(
         gfx: &GraphicsContext,
         picture: &Nv12Planes,
         target_size: (u32, u32),
+        filter: ScalingFilter,
     ) -> (wgpu::Texture, Option<wgpu::Error>) {
         let scope = gfx.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let (width, height) = picture.size();
@@ -380,54 +666,111 @@ mod tests {
             uv: uv.create_view(&wgpu::TextureViewDescriptor::default()),
             device: gfx.device.clone(),
         };
-        let painter = Nv12Painter::new(&gfx.device, TARGET_FORMAT);
+        let mut painter = Nv12Painter::new(&gfx.device, TARGET_FORMAT, filter);
         let target = target(&gfx.device, target_size);
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = gfx
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        painter.draw_gpu_picture(&gfx.device, &mut encoder, &view, target_size, &gpu);
+        painter.draw_gpu_picture(
+            &gfx.device,
+            &gfx.queue,
+            &mut encoder,
+            &view,
+            target_size,
+            &gpu,
+        );
         gfx.queue.submit([encoder.finish()]);
         (target, scope.pop().await)
     }
 
-    #[tokio::test]
-    async fn a_picture_in_gpu_memory_passes_validation() {
-        let gfx = graphics_without_gpu().await;
-        let picture = uniform_picture((6, 4), (235, 128, 128));
+    #[test]
+    fn each_filter_takes_its_pipelines_for_larger_and_smaller() {
+        assert_eq!(
+            entry_points(ScalingFilter::Bilinear),
+            ("fs_bilinear", "fs_bilinear")
+        );
+        assert_eq!(
+            entry_points(ScalingFilter::CatmullRom),
+            ("fs_catmull_rom_9", "fs_catmull_rom")
+        );
+        for fsr in [ScalingFilter::Fsr1, ScalingFilter::Fsr1Sharpened] {
+            assert_eq!(entry_points(fsr), ("fs_easu", "fs_catmull_rom"));
+        }
+        assert_eq!(
+            entry_points(ScalingFilter::Lanczos3),
+            ("fs_lanczos3", "fs_lanczos3")
+        );
+    }
 
-        let (_, error) = paint_gpu_picture(&gfx, &picture, (12, 4)).await;
+    #[test]
+    fn a_picture_enlarges_only_when_neither_side_shrinks() {
+        let fill = |width, height| Viewport {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height,
+        };
+        assert!(enlarges((1920, 1080), fill(1920.0, 1080.0)));
+        assert!(enlarges((1280, 720), fill(2560.0, 1440.0)));
+        assert!(!enlarges((1920, 1080), fill(1280.0, 720.0)));
+        assert!(!enlarges((1920, 1080), fill(1920.0, 1079.5)));
+    }
 
-        assert!(error.is_none(), "{error:?}");
+    #[test]
+    fn a_drawn_size_rounds_to_at_least_one_pixel() {
+        assert_eq!(rounded((1279.6, 719.4)), (1280, 719));
+        assert_eq!(rounded((0.2, 0.0)), (1, 1));
     }
 
     #[tokio::test]
-    async fn the_painter_passes_validation_for_pictures_of_two_sizes() {
+    async fn a_picture_in_gpu_memory_passes_validation_with_each_filter() {
+        let gfx = graphics_without_gpu().await;
+        let picture = uniform_picture((6, 4), (235, 128, 128));
+
+        for filter in FILTERS {
+            for target_size in [(12, 4), (3, 2)] {
+                let (_, error) = paint_gpu_picture(&gfx, &picture, target_size, filter).await;
+                assert!(error.is_none(), "{filter:?} {target_size:?}: {error:?}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn each_filter_passes_validation_for_pictures_of_two_sizes_larger_and_smaller() {
         let gfx = graphics_without_gpu().await;
         let pictures = [
             uniform_picture((6, 4), (235, 128, 128)),
             uniform_picture((7, 3), (16, 128, 128)),
         ];
 
-        let (_, error) = paint(&gfx, &pictures, (12, 4)).await;
-
-        assert!(error.is_none(), "{error:?}");
+        for filter in FILTERS {
+            for target_size in [(12, 4), (3, 2)] {
+                let (_, error) = paint(&gfx, &pictures, target_size, filter).await;
+                assert!(error.is_none(), "{filter:?} {target_size:?}: {error:?}");
+            }
+        }
     }
 
     #[tokio::test]
     async fn a_draw_before_any_upload_only_clears() {
         let gfx = graphics_without_gpu().await;
 
-        let (_, error) = paint(&gfx, &[], (4, 4)).await;
-
-        assert!(error.is_none(), "{error:?}");
+        for filter in FILTERS {
+            let (_, error) = paint(&gfx, &[], (4, 4), filter).await;
+            assert!(error.is_none(), "{filter:?}: {error:?}");
+        }
     }
 
     #[tokio::test]
     async fn a_target_of_another_format_is_reported_by_validation() {
         let gfx = graphics_without_gpu().await;
         let scope = gfx.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let mut painter = Nv12Painter::new(&gfx.device, wgpu::TextureFormat::Bgra8Unorm);
+        let mut painter = Nv12Painter::new(
+            &gfx.device,
+            wgpu::TextureFormat::Bgra8Unorm,
+            ScalingFilter::Bilinear,
+        );
         let target = target(&gfx.device, (4, 4));
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -439,7 +782,7 @@ mod tests {
         let mut encoder = gfx
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        painter.draw(&mut encoder, &view, (4, 4));
+        painter.draw(&gfx.device, &gfx.queue, &mut encoder, &view, (4, 4));
         gfx.queue.submit([encoder.finish()]);
 
         assert!(scope.pop().await.is_some());
@@ -517,7 +860,7 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "needs a GPU; run with --ignored"]
-    async fn colours_come_out_as_bt709_rgb_with_black_bars() {
+    async fn colours_come_out_as_bt709_rgb_with_black_bars_with_each_filter() {
         let gfx = graphics_with_gpu().await;
         let colours = [
             ("white", (235, 128, 128), [255, 255, 255, 255]),
@@ -525,19 +868,38 @@ mod tests {
             ("blue", (32, 240, 118), [0, 0, 255, 255]),
             ("black", (16, 128, 128), [0, 0, 0, 255]),
         ];
+        // The picture's size, the target's, a pixel inside the picture and
+        // one in the bar beside it, as (row, column): the same size, larger
+        // and smaller.
+        let cases = [
+            ((4, 4), (8, 4), (2, 4), (2, 0)),
+            ((4, 4), (16, 8), (4, 8), (4, 0)),
+            ((8, 8), (8, 4), (2, 4), (2, 0)),
+        ];
 
-        for (name, nv12, rgba) in colours {
-            let picture = uniform_picture((4, 4), nv12);
-            let from_memory = paint(&gfx, std::slice::from_ref(&picture), (8, 4)).await;
-            let from_gpu = paint_gpu_picture(&gfx, &picture, (8, 4)).await;
+        for filter in FILTERS {
+            for (picture_size, target_size, inside, bar) in cases {
+                for (name, nv12, rgba) in colours {
+                    let picture = uniform_picture(picture_size, nv12);
+                    let from_memory =
+                        paint(&gfx, std::slice::from_ref(&picture), target_size, filter).await;
+                    let from_gpu = paint_gpu_picture(&gfx, &picture, target_size, filter).await;
 
-            for (path, (target, error)) in
-                [("system memory", from_memory), ("GPU memory", from_gpu)]
-            {
-                assert!(error.is_none(), "{path}: {error:?}");
-                let pixels = read_pixels(&gfx, &target).await;
-                assert_close(pixels[2 * 8 + 4], rgba, &format!("{name} from {path}"));
-                assert_close(pixels[2 * 8], [0, 0, 0, 255], "the bar beside the picture");
+                    for (path, (target, error)) in
+                        [("system memory", from_memory), ("GPU memory", from_gpu)]
+                    {
+                        let what = format!(
+                            "{filter:?} {picture_size:?} to {target_size:?} {name} from {path}"
+                        );
+                        assert!(error.is_none(), "{what}: {error:?}");
+                        let pixels = read_pixels(&gfx, &target).await;
+                        let at = |(row, column): (u32, u32)| {
+                            pixels[(row * target_size.0 + column) as usize]
+                        };
+                        assert_close(at(inside), rgba, &what);
+                        assert_close(at(bar), [0, 0, 0, 255], &format!("the bar: {what}"));
+                    }
+                }
             }
         }
     }

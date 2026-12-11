@@ -9,7 +9,7 @@ use std::{
 
 use serde::Deserialize;
 use seriousx_auth::ClientId;
-use seriousx_core::PresentMode;
+use seriousx_core::{PresentMode, ScalingFilter};
 use seriousx_input::{Button, ButtonMap, ButtonMaps};
 use seriousx_signalling::StreamResolution;
 
@@ -177,6 +177,9 @@ pub struct VideoSection {
     /// The highest stream resolution. Without it, full.
     #[serde(default)]
     pub max_resolution: Option<ResolutionSetting>,
+    /// How the picture is scaled to the window. Without it, bilinear.
+    #[serde(default)]
+    pub scaling_filter: Option<ScalingFilterSetting>,
 }
 
 /// The name of a decoder or a renderer in the file.
@@ -314,6 +317,62 @@ impl ResolutionSetting {
     /// The value of `name`, as the file and the command line hold it.
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|setting| setting.name() == name)
+    }
+}
+
+/// The scaling filter as the file and the command line name it
+/// (`docs/decisions/m9-scaling-filter.md`).
+#[derive(Debug, Default, Clone, Copy, Deserialize, PartialEq, Eq)]
+pub enum ScalingFilterSetting {
+    #[default]
+    #[serde(rename = "bilinear")]
+    Bilinear,
+    #[serde(rename = "catmull-rom")]
+    CatmullRom,
+    #[serde(rename = "fsr1")]
+    Fsr1,
+    #[serde(rename = "fsr1-sharpened")]
+    Fsr1Sharpened,
+    #[serde(rename = "lanczos3")]
+    Lanczos3,
+}
+
+impl ScalingFilterSetting {
+    /// Every value, in the order the settings window lists them.
+    pub const ALL: [Self; 5] = [
+        Self::Bilinear,
+        Self::CatmullRom,
+        Self::Fsr1,
+        Self::Fsr1Sharpened,
+        Self::Lanczos3,
+    ];
+
+    /// The value as the file and the command line hold it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Bilinear => "bilinear",
+            Self::CatmullRom => "catmull-rom",
+            Self::Fsr1 => "fsr1",
+            Self::Fsr1Sharpened => "fsr1-sharpened",
+            Self::Lanczos3 => "lanczos3",
+        }
+    }
+
+    /// The value of `name`, as the file and the command line hold it.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|setting| setting.name() == name)
+    }
+}
+
+impl From<ScalingFilterSetting> for ScalingFilter {
+    fn from(setting: ScalingFilterSetting) -> Self {
+        match setting {
+            ScalingFilterSetting::Bilinear => ScalingFilter::Bilinear,
+            ScalingFilterSetting::CatmullRom => ScalingFilter::CatmullRom,
+            ScalingFilterSetting::Fsr1 => ScalingFilter::Fsr1,
+            ScalingFilterSetting::Fsr1Sharpened => ScalingFilter::Fsr1Sharpened,
+            ScalingFilterSetting::Lanczos3 => ScalingFilter::Lanczos3,
+        }
     }
 }
 
@@ -795,6 +854,29 @@ mod tests {
 
             assert_eq!(config.video.present_mode, Some(setting));
         }
+    }
+
+    #[test]
+    fn each_scaling_filter_has_its_name_in_the_file() {
+        assert_eq!(Config::default().video.scaling_filter, None);
+        for setting in ScalingFilterSetting::ALL {
+            let text = format!("[video]\nscaling_filter = \"{}\"\n", setting.name());
+            let config: Config = toml_edit::de::from_str(&text).unwrap();
+
+            assert_eq!(config.video.scaling_filter, Some(setting));
+            assert_eq!(
+                ScalingFilterSetting::from_name(setting.name()),
+                Some(setting)
+            );
+        }
+        assert!(
+            toml_edit::de::from_str::<Config>("[video]\nscaling_filter = \"nearest\"\n").is_err()
+        );
+        assert_eq!(ScalingFilterSetting::from_name("nearest"), None);
+        assert_eq!(
+            ScalingFilter::from(ScalingFilterSetting::Fsr1Sharpened),
+            ScalingFilter::Fsr1Sharpened
+        );
     }
 
     #[test]
