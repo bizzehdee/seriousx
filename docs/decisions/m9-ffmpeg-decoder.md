@@ -25,7 +25,7 @@ The file names are `avcodec-<major>.dll` and `avutil-<major>.dll` on Windows, an
 
 ## Where they are looked for
 
-- **Windows.** Each folder of `PATH` that is an absolute path, in order. The client loads the libraries by their full path in that folder, with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32`, so that FFmpeg's own dependencies come only from its folder and from System32. A relative folder of `PATH` is skipped, and a bare file name is never loaded, so that no DLL is taken from the current folder, a known way to plant a library.
+- **Windows.** Each folder of `PATH` that is an absolute path, in order. Before loading, the client reads the machine field of each library's header; a library built for another processor, such as a 32-bit FFmpeg for the 64-bit client, is refused with what to install in its place (bug B20). The client loads the libraries by their full path in that folder, with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32`, so that FFmpeg's own dependencies come only from its folder and from System32. A relative folder of `PATH` is skipped, and a bare file name is never loaded, so that no DLL is taken from the current folder, a known way to plant a library. When a folder holds both files and they cannot be used, the next folder is tried; if none can, the reason of the first is logged as a warning, without its path.
 - **Linux.** The sonames above, through the system's library search (`dlopen`).
 
 ## The functions used
@@ -57,13 +57,13 @@ The ignored test `each_frame_of_a_recording_is_decoded_in_time` decoded a 30 sec
 | Machine | FFmpeg | Frames | Pictures | Size | Time per picture |
 |---|---|---|---|---|---|
 | Linux (WSL on the Windows target machine, Intel Core Ultra 7 255H, 16 threads) | 6.1 (Ubuntu's package; `avcodec` 60) | 1059 | 1058 | 1920 by 1080 | 3.5 ms |
+| Windows (the Windows target machine, the same processor) | 9.1 (an LGPL shared win64 build; `avcodec` 63) | 1059 | 1058 | 1920 by 1080 | 4.3 ms |
 
-The first frame of the recording referred to a picture parameter set it had not been given; FFmpeg reported it, the decoder asked for one keyframe, and every later frame decoded. 3.5 ms is well inside the 16.7 ms of a frame at 60 frames per second.
+The first frame of the recording referred to a picture parameter set it had not been given; FFmpeg reported it, the decoder asked for one keyframe, and every later frame decoded, on both systems. Both times are well inside the 16.7 ms of a frame at 60 frames per second.
 
 ## Not verified
 
-- The speed on Windows: FFmpeg is not installed on the Windows target machine yet.
 - The speed at 2560 by 1440, the size of the live stream in the [stream resolution record](m9-stream-resolution.md); this recording was 1920 by 1080.
-- The speed on the Linux target machine itself, and with FFmpeg releases other than 6.1.
+- The speed on the Linux target machine itself, and with FFmpeg releases other than 6.1 and 9.1.
 - A live stream with `--decoder ffmpeg`, with and without `--renderer software`.
 - FFmpeg writes its own messages, such as the one about the missing parameter set, to standard error; the client does not route them into its log.
