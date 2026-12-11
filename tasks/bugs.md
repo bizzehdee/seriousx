@@ -127,6 +127,7 @@
 - Diagnosis: The ending is set to `ConnectionLost` by the transport closing, because the message is not handled (`crates/transport/src/handshake.rs`). The reset of the count is `Reconnect::after`, which resets on any picture (`crates/app/src/reconnect.rs`).
 - Spec: [spec-BUG-12](../specs/spec-BUG-12.md)
 - Summary: [summary-BUG-12](../summaries/summary-BUG-12.md)
+- Later: the reconnect part, 3 tries in all, was replaced on 2026-12-11 by B14's rule, as the owner chose: 3 retries 5, 15 and 30 seconds apart, with the count starting again after 60 seconds connected. The handling of the console's disconnect stays.
 
 ### B13: On Windows the connection to the console ends a few seconds after each connect
 - Reported: 2026-12-11, by the owner, while starting T87.
@@ -134,7 +135,7 @@
 - Observed: `seriousx` with no command, on Windows at `604fe43` (debug build), started a session on the account's one console. Each time: "Connected", then the warning "frames are dropped until a keyframe arrives" from the `gpu-video` decoder, then "The connection to the console ended." about 10 seconds after the previous start, then a new start by reconnect (T96). Seven cycles in 70 seconds before the owner reported it.
 - Expected: The session stays connected, as `seriousx play` did on Windows in M4 to M6.
 - Reproduce: On Windows, signed in, with one console on the account: run `target\debug\seriousx.exe`.
-- Diagnosis: Candidate 1 is confirmed. The transport code has not changed since M6; it reports the end when ICE reaches `Disconnected` or `str0m` is no longer alive. Candidates were: (1) a second client streaming from the same console, so that each new session takes the console from the other; (2) a fault on Windows in the transport or the network; (3) something the client sends since M6 that makes the console drop it. The owner's Linux machine was running `seriousx` at the same time, and it was in the same loop. With it closed, the Windows session stayed connected, as the owner reported. Each client's reconnect (T96) started a new session after its drop and took the console back, which B14 made endless. See the [learning](../.learnings/one-console-one-stream.md).
+- Diagnosis: Candidate 1 is confirmed. B12, found the same day on Linux, shows that the console can announce the end of a session with `serverInitiatedDisconnect`; whether it did in these runs was not logged. The transport code has not changed since M6; it reports the end when ICE reaches `Disconnected` or `str0m` is no longer alive. Candidates were: (1) a second client streaming from the same console, so that each new session takes the console from the other; (2) a fault on Windows in the transport or the network; (3) something the client sends since M6 that makes the console drop it. The owner's Linux machine was running `seriousx` at the same time, and it was in the same loop. With it closed, the Windows session stayed connected, as the owner reported. Each client's reconnect (T96) started a new session after its drop and took the console back, which B14 made endless. See the [learning](../.learnings/one-console-one-stream.md).
 - Spec: [spec-BUG-13](../specs/spec-BUG-13.md)
 - Summary: [summary-BUG-13](../summaries/summary-BUG-13.md)
 
