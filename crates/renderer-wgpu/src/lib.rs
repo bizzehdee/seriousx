@@ -9,7 +9,7 @@ mod nv12_painter;
 mod present_mode_choice;
 mod renderer;
 
-pub use backend::WgpuRendererBackend;
+pub use backend::{SoftwareRendererBackend, WgpuRendererBackend};
 pub use fit::{Viewport, fit};
 pub use nv12_painter::Nv12Painter;
 pub use renderer::WgpuRenderer;

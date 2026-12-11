@@ -647,7 +647,11 @@ impl Stream {
             .or(runtime.as_ref())
             .ok_or(PlayError::StreamThreadLost)?;
 
-        let gfx = runtime.block_on(seriousx_pipeline::create_graphics(instance, Some(surface)))?;
+        let gfx = runtime.block_on(seriousx_pipeline::create_graphics(
+            instance,
+            Some(surface),
+            seriousx_pipeline::is_software_renderer(options.renderer.as_deref()),
+        ))?;
         let mut screen = Screen::new(gfx, &options, window, state, (context, inputs, proxy))?;
 
         match (mode, &signed_in) {
@@ -1371,7 +1375,7 @@ fn settings_draft(state: &WindowState) -> SettingsDraft {
             window_mode: state.mode(),
             exclusive_offered: state.exclusive_offered.load(Ordering::Relaxed),
             decoders: seriousx_pipeline::decoder_names(),
-            renderers: seriousx_pipeline::renderer_names(),
+            renderers: seriousx_pipeline::renderer_choices(),
         },
     );
     draft.failure = failure;

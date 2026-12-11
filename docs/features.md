@@ -30,7 +30,7 @@ Status: done (M6) for the keyboard, seen by the owner on Linux: arrows, Enter, E
 
 ### Backend selection and manual override
 At startup the client selects one decoder and one renderer from a candidate list. `decoder` and `renderer` in the `[video]` table of `seriousx.toml`, which the settings window sets, override the selection, and `--decoder=<name>` and `--renderer=<name>` override the file. Design: [Architecture](architecture.md).
-Status: done (M4, T111): the selection, the options and the file's keys, the `gpu-video` decoder and the renderer for both kinds of picture exist, and the live stream uses them. A software decoder and a software renderer, which these options will force, are planned (M9, T128 to T131), as the owner asked.
+Status: done (M4, T111): the selection, the options and the file's keys, the `gpu-video` decoder and the renderer for both kinds of picture exist, and the live stream uses them. The renderer `software` (T131) draws on `wgpu`'s software adapter, WARP on Windows and llvmpipe on Linux, and is taken only when named; it needs a decoder that gives pictures in memory, so the settings window refuses it with `gpu-video` ([record](decisions/m9-software-rendering.md)). A software decoder, through FFmpeg, is planned (M9, T128 and T129), as the owner asked.
 
 ### Test-pattern decoder
 A decoder that ignores its input and returns moving NV12 frames in system memory. It tests the renderer and backend selection without a console. Design: [Architecture](architecture.md).
@@ -111,6 +111,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Backend selection: the `software` renderer (T131). |
 | 2026-12-11 | Changed | Highest stream resolution: Full or Reduced, in the settings window, the file and the command line (T133). |
 | 2026-12-11 | Changed | Window modes: the notice naming the mode after each switch (T135). |
 | 2026-12-11 | Changed | User interface and Settings window: the setting for starting a session by itself (T134). |

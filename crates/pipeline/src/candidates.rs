@@ -45,6 +45,13 @@ pub(crate) fn renderers(present_mode: PresentMode) -> Vec<Candidate<dyn Renderer
             backend: Box::new(seriousx_renderer_wgpu::WgpuRendererBackend { present_mode }),
             override_only: false,
         },
+        // Only when named: it needs a GPU context on the software adapter,
+        // which `create_graphics` makes for it alone.
+        #[cfg(feature = "renderer-wgpu")]
+        Candidate {
+            backend: Box::new(seriousx_renderer_wgpu::SoftwareRendererBackend { present_mode }),
+            override_only: true,
+        },
     ]
 }
 
@@ -68,6 +75,29 @@ pub fn renderer_names() -> Vec<&'static str> {
         .collect()
 }
 
+/// Every renderer of this build, those taken only when named included, for
+/// the settings window's choice.
+pub fn renderer_choices() -> Vec<&'static str> {
+    renderers(PresentMode::default())
+        .iter()
+        .map(|candidate| candidate.backend.name())
+        .collect()
+}
+
+/// Whether `renderer`, an override, names the software renderer, whose GPU
+/// context is made on the software adapter.
+pub fn is_software_renderer(renderer: Option<&str>) -> bool {
+    #[cfg(feature = "renderer-wgpu")]
+    {
+        renderer == Some(seriousx_renderer_wgpu::SoftwareRendererBackend::NAME)
+    }
+    #[cfg(not(feature = "renderer-wgpu"))]
+    {
+        let _ = renderer;
+        false
+    }
+}
+
 #[cfg(test)]
 mod names_tests {
     use super::*;
@@ -85,5 +115,15 @@ mod names_tests {
 
         assert_eq!(decoder_names(), decoders);
         assert_eq!(renderer_names(), renderers);
+    }
+
+    #[cfg(feature = "renderer-wgpu")]
+    #[test]
+    fn the_software_renderer_is_a_choice_taken_only_when_named() {
+        assert_eq!(renderer_choices(), ["wgpu", "software"]);
+        assert!(!renderer_names().contains(&"software"));
+        assert!(is_software_renderer(Some("software")));
+        assert!(!is_software_renderer(Some("wgpu")));
+        assert!(!is_software_renderer(None));
     }
 }

@@ -197,6 +197,12 @@ impl SettingsDraft {
             Some(path)
         };
         self.keys.check().map_err(KeysError::line)?;
+        // The software adapter has no video decoder of its own (T130's record).
+        if seriousx_pipeline::is_software_renderer(self.renderer.as_deref())
+            && self.decoder.as_deref() == Some(GPU_DECODER)
+        {
+            return Err(SOFTWARE_NEEDS_MEMORY_PICTURES);
+        }
         Ok(Settings {
             keys: self.keys,
             button_maps: self
@@ -666,6 +672,13 @@ impl SettingsDraft {
     }
 }
 
+/// The name of the decoder that decodes on the GPU, which the software
+/// renderer cannot draw from.
+const GPU_DECODER: &str = "gpu-video";
+
+/// Why the software renderer is refused with the GPU decoder.
+const SOFTWARE_NEEDS_MEMORY_PICTURES: &str = "The software renderer needs a decoder that gives pictures in memory, which the GPU decoder does not.";
+
 /// The line above the outline.
 fn remap_line(controller: Option<&str>, waiting: Option<Target>, connected: bool) -> String {
     match (controller, waiting) {
@@ -784,6 +797,21 @@ mod tests {
         assert_eq!(draft.folder, CLIPS);
         assert_eq!(draft.window_mode, WindowMode::FillScreen);
         assert_eq!(draft.settings(|_| true), Ok(stored()));
+    }
+
+    #[test]
+    fn the_software_renderer_is_refused_with_the_gpu_decoder() {
+        let mut draft = SettingsDraft::new(&Settings::default(), offered());
+        draft.renderer = Some("software".to_owned());
+        draft.decoder = Some("gpu-video".to_owned());
+
+        assert_eq!(
+            draft.settings(|_| true),
+            Err(SOFTWARE_NEEDS_MEMORY_PICTURES)
+        );
+
+        draft.decoder = None;
+        assert!(draft.settings(|_| true).is_ok());
     }
 
     #[test]

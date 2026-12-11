@@ -21,7 +21,7 @@ Add reconnect, keyframe recovery and error messages, a software decoder and a so
 - [ ] T128: Decision record for the software H.264 decoder: the crate or library, its version and licence, the unsafe code it brings, and whether it decodes the console's stream in time on both target machines. The owner approves the dependency.
 - [ ] T129: Software H.264 decoder backend, in its own crate, giving pictures in system memory. Choosing it in the settings window's decoder option or with `--decoder` forces software decoding, as the owner asked.
 - [x] T130: Decision record for software rendering: `wgpu` on a CPU adapter (WARP through DirectX 12 on Windows, llvmpipe through Vulkan on Linux) or another renderer, what each needs on the target machines, and its delay. [Record](../docs/decisions/m9-software-rendering.md), [summary](../summaries/summary-TASK-130.md).
-- [ ] T131: Software renderer backend. Choosing it in the settings window's renderer option or with `--renderer` forces software rendering, as the owner asked.
+- [x] T131: Software renderer backend. Choosing it in the settings window's renderer option or with `--renderer` forces software rendering, as the owner asked. [Summary](../summaries/summary-TASK-131.md)
 - [x] T132: Decision record for the stream resolution: whether the streaming service lets the client ask for a resolution, read from the current source of the reference projects, which values it accepts, and what the console sends for each. [Record](../docs/decisions/m9-stream-resolution.md), [summary](../summaries/summary-TASK-132.md).
 - [x] T133: An option for the highest stream resolution the client accepts, in the settings window, `seriousx.toml` and the command line, if T132 finds a way. The owner asked for it. [Summary](../summaries/summary-TASK-133.md)
 - [x] T134: A setting for the start of a session when the console picker opens: start on the only console when the account has one, start on the console of the last session, or never start without the user. In the settings window and `seriousx.toml`. The default keeps today's behaviour, the only console. The owner asked for it. [Summary](../summaries/summary-TASK-134.md)
@@ -43,6 +43,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T131 is done: the software renderer. |
 | 2026-12-11 | Changed | T130 is done: `wgpu`'s software adapter, with a decoder that gives pictures in memory, as the owner chose. |
 | 2026-12-11 | Changed | T133 is done: the highest stream resolution, Full or Reduced. |
 | 2026-12-11 | Changed | T132 is done: the system name chooses between the console's own size and 720p; the owner chose to build T133 with both. |

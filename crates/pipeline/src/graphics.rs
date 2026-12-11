@@ -27,15 +27,20 @@ pub fn create_instance() -> wgpu::Instance {
 ///
 /// It takes the first adapter that can present to the window and decode
 /// video, and otherwise the best adapter that can present to the window.
+/// Without a window, any adapter can present. With `software`, for the
+/// software renderer, it takes `wgpu`'s software adapter and nothing else.
 /// Without a window, any adapter can present.
 pub async fn create_graphics(
     instance: wgpu::Instance,
     surface: Option<wgpu::Surface<'static>>,
+    software: bool,
 ) -> Result<GraphicsContext, GraphicsError> {
     let surface = surface.map(Arc::new);
 
     #[cfg(feature = "gpu-video")]
-    if let Some((adapter, device, queue)) = video_device(&instance, surface.as_deref()).await {
+    if !software
+        && let Some((adapter, device, queue)) = video_device(&instance, surface.as_deref()).await
+    {
         tracing::info!(adapter = %adapter.get_info().name, video_decode = true, "GPU selected");
         return Ok(GraphicsContext {
             instance,
@@ -49,7 +54,7 @@ pub async fn create_graphics(
     let adapter = instance
         .request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
+            force_fallback_adapter: software,
             compatible_surface: surface.as_deref(),
             // No untrusted content sees the adapter, so its true limits apply.
             apply_limit_buckets: false,
@@ -60,7 +65,12 @@ pub async fn create_graphics(
         .request_device(&wgpu::DeviceDescriptor::default())
         .await
         .map_err(|error| GraphicsError::Device(error.to_string()))?;
-    tracing::info!(adapter = %adapter.get_info().name, video_decode = false, "GPU selected");
+    tracing::info!(
+        adapter = %adapter.get_info().name,
+        video_decode = false,
+        software,
+        "GPU selected"
+    );
     Ok(GraphicsContext {
         instance,
         adapter,
@@ -93,6 +103,21 @@ async fn video_device(
     None
 }
 
+#[cfg(test)]
+mod software_tests {
+    use super::*;
+
+    #[tokio::test]
+    #[ignore = "needs a system with a software adapter; run with --ignored"]
+    async fn the_software_context_is_on_a_cpu_adapter() {
+        let gfx = create_graphics(create_instance(), None, true)
+            .await
+            .expect("a software adapter is set up");
+
+        assert_eq!(gfx.adapter.get_info().device_type, wgpu::DeviceType::Cpu);
+    }
+}
+
 #[cfg(all(test, feature = "gpu-video"))]
 mod tests {
     use super::*;
@@ -100,7 +125,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs a GPU with Vulkan Video; run with --ignored"]
     async fn on_a_gpu_with_vulkan_video_the_context_decodes_video() {
-        let gfx = create_graphics(create_instance(), None)
+        let gfx = create_graphics(create_instance(), None, false)
             .await
             .expect("a GPU is set up");
 
