@@ -1,6 +1,6 @@
 # M8: Packaging tools
 
-Researched on 2026-12-11 by the code agent, for T88 in [Phase 9](../../tasks/task_phase_9.md). The owner chose each tool the same day. The sources are archived in `research/sources/t88-packaging-2026-12-11/` ([index](../../research/index.md)).
+Researched on 2026-12-11 by the code agent, for T88 in [Phase 9](https://github.com/bizzehdee/seriousx/milestone/9). The owner chose each tool the same day. The sources are archived in `research/sources/t88-packaging-2026-12-11/` ([index](../../research/index.md)).
 
 Each package carries the binary `seriousx`, `LICENSE` and `NOTICE` ([Packages](../features.md#packages)).
 

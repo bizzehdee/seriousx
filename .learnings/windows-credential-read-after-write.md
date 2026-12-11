@@ -2,7 +2,7 @@
 
 Established: 2026-12-10, with `windows-native-keyring-store` 1.1.0 on Windows 11.
 
-A keyring unit test fails at times because a read reports `NoEntry` directly after a successful write of the same credential. The rate was about 6 in 1,400 runs of the test binary, in groups. See bug B1 in `tasks/bugs.md` for the evidence.
+A keyring unit test fails at times because a read reports `NoEntry` directly after a successful write of the same credential. The rate was about 6 in 1,400 runs of the test binary, in groups. See bug [B1](https://github.com/bizzehdee/seriousx/issues/164) for the evidence.
 
 What is known:
 

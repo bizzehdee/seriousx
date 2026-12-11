@@ -1,6 +1,6 @@
 # A8: `gpu-video` on the Windows target machine
 
-Checked on 2026-12-11 on the Windows target machine by the code agent, at commit `63c2771` (T85 in [Phase 9](../../tasks/task_phase_9.md)). Earlier results from the same machine are cited with the task that observed them.
+Checked on 2026-12-11 on the Windows target machine by the code agent, at commit `63c2771` (T85 in [Phase 9](https://github.com/bizzehdee/seriousx/milestone/9)). Earlier results from the same machine are cited with the task that observed them.
 
 Assumption A8 in [Risks](../risks.md): "`gpu-video` works on the Windows target with the installed GPU driver."
 
@@ -22,8 +22,8 @@ The drivers are the ones of the [M0 record](m0-vulkan-video-extensions.md#window
 | The ignored test `on_a_gpu_with_vulkan_video_the_context_decodes_video` (`crates/pipeline/src/graphics.rs`) | 2026-12-11 | Passed: `create_graphics` gives a context whose device decodes H.264. |
 | The ignored test `colours_come_out_as_bt709_rgb_with_black_bars` (`crates/renderer-wgpu/src/nv12_painter.rs`) | 2026-12-11 | Passed. |
 | `seriousx play --decoder=test-pattern --verbose`, stopped by `timeout` after 8 seconds | 2026-12-11 | The log shows the Intel GPU "passed over for video decode" with the reason "the adapter has no Vulkan Video support", then "GPU selected" with the NVIDIA GPU and `video_decode=true`. No error or warning was logged. |
-| The recorded-stream test with the owner's two recordings | 2026-12-10, [T57](../../summaries/summary-TASK-57.md) | 578 of 578 and 2,422 of 2,676 frames decoded on the NVIDIA GPU, about 1.4 ms of CPU time per frame, no frame held. The second recording stops at a frame missing from the file. |
-| A live session with `seriousx play` | 2026-12-10, [T59](../../summaries/summary-TASK-59.md) | The owner reported: "It shows the console". |
+| The recorded-stream test with the owner's two recordings | 2026-12-10, [T57](https://github.com/bizzehdee/seriousx/issues/57) | 578 of 578 and 2,422 of 2,676 frames decoded on the NVIDIA GPU, about 1.4 ms of CPU time per frame, no frame held. The second recording stops at a frame missing from the file. |
+| A live session with `seriousx play` | 2026-12-10, [T59](https://github.com/bizzehdee/seriousx/issues/59) | The owner reported: "It shows the console". |
 
 ## Result
 

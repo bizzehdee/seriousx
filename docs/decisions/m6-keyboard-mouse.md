@@ -1,6 +1,6 @@
 # M6: Keyboard and mouse input
 
-Task T107 in [Phase 7](../../tasks/task_phase_7.md). It answers the phase's open question: whether keyboard and mouse reach the console as keyboard and mouse, or as a gamepad that the keys and the mouse drive.
+Task T107 in [Phase 7](https://github.com/bizzehdee/seriousx/milestone/7). It answers the phase's open question: whether keyboard and mouse reach the console as keyboard and mouse, or as a gamepad that the keys and the mouse drive.
 
 ## What the reference sends
 

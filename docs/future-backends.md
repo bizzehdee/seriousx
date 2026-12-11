@@ -1,6 +1,6 @@
 # Future backends and platforms
 
-None of this work is part of version 1, except the software H.264 decoder and the software renderer, which version 1 has so that the user can force them (T128 to T131 in [Phase 10](../tasks/task_phase_10.md)). The version 1 design must allow each item as a new crate.
+None of this work is part of version 1, except the software H.264 decoder and the software renderer, which version 1 has so that the user can force them (T128 to T131 in [Phase 10](https://github.com/bizzehdee/seriousx/milestone/10)). The version 1 design must allow each item as a new crate.
 
 ## Decoders
 
@@ -44,4 +44,5 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Links to tasks, bugs, specs and summaries point at their GitHub issues and milestones, where they moved. |
 | 2026-12-10 | Created | Planned decoders, renderers and macOS notes from the owner's handover. |

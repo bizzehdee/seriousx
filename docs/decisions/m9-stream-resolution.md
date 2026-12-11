@@ -1,6 +1,6 @@
 # M9: Choosing the stream's resolution
 
-Researched on 2026-12-11 by the code agent, for T132 in [Phase 10](../../tasks/task_phase_10.md). No live run: what each value gives the owner's console is unverified.
+Researched on 2026-12-11 by the code agent, for T132 in [Phase 10](https://github.com/bizzehdee/seriousx/milestone/10). No live run: what each value gives the owner's console is unverified.
 
 ## What the references do
 

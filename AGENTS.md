@@ -29,17 +29,18 @@ These apply always. Do not wait to load a standard before honouring them.
    before your first change, and record what this task teaches back into it,
    creating the directory if it does not exist yet.
    Detail: `existing-project-conventions`, `learnings`.
-3. **The project's planning and tracking documents stay current.** Read `plan.md`,
-   and the `docs/` documents it indexes, for what the project is for and what is
-   in scope, and `task.md` and the current phase's document in `tasks/` before
-   starting work. Update the document that owns a changed section — and its one
-   revision row for the commit — in the same change that adds, changes, or
-   removes a feature, and tick a task only when it is done. Record a reported
-   bug in `tasks/bugs.md` before fixing it. Before producing any work on a task
-   or bug, write its spec: `specs/spec-TASK-<n>.md` or `specs/spec-BUG-<n>.md`;
-   when the work ends, write its summary in `summaries/`, naming every deviation
-   from the spec. None of these documents blocks work when missing, or when the
-   user says to skip it.
+3. **The project's planning documents and its GitHub issues stay current.**
+   Read `plan.md`, and the `docs/` documents it indexes, for what the project is
+   for and what is in scope, and the current phase's milestone and its issues on
+   [GitHub](https://github.com/bizzehdee/seriousx/issues) before starting work.
+   Update the document that owns a changed section — and its one revision row
+   for the commit — in the same change that adds, changes, or removes a feature,
+   and close a task's issue only when it is done. Record a reported bug as an
+   issue labelled `bug` before fixing it. Before producing any work on a task or
+   bug, write its spec in its issue's body; when the work ends, post its summary
+   as the issue's closing comment, naming every deviation from the spec. None of
+   these blocks work when missing, or when the user says to skip it. Issues are
+   public: nothing private goes in them.
    Detail: `project-planning`, `task-tracking`.
 4. **Tests must pass before a task is done.** Do not mark a checkbox or report
    completion until you have run the tests and observed them pass. If they fail,
@@ -90,7 +91,7 @@ Load by trigger. When two or more triggers match, load all of them.
 | `research-provenance` | looking up a fact, spec, API, or library behaviour; deciding whether to search the web; downloading or saving an external document; citing or reusing a previously found source | `.agents/skills/research-provenance/SKILL.md` |
 | `rust-cargo` | setting up or modifying a Rust crate or workspace, editing Cargo.toml or Cargo.lock, adding or updating a Rust dependency, writing install or CI steps for a Rust project, defining feature flags, or reviewing unsafe blocks | `.agents/skills/rust-cargo/SKILL.md` |
 | `secure-engineering` | any task that touches authentication, authorisation, secrets, credentials, tokens, cryptography, key handling, encoding, serialisation, user input handling, external API calls, personal data, file uploads, or configuration of environments; any design decision where a convenient option and a safer option both exist | `.agents/skills/secure-engineering/SKILL.md` |
-| `task-tracking` | planning, adding, reordering, or dropping a delivery phase; starting, finishing, or adding a task, or writing a task or bug spec or summary; recording a bug the user reports or a feature request the user feeds back; deciding whether a phase is done | `.agents/skills/task-tracking/SKILL.md` |
+| `task-tracking` | planning, adding, reordering, or dropping a delivery phase (a GitHub milestone); starting, finishing, or adding a task (a GitHub issue), or writing a task or bug spec or summary; recording a bug the user reports or a feature request the user feeds back; deciding whether a phase is done | `.agents/skills/task-tracking/SKILL.md` |
 | `technical-writing` | writing or editing any document, comment block, release note, or instruction text; writing anything a human is expected to read, including a reply or report; reviewing prose for clarity or removing AI-sounding phrasing | `.agents/skills/technical-writing/SKILL.md` |
 | `testing-standards` | writing, reviewing, or planning tests; deciding whether a task is complete; judging whether existing test coverage is adequate; deciding what to test after fixing a bug | `.agents/skills/testing-standards/SKILL.md` |
 

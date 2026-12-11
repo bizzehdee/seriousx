@@ -1,6 +1,6 @@
 # M7: Where the name of the running title comes from
 
-Task T113 in [Phase 8](../../tasks/task_phase_8.md). Checked on 2026-12-10 by reading source code; no request was made to any service. The sources are archived and indexed in [`research/`](../../research/index.md), with [an extract](../../research/extracts/title-name-sources.md).
+Task T113 in [Phase 8](https://github.com/bizzehdee/seriousx/milestone/8). Checked on 2026-12-10 by reading source code; no request was made to any service. The sources are archived and indexed in [`research/`](../../research/index.md), with [an extract](../../research/extracts/title-name-sources.md).
 
 ## The question
 

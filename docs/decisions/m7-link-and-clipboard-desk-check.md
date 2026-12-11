@@ -1,6 +1,6 @@
 # M7: Opening the sign-in link and copying the code
 
-Task T124 in [Phase 8](../../tasks/task_phase_8.md), from the owner's feedback on T79 on 2026-12-10: "i had to manually type the link, and the code. i would prefer to be able to click the link, and copy the code to the clipboard".
+Task T124 in [Phase 8](https://github.com/bizzehdee/seriousx/milestone/8), from the owner's feedback on T79 on 2026-12-10: "i had to manually type the link, and the code. i would prefer to be able to click the link, and copy the code to the clipboard".
 
 ## Candidates
 

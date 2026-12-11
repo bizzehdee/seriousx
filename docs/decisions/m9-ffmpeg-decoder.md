@@ -1,6 +1,6 @@
 # M9: The FFmpeg decoder
 
-Researched on 2026-12-11 by the code agent, for T128 in [Phase 10](../../tasks/task_phase_10.md). The owner chose FFmpeg the same day, and chose that it is never required to build the client nor shipped with it: the client loads an installed FFmpeg at run time and offers the decoder only where one is found.
+Researched on 2026-12-11 by the code agent, for T128 in [Phase 10](https://github.com/bizzehdee/seriousx/milestone/10). The owner chose FFmpeg the same day, and chose that it is never required to build the client nor shipped with it: the client loads an installed FFmpeg at run time and offers the decoder only where one is found.
 
 ## The choice
 

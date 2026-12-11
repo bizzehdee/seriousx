@@ -1,6 +1,6 @@
 # M9: The scaling filter
 
-Researched on 2026-12-11 by the code agent, for T139 in [Phase 10](../../tasks/task_phase_10.md). The owner asked for scaling "properly, rather than basic resizing", and whether a hardware way keeps the delay low. The owner chooses from this record which filters T140 offers.
+Researched on 2026-12-11 by the code agent, for T139 in [Phase 10](https://github.com/bizzehdee/seriousx/milestone/10). The owner asked for scaling "properly, rather than basic resizing", and whether a hardware way keeps the delay low. The owner chooses from this record which filters T140 offers.
 
 ## How the renderer scales today
 

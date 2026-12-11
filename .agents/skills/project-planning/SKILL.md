@@ -1,11 +1,12 @@
 ---
 name: project-planning
-description: The project plan - a root plan.md overview indexing one source-of-truth document per section in docs/ - written through conversation with the user before building, kept current as features change, and the one-row-per-commit revision table that ends every plan and task document. USE FOR starting a new project, scaffolding a greenfield repository, or any request to plan, describe, or scope a project. USE FOR adding, changing, or removing a feature, endpoint, screen, job, or integration. USE FOR reviewing a plan for ambiguity, contradiction, or missing context. USE FOR reconstructing a plan for a project already under way. USE FOR answering what a project is for or whether something is in scope. DO NOT USE FOR recording a non-obvious fact discovered while working - see learnings. DO NOT USE FOR delivery phases, tasks, or bugs - see task-tracking. DO NOT USE FOR choosing an architecture or judging an abstraction - see architecture-principles and code-quality.
+description: The project plan - a root plan.md overview indexing one source-of-truth document per section in docs/ - written through conversation with the user before building, kept current as features change, and the one-row-per-commit revision table that ends every plan document. USE FOR starting a new project, scaffolding a greenfield repository, or any request to plan, describe, or scope a project. USE FOR adding, changing, or removing a feature, endpoint, screen, job, or integration. USE FOR reviewing a plan for ambiguity, contradiction, or missing context. USE FOR reconstructing a plan for a project already under way. USE FOR answering what a project is for or whether something is in scope. DO NOT USE FOR recording a non-obvious fact discovered while working - see learnings. DO NOT USE FOR delivery phases, tasks, or bugs - see task-tracking. DO NOT USE FOR choosing an architecture or judging an abstraction - see architecture-principles and code-quality.
 ---
 
-<!-- GENERATED FILE. Do not edit.
-     Source: standards/*.md in the agent-framework repository.
-     Standards version: ff46f3c4 | stacks: rust -->
+<!-- Adapted for this repository on 2026-12-11, at the owner's request, from
+     the agent-framework standard (version ff46f3c4, stacks: rust): phases,
+     tasks and bugs are GitHub milestones and issues, not task.md. Regenerating
+     the standards would bring the old version back: keep this one. -->
 
 # Project planning
 
@@ -59,10 +60,10 @@ Produce the plan by interviewing the user, before writing any project code.
 4. Write `plan.md` and each section document, then show the user the open
    questions that remain.
 5. Review the plan (see Reviewing the plan) and resolve every finding.
-6. Propose delivery phases and agree them with the user, then write `task.md`
-   and a task document for each phase ([[task-tracking]]).
+6. Propose delivery phases and agree them with the user, then open a GitHub
+   milestone for each phase and an issue for each task ([[task-tracking]]).
 7. Do not begin implementation until Purpose, Scope, Features and Stack are
-   settled and the first phase's tasks are written, or the user says to start
+   settled and the first phase's task issues are open, or the user says to start
    with the rest open.
 
 The plan is as complete as the user can make it, not as complete as you can guess
@@ -76,7 +77,7 @@ it. Self-complete: a reader holding only the plan documents, without this
 conversation, can build what it describes without asking. Self-consistent: no two
 statements in it conflict.
 
-Review the whole plan before writing `task.md`. After that, review each plan change
+Review the whole plan before opening the phases' milestones. After that, review each plan change
 against every document it touches before deriving a task from it. Read the
 documents together, not one at a time, and check for:
 
@@ -122,7 +123,7 @@ The Documents index has one row per section document:
 |---|---|
 | [Features](docs/features.md) | Every feature, what it does, and its status. |
 | [Stack](docs/stack.md) | Languages, frameworks, runtime, and hosting. |
-| [Tasks](task.md) | Delivery phases, in order, and their status. |
+| [Tasks](https://github.com/OWNER/REPO/milestones) | Delivery phases (GitHub milestones), tasks and bugs (GitHub issues). |
 | [Integrations](docs/integrations.md) | Not applicable: the project calls no external system. |
 ```
 
@@ -173,15 +174,14 @@ that it was considered.
   anything inferred from the code as inferred until the user confirms it. Never
   create a plan document silently.
 - A `plan.md` holding a Milestones section predates this layout. Offer to move
-  the milestones into `task.md` ([[task-tracking]]). An inline section is the
+  the milestones into GitHub milestones ([[task-tracking]]). An inline section is the
   small-project form (see Scale to the project); offer to move it into its own
   document only when it has outgrown one. Do not move either inside an
   unrelated change.
 
 ## Revision history
 
-The last section of every plan document, and of `task.md` and each phase document
-([[task-tracking]]), is a table, at most one row per commit that changed the
+The last section of every plan document is a table, at most one row per commit that changed the
 document, newest first:
 
 ```markdown
@@ -200,7 +200,6 @@ document, newest first:
   describe the code change; describe the change to the document.
 - A row goes in each document the commit changes, and only those. Adding or
   removing a section document changes the index, so it also changes `plan.md`.
-  Adding or dropping a phase changes `task.md`.
 - One row per document per commit. Before adding a row, check whether the
   newest row is already committed. It is uncommitted when the repository has no
   commits, the document is untracked, or `git diff HEAD -- <document>` shows the

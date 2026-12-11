@@ -1,6 +1,6 @@
 # M9: Software rendering
 
-Researched on 2026-12-11 by the code agent, for T130 in [Phase 10](../../tasks/task_phase_10.md). The owner chose how forced software rendering works the same day.
+Researched on 2026-12-11 by the code agent, for T130 in [Phase 10](https://github.com/bizzehdee/seriousx/milestone/10). The owner chose how forced software rendering works the same day.
 
 ## What `wgpu` offers
 

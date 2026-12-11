@@ -25,7 +25,7 @@ What this means for later milestones:
 
 ## Linux target machine
 
-Checked on 2026-12-10 with `vulkaninfo` and `vulkaninfo --summary`, run on the machine by the code agent (task T4 in [Phase 1](../../tasks/task_phase_1.md)). System: Ubuntu 26.04.1 LTS. Vulkan instance version: 1.4.341.
+Checked on 2026-12-10 with `vulkaninfo` and `vulkaninfo --summary`, run on the machine by the code agent (task T4 in [Phase 1](https://github.com/bizzehdee/seriousx/milestone/1)). System: Ubuntu 26.04.1 LTS. Vulkan instance version: 1.4.341.
 
 | Device | Type | Driver | `VK_KHR_video_queue` | `VK_KHR_video_maintenance1` | `VK_KHR_video_decode_queue` | `VK_KHR_video_decode_h264` |
 |---|---|---|---|---|---|---|

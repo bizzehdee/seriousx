@@ -1,6 +1,6 @@
 # T106: review of the added crates
 
-Run on 2026-12-11 on Linux, at commit `243dfd4`, against the committed `Cargo.lock`. [Spec](../../specs/spec-TASK-106.md).
+Run on 2026-12-11 on Linux, at commit `243dfd4`, against the committed `Cargo.lock`. [Spec](https://github.com/bizzehdee/seriousx/issues/106).
 
 ## Method
 

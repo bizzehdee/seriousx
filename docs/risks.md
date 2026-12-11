@@ -4,7 +4,7 @@
 
 An item is untested until a file in [`docs/decisions/`](decisions/) records its result. Verify each one when its milestone starts.
 
-A1 holds with the reference client ID: the owner signed in on 2026-12-10 and received a streaming token. See [the first live sign-in](decisions/a1-first-sign-in.md). A later start with the stored refresh token also works: see [the acceptance run](../summaries/summary-TASK-21.md).
+A1 holds with the reference client ID: the owner signed in on 2026-12-10 and received a streaming token. See [the first live sign-in](decisions/a1-first-sign-in.md). A later start with the stored refresh token also works: see [the acceptance run](https://github.com/bizzehdee/seriousx/issues/21).
 
 A2 is untested. The owner decided on 2026-12-10 to use the reference client ID for now, and no sign-in has been made with a self-registered one.
 
@@ -49,6 +49,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Links to tasks, bugs, specs and summaries point at their GitHub issues and milestones, where they moved. |
 | 2026-12-11 | Changed | A8 holds on the NVIDIA GPU of the Windows target machine, from T85. |
 | 2026-12-10 | Changed | A7 holds on a GPU on both target machines, from T57 and T63. |
 | 2026-12-10 | Changed | A7 holds at the desk for the recorded stream, from the desk check of `gpu-video` 0.5.0. |

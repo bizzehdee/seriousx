@@ -1,6 +1,6 @@
 # M7: The folder chooser for the recordings folder
 
-Task T111 in [Phase 8](../../tasks/task_phase_8.md). Checked on 2026-12-10, before the dependency was added.
+Task T111 in [Phase 8](https://github.com/bizzehdee/seriousx/milestone/8). Checked on 2026-12-10, before the dependency was added.
 
 ## The question
 

@@ -1,6 +1,6 @@
 # M9: An own controller layer in place of `gilrs`
 
-Researched on 2026-12-11 by the code agent, for T122 in [Phase 10](../../tasks/task_phase_10.md), as the owner asked on 2026-12-10. The owner decides whether to build anything. The owner's criteria, given during the work: "the 2 core features are low latency, and maximum compatibility".
+Researched on 2026-12-11 by the code agent, for T122 in [Phase 10](https://github.com/bizzehdee/seriousx/milestone/10), as the owner asked on 2026-12-10. The owner decides whether to build anything. The owner's criteria, given during the work: "the 2 core features are low latency, and maximum compatibility".
 
 Sources: `gilrs` 0.11.2 and `gilrs-core` 0.6.8 read from the `cargo` registry (a crates.io release cannot change); SDL's XInput loader and gamepad header (`libsdl-org/SDL` at commit `d9b6d25f`) and the Linux `xpad` and `hid-microsoft` drivers (`torvalds/linux` at commit `b3b75d4f`), read in their repositories; the rest archived in `research/sources/t122-controllers-2026-12-11/` (Microsoft Learn excerpts, the GameInput redistributable's licence, SDL's licence, and the `xpad` and `hidraw` documents).
 
@@ -72,7 +72,7 @@ The owner decides whether to build it.
 
 ## The owner's decision
 
-On 2026-12-11 the owner chose to build C as a second input system that the user can choose, and to keep `gilrs` as the default until the owner is happy with the new one: [Phase 11](../../tasks/task_phase_11.md), T145 to T152.
+On 2026-12-11 the owner chose to build C as a second input system that the user can choose, and to keep `gilrs` as the default until the owner is happy with the new one: [Phase 11](https://github.com/bizzehdee/seriousx/milestone/11), T145 to T152.
 
 ## Not verified
 

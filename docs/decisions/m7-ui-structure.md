@@ -1,6 +1,6 @@
 # M7: How the UI is put together
 
-Phase 8 ([tasks](../../tasks/task_phase_8.md)). The owner's decisions of 2026-12-10, before the first task of the phase.
+Phase 8 ([tasks](https://github.com/bizzehdee/seriousx/milestone/8)). The owner's decisions of 2026-12-10, before the first task of the phase.
 
 ## Starting the UI
 
