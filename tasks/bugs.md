@@ -127,3 +127,19 @@
 - Diagnosis: The ending is set to `ConnectionLost` by the transport closing, because the message is not handled (`crates/transport/src/handshake.rs`). The reset of the count is `Reconnect::after`, which resets on any picture (`crates/app/src/reconnect.rs`).
 - Spec: [spec-BUG-12](../specs/spec-BUG-12.md)
 - Summary: [summary-BUG-12](../summaries/summary-BUG-12.md)
+
+### B13: On Windows the connection to the console ends a few seconds after each connect
+- Reported: 2026-12-11, by the owner, while starting T87.
+- Status: open
+- Observed: `seriousx` with no command, on Windows at `604fe43` (debug build), started a session on the account's one console. Each time: "Connected", then the warning "frames are dropped until a keyframe arrives" from the `gpu-video` decoder, then "The connection to the console ended." about 10 seconds after the previous start, then a new start by reconnect (T96). Seven cycles in 70 seconds before the owner reported it.
+- Expected: The session stays connected, as `seriousx play` did on Windows in M4 to M6.
+- Reproduce: On Windows, signed in, with one console on the account: run `target\debug\seriousx.exe`.
+- Diagnosis: Not started. The transport code has not changed since M6. The transport reports the end when ICE reaches `Disconnected` or `str0m` is no longer alive.
+
+### B14: Reconnect never gives up when each try shows a picture and then drops
+- Reported: 2026-12-11, found by the agent from the owner's log of B13.
+- Status: open
+- Observed: In B13's log the client started seven sessions in a row without giving up. `Reconnect::after` in `crates/app/src/reconnect.rs` sets the tries used back to 0 whenever a session showed a picture, so a session that shows a picture and drops each time gets 3 new tries each time.
+- Expected: A connection that drops again and again ends in "gave up", as T96's 3 tries intend, rather than starting sessions on the console without end.
+- Reproduce: The unit tests of `reconnect.rs` with a series of `DROPPED` outcomes; or B13's run.
+- Diagnosis: Read from the code. Which rule should end the series is the owner's choice.
