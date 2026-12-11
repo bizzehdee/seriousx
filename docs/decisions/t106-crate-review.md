@@ -47,6 +47,10 @@ Run on 2026-12-11 on Linux, at commit `243dfd4`, against the committed `Cargo.lo
 | `clap` | About 350 lines: argument parsing for 7 subcommands and 19 options, `--help` and `--version` text, range checks, and error messages; the 9 tests of the command line rewritten against it. | 6 (`clap`, `clap_builder`, `clap_derive`, `clap_lex`, `anstyle`, `heck`) | Yes | Over the 300-line guide of the spec. Help text then has to be kept up to date by hand. |
 | `wiremock` | About 300 lines: a test HTTP/1.1 server on `127.0.0.1` with the five matchers used, call counts and the record of requests; then the imports of 28 test files changed. | 8 (`wiremock`, `deadpool`, `deadpool-runtime`, `futures`, `futures-executor`, `assert-json-diff`, `base64`, `num_cpus`) | No: tests only | Saves build time, not client size. |
 
+## The owner's decision
+
+On 2026-12-11 the owner chose to replace `toml` (T125), `tracing-subscriber` (T126) and `clap` (T127) with own code, and to keep `wiremock`.
+
 ## What this does not settle
 
 - **Advisories.** Not checked in this review; the crates were checked when each was added.
@@ -57,4 +61,5 @@ Run on 2026-12-11 on Linux, at commit `243dfd4`, against the committed `Cargo.lo
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | The owner's decision on the four listed crates. |
 | 2026-12-11 | Created | The review of T106: every direct crate is used; four listed for the owner's decision. |
