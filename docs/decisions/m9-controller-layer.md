@@ -70,6 +70,10 @@ That leaves **C, on the systems' own interfaces**, which the agent now suggests:
 
 The owner decides whether to build it.
 
+## The owner's decision
+
+On 2026-12-11 the owner chose to build C as a second input system that the user can choose, and to keep `gilrs` as the default until the owner is happy with the new one: [Phase 11](../../tasks/task_phase_11.md), T145 to T152.
+
 ## Not verified
 
 - That `XInputGetStateEx` reads the guide button on this laptop, with the Game Bar setting on and off: it needs the owner's controller and presses.

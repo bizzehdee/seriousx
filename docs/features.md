@@ -1,6 +1,6 @@
 # Features
 
-Milestone labels (M0 to M9) are defined in [Tasks](../task.md).
+Milestone labels (M0 to M10) are defined in [Tasks](../task.md).
 
 ### Sign-in and sign-out
 The user signs in one time with the Microsoft device code flow. Later starts refresh silently. "Sign out" deletes the stored refresh token. Design: [Authentication](authentication.md).
@@ -58,6 +58,10 @@ At the top right of the console picker, on the heading's line, "Settings" and "S
 The window is titled "SeriousX". On Linux it also has the application name "SeriousX" (the Wayland application ID and the X11 window class), which the desktop uses to name it, for example in Alt+Tab; a desktop file for the program would be named `SeriousX.desktop`.
 While the window waits, it shows the loading screen: the [logo](design/logo.md), "SeriousX", "Loading" and a moving spinner. It shows when the window opens, while the stored sign-in is checked, and while a session starts until the console's first picture, with the console's name in small type beneath when the session was started from the picker. Beneath it, while a session starts, one line for each stage: the finished ones with how long they took ("Session ready after 12.3 s", "Connected after 1.1 s") and the current one with its running time ("Starting the session", "Connecting to the console", "Waiting for the first picture"). When a start fails before the first picture, the picker's reason line ends with the stage it had reached and how long it ran, for example "The session did not become ready in time. (Starting the session: 60.0 s)". `seriousx play` shows it from the moment its window can draw until the first picture.
 Status: done (M7), accepted by the owner on Windows on 2026-12-11 (T84, T87): the start-up flow (T78), the sign-in screen (T79 and T124), the console picker (T80), the stream view (T81), the sign-out control (T82), the name in the window (T83), the loading screen (T121), the session progress (T118), recording in the stream view (T117), the window modes (T110) and the running title in the window title (T114).
+
+### Controller input system
+A second controller input system of the client's own reads the controllers through each system's interfaces: Windows.Gaming.Input, with XInput for the guide button, on Windows, and the kernel's evdev devices, with hidraw for the trigger motors over Bluetooth, on Linux. It keeps the controllers that `gilrs` supports by reading SDL's controller database as data. A setting chooses it in place of `gilrs`, which stays the default until the owner is happy with it ([record](decisions/m9-controller-layer.md)).
+Status: planned (M10, T145 to T152), as the owner asked.
 
 ### Scaling filter
 The setting "Scaling Filter" (`[video] scaling_filter`, and `--scaling-filter` of `play`) chooses how the picture is scaled to the window, on the GPU in the renderer's draw, so that no copy and no queue is added: "Bilinear" (the default), "Catmull-Rom", "FSR 1", "FSR 1 (sharpened)" or "Lanczos-3". FSR 1 enlarges only, so a picture drawn smaller takes Catmull-Rom; "FSR 1 (sharpened)" adds FSR 1's RCAS in a second pass from a texture of the drawn size. Every renderer and both kinds of picture use it. It applies from the next session.
@@ -118,6 +122,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Added | Controller input system, planned (M10), as the owner asked. |
 | 2026-12-11 | Changed | Command-line tool: `record --capture` is left out of the help, as the owner asked. |
 | 2026-12-11 | Changed | Stream recovery: the forced decoder error for the recovery test (T97), and the error messages done (T99). |
 | 2026-12-11 | Changed | User interface: the reason in a message box when the client cannot run, and clearer reasons for a console that cannot be reached and a sign-in that cannot be checked (T99). |
