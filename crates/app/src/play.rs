@@ -73,6 +73,7 @@ use crate::{
     session_end,
     session_progress::Progress,
     settings_screen::{InputPick, Offered, SettingsAction, SettingsDraft, Target},
+    stall_watch::StallWatch,
     stored_sign_in::{self, StoredSignInError},
     stream_bar::{BarAction, StreamBar},
     title_hub::TitleHub,
@@ -729,6 +730,8 @@ struct Screen {
     presented: bool,
     /// The notice that names the window mode after a switch.
     mode_notice: ModeNotice,
+    /// Warns when the system does not run the client for a while (B21).
+    _stall_watch: Option<StallWatch>,
     // Dropped last: the decoder and the renderer use its device and
     // surface.
     _gfx: GraphicsContext,
@@ -788,6 +791,7 @@ impl Screen {
             titles: None,
             presented: false,
             mode_notice: ModeNotice::default(),
+            _stall_watch: StallWatch::start(),
             _gfx: gfx,
         })
     }
@@ -796,7 +800,10 @@ impl Screen {
     fn show(&mut self, frame: EncodedVideoFrame) -> Result<Wants, StreamFault> {
         let size = self.follow_size();
         self.data_rate.add(frame.data.len(), frame.received_at);
-        match self.decoder.submit(&frame)? {
+        let started = Instant::now();
+        let decoded = self.decoder.submit(&frame)?;
+        note_slow_stream_step("decode the frame", started);
+        match decoded {
             Decoded::Picture(picture) => {
                 self.awaiting_keyframe = false;
                 self.picture_shown = true;
@@ -964,7 +971,9 @@ impl FrameSink for Screen {
 
     fn take_audio(&mut self, packet: EncodedAudioPacket) -> Result<(), StreamFault> {
         if let Some(sound) = &mut self.sound {
+            let started = Instant::now();
             sound.play(&packet);
+            note_slow_stream_step("hand over the sound", started);
         }
         Ok(())
     }
@@ -2010,6 +2019,19 @@ fn note_slow_step(step: &'static str, started: Instant) {
             step,
             ms = took.as_secs_f64() * 1000.0,
             "a step of presenting was slow"
+        );
+    }
+}
+
+/// Logs `step` of the stream, outside presenting, as slow when it has taken
+/// longer than [`SLOW_PRESENT_STEP`] since `started` (bug B21, step 2).
+fn note_slow_stream_step(step: &'static str, started: Instant) {
+    let took = started.elapsed();
+    if took > SLOW_PRESENT_STEP {
+        tracing::warn!(
+            step,
+            ms = took.as_secs_f64() * 1000.0,
+            "a step of the stream was slow"
         );
     }
 }

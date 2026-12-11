@@ -7,8 +7,8 @@ use std::{
 };
 
 use seriousx_core::{
-    Channel, EncodedAudioPacket, EncodedVideoFrame, IceCandidate, Transport, TransportError,
-    TransportEvent,
+    Channel, EncodedAudioPacket, EncodedVideoFrame, IceCandidate, SLOW_PRESENT_STEP, Transport,
+    TransportError, TransportEvent,
 };
 use str0m::{
     Candidate, Event, IceConnectionState, Input, Output, Rtc,
@@ -252,10 +252,12 @@ impl Transport for WebRtcTransport {
                     let (length, source) = received.map_err(TransportError::Socket)?;
                     self.received_at = Instant::now();
                     match Receive::new(Protocol::Udp, source, self.local, &self.buffer[..length]) {
-                        Ok(receive) => self
-                            .rtc
-                            .handle_input(Input::Receive(self.received_at, receive))
-                            .map_err(connection)?,
+                        Ok(receive) => {
+                            self.rtc
+                                .handle_input(Input::Receive(self.received_at, receive))
+                                .map_err(connection)?;
+                            note_slow_packet(self.received_at);
+                        }
                         Err(_) => tracing::debug!("a packet that is not WebRTC was ignored"),
                     }
                 }
@@ -292,5 +294,18 @@ impl Transport for WebRtcTransport {
             .ok_or_else(|| connection("the video section is not ready"))?
             .request_keyframe(None, KeyframeRequestKind::Pli)
             .map_err(connection)
+    }
+}
+
+/// Logs the handling of a received packet as slow when it has taken longer
+/// than [`SLOW_PRESENT_STEP`] since `received_at` (bug B21, step 2).
+fn note_slow_packet(received_at: Instant) {
+    let took = received_at.elapsed();
+    if took > SLOW_PRESENT_STEP {
+        tracing::warn!(
+            step = "handle a received packet",
+            ms = took.as_secs_f64() * 1000.0,
+            "a step of the stream was slow"
+        );
     }
 }
