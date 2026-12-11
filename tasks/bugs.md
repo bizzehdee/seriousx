@@ -117,3 +117,11 @@
 - Diagnosis: Read from the file at `main` (`9886a76`, `46e84ec`). The Linux build and the checks pass, as both lines exist there. A search of the files that T110 to T119 changed found no other `use` placed under a `cfg` attribute by mistake.
 - Spec: [spec-BUG-11](../specs/spec-BUG-11.md)
 - Summary: [summary-BUG-11](../summaries/summary-BUG-11.md)
+
+### B12: The console's disconnect counts as a lost connection, and reconnect then never ends
+- Reported: 2026-12-11, found by the agent in the log of the owner's T96 check.
+- Status: open
+- Observed: In a session from the window, the console sent a `TransactionStart` with the target `/streaming/sessionLifetimeManagement/serverInitiatedDisconnect`, which the client logs as not handled. About a second later the data channels closed and the session ended with `ending=ConnectionLost`, so T96's reconnect started. Each try became ready, showed about 2 seconds of picture (124 to 159 frames), and got the same message from the console about 2 seconds after the handshake. Because each try showed a picture, the count of tries started again each time: the log shows 8 tries, all "try 1 of 3", until the window was closed.
+- Expected: A disconnect that the console asks for ends the session as one ended by the streaming service, which T96 does not reconnect. The reference answers the message with `TransactionComplete` and closes the connection. A try that loses its picture within seconds counts as a failed try, so that the tries end.
+- Reproduce: Not yet known what made the console send the message: the owner's actions around the first one are to be asked.
+- Diagnosis: The ending is set to `ConnectionLost` by the transport closing, because the message is not handled (`crates/transport/src/handshake.rs`). The reset of the count is `Reconnect::after`, which resets on any picture (`crates/app/src/reconnect.rs`).
