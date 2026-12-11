@@ -17,7 +17,7 @@ Rules for every task:
 - [ ] T154: The network path: the socket's reading, `str0m`'s handling, the frame assembly and every copy and allocation of a packet and a frame, the socket's buffer sizes, and the thread that reads the socket (B21's finding that a stall of the stream's thread loses packets).
 - [ ] T155: Decode and render: the decoders' copies and waits, the upload of pictures from memory, the renderer's passes and the scaling filters' cost, the surface's present mode and frame latency, the waits on the GPU, and the GPU memory kept.
 - [ ] T156: The sound path: Opus decoding, the playout buffer's lock and its work in the output's callback, and the buffer's level against the delay it adds.
-- [ ] T157: The input path: from a controller's or the keyboard's change to the input packet sent, for each input system, and the thread that carries it.
+- [ ] T157: The input path: from a controller's or the keyboard's change to the input packet sent, for each input system, and the thread that carries it; among them the native Linux reader's allocations on each wake (its poll list, its read buffer and its list of readings), found in the review of T149.
 - [ ] T158: The window and the UI: egui's work per frame, the repaints, the overlay and the notices, the window thread's events, and what runs on the stream's thread besides the stream.
 - [ ] T159: Threads and the system: which work runs on which thread, their priorities, Windows's timer resolution and power settings, waits and polls that could be events, and the hitches of B21.
 - [ ] T160: The crates: each crate of T106's review again, under the owner's direction of 2026-12-11 (own code made for this project, not a similar crate, never a security library): what it does for the client, the code that would replace it, its size, and what leaves the lock file. The owner chooses; each chosen replacement becomes its own task.
@@ -36,4 +36,5 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T157 names the native Linux reader's allocations on each wake, found in the review of T149. |
 | 2026-12-11 | Created | T153 to T162: an optimisation pass over the project's own code and its crates, as the owner asked. |

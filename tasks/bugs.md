@@ -238,3 +238,43 @@
 - Diagnosis: Confirmed by reading the code. `screens::show` draws the picker's text and console buttons (`show_picker`), then the row of "Settings" and "Sign out" below them, so the row moves down by the height of the list, and of the line naming why the last session ended.
 - Spec: [spec-BUG-22](../specs/spec-BUG-22.md)
 - Summary: [summary-BUG-22](../summaries/summary-BUG-22.md)
+
+### B23: The native Linux reader ignores dropped events, so a release can be lost
+- Reported: 2026-12-11, found by the agent in a review of T149 that the owner asked for; the owner called it a relevant finding.
+- Status: open
+- Observed: `Device::apply` in `crates/controllers-native/src/linux.rs` handles `EV_SYN` only as `SYN_REPORT`. When the kernel's event buffer for the device overflows it sends `SYN_DROPPED`; the reader goes on applying the partial events and never reads the device's state again.
+- Expected: As SDL does ([extract](../research/extracts/sdl-linux-joystick-evdev.md)): after `SYN_DROPPED`, ignore events until the next `SYN_REPORT`, then read every button (`EVIOCGKEY`), axis and hat (`EVIOCGABS`) again, so that a release lost in the overflow does not leave a button held on the console.
+- Reproduce: Not reproduced; read from the code. An overflow needs the reader thread to fall behind the device.
+- Diagnosis: Confirmed by reading the code.
+
+### B24: The native Linux reader does not read buttons and the d-pad when a controller connects
+- Reported: 2026-12-11, found by the agent in the same review; the owner called it a relevant finding.
+- Status: open
+- Observed: `Device::open` reads each axis's value with `EVIOCGABS`, but starts every button and hat as released: it does not read `EVIOCGKEY`, nor the hat axes' values.
+- Expected: The reading at connection is the controller's state at that moment, buttons and d-pad included.
+- Reproduce: Not reproduced; read from the code. Hold a button while the controller connects with "Native" chosen: it reads as released until it changes.
+- Diagnosis: Confirmed by reading the code.
+
+### B25: The controller database's lookup takes a mapping of another bus
+- Reported: 2026-12-11, found by the agent in the same review; the owner called it a relevant finding.
+- Status: open
+- Observed: `Database::find` in `crates/controllers-native/src/database.rs` falls back from the exact GUID to the same vendor and product on the same bus, then on any bus. On Linux a controller's buttons are numbered by its driver, which can differ between USB and Bluetooth for the same vendor and product, so another bus's line can name the wrong buttons.
+- Expected: No mapping from another bus; a controller with no line for its bus is read by the kernel's layout, as one the database lacks.
+- Reproduce: Not reproduced; read from the code.
+- Diagnosis: Confirmed by reading the code; no controller has been found yet whose layouts differ.
+
+### B26: The native Linux reader numbers buttons and hats differently from SDL
+- Reported: 2026-12-11, found by the agent in the same review; the owner called it a relevant finding.
+- Status: open
+- Observed: `Layout::of` in `crates/controllers-native/src/linux.rs` numbers the buttons from `BTN_JOYSTICK` to `KEY_MAX` inclusive and then from `BTN_MISC`, and counts every hat axis as a hat. SDL, whose numbering the database's lines use, numbers to `KEY_MAX` exclusive and then from code 0, keyboard codes such as `KEY_BACK` and `KEY_RECORD` included; counts a hat pair as a hat only when its axes look digital, and otherwise as two axes; and counts axes below `ABS_MAX` exclusive ([extract](../research/extracts/sdl-linux-joystick-evdev.md)).
+- Expected: The same numbering as SDL, so that a database line that names a key-coded button (for example a Bluetooth controller's Share button reported as `KEY_RECORD`) reads it, and the indices after it are right.
+- Reproduce: Not reproduced on a controller; read from the code against SDL's source at `d9b6d25f`.
+- Diagnosis: Confirmed by reading both.
+
+### B27: The native backend lists controllers by another name than it reports them
+- Reported: 2026-12-11, found by the agent in the same review; the owner called it a relevant finding.
+- Status: open
+- Observed: On Linux, `Event::Connected` names a controller by the kernel's name (`EVIOCGNAME`), while `NativeControllers::controllers()` lists it by the database line's name (`Reader::publish`). The two differ for a controller the database knows.
+- Expected: One name, the kernel's, as the input system chooses and remaps controllers by the name of `Event::Connected`.
+- Reproduce: Not reproduced; read from the code. Nothing outside the crate calls `controllers()` yet.
+- Diagnosis: Confirmed by reading the code.
