@@ -11,7 +11,9 @@ use seriousx_input::DeviceChoice;
 use seriousx_input::{Button, ButtonMap, ButtonMaps};
 
 use crate::{
-    config::{PresentModeSetting, ResolutionSetting, ScalingFilterSetting, SessionStart},
+    config::{
+        CatchUpSetting, PresentModeSetting, ResolutionSetting, ScalingFilterSetting, SessionStart,
+    },
     config_edit::Settings,
     controller_outline,
     key_bindings::{Binding, ClientAction, KeyBindings, KeysError},
@@ -87,6 +89,8 @@ pub(crate) struct SettingsDraft {
     pub(crate) present_mode: PresentModeSetting,
     /// How the picture is scaled to the window.
     pub(crate) scaling_filter: ScalingFilterSetting,
+    /// How the sound catches up when it is late.
+    pub(crate) audio_catch_up: CatchUpSetting,
     /// The highest stream resolution.
     pub(crate) max_resolution: ResolutionSetting,
     /// When the picker starts a session by itself.
@@ -167,6 +171,7 @@ impl SettingsDraft {
             session_start: settings.session_start.unwrap_or_default(),
             max_resolution: settings.max_resolution.unwrap_or_default(),
             scaling_filter: settings.scaling_filter.unwrap_or_default(),
+            audio_catch_up: settings.audio_catch_up.unwrap_or_default(),
             folder: settings
                 .recordings_folder
                 .as_ref()
@@ -223,6 +228,8 @@ impl SettingsDraft {
                 .then_some(self.max_resolution),
             scaling_filter: (self.scaling_filter != ScalingFilterSetting::default())
                 .then_some(self.scaling_filter),
+            audio_catch_up: (self.audio_catch_up != CatchUpSetting::default())
+                .then_some(self.audio_catch_up),
             // The default is stored as no key.
             session_start: (self.session_start != SessionStart::default())
                 .then_some(self.session_start),
@@ -513,6 +520,7 @@ impl SettingsDraft {
                 backend_row(ui, "Renderer", &mut self.renderer, &self.renderers);
                 self.present_mode_row(ui);
                 self.scaling_filter_row(ui);
+                self.audio_catch_up_row(ui);
                 self.resolution_row(ui);
                 self.session_start_row(ui);
                 ui.label("Recordings folder");
@@ -655,6 +663,23 @@ impl SettingsDraft {
         ui.end_row();
     }
 
+    fn audio_catch_up_row(&mut self, ui: &mut egui::Ui) {
+        ui.label("Audio Catch Up");
+        egui::ComboBox::from_id_salt("audio catch up")
+            .width(VALUE_WIDTH)
+            .selected_text(catch_up_text(self.audio_catch_up))
+            .show_ui(ui, |ui| {
+                for catch_up in CatchUpSetting::ALL {
+                    ui.selectable_value(
+                        &mut self.audio_catch_up,
+                        catch_up,
+                        catch_up_text(catch_up),
+                    );
+                }
+            });
+        ui.end_row();
+    }
+
     fn resolution_row(&mut self, ui: &mut egui::Ui) {
         ui.label("Resolution");
         egui::ComboBox::from_id_salt("highest resolution")
@@ -766,6 +791,13 @@ fn scaling_filter_text(filter: ScalingFilterSetting) -> &'static str {
     }
 }
 
+fn catch_up_text(catch_up: CatchUpSetting) -> &'static str {
+    match catch_up {
+        CatchUpSetting::Drop => "Drop Late Audio",
+        CatchUpSetting::SpeedUp => "Speed Up Audio",
+    }
+}
+
 fn session_start_text(start: SessionStart) -> &'static str {
     match start {
         SessionStart::OnlyConsole => "Auto Start with Single Console",
@@ -820,6 +852,7 @@ mod tests {
             session_start: Some(SessionStart::Never),
             max_resolution: Some(ResolutionSetting::Reduced),
             scaling_filter: Some(ScalingFilterSetting::Lanczos3),
+            audio_catch_up: Some(CatchUpSetting::SpeedUp),
         }
     }
 
@@ -856,6 +889,7 @@ mod tests {
         assert_eq!(draft.present_mode, PresentModeSetting::NoTearing);
         assert_eq!(draft.session_start, SessionStart::OnlyConsole);
         assert_eq!(draft.scaling_filter, ScalingFilterSetting::Bilinear);
+        assert_eq!(draft.audio_catch_up, CatchUpSetting::Drop);
         assert_eq!(
             draft.settings(|_| true),
             Ok(Settings {
@@ -882,6 +916,13 @@ mod tests {
                 "Lanczos-3"
             ]
         );
+    }
+
+    #[test]
+    fn the_catch_ups_are_listed_with_the_owners_names() {
+        let names: Vec<&str> = CatchUpSetting::ALL.into_iter().map(catch_up_text).collect();
+
+        assert_eq!(names, ["Drop Late Audio", "Speed Up Audio"]);
     }
 
     #[test]

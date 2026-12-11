@@ -5,7 +5,7 @@ use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 
-use crate::{AudioBlock, Playout, PlayoutStats, SAMPLE_RATE};
+use crate::{AudioBlock, CatchUp, Playout, PlayoutStats, SAMPLE_RATE};
 
 /// The output device could not be opened.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -56,7 +56,8 @@ pub struct AudioOutput {
 }
 
 impl AudioOutput {
-    pub fn open_default() -> Result<Self, AudioOutputError> {
+    /// `catch_up` is how the playout catches up when the sound is late.
+    pub fn open_default(catch_up: CatchUp) -> Result<Self, AudioOutputError> {
         let failed = |error: &dyn std::fmt::Display| AudioOutputError(error.to_string());
         let device = cpal::default_host()
             .default_output_device()
@@ -77,7 +78,7 @@ impl AudioOutput {
             sample_rate: SAMPLE_RATE,
             buffer_size: cpal::BufferSize::Default,
         };
-        let playout = Arc::new(Mutex::new(Playout::default()));
+        let playout = Arc::new(Mutex::new(Playout::new(catch_up)));
         let stream = match offer.format {
             SampleFormat::F32 => build::<f32>(&device, &config, &playout),
             SampleFormat::I16 => build::<i16>(&device, &config, &playout),
@@ -166,7 +167,8 @@ mod tests {
     #[test]
     #[ignore = "needs an audio output device; run with --ignored"]
     fn the_default_device_opens_and_takes_samples() {
-        let output = AudioOutput::open_default().expect("the default device opens");
+        let output =
+            AudioOutput::open_default(CatchUp::default()).expect("the default device opens");
         let silence = AudioBlock {
             samples: vec![0.0; 4800 * crate::CHANNELS],
             timestamp: 0,

@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use seriousx_audio::{AudioDecoder, AudioOutput};
+use seriousx_audio::{AudioDecoder, AudioOutput, CatchUp};
 use seriousx_auth::{AuthError, AuthState, DeviceCode, TokenManager};
 use seriousx_core::{
     EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, PresentMode, RenderError, Renderer,
@@ -104,6 +104,8 @@ pub struct PlayOptions {
     pub present_mode: PresentMode,
     /// How the picture is scaled to the window.
     pub scaling_filter: ScalingFilter,
+    /// How the sound catches up when it is late.
+    pub audio_catch_up: CatchUp,
     /// The name or the server ID of the console. Without it the account
     /// must have one console.
     pub console: Option<String>,
@@ -1050,11 +1052,11 @@ struct Sound {
 impl Sound {
     /// The default output device and a decoder, or nothing, with a warning,
     /// when either cannot start: the session goes on without sound.
-    fn open() -> Option<Self> {
+    fn open(catch_up: CatchUp) -> Option<Self> {
         let opened = AudioDecoder::new()
             .map_err(|error| error.to_string())
             .and_then(|decoder| {
-                AudioOutput::open_default()
+                AudioOutput::open_default(catch_up)
                     .map(|output| Self {
                         decoder,
                         output,
@@ -1448,6 +1450,7 @@ fn save_settings(settings: &Settings, options: &mut PlayOptions) -> Result<(), &
     options.recordings_folder = settings.recordings_folder.clone();
     options.button_maps = settings.button_maps.clone();
     options.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
+    options.audio_catch_up = settings.audio_catch_up.unwrap_or_default().into();
     Ok(())
 }
 
@@ -1725,7 +1728,7 @@ async fn stream_console(
         console_messages: None,
         connected_note: "Connected. Close the window to end the session.",
     };
-    screen.sound = Sound::open();
+    screen.sound = Sound::open(options.audio_catch_up);
     screen.picture_shown = false;
     screen.picture_at = None;
     screen.progress = Progress::default();
@@ -1985,6 +1988,7 @@ fn log_figures(figures: &Figures, audio: Option<&seriousx_audio::PlayoutStats>) 
         resolution = format_args!("{}x{}", figures.resolution.0, figures.resolution.1),
         audio_ms = audio.map(|stats| (stats.level_ms() * 10.0).round() / 10.0),
         audio_underruns = audio.map(|stats| stats.underruns),
+        audio_catch_ups = audio.map(|stats| stats.catch_ups),
         "overlay figures"
     );
 }

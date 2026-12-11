@@ -23,7 +23,10 @@ use crate::settings_screen::InputPick;
 use crate::{
     args::{self, ArgsError, CommandSpec, ErrorKind, Matches, OptSpec, ProgramSpec},
     capture::Capture,
-    config::{self, Config, ConfigError, InputDeviceName, ResolutionSetting, ScalingFilterSetting},
+    config::{
+        self, CatchUpSetting, Config, ConfigError, InputDeviceName, ResolutionSetting,
+        ScalingFilterSetting,
+    },
     console_prompt,
     consoles::{self, ConsolesError},
     controllers, logging,
@@ -89,6 +92,7 @@ pub enum Command {
         input_device: Option<InputDeviceName>,
         max_resolution: Option<ResolutionSetting>,
         scaling_filter: Option<ScalingFilterSetting>,
+        audio_catch_up: Option<CatchUpSetting>,
         config: Option<PathBuf>,
     },
 }
@@ -150,6 +154,22 @@ const SCALING_FILTER: OptSpec = OptSpec {
         ),
         ("fsr1-sharpened", "As fsr1, sharpened after enlarging"),
         ("lanczos3", "Lanczos with three lobes"),
+    ],
+    required: false,
+};
+
+/// `--audio-catch-up` of `play`.
+const AUDIO_CATCH_UP: OptSpec = OptSpec {
+    name: "audio-catch-up",
+    value: Some("WAY"),
+    help: "How the sound catches up when it falls behind the picture. Replaces `catch_up` of the `[audio]` table of the configuration file. Without either, drop.",
+    default: None,
+    values: &[
+        ("drop", "Drop the late sound at once: a short skip"),
+        (
+            "speed-up",
+            "Play the sound 5 % fast until it is back in sync",
+        ),
     ],
     required: false,
 };
@@ -279,6 +299,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                     required: false,
                 },
                 SCALING_FILTER,
+                AUDIO_CATCH_UP,
                 OptSpec {
                     name: "input-device",
                     value: Some("NAME"),
@@ -366,6 +387,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
             input_device: values.input_device()?,
             max_resolution: values.max_resolution()?,
             scaling_filter: values.scaling_filter()?,
+            audio_catch_up: values.audio_catch_up()?,
             config: values.path("config"),
         },
         other => unreachable!("the subcommand {other} is in the table but not here"),
@@ -454,6 +476,21 @@ impl Values<'_> {
             .transpose()
     }
 
+    fn audio_catch_up(&self) -> Result<Option<CatchUpSetting>, ArgsError> {
+        self.text("audio-catch-up")?
+            .map(|text| {
+                CatchUpSetting::from_name(&text).ok_or_else(|| {
+                    self.invalid(
+                        ErrorKind::InvalidValue,
+                        "audio-catch-up",
+                        &text,
+                        "the possible values are drop and speed-up",
+                    )
+                })
+            })
+            .transpose()
+    }
+
     fn scaling_filter(&self) -> Result<Option<ScalingFilterSetting>, ArgsError> {
         self.text("scaling-filter")?
             .map(|text| {
@@ -514,6 +551,7 @@ struct Overrides {
     renderer: Option<String>,
     present_mode: Option<PresentModeArg>,
     scaling_filter: Option<ScalingFilterSetting>,
+    audio_catch_up: Option<CatchUpSetting>,
 }
 
 /// The decoder, the renderer, the present mode and the recordings folder:
@@ -536,6 +574,11 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
         scaling_filter: overrides
             .scaling_filter
             .or(video.scaling_filter)
+            .unwrap_or_default()
+            .into(),
+        audio_catch_up: overrides
+            .audio_catch_up
+            .or(config.audio.catch_up)
             .unwrap_or_default()
             .into(),
         recordings_folder: config
@@ -680,6 +723,7 @@ pub fn run(cli: Cli) -> ExitCode {
             input_device,
             max_resolution,
             scaling_filter,
+            audio_catch_up,
             config,
         }) => load_config(config.as_deref()).and_then(|config| {
             let mut config = config;
@@ -698,6 +742,7 @@ pub fn run(cli: Cli) -> ExitCode {
                             renderer,
                             present_mode,
                             scaling_filter,
+                            audio_catch_up,
                         },
                         &config,
                     )
@@ -997,6 +1042,7 @@ fn write_error(out: &mut impl Write, error: &dyn Error) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use seriousx_audio::CatchUp;
     use seriousx_core::ScalingFilter;
 
     /// A whole path on this platform, as text that needs no escaping in TOML.
@@ -1030,6 +1076,8 @@ mod tests {
             "immediate",
             "--scaling-filter",
             "fsr1-sharpened",
+            "--audio-catch-up",
+            "speed-up",
         ])
         .unwrap();
 
@@ -1044,6 +1092,7 @@ mod tests {
                 input_device: None,
                 max_resolution: None,
                 scaling_filter: Some(ScalingFilterSetting::Fsr1Sharpened),
+                audio_catch_up: Some(CatchUpSetting::SpeedUp),
                 config: None,
             })
         );
@@ -1074,6 +1123,7 @@ mod tests {
                 input_device: None,
                 max_resolution: None,
                 scaling_filter: None,
+                audio_catch_up: None,
                 config: Some(PathBuf::from("some.toml")),
             })
         );
@@ -1094,6 +1144,7 @@ mod tests {
                 input_device: None,
                 max_resolution: None,
                 scaling_filter: None,
+                audio_catch_up: None,
                 config: None,
             })
         );
@@ -1222,6 +1273,11 @@ mod tests {
             assert_eq!(scaling_filter, Some(setting));
         }
         assert!(Cli::try_parse_from(["seriousx", "play", "--scaling-filter", "nearest"]).is_err());
+    }
+
+    #[test]
+    fn play_refuses_an_unknown_audio_catch_up() {
+        assert!(Cli::try_parse_from(["seriousx", "play", "--audio-catch-up", "skip"]).is_err());
     }
 
     #[test]
@@ -1505,6 +1561,7 @@ mod tests {
                 renderer: Some("wgpu".to_owned()),
                 present_mode: Some(PresentModeArg::Immediate),
                 scaling_filter: Some(ScalingFilterSetting::Lanczos3),
+                audio_catch_up: Some(CatchUpSetting::SpeedUp),
             },
             &config,
         );
@@ -1513,6 +1570,7 @@ mod tests {
         assert_eq!(options.renderer.as_deref(), Some("wgpu"));
         assert_eq!(options.present_mode, PresentMode::Immediate);
         assert_eq!(options.scaling_filter, ScalingFilter::Lanczos3);
+        assert_eq!(options.audio_catch_up, CatchUp::SpeedUp);
     }
 
     #[test]
@@ -1523,6 +1581,7 @@ mod tests {
         assert_eq!(options.renderer, None);
         assert_eq!(options.present_mode, PresentMode::NoTearing);
         assert_eq!(options.scaling_filter, ScalingFilter::Bilinear);
+        assert_eq!(options.audio_catch_up, CatchUp::Drop);
         assert_eq!(options.recordings_folder, None);
     }
 }

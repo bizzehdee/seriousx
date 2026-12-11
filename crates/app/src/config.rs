@@ -8,6 +8,7 @@ use std::{
 };
 
 use serde::Deserialize;
+use seriousx_audio::CatchUp;
 use seriousx_auth::ClientId;
 use seriousx_core::{PresentMode, ScalingFilter};
 use seriousx_input::{Button, ButtonMap, ButtonMaps};
@@ -59,6 +60,9 @@ pub struct Config {
     /// The `[session]` table.
     #[serde(default)]
     pub session: SessionSection,
+    /// The `[audio]` table.
+    #[serde(default)]
+    pub audio: AudioSection,
 }
 
 /// The `[buttons]` table of the configuration file: for each controller
@@ -247,6 +251,52 @@ impl From<PresentModeSetting> for PresentMode {
             PresentModeSetting::Vsync => PresentMode::Vsync,
             PresentModeSetting::Mailbox => PresentMode::Mailbox,
             PresentModeSetting::Immediate => PresentMode::Immediate,
+        }
+    }
+}
+
+/// The `[audio]` table of the configuration file.
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AudioSection {
+    /// How the sound catches up when it is late. Without it, drop.
+    #[serde(default)]
+    pub catch_up: Option<CatchUpSetting>,
+}
+
+/// How the sound catches up when it is late, as the file and the command
+/// line name it (T144).
+#[derive(Debug, Default, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum CatchUpSetting {
+    #[default]
+    Drop,
+    SpeedUp,
+}
+
+impl CatchUpSetting {
+    /// Every value, in the order the settings window lists them.
+    pub const ALL: [Self; 2] = [Self::Drop, Self::SpeedUp];
+
+    /// The value as the file and the command line hold it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Drop => "drop",
+            Self::SpeedUp => "speed-up",
+        }
+    }
+
+    /// The value of `name`, as the file and the command line hold it.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|setting| setting.name() == name)
+    }
+}
+
+impl From<CatchUpSetting> for CatchUp {
+    fn from(setting: CatchUpSetting) -> Self {
+        match setting {
+            CatchUpSetting::Drop => CatchUp::Drop,
+            CatchUpSetting::SpeedUp => CatchUp::SpeedUp,
         }
     }
 }
@@ -854,6 +904,21 @@ mod tests {
 
             assert_eq!(config.video.present_mode, Some(setting));
         }
+    }
+
+    #[test]
+    fn each_catch_up_has_its_name_in_the_file() {
+        assert_eq!(Config::default().audio.catch_up, None);
+        for setting in CatchUpSetting::ALL {
+            let text = format!("[audio]\ncatch_up = \"{}\"\n", setting.name());
+            let config: Config = toml_edit::de::from_str(&text).unwrap();
+
+            assert_eq!(config.audio.catch_up, Some(setting));
+            assert_eq!(CatchUpSetting::from_name(setting.name()), Some(setting));
+        }
+        assert!(toml_edit::de::from_str::<Config>("[audio]\ncatch_up = \"skip\"\n").is_err());
+        assert_eq!(CatchUpSetting::from_name("skip"), None);
+        assert_eq!(CatchUp::from(CatchUpSetting::SpeedUp), CatchUp::SpeedUp);
     }
 
     #[test]

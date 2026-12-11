@@ -15,9 +15,28 @@ const MAX_RATE_OFFSET: f64 = 0.005;
 /// How strongly the rate follows the level's error: 10 ms too much plays
 /// 0.5 % fast.
 const RATE_GAIN: f64 = 0.5;
+/// More than this waiting, in samples for each channel, means the sound is
+/// late, as after the output stopped for a moment (B21, T144): 100 ms.
+const CATCH_UP_LEVEL: usize = SAMPLE_RATE as usize / 10;
+/// Speeding up stops when no more than this waits: 45 ms.
+const CAUGHT_UP_LEVEL: usize = START_LEVEL + SAMPLE_RATE as usize / 200;
+/// The rate of "Speed Up Audio": 5 % fast, so that 135 ms too much plays
+/// away in about 3 seconds.
+const CATCH_UP_RATE: f64 = 1.05;
 /// The time over which the level is smoothed, so that the gaps between
 /// packets do not move the rate: one second of samples.
 const SMOOTHING: f64 = SAMPLE_RATE as f64;
+
+/// How the playout catches up when the sound is late (T144).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CatchUp {
+    /// Drops the oldest samples at once, down to the level: a short skip.
+    #[default]
+    Drop,
+    /// Plays fast until the level is back: a slight rise in pitch for a
+    /// few seconds.
+    SpeedUp,
+}
 
 /// What the playout buffer is doing, for the overlay.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,6 +50,8 @@ pub struct PlayoutStats {
     pub underruns: u64,
     /// Samples for each channel dropped because too much waited.
     pub dropped: u64,
+    /// Times that the sound was late and caught up.
+    pub catch_ups: u64,
 }
 
 /// The samples waiting to be played, interleaved left and right.
@@ -38,7 +59,7 @@ pub struct PlayoutStats {
 /// It keeps its level at 40 ms by playing slightly faster or slower than
 /// the device's rate, which corrects the drift between the console's
 /// clock and the device's. The samples between are found by linear
-/// interpolation, so none is dropped or repeated.
+/// interpolation, so none is dropped or repeated. When the sound is late it catches up as [`CatchUp`] says.
 #[derive(Debug)]
 pub struct Playout {
     samples: VecDeque<f32>,
@@ -50,19 +71,15 @@ pub struct Playout {
     rate: f64,
     /// How far playing is between the first two waiting frames, from 0 to 1.
     position: f64,
+    catch_up: CatchUp,
+    /// Whether "Speed Up Audio" is playing fast.
+    speeding: bool,
+    catch_ups: u64,
 }
 
 impl Default for Playout {
     fn default() -> Self {
-        Self {
-            samples: VecDeque::new(),
-            playing: false,
-            dropped: 0,
-            underruns: 0,
-            smoothed: 0.0,
-            rate: 1.0,
-            position: 0.0,
-        }
+        Self::new(CatchUp::default())
     }
 }
 
@@ -85,6 +102,21 @@ impl PlayoutStats {
 }
 
 impl Playout {
+    pub fn new(catch_up: CatchUp) -> Self {
+        Self {
+            samples: VecDeque::new(),
+            playing: false,
+            dropped: 0,
+            underruns: 0,
+            smoothed: 0.0,
+            rate: 1.0,
+            position: 0.0,
+            catch_up,
+            speeding: false,
+            catch_ups: 0,
+        }
+    }
+
     /// Adds decoded samples, and drops the oldest beyond the limit.
     pub fn push(&mut self, samples: &[f32]) {
         self.samples.extend(samples);
@@ -106,7 +138,12 @@ impl Playout {
             self.position = 0.0;
         }
         if self.playing {
-            self.adjust_rate(output.len() / device_channels);
+            self.catch_up();
+            if self.speeding {
+                self.rate = CATCH_UP_RATE;
+            } else {
+                self.adjust_rate(output.len() / device_channels);
+            }
         }
         for frame in output.chunks_mut(device_channels) {
             let pair = self.next_pair();
@@ -116,6 +153,31 @@ impl Playout {
                     _ => 0.0,
                 };
             }
+        }
+    }
+
+    /// When more than [`CATCH_UP_LEVEL`] waits, drops the oldest down to
+    /// the level, or starts playing fast until [`CAUGHT_UP_LEVEL`].
+    fn catch_up(&mut self) {
+        let level = self.level();
+        match self.catch_up {
+            CatchUp::Drop if level > CATCH_UP_LEVEL => {
+                let excess = level - START_LEVEL;
+                self.samples.drain(..excess * CHANNELS);
+                self.dropped += excess as u64;
+                self.position = 0.0;
+                self.smoothed = START_LEVEL as f64;
+                self.catch_ups += 1;
+            }
+            CatchUp::SpeedUp if !self.speeding && level > CATCH_UP_LEVEL => {
+                self.speeding = true;
+                self.catch_ups += 1;
+            }
+            CatchUp::SpeedUp if self.speeding && level <= CAUGHT_UP_LEVEL => {
+                self.speeding = false;
+                self.smoothed = level as f64;
+            }
+            _ => {}
         }
     }
 
@@ -168,6 +230,7 @@ impl Playout {
             rate: self.rate,
             underruns: self.underruns,
             dropped: self.dropped,
+            catch_ups: self.catch_ups,
         }
     }
 }
@@ -228,7 +291,8 @@ mod tests {
 
     #[test]
     fn the_oldest_samples_are_dropped_beyond_the_limit() {
-        let mut playout = Playout::default();
+        // Speeding up drops nothing more, so the cap alone shows.
+        let mut playout = Playout::new(CatchUp::SpeedUp);
         playout.push(&ramp(1, MAX_LEVEL));
 
         playout.push(&ramp(MAX_LEVEL + 1, 10));
@@ -238,6 +302,67 @@ mod tests {
         let mut output = vec![0.0; 2];
         playout.fill(&mut output, 2);
         assert_eq!(output, ramp(11, 1));
+    }
+
+    #[test]
+    fn late_sound_is_dropped_down_to_the_level_at_once() {
+        let mut playout = Playout::new(CatchUp::Drop);
+        let waiting = CATCH_UP_LEVEL + 500;
+        playout.push(&ramp(1, waiting));
+        let mut output = vec![0.0; 2];
+
+        playout.fill(&mut output, 2);
+
+        assert_eq!(output, ramp(waiting - START_LEVEL + 1, 1));
+        assert_eq!(playout.level(), START_LEVEL - 1);
+        let stats = playout.stats();
+        assert_eq!(stats.catch_ups, 1);
+        assert_eq!(stats.dropped, (waiting - START_LEVEL) as u64);
+    }
+
+    #[test]
+    fn up_to_the_catch_up_level_nothing_is_caught_up() {
+        for catch_up in [CatchUp::Drop, CatchUp::SpeedUp] {
+            let mut playout = Playout::new(catch_up);
+            playout.push(&ramp(1, CATCH_UP_LEVEL));
+            let mut output = vec![0.0; 2];
+
+            playout.fill(&mut output, 2);
+
+            assert_eq!(output, ramp(1, 1), "{catch_up:?}");
+            assert_eq!(playout.stats().catch_ups, 0, "{catch_up:?}");
+            assert!(playout.stats().rate < 1.01, "{catch_up:?}");
+        }
+    }
+
+    #[test]
+    fn late_sound_plays_fast_until_it_is_back_near_the_level() {
+        let mut playout = Playout::new(CatchUp::SpeedUp);
+        playout.push(&ramp(1, CATCH_UP_LEVEL + 500));
+        // 10 ms device buffers.
+        let mut output = vec![0.0; 960];
+
+        playout.fill(&mut output, 2);
+        assert_eq!(playout.stats().rate, CATCH_UP_RATE);
+        assert_eq!(playout.stats().catch_ups, 1);
+        assert_eq!(playout.stats().dropped, 0);
+
+        let mut fills = 1;
+        while playout.level() > CAUGHT_UP_LEVEL {
+            // The console keeps sending at the device's rate.
+            playout.push(&ramp(1, 480));
+            playout.fill(&mut output, 2);
+            fills += 1;
+            assert!(fills < 1000, "never caught up");
+        }
+        playout.fill(&mut output, 2);
+
+        assert!(playout.stats().rate < 1.01, "{:?}", playout.stats());
+        assert_eq!(playout.stats().catch_ups, 1);
+        // After the first buffer about 4,800 samples wait for 2,160 wanted; at
+        // 5 % fast each 10 ms buffer plays 24 more than arrive: about 110
+        // buffers, 1.1 seconds.
+        assert!((105..=115).contains(&fills), "{fills}");
     }
 
     #[test]
@@ -336,7 +461,8 @@ mod tests {
 
     #[test]
     fn a_steady_signal_is_unchanged_by_a_changed_rate() {
-        let mut playout = Playout::default();
+        // Speeding up keeps the samples, and plays them at another rate.
+        let mut playout = Playout::new(CatchUp::SpeedUp);
         playout.push(&[0.25, -0.5].repeat(MAX_LEVEL));
         let mut output = vec![0.0; 2000];
 
@@ -353,6 +479,7 @@ mod tests {
             rate: 1.0012,
             underruns: 0,
             dropped: 0,
+            catch_ups: 0,
         };
 
         assert_eq!(stats.line(), "audio     41.0 ms +0.12 %");

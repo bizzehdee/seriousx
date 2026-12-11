@@ -12,6 +12,7 @@ The client has no database. It holds these items.
 | Input device | The key `input_device` in the `[input]` table of the user's `seriousx.toml`, optional: the name of a controller as `seriousx controllers` prints it, or `keyboard and mouse`. The option `--input-device` of `play` replaces it for one run. | Decided by the owner on 2026-12-10 (T109). Without it, the client follows the first connected controller. The client does not write the file. |
 | Highest stream resolution | The key `max_resolution` in the `[video]` table of `seriousx.toml`, optional: `full` (the default) or `reduced`. `--max-resolution` of `play` and `record` replaces it. | Sent to the service only as the system name in `x-ms-device-info`. |
 | Scaling filter | The key `scaling_filter` in the `[video]` table of `seriousx.toml`, optional: `bilinear` (the default), `catmull-rom`, `fsr1`, `fsr1-sharpened` or `lanczos3`. `--scaling-filter` of `play` replaces it. | Used only by the renderer; never sent. |
+| Audio catch-up | The key `catch_up` in the `[audio]` table of `seriousx.toml`, optional: `drop` (the default) or `speed-up`. `--audio-catch-up` of `play` replaces it. | Used only by the sound's output; never sent. |
 | Start of a session, and the last console | The key `start` in the `[session]` table of `seriousx.toml`, optional: `only-console` (the default), `last-console` or `never`. The server ID of the last console whose session showed a picture, in `session.toml` in the client's state folder (`$XDG_STATE_HOME/seriousx`, else `~/.local/state/seriousx`; `%LOCALAPPDATA%\seriousx` on Windows), next to `window.toml`. | The server ID is never logged. The state folder is the user's alone on Unix (0700). |
 | Recorded API responses | Test fixtures in the repository. | All tokens removed before the response is saved. |
 
@@ -25,6 +26,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Added | The audio catch-up setting (T144). |
 | 2026-12-11 | Added | The scaling filter setting (T140). |
 | 2026-12-10 | Changed | The input device setting also takes `keyboard and mouse`, as the owner decided for T108. |
 | 2026-12-10 | Added | The input device setting in `seriousx.toml`, as the owner decided for T109. |

@@ -15,8 +15,8 @@ use toml_edit::{DocumentMut, Item, Table, value};
 
 use crate::{
     config::{
-        Config, PresentModeSetting, ResolutionSetting, SENDS_NOTHING, ScalingFilterSetting,
-        SessionStart,
+        CatchUpSetting, Config, PresentModeSetting, ResolutionSetting, SENDS_NOTHING,
+        ScalingFilterSetting, SessionStart,
     },
     key_bindings::{ClientAction, KeyBindings},
 };
@@ -37,6 +37,7 @@ pub(crate) struct Settings {
     pub(crate) present_mode: Option<PresentModeSetting>,
     pub(crate) max_resolution: Option<ResolutionSetting>,
     pub(crate) scaling_filter: Option<ScalingFilterSetting>,
+    pub(crate) audio_catch_up: Option<CatchUpSetting>,
     pub(crate) recordings_folder: Option<PathBuf>,
     pub(crate) keys: KeyBindings,
     /// The controllers' mappings; a controller at the default has none.
@@ -67,6 +68,7 @@ impl Settings {
             present_mode: config.video.present_mode,
             max_resolution: config.video.max_resolution,
             scaling_filter: config.video.scaling_filter,
+            audio_catch_up: config.audio.catch_up,
             recordings_folder: config
                 .recording
                 .folder
@@ -157,6 +159,14 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         settings
             .scaling_filter
             .map(|filter| filter.name().to_owned()),
+    );
+    set(
+        document,
+        "audio",
+        "catch_up",
+        settings
+            .audio_catch_up
+            .map(|catch_up| catch_up.name().to_owned()),
     );
     set(document, "recording", "folder", folder);
     for action in ClientAction::ALL {
@@ -309,6 +319,7 @@ mod tests {
             present_mode: Some(PresentModeSetting::Vsync),
             max_resolution: Some(ResolutionSetting::Reduced),
             scaling_filter: Some(ScalingFilterSetting::Fsr1Sharpened),
+            audio_catch_up: Some(CatchUpSetting::SpeedUp),
             recordings_folder: Some(PathBuf::from(CLIPS)),
             keys: KeyBindings {
                 window_mode: "Ctrl+KeyM".parse().unwrap(),
@@ -363,6 +374,7 @@ mod tests {
         assert!(!text.contains("start ="));
         assert!(!text.contains("max_resolution"));
         assert!(!text.contains("scaling_filter"));
+        assert!(!text.contains("catch_up"));
         assert!(text.contains("client_id"));
     }
 

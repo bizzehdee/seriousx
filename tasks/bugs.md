@@ -227,6 +227,7 @@
   - 14:02:59 to 14:03:09: 18.9 frames per second over 10 seconds, 5.2 Mbit/s, no sound, then a lost frame and a keyframe request, and the session stopped at 14:03:13. No slow step: frames did not arrive. Not yet known whether the owner was ending the session then.
 - The owner's answers, 2026-12-11: a system sound played at about 14:00:20; at 14:03 the owner was ending the session, so that event is not a hitch.
 - Why the sound stays behind for half a minute (confirmed by reading `crates/audio/src/playout.rs`): the playout keeps its 40 ms level only by playing at most 0.5 % fast (`MAX_RATE_OFFSET`), and drops samples only above 200 ms (`MAX_LEVEL`). 135 ms too much at 0.5 % takes 27 seconds to play away, as the log shows. Why the level jumped is not confirmed: the likeliest candidate is that the system sound made Windows's audio engine stop calling the output for a moment while packets kept arriving.
+- T144, as the owner chose: "Audio Catch Up", by default dropping the late sound at once when more than 100 ms waits, or playing it 5 % fast. The 730 ms stall of the first log stays open, with step 1's timing in place.
 
 ### B22: Settings and Sign out move when the console list appears
 - Reported: 2026-12-11, by the owner: "i dont like that the settings + sign out buttons move when the console button pops in, they should either be above it, or somewhere else entirely in a fixed positon".
