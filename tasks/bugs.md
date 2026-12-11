@@ -147,3 +147,11 @@
 - Diagnosis: Read from the code. The owner chose the rule: at most 3 retries, 5, 15 and 30 seconds apart, and a count that starts again only after 60 seconds connected.
 - Spec: [spec-BUG-14](../specs/spec-BUG-14.md)
 - Summary: [summary-BUG-14](../summaries/summary-BUG-14.md)
+
+### B15: No sound after a reconnect
+- Reported: 2026-12-11, by the owner, while checking B14's fix on Windows.
+- Status: open
+- Observed: On Windows at `ac3cff2` (debug build), in the window, after the connection was lost and the client reconnected (T96, B14), the stream came back with no sound.
+- Expected: The console's sound plays in the session that a reconnect starts, as in the first session.
+- Reproduce: In a session from `seriousx`, make the connection drop, for example by starting a session on the same console from another client, and wait for the reconnect.
+- Diagnosis: Not started. Each session in the window opens a new decoder and output in `stream_console` (`Sound::open`), and drops them when the session ends. Candidates: (1) the output fails to open the second time, which logs "the session goes on without sound"; (2) the output opens but no audio packets reach it in the new session; (3) packets arrive and are decoded, but the output plays nothing; (4) the same happens to any second session in the window, not only after a reconnect.
