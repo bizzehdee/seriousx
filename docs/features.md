@@ -58,7 +58,7 @@ Status: done (M7), accepted by the owner on Windows on 2026-12-11 (T84, T87): th
 
 ### Scaling filter
 An option chooses how the picture is scaled to the window, on the GPU in the renderer's draw, so that a better filter than the bilinear filtering of today adds no copy and no queue.
-Status: planned (M9, T139 and T140), as the owner asked.
+Status: planned (M9, T139 and T140), as the owner asked. The [record](decisions/m9-scaling-filter.md) compares bilinear, Catmull-Rom, Lanczos and AMD's FSR 1, with their time per frame on the Windows target machine; T140 offers the four the owner chose: bilinear, Catmull-Rom, FSR 1 and Lanczos-3.
 
 ### Highest stream resolution
 The setting "Resolution" (`[video] max_resolution`, and `--max-resolution` of `play` and `record`) asks the service for "Full", the console's own output size, or "Reduced", 720p. The service chooses by the system the client reports, Windows or Android, as both reference projects do ([record](decisions/m9-stream-resolution.md)); no size in between exists. It applies from the next start of the client.
