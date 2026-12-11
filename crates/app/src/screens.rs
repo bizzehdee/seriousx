@@ -1,9 +1,11 @@
 //! The screens that the window shows before a session, and the steps that
 //! lead from one to the next.
 
+use seriousx_input::Button;
+
 use crate::key_bindings::Binding;
-use crate::settings_screen::{SettingsAction, SettingsDraft};
-use std::time::{Duration, SystemTime};
+use crate::settings_screen::{SettingsAction, SettingsDraft, Target};
+use std::time::{Duration, Instant, SystemTime};
 
 use seriousx_auth::{AuthError, AuthState};
 use seriousx_signalling::ConsoleList;
@@ -331,6 +333,49 @@ pub(crate) fn after_capture(screen: &UiScreen, binding: Option<Binding>) -> UiSc
         }
         _ => screen.clone(),
     }
+}
+
+/// The screen after the controller button `pressed` was read for the
+/// remapping on `screen`; none when the controllers could not be read.
+/// Any other screen stays.
+pub(crate) fn after_press(screen: &UiScreen, pressed: Option<Button>, now: Instant) -> UiScreen {
+    match screen {
+        UiScreen::Settings {
+            draft,
+            ended,
+            stage,
+        } => {
+            let mut draft = draft.clone();
+            draft.take_press(pressed, now);
+            UiScreen::Settings {
+                draft,
+                ended: ended.clone(),
+                stage: stage.clone(),
+            }
+        }
+        _ => screen.clone(),
+    }
+}
+
+/// The controller whose buttons `screen` reads, if any.
+pub(crate) fn read_controller(screen: &UiScreen) -> Option<String> {
+    match screen {
+        UiScreen::Settings { draft, .. } => draft.read_controller().map(str::to_owned),
+        _ => None,
+    }
+}
+
+/// What a press on `screen` is set to now, while one is waited for.
+pub(crate) fn waiting(screen: &UiScreen) -> Option<Target> {
+    match screen {
+        UiScreen::Settings { draft, .. } => draft.waiting(),
+        _ => None,
+    }
+}
+
+/// Whether `screen` shows a press at `now`, and so is drawn again soon.
+pub(crate) fn shows_press(screen: &UiScreen, now: Instant) -> bool {
+    matches!(screen, UiScreen::Settings { draft, .. } if draft.shows_press(now))
 }
 
 /// Whether `screen` is setting a binding by pressing it.

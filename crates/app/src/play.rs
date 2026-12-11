@@ -27,7 +27,9 @@ use seriousx_core::{
     EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, PresentMode, RenderError, Renderer,
     TransportError,
 };
-use seriousx_input::{DeviceChoice, GamepadChange, Gamepads, KeyboardMouseInput, Rumble};
+use seriousx_input::{
+    Button, ButtonMaps, DeviceChoice, GamepadChange, Gamepads, KeyboardMouseInput, Rumble,
+};
 use seriousx_pipeline::{
     Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
 };
@@ -64,7 +66,7 @@ use crate::{
     session::AskConsole,
     session_end,
     session_progress::Progress,
-    settings_screen::{InputPick, Offered, SettingsAction, SettingsDraft},
+    settings_screen::{InputPick, Offered, SettingsAction, SettingsDraft, Target},
     stored_sign_in::{self, StoredSignInError},
     stream_bar::{BarAction, StreamBar},
     title_hub::TitleHub,
@@ -109,6 +111,8 @@ pub struct PlayOptions {
     pub recordings_folder: Option<PathBuf>,
     /// The client's own keys.
     pub keys: KeyBindings,
+    /// The controllers' button mappings, by controller name.
+    pub button_maps: ButtonMaps,
 }
 
 /// What the stored sign-in gives: the token manager, the client of the
@@ -1032,6 +1036,7 @@ async fn run_screens(
     let mut options = options.clone();
     let options = &mut options;
     let mut folder_pick: Option<FolderPick> = None;
+    let mut button_reader: Option<ButtonReader> = None;
     let mut shown = UiScreen::Checking;
     let mut work: Option<Work<'_>> = Some(Box::pin(async {
         Step::Checked(stored_sign_in::use_stored_sign_in(manager).await)
@@ -1156,6 +1161,10 @@ async fn run_screens(
                 .map_err(StreamFault::from)?;
         }
         screen.state.set_capturing(screens::is_capturing(&shown));
+        let wanted = screens::read_controller(&shown);
+        if button_reader.as_ref().map(|reader| &reader.controller) != wanted.as_ref() {
+            button_reader = wanted.map(read_buttons);
+        }
         if next_job.is_some() {
             continue;
         }
@@ -1165,6 +1174,22 @@ async fn run_screens(
             step = next_step(&mut work) => {
                 work = None;
                 (shown, next_job, code) = after_step(&shown, step);
+            }
+            pressed = next_press(&mut button_reader) => {
+                // Button names only, never the controller's name.
+                match (pressed, screens::waiting(&shown)) {
+                    (None, _) => tracing::warn!("the controller's buttons stopped being read"),
+                    (Some(button), Some(Target::Sends(sent))) => tracing::info!(
+                        button = button.name(), sends = sent.name(), "controller button set"
+                    ),
+                    (Some(button), Some(Target::Nothing)) => tracing::info!(
+                        button = button.name(), sends = "none", "controller button set"
+                    ),
+                    (Some(button), None) => {
+                        tracing::info!(button = button.name(), "controller button pressed");
+                    }
+                }
+                shown = screens::after_press(&shown, pressed, Instant::now());
             }
             picked = next_pick(&mut folder_pick) => {
                 folder_pick = None;
@@ -1176,8 +1201,10 @@ async fn run_screens(
             }
             () = screen.next_input() => {}
             _ = redraw.tick(), if matches!(shown, UiScreen::SignIn { stage: SignInStage::Waiting, .. }) => {}
-            // The loading screen's spinner moves.
-            _ = spinner.tick(), if matches!(shown, UiScreen::Checking) => {}
+            // The loading screen's spinner moves, and a press shown on the
+            // controller's outline fades.
+            _ = spinner.tick(), if matches!(shown, UiScreen::Checking)
+                || screens::shows_press(&shown, Instant::now()) => {}
         }
     }
 }
@@ -1244,6 +1271,7 @@ fn save_settings(settings: &Settings, options: &mut PlayOptions) -> Result<(), &
     tracing::info!("the settings were saved");
     options.input = InputPick::of(settings.input_device.as_deref()).choice();
     options.recordings_folder = settings.recordings_folder.clone();
+    options.button_maps = settings.button_maps.clone();
     Ok(())
 }
 
@@ -1334,6 +1362,75 @@ fn start_job(signed_in: &SignedIn, job: Job, code: Option<DeviceCode>) -> Work<'
 }
 
 /// The end of the running job, or never when none runs.
+/// A thread that reads one controller's button presses while the remapping
+/// of its buttons is shown. Dropping it stops the thread within a poll.
+struct ButtonReader {
+    controller: String,
+    stop: Arc<AtomicBool>,
+    /// Each button pressed; none when the controllers could not be read.
+    presses: mpsc::UnboundedReceiver<Option<Button>>,
+    /// Set once the reading failed, so that it is neither waited on nor
+    /// started again for the same controller.
+    failed: bool,
+}
+
+impl Drop for ButtonReader {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Starts reading the button presses of `controller`.
+fn read_buttons(controller: String) -> ButtonReader {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (sender, presses) = mpsc::unbounded_channel();
+    let choice = DeviceChoice::Named(controller.clone());
+    let stopped = Arc::clone(&stop);
+    let started = std::thread::Builder::new()
+        .name("seriousx buttons".to_owned())
+        .spawn(move || {
+            let mut gamepads = match Gamepads::new(choice, ButtonMaps::new()) {
+                Ok(gamepads) => gamepads,
+                Err(error) => {
+                    tracing::warn!(%error, "the controller's buttons cannot be read");
+                    let _ = sender.send(None);
+                    return;
+                }
+            };
+            while !stopped.load(Ordering::Relaxed) {
+                if let Some(button) = gamepads.next_press(Some(GAMEPAD_POLL))
+                    && sender.send(Some(button)).is_err()
+                {
+                    return;
+                }
+            }
+        });
+    if let Err(error) = started {
+        // The receiver then ends at once, as a failed read.
+        tracing::warn!(%error, "the controller's buttons cannot be read");
+    }
+    tracing::info!("reading the controller's buttons");
+    ButtonReader {
+        controller,
+        stop,
+        presses,
+        failed: false,
+    }
+}
+
+/// The next button press of `reader`, if one reads; never ends otherwise.
+/// A thread that ended is a failed read.
+async fn next_press(reader: &mut Option<ButtonReader>) -> Option<Button> {
+    match reader {
+        Some(reader) if !reader.failed => {
+            let pressed = reader.presses.recv().await.flatten();
+            reader.failed = pressed.is_none();
+            pressed
+        }
+        _ => std::future::pending().await,
+    }
+}
+
 /// Waits for the folder chooser, if one is open; never ends otherwise.
 async fn next_pick(pick: &mut Option<FolderPick>) -> Option<rfd::FileHandle> {
     match pick {
@@ -1450,7 +1547,7 @@ async fn stream_console(
     screen.sound = Sound::open();
     screen.picture_shown = false;
     screen.progress = Progress::default();
-    let (mut gamepad, reader) = gamepad_reader(options.input.clone());
+    let (mut gamepad, reader) = gamepad_reader(options.input.clone(), options.button_maps.clone());
     gamepad.keyboard_mouse = keyboard_mouse.take();
     let naming = name_titles(signed_in, screen);
     let received = live_session::run_live(
@@ -1612,13 +1709,16 @@ const GAMEPAD_POLL: Duration = Duration::from_millis(10);
 /// Reads the gamepad on a thread of its own, sends each change and plays
 /// each rumble, until the session drops its end. Without gamepad support
 /// the session gets nothing, with a warning.
-fn gamepad_reader(choice: DeviceChoice) -> (GamepadChannel, Option<JoinHandle<()>>) {
+fn gamepad_reader(
+    choice: DeviceChoice,
+    maps: ButtonMaps,
+) -> (GamepadChannel, Option<JoinHandle<()>>) {
     let (sender, receiver) = mpsc::unbounded_channel();
     let (rumble, rumbles) = std::sync::mpsc::channel::<Rumble>();
     let reader = std::thread::Builder::new()
         .name("seriousx gamepad".to_owned())
         .spawn(move || {
-            let mut gamepads = match Gamepads::new(choice) {
+            let mut gamepads = match Gamepads::new(choice, maps) {
                 Ok(gamepads) => gamepads,
                 Err(error) => {
                     tracing::warn!(%error, "the session goes on without a gamepad");

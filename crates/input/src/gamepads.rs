@@ -5,7 +5,7 @@ use gilrs::{
     ff::{BaseEffect, BaseEffectType, Effect, EffectBuilder, Repeat, Replay, Ticks},
 };
 
-use crate::{Button, GamepadState, Rumble};
+use crate::{Button, ButtonMap, ButtonMaps, GamepadState, Rumble};
 
 /// A stick axis nearer the middle than this counts as the middle, as in the
 /// reference, so that a worn stick does not drift.
@@ -55,16 +55,23 @@ pub struct Gamepads {
     followed: Option<GamepadId>,
     /// The rumble playing now. Dropping it stops it.
     rumbling: Option<Effect>,
+    /// The mappings by controller name, and the followed controller's.
+    maps: ButtonMaps,
+    map: ButtonMap,
 }
 
 impl Gamepads {
-    pub fn new(choice: DeviceChoice) -> Result<Self, GamepadError> {
+    /// Follows the controller that `choice` names, with its mapping in
+    /// `maps`, or the default.
+    pub fn new(choice: DeviceChoice, maps: ButtonMaps) -> Result<Self, GamepadError> {
         let gilrs = Gilrs::new().map_err(|error| GamepadError(error.to_string()))?;
         let mut gamepads = Self {
             gilrs,
             choice,
             followed: None,
             rumbling: None,
+            maps,
+            map: ButtonMap::default(),
         };
         gamepads.follow(chosen(&gamepads.choice, gamepads.gilrs.gamepads()));
         if let (DeviceChoice::Named(name), None) = (&gamepads.choice, gamepads.followed) {
@@ -79,9 +86,19 @@ impl Gamepads {
     /// Follows `id`, or nothing, and logs the change.
     fn follow(&mut self, id: Option<GamepadId>) {
         self.followed = id;
+        self.map = ButtonMap::default();
         match id {
             Some(id) => {
-                tracing::info!(gamepad = %self.gilrs.gamepad(id).name(), "gamepad followed");
+                let gamepad = self.gilrs.gamepad(id);
+                let name = gamepad.name();
+                if let Some(map) = self.maps.get(name) {
+                    self.map = *map;
+                }
+                tracing::info!(
+                    gamepad = %name,
+                    remapped = !self.map.is_default(),
+                    "gamepad followed"
+                );
             }
             None => tracing::info!("no gamepad followed"),
         }
@@ -96,7 +113,7 @@ impl Gamepads {
     pub fn state(&self) -> Option<GamepadState> {
         self.followed
             .and_then(|id| self.gilrs.connected_gamepad(id))
-            .map(|gamepad| state_of(&gamepad))
+            .map(|gamepad| state_of(&gamepad, &self.map))
     }
 
     /// Plays `rumble` on the followed gamepad, in place of the one playing.
@@ -176,6 +193,42 @@ impl Gamepads {
             _ => None,
         }
     }
+}
+
+impl Gamepads {
+    /// Waits up to `timeout` for an event, and gives the controller button
+    /// that it pressed on the followed controller, before any mapping.
+    /// Following a controller that connects is the same as in
+    /// [`Gamepads::next_change`]; triggers and sticks give nothing.
+    pub fn next_press(&mut self, timeout: Option<Duration>) -> Option<Button> {
+        let event = self.gilrs.next_event_blocking(timeout)?;
+        match event.event {
+            EventType::ButtonPressed(pad, _) if self.followed == Some(event.id) => {
+                controller_button(pad)
+            }
+            EventType::Connected
+                if self.followed.is_none()
+                    && chosen(&self.choice, [(event.id, self.gilrs.gamepad(event.id))])
+                        .is_some() =>
+            {
+                self.follow(Some(event.id));
+                None
+            }
+            EventType::Disconnected if self.followed == Some(event.id) => {
+                self.follow(None);
+                None
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The controller button of the `gilrs` button `pad`, if it is one.
+fn controller_button(pad: Pad) -> Option<Button> {
+    BUTTONS
+        .into_iter()
+        .find(|(known, _)| *known == pad)
+        .map(|(_, button)| button)
 }
 
 /// What a gamepad reports, as `gilrs` names it.
@@ -303,7 +356,7 @@ const BUTTONS: [(Pad, Button); 15] = [
     (Pad::DPadRight, Button::DPadRight),
 ];
 
-pub(crate) fn state_of(reading: &impl Reading) -> GamepadState {
+pub(crate) fn state_of(reading: &impl Reading, map: &ButtonMap) -> GamepadState {
     let mut state = GamepadState {
         left_stick: (
             dead_zone(reading.axis(Axis::LeftStickX)),
@@ -317,10 +370,14 @@ pub(crate) fn state_of(reading: &impl Reading) -> GamepadState {
         right_trigger: trigger(reading, Pad::RightTrigger2, Axis::RightZ),
         ..GamepadState::default()
     };
+    // A console button is pressed while any controller button that sends it
+    // is.
     for (pad, button) in BUTTONS {
-        state.press(button, reading.pressed(pad));
+        if let (true, Some(sent)) = (reading.pressed(pad), map.sends(button)) {
+            state.press(sent, true);
+        }
     }
-    // View and Menu together stand for the guide button, which some
+    // After the mapping: View and Menu together stand for the guide button, which some
     // gamepads and Windows.Gaming.Input do not report.
     if state.is_pressed(Button::View) && state.is_pressed(Button::Menu) {
         state.press(Button::View, false);
@@ -397,7 +454,11 @@ mod tests {
                 ..Made::default()
             };
 
-            assert_eq!(state_of(&reading).buttons, button as u16, "{pad:?}");
+            assert_eq!(
+                state_of(&reading, &ButtonMap::default()).buttons,
+                button as u16,
+                "{pad:?}"
+            );
         }
     }
 
@@ -409,7 +470,7 @@ mod tests {
         };
 
         assert_eq!(
-            state_of(&reading).buttons,
+            state_of(&reading, &ButtonMap::default()).buttons,
             Button::Nexus as u16 | Button::A as u16
         );
     }
@@ -426,7 +487,7 @@ mod tests {
             ..Made::default()
         };
 
-        let state = state_of(&reading);
+        let state = state_of(&reading, &ButtonMap::default());
 
         assert_eq!(state.left_stick, (0.0, -1.0));
         assert!((state.right_stick.0 - 0.5).abs() < 1e-6);
@@ -440,7 +501,7 @@ mod tests {
             ..Made::default()
         };
 
-        let state = state_of(&reading);
+        let state = state_of(&reading, &ButtonMap::default());
 
         assert_eq!((state.left_trigger, state.right_trigger), (0.25, 1.0));
         assert_eq!(state.buttons, 0, "an analogue trigger sets no button");
@@ -454,7 +515,7 @@ mod tests {
             ..Made::default()
         };
 
-        let state = state_of(&reading);
+        let state = state_of(&reading, &ButtonMap::default());
 
         assert_eq!((state.left_trigger, state.right_trigger), (0.0, 0.5));
     }
@@ -466,14 +527,14 @@ mod tests {
             ..Made::default()
         };
 
-        let state = state_of(&reading);
+        let state = state_of(&reading, &ButtonMap::default());
 
         assert_eq!((state.left_trigger, state.right_trigger), (0.5, 1.0));
     }
 
     #[test]
     fn a_trigger_axis_with_no_value_yet_reads_as_released() {
-        let state = state_of(&Made::default());
+        let state = state_of(&Made::default(), &ButtonMap::default());
 
         assert_eq!((state.left_trigger, state.right_trigger), (0.0, 0.0));
     }
@@ -487,7 +548,7 @@ mod tests {
             ..Made::default()
         };
 
-        let state = state_of(&reading);
+        let state = state_of(&reading, &ButtonMap::default());
 
         assert_eq!((state.left_trigger, state.right_trigger), (0.0, 0.0));
     }
@@ -596,5 +657,56 @@ mod tests {
         let devices = [(0, keyboard_control_keys()), (1, xbox_controller())];
 
         assert_eq!(chosen(&DeviceChoice::FirstController, devices), Some(1));
+    }
+
+    #[test]
+    fn the_mapping_swaps_joins_and_drops_buttons() {
+        let mut map = ButtonMap::default();
+        map.set(Button::X, Some(Button::Y));
+        map.set(Button::Y, Some(Button::X));
+        map.set(Button::B, Some(Button::A));
+        map.set(Button::RightThumb, None);
+        let pressed = |pads: Vec<Pad>| {
+            state_of(
+                &Made {
+                    pressed: pads,
+                    ..Made::default()
+                },
+                &map,
+            )
+            .buttons
+        };
+
+        assert_eq!(pressed(vec![Pad::North]), Button::X as u16);
+        assert_eq!(pressed(vec![Pad::West]), Button::Y as u16);
+        assert_eq!(pressed(vec![Pad::East]), Button::A as u16);
+        assert_eq!(pressed(vec![Pad::South, Pad::East]), Button::A as u16);
+        assert_eq!(pressed(vec![Pad::RightThumb]), 0);
+    }
+
+    #[test]
+    fn view_and_menu_after_the_mapping_are_the_guide_button() {
+        let mut map = ButtonMap::default();
+        map.set(Button::A, Some(Button::View));
+
+        let state = state_of(
+            &Made {
+                pressed: vec![Pad::South, Pad::Start],
+                ..Made::default()
+            },
+            &map,
+        );
+
+        assert_eq!(state.buttons, Button::Nexus as u16);
+    }
+
+    #[test]
+    fn a_gilrs_button_is_its_controller_button() {
+        assert_eq!(controller_button(Pad::North), Some(Button::Y));
+        assert_eq!(
+            controller_button(Pad::LeftTrigger),
+            Some(Button::LeftShoulder)
+        );
+        assert_eq!(controller_button(Pad::LeftTrigger2), None);
     }
 }

@@ -11,3 +11,4 @@ When `gilrs` has no SDL mapping for a pad, `mapping_source()` is `MappingSource:
 `gilrs::Gilrs::new` reads SDL mappings from the `SDL_GAMECONTROLLERCONFIG` environment variable, so a user can give such a pad an SDL mapping without a change to the client. The owner chose not to work around such pads in the client (B8): the button remapping of T120 is the way to set them right.
 
 To see how `gilrs` maps a pad, build a small probe in a git-ignored `target/` folder that prints `mapping_source()`, `button_code` and `axis_code`, and the events while the owner presses the buttons.
+- The swap is fixed per controller by the remapping of T120 (2026-12-11): `[buttons."Generic X-Box pad"]` with `x = "y"` and `y = "x"`. Remapping names a controller button by what it sends by default, so on this pad the physical X is "y".

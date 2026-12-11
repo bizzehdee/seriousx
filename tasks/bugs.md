@@ -80,11 +80,13 @@
 
 ### B8: Left trigger with X does nothing in a game
 - Reported: 2026-12-10, by the owner, after the B7 fix, in a game on the console.
-- Status: open; to be fixed by the button remapping of T120, as the owner chose
+- Status: fixed by T120's remapping, as the owner chose; checked by the owner on 2026-12-11
 - Observed: With the "Generic X-Box pad" on Linux, the left trigger held with A works, and the left trigger held with X does not.
 - Expected: Each combination acts as on a controller connected to the console.
 - Reproduce: In a game, hold the left trigger and press X.
 - Diagnosis: Candidates are: (1) X and Y arrive swapped: `xpad` reports X as `BTN_X`, which Linux defines as `BTN_NORTH`, and `gilrs` with no SDL mapping gives that code to `Button::North`, which the client sends as Y; (2) the game does nothing with X while the left trigger is held; (3) the pad does not report X while a trigger is pressed; (4) the client loses a button change that arrives while a trigger is moving. Candidate 1 is confirmed, so 2 to 4 are ruled out as the cause: a probe saw the owner's X press as `Button::North` (code 307, `BTN_X`, which Linux defines as `BTN_NORTH`) and Y as `Button::West` (code 308), so left trigger with X reached the console as left trigger with Y. The swap comes from `gilrs`'s driver mapping, which names the codes by position, against `xpad`, which uses them for X and Y. The PlayStation drivers report by position, so a swap for every pad that `gilrs` maps by driver would swap theirs. The owner chose to fix it with T120's remapping rather than in the mapping.
+- Fix: T120's per-controller remapping. The owner set the pad's buttons that `gilrs` reads as Y and X to send X and Y (`[buttons."Generic X-Box pad"]`, `x = "y"`, `y = "x"`), and in a game the left trigger with X then acted as X. The default mapping is unchanged, so other pads that `gilrs` maps by driver are not swapped.
+- Summary: [summary-TASK-120](../summaries/summary-TASK-120.md)
 
 ### B9: A session that the console or the service ends shows no reason
 - Reported: 2026-12-10, found by the agent while working on T121.

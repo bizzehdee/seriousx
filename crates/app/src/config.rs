@@ -1,7 +1,7 @@
 //! The user's `seriousx.toml` configuration file.
 
-use crate::key_bindings::{Binding, KeyBindings, KeysError};
 use std::{
+    collections::BTreeMap,
     env, fs,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -10,8 +10,12 @@ use std::{
 use serde::Deserialize;
 use seriousx_auth::ClientId;
 use seriousx_core::PresentMode;
+use seriousx_input::{Button, ButtonMap, ButtonMaps};
 
-use crate::user_dirs::user_config_dir;
+use crate::{
+    key_bindings::{Binding, KeyBindings, KeysError},
+    user_dirs::user_config_dir,
+};
 
 const APP_DIR: &str = "seriousx";
 const FILE_NAME: &str = "seriousx.toml";
@@ -48,6 +52,67 @@ pub struct Config {
     /// The `[keys]` table.
     #[serde(default)]
     pub keys: KeysSection,
+    /// The `[buttons]` table: a table per controller.
+    #[serde(default)]
+    pub buttons: ButtonsSection,
+}
+
+/// The `[buttons]` table of the configuration file: for each controller
+/// name, the controller buttons that do not send their own, and what they
+/// send.
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "BTreeMap<String, BTreeMap<String, String>>")]
+pub struct ButtonsSection {
+    maps: ButtonMaps,
+}
+
+impl ButtonsSection {
+    /// The mapping of each controller that has one.
+    pub(crate) fn maps(&self) -> ButtonMaps {
+        self.maps.clone()
+    }
+}
+
+/// The value that makes a controller button send nothing.
+pub(crate) const SENDS_NOTHING: &str = "none";
+
+/// Why the `[buttons]` table was refused.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ButtonsError {
+    #[error(
+        "a controller's name in [buttons] is empty or longer than {MAX_INPUT_DEVICE_BYTES} bytes"
+    )]
+    Name,
+    #[error("[buttons] names an unknown controller button: {0}")]
+    Button(String),
+    #[error("[buttons] gives a controller button an unknown value: {0}")]
+    Value(String),
+}
+
+impl TryFrom<BTreeMap<String, BTreeMap<String, String>>> for ButtonsSection {
+    type Error = ButtonsError;
+
+    fn try_from(tables: BTreeMap<String, BTreeMap<String, String>>) -> Result<Self, Self::Error> {
+        let mut maps = ButtonMaps::new();
+        for (name, table) in tables {
+            if name.is_empty() || name.len() > MAX_INPUT_DEVICE_BYTES {
+                return Err(ButtonsError::Name);
+            }
+            let mut map = ButtonMap::default();
+            for (from, to) in table {
+                let from = Button::named(&from).ok_or(ButtonsError::Button(from))?;
+                let to = match to.as_str() {
+                    SENDS_NOTHING => None,
+                    other => Some(Button::named(other).ok_or(ButtonsError::Value(to))?),
+                };
+                map.set(from, to);
+            }
+            if !map.is_default() {
+                maps.insert(name, map);
+            }
+        }
+        Ok(Self { maps })
+    }
 }
 
 /// The `[keys]` table of the configuration file: the client's own keys.
@@ -669,6 +734,41 @@ mod tests {
             "[keys]\nnext = \"F12\"\n",
         ] {
             let file = TempDir::new("t112-bad-keys");
+            let path = file.file_with(text);
+
+            assert!(
+                matches!(load(&path), Err(ConfigError::Invalid { .. })),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn loads_a_mapping_per_controller() {
+        let file = TempDir::new("t120-buttons");
+        let path = file.file_with(
+            "[buttons.\"Generic X-Box pad\"]\nx = \"y\"\ny = \"x\"\nguide = \"none\"\n\n[buttons.\"Other pad\"]\na = \"a\"\n",
+        );
+
+        let maps = load(&path).unwrap().buttons.maps();
+
+        let pad = &maps["Generic X-Box pad"];
+        assert_eq!(pad.sends(Button::X), Some(Button::Y));
+        assert_eq!(pad.sends(Button::Y), Some(Button::X));
+        assert_eq!(pad.sends(Button::Nexus), None);
+        assert_eq!(pad.sends(Button::A), Some(Button::A));
+        assert!(!maps.contains_key("Other pad"));
+    }
+
+    #[test]
+    fn refuses_unknown_buttons_values_and_names() {
+        for text in [
+            "[buttons.\"Pad\"]\nturbo = \"a\"\n",
+            "[buttons.\"Pad\"]\na = \"A\"\n",
+            "[buttons.\"\"]\na = \"b\"\n",
+            "[buttons.\"Pad\"]\na = 1\n",
+        ] {
+            let file = TempDir::new("t120-bad-buttons");
             let path = file.file_with(text);
 
             assert!(

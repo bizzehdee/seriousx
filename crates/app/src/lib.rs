@@ -6,6 +6,7 @@ pub mod config;
 mod config_edit;
 pub mod console_prompt;
 pub mod consoles;
+mod controller_outline;
 pub mod controllers;
 mod delay_overlay;
 mod gamepad_link;

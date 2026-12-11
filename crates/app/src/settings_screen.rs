@@ -1,19 +1,28 @@
 //! The settings screen: the client's options, changed and saved from the
 //! console picker. The file and the window are changed by the caller.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
 use seriousx_input::DeviceChoice;
+
+use seriousx_input::{Button, ButtonMap, ButtonMaps};
 
 use crate::{
     config::PresentModeSetting,
     config_edit::Settings,
+    controller_outline,
     key_bindings::{Binding, ClientAction, KeyBindings, KeysError},
     window_mode::WindowMode,
 };
 
 /// The widest a value's list is drawn, in points.
 const VALUE_WIDTH: f32 = 320.0;
+
+/// How long the outline shows a controller button pressed.
+const PRESS_SHOWN: Duration = Duration::from_millis(1200);
 
 /// The narrowest a binding's button is drawn, in points.
 const KEY_WIDTH: f32 = 200.0;
@@ -81,8 +90,34 @@ pub(crate) struct SettingsDraft {
     pub(crate) keys: KeyBindings,
     /// The action whose binding is being set by pressing it.
     pub(crate) capturing: Option<ClientAction>,
+    /// The controllers' mappings; a controller at the default has none.
+    pub(crate) button_maps: ButtonMaps,
+    /// The remapping of a controller's buttons, while it is shown.
+    pub(crate) remap: Option<Remap>,
     /// Why the last save failed.
     pub(crate) failure: Option<&'static str>,
+}
+
+/// What a click on the outline waits to give a controller button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Target {
+    /// The console button that the controller button pressed will send.
+    Sends(Button),
+    /// The controller button pressed will send nothing.
+    Nothing,
+}
+
+/// The remapping of one controller's buttons.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Remap {
+    /// The controller whose mapping is shown; none when no controller is
+    /// connected or mapped.
+    pub(crate) controller: Option<String>,
+    /// What the next controller button pressed is set to, while waiting.
+    pub(crate) waiting: Option<Target>,
+    /// The controller button pressed last, and when, which the outline
+    /// shows for a moment.
+    pub(crate) last_press: Option<(Button, Instant)>,
 }
 
 /// What the user asked of the screen.
@@ -130,6 +165,8 @@ impl SettingsDraft {
                 .unwrap_or_default(),
             keys: settings.keys,
             capturing: None,
+            button_maps: settings.button_maps.clone(),
+            remap: None,
             failure: None,
         }
     }
@@ -156,12 +193,256 @@ impl SettingsDraft {
         self.keys.check().map_err(KeysError::line)?;
         Ok(Settings {
             keys: self.keys,
+            button_maps: self
+                .button_maps
+                .iter()
+                .filter(|(_, map)| !map.is_default())
+                .map(|(name, map)| (name.clone(), *map))
+                .collect(),
             input_device: self.input.stored(),
             decoder: self.decoder.clone(),
             renderer: self.renderer.clone(),
             present_mode: Some(self.present_mode),
             recordings_folder,
         })
+    }
+
+    /// The controllers whose mapping can be shown: those connected when the
+    /// screen opened, then those with a stored mapping.
+    pub(crate) fn remap_controllers(&self) -> Vec<String> {
+        let mut names = self.controllers.clone();
+        for name in self.button_maps.keys() {
+            if !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+        names
+    }
+
+    /// Shows the remapping: of the input device's controller when it names
+    /// one, else of the first listed.
+    pub(crate) fn open_remap(&mut self) {
+        let listed = self.remap_controllers();
+        let controller = match &self.input {
+            InputPick::Named(name) if listed.contains(name) => Some(name.clone()),
+            _ => listed.into_iter().next(),
+        };
+        self.remap = Some(Remap {
+            controller,
+            waiting: None,
+            last_press: None,
+        });
+    }
+
+    /// The mapping of `controller`, the default when it has none.
+    pub(crate) fn map_of(&self, controller: &str) -> ButtonMap {
+        self.button_maps
+            .get(controller)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// The controller whose buttons are read: the one shown, while the
+    /// remapping is.
+    pub(crate) fn read_controller(&self) -> Option<&str> {
+        self.remap.as_ref()?.controller.as_deref()
+    }
+
+    /// What a press is set to now, while one is waited for.
+    pub(crate) fn waiting(&self) -> Option<Target> {
+        self.remap.as_ref()?.waiting
+    }
+
+    /// Whether the outline shows a press at `now`.
+    pub(crate) fn shows_press(&self, now: Instant) -> bool {
+        self.remap
+            .as_ref()
+            .and_then(|remap| remap.last_press)
+            .is_some_and(|(_, at)| now.duration_since(at) < PRESS_SHOWN)
+    }
+
+    /// Takes a controller button pressed at `now`: the outline shows it,
+    /// and, while a press is waited for, it is set to what was clicked.
+    /// None means the controllers could not be read.
+    pub(crate) fn take_press(&mut self, pressed: Option<Button>, now: Instant) {
+        let Some(remap) = &mut self.remap else {
+            return;
+        };
+        let Some(pressed) = pressed else {
+            remap.waiting = None;
+            self.failure = Some("The controllers could not be read.");
+            return;
+        };
+        remap.last_press = Some((pressed, now));
+        let (Some(target), Some(controller)) = (remap.waiting.take(), remap.controller.clone())
+        else {
+            return;
+        };
+        let mut map = self.map_of(&controller);
+        map.set(
+            pressed,
+            match target {
+                Target::Sends(button) => Some(button),
+                Target::Nothing => None,
+            },
+        );
+        self.button_maps.insert(controller, map);
+        self.failure = None;
+    }
+
+    /// A click on the outline or "Nothing": the next press is set to that.
+    /// A second click on the same keeps waiting, so that a click taken
+    /// twice cannot stop the wait; "Cancel" stops it.
+    fn click(&mut self, target: Target) {
+        if let Some(remap) = &mut self.remap {
+            remap.waiting = Some(target);
+        }
+    }
+
+    fn show_remap(&mut self, ui: &mut egui::Ui) -> Option<SettingsAction> {
+        ui.heading("Controller buttons");
+        ui.add_space(12.0);
+        let listed = self.remap_controllers();
+        let remap = self.remap.clone()?;
+        let mut controller = remap.controller.clone();
+        if !listed.is_empty() {
+            egui::ComboBox::from_id_salt("remap controller")
+                .width(VALUE_WIDTH)
+                .selected_text(controller.clone().unwrap_or_default())
+                .show_ui(ui, |ui| {
+                    for name in &listed {
+                        let text = if self.controllers.contains(name) {
+                            name.clone()
+                        } else {
+                            format!("{name} (not connected)")
+                        };
+                        ui.selectable_value(&mut controller, Some(name.clone()), text);
+                    }
+                });
+            ui.add_space(8.0);
+        }
+        if controller != remap.controller
+            && let Some(shown) = &mut self.remap
+        {
+            shown.controller = controller.clone();
+            shown.waiting = None;
+            shown.last_press = None;
+        }
+        let waiting = self.remap.as_ref().and_then(|remap| remap.waiting);
+        ui.label(remap_line(
+            controller.as_deref(),
+            waiting,
+            controller
+                .as_ref()
+                .is_some_and(|name| self.controllers.contains(name)),
+        ));
+        ui.add_space(8.0);
+        let map = controller
+            .as_deref()
+            .map(|name| self.map_of(name))
+            .unwrap_or_default();
+        let now = Instant::now();
+        let shown_press = remap
+            .last_press
+            .filter(|_| self.shows_press(now))
+            .map(|(pressed, _)| pressed);
+        ui.label(match shown_press {
+            Some(pressed) => match map.sends(pressed) {
+                Some(sent) => format!(
+                    "Pressed: the controller's {}, which sends {}.",
+                    controller_outline::label(pressed),
+                    controller_outline::label(sent)
+                ),
+                None => format!(
+                    "Pressed: the controller's {}, which sends nothing.",
+                    controller_outline::label(pressed)
+                ),
+            },
+            None => " ".to_owned(),
+        });
+        let clicked = ui
+            .horizontal(|ui| {
+                let clicked = controller_outline::show(
+                    ui,
+                    &controller_outline::Shown {
+                        map: &map,
+                        waiting: match waiting {
+                            Some(Target::Sends(button)) => Some(button),
+                            _ => None,
+                        },
+                        lit: shown_press.and_then(|pressed| map.sends(pressed)),
+                        enabled: controller.is_some(),
+                    },
+                );
+                let nothing = ui
+                    .add_enabled(
+                        controller.is_some(),
+                        egui::Button::selectable(waiting == Some(Target::Nothing), "Nothing"),
+                    )
+                    .clicked();
+                clicked
+                    .map(Target::Sends)
+                    .or(nothing.then_some(Target::Nothing))
+            })
+            .inner;
+        if let Some(target) = clicked {
+            self.click(target);
+        }
+        let changes = map.changes();
+        if !changes.is_empty() {
+            ui.add_space(8.0);
+            let lines: Vec<String> = changes
+                .into_iter()
+                .map(|(from, to)| match to {
+                    Some(to) => format!(
+                        "{} sends {}",
+                        controller_outline::label(from),
+                        controller_outline::label(to)
+                    ),
+                    None => format!("{} sends nothing", controller_outline::label(from)),
+                })
+                .collect();
+            ui.label(lines.join(", "));
+        }
+        if let Some(failure) = self.failure {
+            ui.add_space(8.0);
+            ui.label(failure);
+        }
+        ui.add_space(12.0);
+        let mut action = None;
+        ui.horizontal(|ui| {
+            if ui.button("Save").clicked() {
+                action = Some(self.save_action());
+            }
+            if waiting.is_some()
+                && ui.button("Cancel").clicked()
+                && let Some(remap) = &mut self.remap
+            {
+                remap.waiting = None;
+            }
+            if ui
+                .add_enabled(controller.is_some(), egui::Button::new("Default"))
+                .clicked()
+                && let Some(name) = &controller
+            {
+                self.button_maps.remove(name);
+                if let Some(remap) = &mut self.remap {
+                    remap.waiting = None;
+                }
+            }
+            if ui.button("Back").clicked() {
+                self.remap = None;
+            }
+        });
+        action
+    }
+
+    /// Save's action: the options to save, or why not.
+    fn save_action(&self) -> SettingsAction {
+        match self.settings(Path::is_dir) {
+            Ok(settings) => SettingsAction::Save(settings, self.window_mode),
+            Err(failure) => SettingsAction::Refused(failure),
+        }
     }
 
     /// Takes the end of setting a binding: the binding, or none when it
@@ -194,6 +475,9 @@ impl SettingsDraft {
 
     /// Draws the screen in `ui`. Gives what the user asked.
     pub(crate) fn show(&mut self, ui: &mut egui::Ui) -> Option<SettingsAction> {
+        if self.remap.is_some() {
+            return self.show_remap(ui);
+        }
         ui.heading("Settings");
         ui.add_space(12.0);
         let mut picked = false;
@@ -217,6 +501,11 @@ impl SettingsDraft {
                         picked = true;
                     }
                 });
+                ui.end_row();
+                ui.label("Controller buttons");
+                if ui.button("Change").clicked() {
+                    self.open_remap();
+                }
                 ui.end_row();
             });
         ui.add_space(16.0);
@@ -259,10 +548,7 @@ impl SettingsDraft {
             .or(capture.map(SettingsAction::CaptureKey));
         ui.horizontal(|ui| {
             if ui.button("Save").clicked() {
-                action = Some(match self.settings(Path::is_dir) {
-                    Ok(settings) => SettingsAction::Save(settings, self.window_mode),
-                    Err(failure) => SettingsAction::Refused(failure),
-                });
+                action = Some(self.save_action());
             }
             if ui.button("Cancel").clicked() {
                 action = Some(SettingsAction::Cancel);
@@ -341,6 +627,24 @@ impl SettingsDraft {
     }
 }
 
+/// The line above the outline.
+fn remap_line(controller: Option<&str>, waiting: Option<Target>, connected: bool) -> String {
+    match (controller, waiting) {
+        (None, _) => "Connect a controller to set its buttons.".to_owned(),
+        (Some(name), Some(_)) if !connected => format!("Connect {name} to set its buttons."),
+        (Some(_), Some(Target::Sends(button))) => format!(
+            "Press the controller button that should send {}.",
+            controller_outline::label(button)
+        ),
+        (Some(_), Some(Target::Nothing)) => {
+            "Press the controller button that should send nothing.".to_owned()
+        }
+        (Some(_), None) => {
+            "Click a button, then press the controller button that should send it.".to_owned()
+        }
+    }
+}
+
 /// A row that picks a backend by name, or "Automatic".
 fn backend_row(
     ui: &mut egui::Ui,
@@ -412,6 +716,7 @@ mod tests {
                 let_go_pointer: "Ctrl+Alt".parse().unwrap(),
                 show_overlay: "F3".parse().unwrap(),
             },
+            button_maps: ButtonMaps::new(),
         }
     }
 
@@ -533,5 +838,87 @@ mod tests {
             draft.settings(|_| true),
             Err("Next window mode and Show or hide the delay overlay have the same key.")
         );
+    }
+
+    #[test]
+    fn the_remapping_opens_on_the_input_devices_controller() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft
+            .button_maps
+            .insert("Pad B".to_owned(), ButtonMap::default());
+
+        assert_eq!(draft.remap_controllers(), ["Pad A", "Pad B"]);
+        draft.open_remap();
+        assert_eq!(
+            draft.remap.as_ref().unwrap().controller.as_deref(),
+            Some("Pad B")
+        );
+
+        draft.input = InputPick::FirstController;
+        draft.open_remap();
+        assert_eq!(
+            draft.remap.as_ref().unwrap().controller.as_deref(),
+            Some("Pad A")
+        );
+    }
+
+    #[test]
+    fn a_press_sets_the_clicked_button_or_nothing() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.input = InputPick::FirstController;
+        draft.open_remap();
+
+        draft.click(Target::Sends(Button::X));
+        assert_eq!(draft.waiting(), Some(Target::Sends(Button::X)));
+        draft.take_press(Some(Button::Y), Instant::now());
+        draft.click(Target::Nothing);
+        draft.take_press(Some(Button::Nexus), Instant::now());
+
+        let map = draft.map_of("Pad A");
+        assert_eq!(map.sends(Button::Y), Some(Button::X));
+        assert_eq!(map.sends(Button::Nexus), None);
+        assert_eq!(draft.waiting(), None);
+        assert_eq!(draft.settings(|_| true).unwrap().button_maps["Pad A"], map);
+    }
+
+    #[test]
+    fn a_second_click_keeps_waiting_and_a_failed_read_says_so() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.input = InputPick::FirstController;
+        draft.open_remap();
+        assert_eq!(draft.read_controller(), Some("Pad A"));
+
+        draft.click(Target::Sends(Button::A));
+        draft.click(Target::Sends(Button::A));
+        assert_eq!(draft.waiting(), Some(Target::Sends(Button::A)));
+
+        draft.click(Target::Sends(Button::A));
+        draft.take_press(None, Instant::now());
+        assert_eq!(draft.failure, Some("The controllers could not be read."));
+        assert!(draft.map_of("Pad A").is_default());
+    }
+
+    #[test]
+    fn a_default_mapping_is_not_saved() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft
+            .button_maps
+            .insert("Pad A".to_owned(), ButtonMap::default());
+
+        assert!(draft.settings(|_| true).unwrap().button_maps.is_empty());
+    }
+
+    #[test]
+    fn a_press_without_a_wait_is_only_shown_for_a_moment() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.input = InputPick::FirstController;
+        draft.open_remap();
+        let now = Instant::now();
+
+        draft.take_press(Some(Button::B), now);
+
+        assert!(draft.map_of("Pad A").is_default());
+        assert!(draft.shows_press(now + Duration::from_millis(500)));
+        assert!(!draft.shows_press(now + PRESS_SHOWN));
     }
 }

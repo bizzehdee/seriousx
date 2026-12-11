@@ -10,10 +10,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use toml_edit::{DocumentMut, Item, value};
+use seriousx_input::{Button, ButtonMaps};
+use toml_edit::{DocumentMut, Item, Table, value};
 
 use crate::{
-    config::{Config, PresentModeSetting},
+    config::{Config, PresentModeSetting, SENDS_NOTHING},
     key_bindings::{ClientAction, KeyBindings},
 };
 
@@ -33,6 +34,8 @@ pub(crate) struct Settings {
     pub(crate) present_mode: Option<PresentModeSetting>,
     pub(crate) recordings_folder: Option<PathBuf>,
     pub(crate) keys: KeyBindings,
+    /// The controllers' mappings; a controller at the default has none.
+    pub(crate) button_maps: ButtonMaps,
 }
 
 impl Settings {
@@ -61,6 +64,7 @@ impl Settings {
                 .as_ref()
                 .map(|folder| folder.path().to_owned()),
             keys: config.keys.bindings(),
+            button_maps: config.buttons.maps(),
         }
     }
 }
@@ -140,7 +144,28 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
             (binding != action.default_binding()).then(|| binding.to_string()),
         );
     }
+    set_buttons(document, &settings.button_maps);
     Some(())
+}
+
+/// Replaces the `[buttons]` table with a table per controller whose
+/// mapping is not the default, or removes it when there is none. The
+/// tables are the window's alone, so the comments in them do not stay.
+fn set_buttons(document: &mut DocumentMut, maps: &ButtonMaps) {
+    let mut buttons = Table::new();
+    buttons.set_implicit(true);
+    for (name, map) in maps.iter().filter(|(_, map)| !map.is_default()) {
+        let mut table = Table::new();
+        for (from, to) in map.changes() {
+            table[from.name()] = value(to.map_or(SENDS_NOTHING, Button::name));
+        }
+        buttons.insert(name, Item::Table(table));
+    }
+    if buttons.is_empty() {
+        document.remove("buttons");
+    } else {
+        document.insert("buttons", Item::Table(buttons));
+    }
 }
 
 /// The key of `action` in the `[keys]` table.
@@ -258,6 +283,13 @@ mod tests {
                 let_go_pointer: "Pause".parse().unwrap(),
                 show_overlay: "Ctrl+F3".parse().unwrap(),
             },
+            button_maps: {
+                let mut map = seriousx_input::ButtonMap::default();
+                map.set(Button::X, Some(Button::Y));
+                map.set(Button::Y, Some(Button::X));
+                map.set(Button::Nexus, None);
+                ButtonMaps::from([("Generic X-Box pad".to_owned(), map)])
+            },
         }
     }
 
@@ -294,6 +326,7 @@ mod tests {
         assert!(!text.contains("input_device") && !text.contains("decoder"));
         assert!(!text.contains("window_mode") && !text.contains("let_go_pointer"));
         assert!(!text.contains("show_overlay"));
+        assert!(!text.contains("[buttons"));
         assert!(text.contains("client_id"));
     }
 
@@ -349,5 +382,21 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
         save(&path, &Settings::default()).unwrap();
         assert_eq!(mode(&path), 0o640);
+    }
+
+    #[test]
+    fn a_mapping_is_written_as_a_table_of_its_controller() {
+        let folder = NewFolder::new("buttons");
+        let path = folder.file();
+
+        save(&path, &all()).unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains(
+                "[buttons.\"Generic X-Box pad\"]\nx = \"y\"\ny = \"x\"\nguide = \"none\"\n"
+            ),
+            "{text}"
+        );
     }
 }
