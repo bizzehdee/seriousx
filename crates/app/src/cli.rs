@@ -1036,7 +1036,7 @@ mod tests {
     }
 
     fn config_from(text: &str) -> Config {
-        toml::from_str(text).unwrap()
+        toml_edit::de::from_str(text).unwrap()
     }
 
     #[test]

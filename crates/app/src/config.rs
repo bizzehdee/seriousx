@@ -391,7 +391,7 @@ pub enum ConfigError {
         path: PathBuf,
         /// The parser's description of the problem.
         #[source]
-        source: toml::de::Error,
+        source: toml_edit::de::Error,
     },
 }
 
@@ -447,7 +447,7 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
         });
     }
 
-    toml::from_str(&text).map_err(|source| ConfigError::Invalid {
+    toml_edit::de::from_str(&text).map_err(|source| ConfigError::Invalid {
         path: path.to_owned(),
         source,
     })
@@ -706,7 +706,7 @@ mod tests {
     fn each_present_mode_has_its_name_in_the_file() {
         for setting in PresentModeSetting::ALL {
             let text = format!("[video]\npresent_mode = \"{}\"\n", setting.name());
-            let config: Config = toml::from_str(&text).unwrap();
+            let config: Config = toml_edit::de::from_str(&text).unwrap();
 
             assert_eq!(config.video.present_mode, Some(setting));
         }

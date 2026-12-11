@@ -118,7 +118,9 @@ struct StateFile {
 }
 
 fn parse(text: &str) -> Option<WindowMode> {
-    toml::from_str::<StateFile>(text).ok().map(|file| file.mode)
+    toml_edit::de::from_str::<StateFile>(text)
+        .ok()
+        .map(|file| file.mode)
 }
 
 fn text(mode: WindowMode) -> String {

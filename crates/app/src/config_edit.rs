@@ -107,7 +107,7 @@ pub(crate) fn save(path: &Path, settings: &Settings) -> Result<(), SaveError> {
     apply(&mut document, settings).ok_or(SaveError::Invalid)?;
     let text = document.to_string();
     // Never write a file that the next start would refuse.
-    toml::from_str::<Config>(&text).map_err(|_| SaveError::Invalid)?;
+    toml_edit::de::from_str::<Config>(&text).map_err(|_| SaveError::Invalid)?;
     write(path, &text).map_err(|error| {
         tracing::warn!(kind = ?error.kind(), "the configuration file could not be written");
         SaveError::Unwritable
