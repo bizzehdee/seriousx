@@ -83,7 +83,7 @@ impl WindowMode {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Windowed => "Windowed",
-            Self::FillScreen => "Fill the screen",
+            Self::FillScreen => "Windowed full screen",
             Self::Exclusive => "Exclusive full screen",
         }
     }

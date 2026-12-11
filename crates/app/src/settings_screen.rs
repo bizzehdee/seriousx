@@ -633,7 +633,7 @@ impl SettingsDraft {
     }
 
     fn resolution_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("Highest resolution");
+        ui.label("Resolution");
         egui::ComboBox::from_id_salt("highest resolution")
             .width(VALUE_WIDTH)
             .selected_text(resolution_text(self.max_resolution))
@@ -646,7 +646,7 @@ impl SettingsDraft {
     }
 
     fn session_start_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("Start a session");
+        ui.label("Session Auto Start");
         egui::ComboBox::from_id_salt("session start")
             .width(VALUE_WIDTH)
             .selected_text(session_start_text(self.session_start))
@@ -728,16 +728,16 @@ fn backend_row(
 /// of it.
 fn resolution_text(level: ResolutionSetting) -> &'static str {
     match level {
-        ResolutionSetting::Full => "Full: the console's own size",
-        ResolutionSetting::Reduced => "Reduced: 720p",
+        ResolutionSetting::Full => "Full",
+        ResolutionSetting::Reduced => "Reduced",
     }
 }
 
 fn session_start_text(start: SessionStart) -> &'static str {
     match start {
-        SessionStart::OnlyConsole => "By itself when the account has one console",
-        SessionStart::LastConsole => "By itself on the last console connected",
-        SessionStart::Never => "Only when I choose a console",
+        SessionStart::OnlyConsole => "Auto Start with Single Console",
+        SessionStart::LastConsole => "Auto Start Last Connected Console",
+        SessionStart::Never => "Off",
     }
 }
 

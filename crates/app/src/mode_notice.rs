@@ -139,11 +139,11 @@ mod tests {
 
         assert_eq!(
             notice.current(switched),
-            Some(("Fill the screen", SHOWN_FOR))
+            Some(("Windowed full screen", SHOWN_FOR))
         );
         assert_eq!(
             notice.current(switched + Duration::from_millis(1500)),
-            Some(("Fill the screen", Duration::from_millis(500)))
+            Some(("Windowed full screen", Duration::from_millis(500)))
         );
         assert_eq!(notice.current(switched + SHOWN_FOR), None);
     }
