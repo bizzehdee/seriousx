@@ -33,6 +33,7 @@ const EV_KEY: u16 = 0x01;
 const EV_ABS: u16 = 0x03;
 const EV_FF: u16 = 0x15;
 const SYN_REPORT: u16 = 0;
+const SYN_DROPPED: u16 = 3;
 const FF_RUMBLE: u16 = 0x50;
 
 const KEY_MAX: u16 = 0x2ff;
@@ -332,6 +333,19 @@ struct Controls {
     raw: RawState,
     mapping: Mapping,
     last: Reading,
+    /// Set by `SYN_DROPPED` until the next `SYN_REPORT`: the events between
+    /// are partial and are ignored.
+    recovering: bool,
+}
+
+/// What one event did.
+#[derive(Debug, PartialEq)]
+enum Applied {
+    Nothing,
+    /// A report ended that changed the reading.
+    Changed(Reading),
+    /// Events were dropped: the device's whole state must be read again.
+    ReadAgain,
 }
 
 impl Controls {
@@ -348,6 +362,7 @@ impl Controls {
             ranges,
             mapping,
             last: Reading::default(),
+            recovering: false,
         }
     }
 
@@ -373,8 +388,22 @@ impl Controls {
         self.changed()
     }
 
-    /// The reading after one event, when it ends a report that changed it.
-    fn apply(&mut self, (kind, code, value): (u16, u16, i32)) -> Option<Reading> {
+    /// Takes one event. After `SYN_DROPPED` the events up to the next
+    /// `SYN_REPORT` are ignored, and that report asks for the whole state
+    /// to be read again, as SDL does
+    /// (`research/extracts/sdl-linux-joystick-evdev.md`).
+    fn apply(&mut self, (kind, code, value): (u16, u16, i32)) -> Applied {
+        if kind == EV_SYN && code == SYN_DROPPED {
+            self.recovering = true;
+            return Applied::Nothing;
+        }
+        if self.recovering {
+            if kind == EV_SYN && code == SYN_REPORT {
+                self.recovering = false;
+                return Applied::ReadAgain;
+            }
+            return Applied::Nothing;
+        }
         match kind {
             EV_KEY => {
                 if let Some(&index) = self.layout.buttons.get(&code) {
@@ -390,10 +419,12 @@ impl Controls {
                     self.raw.axes[index] = normalise(value, minimum, maximum);
                 }
             }
-            EV_SYN if code == SYN_REPORT => return self.changed(),
+            EV_SYN if code == SYN_REPORT => {
+                return self.changed().map_or(Applied::Nothing, Applied::Changed);
+            }
             _ => {}
         }
-        None
+        Applied::Nothing
     }
 
     fn changed(&mut self) -> Option<Reading> {
@@ -527,11 +558,20 @@ impl Device {
                 Ok(0) => return Err(()),
                 Ok(length) => {
                     for chunk in buffer[..length].chunks_exact(size) {
-                        if let Some(event) = parse_event(chunk)
-                            && let Some(reading) = self.controls.apply(event)
-                        {
-                            changes.push(reading);
-                        }
+                        let Some(event) = parse_event(chunk) else {
+                            continue;
+                        };
+                        let reading = match self.controls.apply(event) {
+                            Applied::Nothing => None,
+                            Applied::Changed(reading) => Some(reading),
+                            Applied::ReadAgain => {
+                                tracing::debug!(
+                                    "controller events were dropped; its state is read again"
+                                );
+                                self.read_state()
+                            }
+                        };
+                        changes.extend(reading);
                     }
                 }
                 Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(changes),
@@ -539,6 +579,28 @@ impl Device {
                 Err(_) => return Err(()),
             }
         }
+    }
+
+    /// Reads the device's whole state again; the reading, when it changed.
+    fn read_state(&mut self) -> Option<Reading> {
+        let layout = &self.controls.layout;
+        let mut values = HashMap::new();
+        for &code in layout.axes.keys().chain(layout.hats.keys()) {
+            let mut info = libc::input_absinfo {
+                value: 0,
+                minimum: 0,
+                maximum: 0,
+                fuzz: 0,
+                flat: 0,
+                resolution: 0,
+            };
+            // SAFETY: EVIOCGABS's argument is an `input_absinfo`.
+            if unsafe { ioctl_into(&self.file, eviocgabs(code), &mut info) } {
+                values.insert(code, info.value);
+            }
+        }
+        let keys = keys_down(&self.file);
+        self.controls.set_state(&keys, &values)
     }
 
     /// Sets the motors that the rumble wants now, when they change; the next
@@ -1084,5 +1146,30 @@ mod tests {
 
         let released = controls.set_state(&[], &values).expect("a change");
         assert!(!released.buttons.contains(Buttons::A));
+    }
+
+    #[test]
+    fn events_after_a_drop_are_ignored_until_the_state_is_read_again() {
+        let layout = xpad();
+        let mapping = layout.kernel_mapping("Some pad").expect("a mapping");
+        let mut controls = Controls::new(layout, &xpad_axes(), mapping);
+
+        assert_eq!(controls.apply((EV_KEY, BTN_SOUTH, 1)), Applied::Nothing);
+        assert!(matches!(
+            controls.apply((EV_SYN, SYN_REPORT, 0)),
+            Applied::Changed(reading) if reading.buttons.contains(Buttons::A)
+        ));
+
+        assert_eq!(controls.apply((EV_SYN, SYN_DROPPED, 0)), Applied::Nothing);
+        assert_eq!(controls.apply((EV_KEY, BTN_EAST, 1)), Applied::Nothing);
+        assert_eq!(controls.apply((EV_SYN, SYN_REPORT, 0)), Applied::ReadAgain);
+        // The partial event was not applied.
+        assert!(!controls.raw.buttons[controls.layout.buttons[&BTN_EAST]]);
+
+        assert_eq!(controls.apply((EV_KEY, BTN_SOUTH, 0)), Applied::Nothing);
+        assert!(matches!(
+            controls.apply((EV_SYN, SYN_REPORT, 0)),
+            Applied::Changed(reading) if !reading.buttons.contains(Buttons::A)
+        ));
     }
 }

@@ -241,11 +241,14 @@
 
 ### B23: The native Linux reader ignores dropped events, so a release can be lost
 - Reported: 2026-12-11, found by the agent in a review of T149 that the owner asked for; the owner called it a relevant finding.
-- Status: open
+- Status: fixed; not checked on a controller, as an overflow cannot be brought about on demand
 - Observed: `Device::apply` in `crates/controllers-native/src/linux.rs` handles `EV_SYN` only as `SYN_REPORT`. When the kernel's event buffer for the device overflows it sends `SYN_DROPPED`; the reader goes on applying the partial events and never reads the device's state again.
 - Expected: As SDL does ([extract](../research/extracts/sdl-linux-joystick-evdev.md)): after `SYN_DROPPED`, ignore events until the next `SYN_REPORT`, then read every button (`EVIOCGKEY`), axis and hat (`EVIOCGABS`) again, so that a release lost in the overflow does not leave a button held on the console.
 - Reproduce: Not reproduced; read from the code. An overflow needs the reader thread to fall behind the device.
 - Diagnosis: Confirmed by reading the code.
+- Spec: [spec-BUG-23](../specs/spec-BUG-23.md)
+- Summary: [summary-BUG-23](../summaries/summary-BUG-23.md)
+
 
 ### B24: The native Linux reader does not read buttons and the d-pad when a controller connects
 - Reported: 2026-12-11, found by the agent in the same review; the owner called it a relevant finding.
