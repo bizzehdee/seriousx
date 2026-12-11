@@ -6,6 +6,7 @@ Phase `n` is milestone `M(n-1)` of the owner's handover. The plan documents refe
 
 | Phase | Goal | Status | Document |
 |---|---|---|---|
+| 2026-12-11 | Changed | Phase 8 is done: T84, the last task, passed in the owner's run on Windows. |
 | 2026-12-11 | Changed | The goal of phase 10 names the software decoder and renderer and the stream resolution the owner added. |
 | 1 | M0 Foundation: the workspace, the automated builds and the Vulkan Video check. | in progress | [Phase 1](tasks/task_phase_1.md) |
 | 2 | M1 Sign-in: device code flow, token chain and credential storage. | in progress | [Phase 2](tasks/task_phase_2.md) |
@@ -14,7 +15,7 @@ Phase `n` is milestone `M(n-1)` of the owner's handover. The plan documents refe
 | 5 | M4 Decode and render: live video in a window on Linux. | done | [Phase 5](tasks/task_phase_5.md) |
 | 6 | M5 Audio: Opus audio in sync with the video. | in progress | [Phase 6](tasks/task_phase_6.md) |
 | 7 | M6 Input: gamepad, keyboard and mouse input, and rumble. | done | [Phase 7](tasks/task_phase_7.md) |
-| 8 | M7 UI: sign-in screen, console picker, stream view, settings window, window modes and sign-out. | in progress | [Phase 8](tasks/task_phase_8.md) |
+| 8 | M7 UI: sign-in screen, console picker, stream view, settings window, window modes and sign-out. | done | [Phase 8](tasks/task_phase_8.md) |
 | 9 | M8 Windows: the same behaviour on Windows, and packages for Windows and Linux. | in progress | [Phase 9](tasks/task_phase_9.md) |
 | 10 | M9 Stability: reconnect, recovery and error messages, software decoding and rendering, and the highest stream resolution. | planned | [Phase 10](tasks/task_phase_10.md) |
 

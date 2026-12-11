@@ -54,7 +54,7 @@ The console picker asks the streaming service for the consoles on the account an
 Below the console list, "Sign out" asks "Sign out? The next sign-in needs a code." with "Sign out" and "Cancel"; confirmed, it drops every token the client holds, deletes the stored sign-in, and shows the sign-in screen with a new code. When the stored sign-in cannot be deleted, the sign-in screen says that it is still stored and that the next start signs in with it. It is not offered while a session starts or runs.
 The window is titled "SeriousX". On Linux it also has the application name "SeriousX" (the Wayland application ID and the X11 window class), which the desktop uses to name it, for example in Alt+Tab; a desktop file for the program would be named `SeriousX.desktop`.
 While the window waits, it shows the loading screen: the [logo](design/logo.md), "SeriousX", "Loading" and a moving spinner. It shows when the window opens, while the stored sign-in is checked, and while a session starts until the console's first picture, with the console's name in small type beneath when the session was started from the picker. Beneath it, while a session starts, one line for each stage: the finished ones with how long they took ("Session ready after 12.3 s", "Connected after 1.1 s") and the current one with its running time ("Starting the session", "Connecting to the console", "Waiting for the first picture"). When a start fails before the first picture, the picker's reason line ends with the stage it had reached and how long it ran, for example "The session did not become ready in time. (Starting the session: 60.0 s)". `seriousx play` shows it from the moment its window can draw until the first picture.
-Status: in progress (M7): the start-up flow (T78), the sign-in screen (T79 and T124), the console picker (T80), the stream view (T81), the sign-out control (T82), the name in the window (T83), the loading screen (T121), the session progress (T118) recording in the stream view (T117), the window modes (T110) and the running title in the window title (T114).
+Status: done (M7), accepted by the owner on Windows on 2026-12-11 (T84, T87): the start-up flow (T78), the sign-in screen (T79 and T124), the console picker (T80), the stream view (T81), the sign-out control (T82), the name in the window (T83), the loading screen (T121), the session progress (T118), recording in the stream view (T117), the window modes (T110) and the running title in the window title (T114).
 
 ### Highest stream resolution
 An option sets the highest resolution of the video the client accepts from the console, if the streaming service lets the client ask for one. Whether it does, and which values it accepts, is to be read from the current source of the reference projects (T132).
@@ -110,6 +110,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | User interface: done, from the owner's acceptance run (T84). |
 | 2026-12-11 | Changed | Window modes: a notice naming the mode after each switch is planned (T135), as the owner asked. |
 | 2026-12-11 | Changed | User interface: a setting for starting a session by itself is planned (T134), as the owner asked. |
 | 2026-12-11 | Changed | Stream recovery: reconnect backs off 5, 15 and 30 seconds, and its count starts again only after 60 seconds connected (B14). |

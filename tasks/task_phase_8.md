@@ -25,7 +25,7 @@ The tasks are listed in the order the owner chose: the flow first, the acceptanc
 - [x] T112: Key bindings in the settings window: the key of each action of the client, F11 among them, and the keys of the mapping that T107 decides, when it decides one.
 - [x] T119: Overlay key binding: the key that hides and shows the delay overlay is an action in the key bindings of T112, F3 by default, stored in the configuration file and changed in the settings window. Today F3 is fixed in the code.
 - [x] T120: Controller button remapping in the settings window: each button of the controller can be set to send another of the console's buttons, stored in the configuration file, with a way back to the default mapping.
-- [ ] T84: Acceptance run: a new user goes from first start to a running stream without the command line. Needs the owner.
+- [x] T84: Acceptance run: a new user goes from first start to a running stream without the command line. Needs the owner. [Summary](../summaries/summary-TASK-84.md)
 
 ## Done when
 
@@ -42,6 +42,7 @@ The tasks are listed in the order the owner chose: the flow first, the acceptanc
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T84 is done, from the owner's run in T87; the phase is done. |
 | 2026-12-11 | Changed | Ticked T120, controller button remapping on an outline of the controller, which also fixed B8; two of its owner checks are unverified (see its summary). |
 | 2026-12-10 | Changed | Ticked T119: the overlay's key is the third key binding, F3 by default. |
 | 2026-12-10 | Changed | Ticked T112, key bindings: the next window mode and letting go of the pointer, as the owner chose; T107 decided no mapping whose keys need binding. |
