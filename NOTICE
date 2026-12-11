@@ -190,3 +190,14 @@ project, its licence and the source file.
                 crates/input/src/keyboard_mouse.rs,
                 crates/app/src/gamepad_link.rs,
                 crates/app/src/play.rs
+
+22. Edge-adaptive upscaling (EASU) and sharpening (RCAS)
+   Project:     FidelityFX Super Resolution 1
+                (https://github.com/GPUOpen-Effects/FidelityFX-FSR),
+                commit a21ffb8f6c13233ba336352bdff293894c706575
+   Licence:     MIT, Copyright (c) 2021 Advanced Micro Devices, Inc.
+   Source file: ffx-fsr/ffx_fsr1.h (FsrEasuF, FsrEasuSetF, FsrEasuTapF,
+                FsrRcasF), ffx-fsr/ffx_a.h (APrxLoRcpF1, APrxLoRsqF1,
+                APrxMedRcpF1)
+   Ported to:   crates/renderer-wgpu/tests/scaling/scaling.wgsl,
+                crates/renderer-wgpu/tests/scaling/rcas.wgsl
