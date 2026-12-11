@@ -50,11 +50,12 @@ use winit::{
 };
 
 use crate::{
-    config,
+    config::{self, SessionStart},
     config_edit::{self, SaveError, Settings},
     delay_overlay,
     key_bindings::{Binding, Capture, CaptureStep, ClientAction, KeyBindings, KeyUse, KeyWatch},
     keyboard_mouse_window::WindowKeyboardMouse,
+    last_console,
     live_session::{
         self, Ending, FrameSink, GamepadChannel, LiveError, LiveOptions, Received, Stage, Wants,
     },
@@ -114,6 +115,8 @@ pub struct PlayOptions {
     pub keys: KeyBindings,
     /// The controllers' button mappings, by controller name.
     pub button_maps: ButtonMaps,
+    /// When the console picker starts a session by itself.
+    pub session_start: SessionStart,
 }
 
 /// What the stored sign-in gives: the token manager, the client of the
@@ -1085,6 +1088,8 @@ async fn run_screens(
         Step::Checked(stored_sign_in::use_stored_sign_in(manager).await)
     }));
     let mut next_job: Option<Job> = None;
+    // The settings window can change it; the next listing uses the new one.
+    let mut session_start = options.session_start;
     let mut code: Option<DeviceCode> = None;
     let mut redraw = tokio::time::interval(SCREEN_REDRAW);
     let mut spinner = tokio::time::interval(loading::REDRAW);
@@ -1144,6 +1149,9 @@ async fn run_screens(
                         .await;
                         if let Some(mut bar) = screen.bar.take() {
                             bar.recorder.stop();
+                        }
+                        if screen.picture_shown {
+                            last_console::remember(&console.server_id);
                         }
                         if closed {
                             return Ok(());
@@ -1229,6 +1237,7 @@ async fn run_screens(
                 Action::Settings(SettingsAction::Save(settings, mode)) => {
                     let result = save_settings(&settings, options);
                     if result.is_ok() {
+                        session_start = settings.session_start.unwrap_or_default();
                         // The window thread has gone when the window is closing.
                         let _ = screen.proxy.send_event(ToWindow::SetMode(mode));
                         let _ = screen.proxy.send_event(ToWindow::SetKeys(settings.keys));
@@ -1263,7 +1272,7 @@ async fn run_screens(
             _ = &mut stopped => return Ok(()),
             step = next_step(&mut work) => {
                 work = None;
-                (shown, next_job, code) = after_step(&shown, step);
+                (shown, next_job, code) = after_step(&shown, step, session_start);
             }
             pressed = next_press(&mut button_reader) => {
                 // Button names only, never the controller's name.
@@ -1400,7 +1409,11 @@ fn save_settings(settings: &Settings, options: &mut PlayOptions) -> Result<(), &
 /// The screen and the job after `step`, with the device code that a wait
 /// for the user needs. Logs the outcome, never the code or a console's
 /// name.
-fn after_step(shown: &UiScreen, step: Step) -> (UiScreen, Option<Job>, Option<DeviceCode>) {
+fn after_step(
+    shown: &UiScreen,
+    step: Step,
+    start: SessionStart,
+) -> (UiScreen, Option<Job>, Option<DeviceCode>) {
     let note = match shown {
         UiScreen::SignIn { note, .. } => *note,
         _ => None,
@@ -1439,7 +1452,8 @@ fn after_step(shown: &UiScreen, step: Step) -> (UiScreen, Option<Job>, Option<De
                 UiScreen::Consoles { ended, .. } => ended.clone(),
                 _ => None,
             };
-            let (next, job) = screens::after_list(ended, &result);
+            let last = last_console::default_path().and_then(|path| last_console::load(&path));
+            let (next, job) = screens::after_list(ended, &result, start, last.as_deref());
             (next, job, None)
         }
         Step::SignedOut(result) => {

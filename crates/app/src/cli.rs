@@ -468,6 +468,7 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
             .map(|folder| folder.path().to_owned()),
         keys: config.keys.bindings(),
         button_maps: config.buttons.maps(),
+        session_start: config.session.start.unwrap_or_default(),
         ..PlayOptions::default()
     }
 }

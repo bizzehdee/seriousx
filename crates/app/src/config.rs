@@ -55,6 +55,9 @@ pub struct Config {
     /// The `[buttons]` table: a table per controller.
     #[serde(default)]
     pub buttons: ButtonsSection,
+    /// The `[session]` table.
+    #[serde(default)]
+    pub session: SessionSection,
 }
 
 /// The `[buttons]` table of the configuration file: for each controller
@@ -237,6 +240,45 @@ impl From<PresentModeSetting> for PresentMode {
             PresentModeSetting::Vsync => PresentMode::Vsync,
             PresentModeSetting::Mailbox => PresentMode::Mailbox,
             PresentModeSetting::Immediate => PresentMode::Immediate,
+        }
+    }
+}
+
+/// The `[session]` table of the configuration file.
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SessionSection {
+    /// When the console picker starts a session by itself. Without it,
+    /// on the only console.
+    #[serde(default)]
+    pub start: Option<SessionStart>,
+}
+
+/// When the console picker starts a session without the user, before the
+/// first session of the window.
+#[derive(Debug, Default, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum SessionStart {
+    /// On the account's one console, when it has only one.
+    #[default]
+    OnlyConsole,
+    /// On the console of the last session that showed a picture, when it
+    /// is listed.
+    LastConsole,
+    /// Never: the user chooses.
+    Never,
+}
+
+impl SessionStart {
+    /// Every value, in the order the settings window lists them.
+    pub const ALL: [Self; 3] = [Self::OnlyConsole, Self::LastConsole, Self::Never];
+
+    /// The value as the file holds it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::OnlyConsole => "only-console",
+            Self::LastConsole => "last-console",
+            Self::Never => "never",
         }
     }
 }
@@ -709,6 +751,24 @@ mod tests {
             let config: Config = toml_edit::de::from_str(&text).unwrap();
 
             assert_eq!(config.video.present_mode, Some(setting));
+        }
+    }
+
+    #[test]
+    fn each_session_start_has_its_name_in_the_file() {
+        assert_eq!(Config::default().session.start, None);
+        assert_eq!(SessionStart::default(), SessionStart::OnlyConsole);
+        for start in SessionStart::ALL {
+            let text = format!("[session]\nstart = \"{}\"\n", start.name());
+            let config: Config = toml_edit::de::from_str(&text).unwrap();
+
+            assert_eq!(config.session.start, Some(start));
+        }
+        for text in [
+            "[session]\nstart = \"always\"\n",
+            "[session]\nconsole = \"x\"\n",
+        ] {
+            assert!(toml_edit::de::from_str::<Config>(text).is_err(), "{text}");
         }
     }
 

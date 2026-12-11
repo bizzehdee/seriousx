@@ -10,7 +10,9 @@ use std::time::{Duration, Instant, SystemTime};
 use seriousx_auth::{AuthError, AuthState};
 use seriousx_signalling::ConsoleList;
 
-use crate::{loading, platform_output::is_openable, stored_sign_in::StoredSignInError};
+use crate::{
+    config::SessionStart, loading, platform_output::is_openable, stored_sign_in::StoredSignInError,
+};
 
 /// How large the sign-in code is drawn, in points: readable from across a
 /// room.
@@ -155,24 +157,37 @@ fn listing(ended: Option<Ended>) -> (UiScreen, Option<Job>) {
 }
 
 /// The screen and the job after the consoles were asked for, after a
-/// session that ended as `ended`. The only console is started without
-/// asking only before the first session.
+/// session that ended as `ended`. A session starts without the user only
+/// before the first session, as `start` says: on the only console, or on
+/// `last`, the server ID of the last console connected, when it is listed.
 pub(crate) fn after_list<E>(
     ended: Option<Ended>,
     result: &Result<Vec<ConsoleEntry>, E>,
+    start: SessionStart,
+    last: Option<&str>,
 ) -> (UiScreen, Option<Job>) {
     match result {
-        Ok(entries) => match entries.as_slice() {
-            [] => (
-                picker(
-                    ended,
-                    PickerStage::Failed("The streaming service lists no console for the account."),
-                ),
-                None,
+        Ok(entries) if entries.is_empty() => (
+            picker(
+                ended,
+                PickerStage::Failed("The streaming service lists no console for the account."),
             ),
-            [only] if ended.is_none() => starting(only),
-            _ => (picker(ended, PickerStage::Choosing(entries.clone())), None),
-        },
+            None,
+        ),
+        Ok(entries) => {
+            let chosen = match (start, entries.as_slice()) {
+                _ if ended.is_some() => None,
+                (SessionStart::OnlyConsole, [only]) => Some(only),
+                (SessionStart::LastConsole, _) => {
+                    last.and_then(|last| entries.iter().find(|entry| entry.server_id == last))
+                }
+                _ => None,
+            };
+            match chosen {
+                Some(entry) => starting(entry),
+                None => (picker(ended, PickerStage::Choosing(entries.clone())), None),
+            }
+        }
         Err(_) => (
             picker(
                 ended,
@@ -767,7 +782,12 @@ mod tests {
         let only = entry("Lounge");
 
         assert_eq!(
-            after_list::<()>(None, &Ok(vec![only.clone()])),
+            after_list::<()>(
+                None,
+                &Ok(vec![only.clone()]),
+                SessionStart::OnlyConsole,
+                None
+            ),
             (
                 picker(None, PickerStage::Starting(only.clone())),
                 Some(Job::StartSession(only))
@@ -776,11 +796,69 @@ mod tests {
     }
 
     #[test]
+    fn the_last_console_is_started_when_it_is_listed() {
+        let list = vec![entry("Lounge"), entry("Study")];
+
+        assert_eq!(
+            after_list::<()>(
+                None,
+                &Ok(list.clone()),
+                SessionStart::LastConsole,
+                Some("Study-id")
+            ),
+            (
+                picker(None, PickerStage::Starting(entry("Study"))),
+                Some(Job::StartSession(entry("Study")))
+            )
+        );
+    }
+
+    #[test]
+    fn without_a_listed_last_console_the_list_is_shown() {
+        let only = vec![entry("Lounge")];
+
+        for last in [None, Some("Gone-id")] {
+            assert_eq!(
+                after_list::<()>(None, &Ok(only.clone()), SessionStart::LastConsole, last),
+                (picker(None, PickerStage::Choosing(only.clone())), None),
+                "{last:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn never_shows_the_list_even_of_one_console() {
+        let only = vec![entry("Lounge")];
+
+        assert_eq!(
+            after_list::<()>(
+                None,
+                &Ok(only.clone()),
+                SessionStart::Never,
+                Some("Lounge-id")
+            ),
+            (picker(None, PickerStage::Choosing(only)), None)
+        );
+    }
+
+    #[test]
+    fn after_a_session_no_rule_starts_one() {
+        let list = vec![entry("Lounge")];
+
+        for start in SessionStart::ALL {
+            let (_, job) =
+                after_list::<()>(Some(LOST), &Ok(list.clone()), start, Some("Lounge-id"));
+
+            assert_eq!(job, None, "{start:?}");
+        }
+    }
+
+    #[test]
     fn several_consoles_are_shown_to_choose_from() {
         let list = vec![entry("Lounge"), entry("Study")];
 
         assert_eq!(
-            after_list::<()>(None, &Ok(list.clone())),
+            after_list::<()>(None, &Ok(list.clone()), SessionStart::OnlyConsole, None),
             (picker(None, PickerStage::Choosing(list)), None)
         );
     }
@@ -788,7 +866,7 @@ mod tests {
     #[test]
     fn no_console_or_a_failed_request_shows_its_reason() {
         assert_eq!(
-            after_list::<()>(None, &Ok(Vec::new())),
+            after_list::<()>(None, &Ok(Vec::new()), SessionStart::OnlyConsole, None),
             (
                 picker(
                     None,
@@ -798,7 +876,7 @@ mod tests {
             )
         );
         assert_eq!(
-            after_list::<()>(None, &Err(())),
+            after_list::<()>(None, &Err(()), SessionStart::OnlyConsole, None),
             (
                 picker(
                     None,
@@ -867,7 +945,12 @@ mod tests {
 
         for ended in [Ended::ByUser, LOST] {
             assert_eq!(
-                after_list::<()>(Some(ended.clone()), &Ok(only.clone())),
+                after_list::<()>(
+                    Some(ended.clone()),
+                    &Ok(only.clone()),
+                    SessionStart::OnlyConsole,
+                    None
+                ),
                 (
                     picker(Some(ended), PickerStage::Choosing(only.clone())),
                     None
@@ -878,7 +961,7 @@ mod tests {
 
     #[test]
     fn the_reason_stays_through_try_again_and_goes_with_a_choice() {
-        let failed = after_list::<()>(Some(LOST), &Err(())).0;
+        let failed = after_list::<()>(Some(LOST), &Err(()), SessionStart::OnlyConsole, None).0;
         assert_eq!(
             failed,
             picker(

@@ -24,7 +24,7 @@ Add reconnect, keyframe recovery and error messages, a software decoder and a so
 - [ ] T131: Software renderer backend. Choosing it in the settings window's renderer option or with `--renderer` forces software rendering, as the owner asked.
 - [ ] T132: Decision record for the stream resolution: whether the streaming service lets the client ask for a resolution, read from the current source of the reference projects, which values it accepts, and what the console sends for each.
 - [ ] T133: An option for the highest stream resolution the client accepts, in the settings window, `seriousx.toml` and the command line, if T132 finds a way. The owner asked for it.
-- [ ] T134: A setting for the start of a session when the console picker opens: start on the only console when the account has one, start on the console of the last session, or never start without the user. In the settings window and `seriousx.toml`. The default keeps today's behaviour, the only console. The owner asked for it.
+- [x] T134: A setting for the start of a session when the console picker opens: start on the only console when the account has one, start on the console of the last session, or never start without the user. In the settings window and `seriousx.toml`. The default keeps today's behaviour, the only console. The owner asked for it. [Summary](../summaries/summary-TASK-134.md)
 - [ ] T135: A notice in the window after each switch of the window mode, by its key or by the settings window, that names the mode now in use: windowed, borderless full screen or exclusive full screen. It shows for a moment over any screen and over the stream, and is not sent to the console. The owner asked for it.
 
 ## Done when
@@ -43,6 +43,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T134 is done: the session start setting. |
 | 2026-12-11 | Changed | T127 is done: the own command-line parser. |
 | 2026-12-11 | Changed | T126 is done: the own log writer. |
 | 2026-12-11 | Changed | T125 is done: `toml` is gone. |

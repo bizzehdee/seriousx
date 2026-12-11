@@ -11,7 +11,7 @@ use seriousx_input::DeviceChoice;
 use seriousx_input::{Button, ButtonMap, ButtonMaps};
 
 use crate::{
-    config::PresentModeSetting,
+    config::{PresentModeSetting, SessionStart},
     config_edit::Settings,
     controller_outline,
     key_bindings::{Binding, ClientAction, KeyBindings, KeysError},
@@ -85,6 +85,8 @@ pub(crate) struct SettingsDraft {
     pub(crate) renderer: Option<String>,
     pub(crate) renderers: Vec<&'static str>,
     pub(crate) present_mode: PresentModeSetting,
+    /// When the picker starts a session by itself.
+    pub(crate) session_start: SessionStart,
     /// The recordings folder as typed; empty for the Videos folder.
     pub(crate) folder: String,
     pub(crate) keys: KeyBindings,
@@ -158,6 +160,7 @@ impl SettingsDraft {
             present_mode: settings
                 .present_mode
                 .unwrap_or(PresentModeSetting::NoTearing),
+            session_start: settings.session_start.unwrap_or_default(),
             folder: settings
                 .recordings_folder
                 .as_ref()
@@ -204,6 +207,9 @@ impl SettingsDraft {
             renderer: self.renderer.clone(),
             present_mode: Some(self.present_mode),
             recordings_folder,
+            // The default is stored as no key.
+            session_start: (self.session_start != SessionStart::default())
+                .then_some(self.session_start),
         })
     }
 
@@ -490,6 +496,7 @@ impl SettingsDraft {
                 backend_row(ui, "Decoder", &mut self.decoder, &self.decoders);
                 backend_row(ui, "Renderer", &mut self.renderer, &self.renderers);
                 self.present_mode_row(ui);
+                self.session_start_row(ui);
                 ui.label("Recordings folder");
                 ui.horizontal(|ui| {
                     ui.add(
@@ -613,6 +620,19 @@ impl SettingsDraft {
         ui.end_row();
     }
 
+    fn session_start_row(&mut self, ui: &mut egui::Ui) {
+        ui.label("Start a session");
+        egui::ComboBox::from_id_salt("session start")
+            .width(VALUE_WIDTH)
+            .selected_text(session_start_text(self.session_start))
+            .show_ui(ui, |ui| {
+                for start in SessionStart::ALL {
+                    ui.selectable_value(&mut self.session_start, start, session_start_text(start));
+                }
+            });
+        ui.end_row();
+    }
+
     fn present_mode_row(&mut self, ui: &mut egui::Ui) {
         ui.label("Present mode");
         egui::ComboBox::from_id_salt("present mode")
@@ -674,6 +694,14 @@ fn backend_row(
 
 /// A present mode as the screen names it, with what `--present-mode` says
 /// of it.
+fn session_start_text(start: SessionStart) -> &'static str {
+    match start {
+        SessionStart::OnlyConsole => "By itself when the account has one console",
+        SessionStart::LastConsole => "By itself on the last console connected",
+        SessionStart::Never => "Only when I choose a console",
+    }
+}
+
 fn present_mode_text(mode: PresentModeSetting) -> &'static str {
     match mode {
         PresentModeSetting::NoTearing => "No tearing: the newest picture at the next refresh",
@@ -717,6 +745,7 @@ mod tests {
                 show_overlay: "F3".parse().unwrap(),
             },
             button_maps: ButtonMaps::new(),
+            session_start: Some(SessionStart::Never),
         }
     }
 
@@ -736,6 +765,7 @@ mod tests {
 
         assert_eq!(draft.input, InputPick::FirstController);
         assert_eq!(draft.present_mode, PresentModeSetting::NoTearing);
+        assert_eq!(draft.session_start, SessionStart::OnlyConsole);
         assert_eq!(
             draft.settings(|_| true),
             Ok(Settings {

@@ -158,15 +158,17 @@ pub(crate) fn save(path: &Path, mode: WindowMode) -> io::Result<()> {
     fs::rename(&temporary, path)
 }
 
+/// A builder of the client's state folder, for the user alone on Unix; the
+/// other state files use it too.
 #[cfg(unix)]
-fn folder_builder() -> DirBuilder {
+pub(crate) fn folder_builder() -> DirBuilder {
     let mut builder = DirBuilder::new();
     builder.recursive(true).mode(FOLDER_MODE);
     builder
 }
 
 #[cfg(not(unix))]
-fn folder_builder() -> DirBuilder {
+pub(crate) fn folder_builder() -> DirBuilder {
     let mut builder = DirBuilder::new();
     builder.recursive(true);
     builder

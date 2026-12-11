@@ -14,7 +14,7 @@ use seriousx_input::{Button, ButtonMaps};
 use toml_edit::{DocumentMut, Item, Table, value};
 
 use crate::{
-    config::{Config, PresentModeSetting, SENDS_NOTHING},
+    config::{Config, PresentModeSetting, SENDS_NOTHING, SessionStart},
     key_bindings::{ClientAction, KeyBindings},
 };
 
@@ -36,6 +36,8 @@ pub(crate) struct Settings {
     pub(crate) keys: KeyBindings,
     /// The controllers' mappings; a controller at the default has none.
     pub(crate) button_maps: ButtonMaps,
+    /// When the picker starts a session by itself; `None` for the default.
+    pub(crate) session_start: Option<SessionStart>,
 }
 
 impl Settings {
@@ -65,6 +67,7 @@ impl Settings {
                 .map(|folder| folder.path().to_owned()),
             keys: config.keys.bindings(),
             button_maps: config.buttons.maps(),
+            session_start: config.session.start,
         }
     }
 }
@@ -144,6 +147,12 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
             (binding != action.default_binding()).then(|| binding.to_string()),
         );
     }
+    set(
+        document,
+        "session",
+        "start",
+        settings.session_start.map(|start| start.name().to_owned()),
+    );
     set_buttons(document, &settings.button_maps);
     Some(())
 }
@@ -290,6 +299,7 @@ mod tests {
                 map.set(Button::Nexus, None);
                 ButtonMaps::from([("Generic X-Box pad".to_owned(), map)])
             },
+            session_start: Some(SessionStart::LastConsole),
         }
     }
 
@@ -327,6 +337,7 @@ mod tests {
         assert!(!text.contains("window_mode") && !text.contains("let_go_pointer"));
         assert!(!text.contains("show_overlay"));
         assert!(!text.contains("[buttons"));
+        assert!(!text.contains("start ="));
         assert!(text.contains("client_id"));
     }
 

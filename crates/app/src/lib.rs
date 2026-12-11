@@ -13,6 +13,7 @@ mod delay_overlay;
 mod gamepad_link;
 mod key_bindings;
 mod keyboard_mouse_window;
+mod last_console;
 pub mod live_session;
 mod loading;
 pub mod logging;
