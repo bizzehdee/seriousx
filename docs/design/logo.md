@@ -15,8 +15,11 @@ The strokes are 17 wide with round ends and joins. The letters are drawn as shap
 
 The green is not Xbox's (`#107C10`): the client must not look like Microsoft's product.
 
+The same shapes make the program's icon (B28): `crates/app/src/app_icon.rs` holds them, `egui` draws the loading screen's logo from them, and the same file draws them into pixels for the Windows program's icon resource and the X11 window's icon. The Linux packages install `logo.svg` itself as the icon `com.bizzeh.seriousx`.
+
 ## Revision history
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | The logo is also the program's icon, drawn from the same shapes (B28). |
 | 2026-12-10 | Added | The logo the owner chose: option A of three splits (T121). |

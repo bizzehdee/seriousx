@@ -51,6 +51,7 @@ use winit::{
 };
 
 use crate::{
+    app_icon,
     config::{self, SessionStart},
     config_edit::{self, SaveError, Settings},
     delay_overlay,
@@ -86,7 +87,11 @@ const TEST_PATTERN: &str = "test-pattern";
 
 /// The application ID on Wayland and the class on X11.
 #[cfg(target_os = "linux")]
-const APPLICATION_ID: &str = "SeriousX";
+const APPLICATION_ID: &str = "com.bizzeh.seriousx";
+
+/// The size of the window's icon on X11.
+#[cfg(target_os = "linux")]
+const LINUX_ICON_SIZE: u32 = 64;
 
 /// The instance name on X11: the program's name.
 #[cfg(target_os = "linux")]
@@ -1828,9 +1833,10 @@ fn name_titles(signed_in: &SignedIn, screen: &mut Screen) -> Option<tokio::task:
     )))
 }
 
-/// The window's title and size, and on Linux the application name, which
-/// the desktop uses to name the window: the Wayland application ID and the
-/// X11 window class. A desktop file for the program is named after the ID.
+/// The window's title, size and icon, and on Linux the application name,
+/// which the desktop uses to name the window and to find its icon: the
+/// Wayland application ID and the X11 window class. The packages' desktop
+/// file is named after the ID (B28).
 fn window_attributes() -> WindowAttributes {
     let attributes = Window::default_attributes()
         .with_title(window_title::APP_TITLE)
@@ -1839,12 +1845,26 @@ fn window_attributes() -> WindowAttributes {
     // comes after the GPU is set up: the window shows with that frame
     // (B17). Wayland shows no window before its first frame anyway.
     #[cfg(windows)]
-    let attributes = attributes.with_visible(false);
-    // The Wayland and the X11 extension set the same name.
+    let attributes = {
+        use winit::platform::windows::IconExtWindows;
+        use winit::{platform::windows::WindowAttributesExtWindows, window::Icon};
+        // The icon the build script embedded, at the sizes Windows picks
+        // for the title bar and the taskbar.
+        let icon = || Icon::from_resource(app_icon::RESOURCE_ID, None).ok();
+        attributes
+            .with_visible(false)
+            .with_window_icon(icon())
+            .with_taskbar_icon(icon())
+    };
+    // The Wayland and the X11 extension set the same name. Wayland ignores
+    // a window's icon; X11 shows it.
     #[cfg(target_os = "linux")]
     let attributes = {
-        use winit::platform::wayland::WindowAttributesExtWayland;
-        attributes.with_name(APPLICATION_ID, PROGRAM_NAME)
+        use winit::{platform::wayland::WindowAttributesExtWayland, window::Icon};
+        let pixels = app_icon::rgba(LINUX_ICON_SIZE);
+        attributes
+            .with_name(APPLICATION_ID, PROGRAM_NAME)
+            .with_window_icon(Icon::from_rgba(pixels, LINUX_ICON_SIZE, LINUX_ICON_SIZE).ok())
     };
     attributes
 }
@@ -2030,6 +2050,22 @@ mod tests {
     #[test]
     fn the_window_is_titled_with_the_name() {
         assert_eq!(window_attributes().title, "SeriousX");
+    }
+
+    /// The desktop finds the window's desktop file, and its icon, by the
+    /// application ID (B28).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_desktop_file_is_named_after_the_application_id() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packaging/linux")
+            .join(format!("{APPLICATION_ID}.desktop"));
+
+        let text = std::fs::read_to_string(&path).expect("the desktop file exists");
+
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines.contains(&format!("Icon={APPLICATION_ID}").as_str()));
+        assert!(lines.contains(&format!("StartupWMClass={APPLICATION_ID}").as_str()));
     }
 
     fn key_a() -> KeyboardMouseInput {

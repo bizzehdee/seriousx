@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Makes the Linux tar.gz archive of SeriousX from the release build:
 # target/package/seriousx-<version>-linux-x86_64.tar.gz, holding one folder,
-# seriousx-<version>, with seriousx, LICENSE and NOTICE.
+# seriousx-<version>, with seriousx, LICENSE, NOTICE, and the desktop file
+# and the icon for a user to install: com.bizzeh.seriousx.desktop and
+# com.bizzeh.seriousx.svg.
 #
 # Usage: packaging/linux/tar.sh [version]
 # The version defaults to the workspace's. FORCE=1 replaces an archive.
@@ -29,6 +31,8 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/$name" "$output"
 install -m 0755 "$binary" "$stage/$name/seriousx"
 install -m 0644 "$root/LICENSE" "$root/NOTICE" "$stage/$name/"
+install -m 0644 "$root/packaging/linux/com.bizzeh.seriousx.desktop" "$stage/$name/"
+install -m 0644 "$root/docs/design/logo.svg" "$stage/$name/com.bizzeh.seriousx.svg"
 
 # Root as owner, and no names from this machine.
 tar --create --gzip --file "$archive" --directory "$stage" \

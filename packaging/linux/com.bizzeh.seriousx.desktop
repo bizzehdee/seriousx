@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SeriousX
+Comment=Stream games from your own Xbox console
+Exec=seriousx
+Icon=com.bizzeh.seriousx
+Terminal=false
+Categories=Game;
+Keywords=Xbox;Remote Play;Streaming;
+StartupWMClass=com.bizzeh.seriousx

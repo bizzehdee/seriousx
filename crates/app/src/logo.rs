@@ -1,36 +1,21 @@
 //! The SeriousX logo, drawn with `egui` from the shapes of
-//! `docs/design/logo.md`: a circle, red on the left and green on the right,
-//! with "SX" in white strokes across the middle. The numbers are on the
-//! 256 by 256 grid of `docs/design/logo.svg`, which must agree with them.
+//! `docs/design/logo.md`, which `app_icon` holds: a circle, red on the left
+//! and green on the right, with "SX" in white strokes across the middle.
 
 use egui::{Color32, Rect, Shape, Stroke};
 
-/// The grid that the shapes are given on.
-const GRID: f32 = 256.0;
-const CENTRE: (f32, f32) = (128.0, 128.0);
-const RADIUS: f32 = 120.0;
-const RED: Color32 = Color32::from_rgb(0xD7, 0x26, 0x3D);
-const GREEN: Color32 = Color32::from_rgb(0x1F, 0xA6, 0x4A);
-const WHITE: Color32 = Color32::WHITE;
-const STROKE_WIDTH: f32 = 17.0;
+use crate::app_icon::{CENTRE, GRID, RADIUS, S_CURVES, S_START, STROKE_WIDTH, X_STROKES, s_points};
 
-/// The S: three cubic Bézier curves, each from the end of the last.
-const S_START: (f32, f32) = (113.0, 92.0);
-const S_CURVES: [[(f32, f32); 3]; 3] = [
-    [(105.0, 80.0), (70.0, 79.0), (68.0, 102.0)],
-    [(66.0, 124.0), (114.0, 120.0), (114.0, 146.0)],
-    [(114.0, 172.0), (76.0, 176.0), (66.0, 162.0)],
-];
+const RED: Color32 = colour(crate::app_icon::RED);
+const GREEN: Color32 = colour(crate::app_icon::GREEN);
+const WHITE: Color32 = colour(crate::app_icon::WHITE);
 
-/// The X: two straight strokes.
-const X_STROKES: [[(f32, f32); 2]; 2] = [
-    [(142.0, 84.0), (190.0, 172.0)],
-    [(190.0, 84.0), (142.0, 172.0)],
-];
-
-/// Points along each curve of the S, and along each half of the circle.
-const CURVE_STEPS: usize = 24;
+/// Points along each half of the circle.
 const HALF_CIRCLE_STEPS: usize = 64;
+
+const fn colour([red, green, blue]: [u8; 3]) -> Color32 {
+    Color32::from_rgb(red, green, blue)
+}
 
 /// Draws the logo in `rect`, which should be square.
 pub(crate) fn paint(painter: &egui::Painter, rect: Rect) {
@@ -81,29 +66,6 @@ fn left_half(centre: (f32, f32), radius: f32) -> Vec<(f32, f32)> {
         .collect()
 }
 
-/// The points along the S, from its top end to its bottom end.
-fn s_points() -> Vec<(f32, f32)> {
-    let mut points = vec![S_START];
-    let mut from = S_START;
-    for [c1, c2, to] in S_CURVES {
-        for step in 1..=CURVE_STEPS {
-            points.push(cubic(from, c1, c2, to, step as f32 / CURVE_STEPS as f32));
-        }
-        from = to;
-    }
-    points
-}
-
-/// The point at `t` on the cubic Bézier curve from `p0` to `p3`.
-fn cubic(p0: (f32, f32), p1: (f32, f32), p2: (f32, f32), p3: (f32, f32), t: f32) -> (f32, f32) {
-    let u = 1.0 - t;
-    let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
-    (
-        a * p0.0 + b * p1.0 + c * p2.0 + d * p3.0,
-        a * p0.1 + b * p1.1 + c * p2.1 + d * p3.1,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use egui::Pos2;
@@ -112,16 +74,6 @@ mod tests {
 
     fn close(a: (f32, f32), b: (f32, f32)) -> bool {
         (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3
-    }
-
-    #[test]
-    fn the_s_runs_through_the_points_of_the_design() {
-        let points = s_points();
-
-        assert!(close(points[0], (113.0, 92.0)));
-        assert!(close(points[CURVE_STEPS], (68.0, 102.0)));
-        assert!(close(points[2 * CURVE_STEPS], (114.0, 146.0)));
-        assert!(close(points[3 * CURVE_STEPS], (66.0, 162.0)));
     }
 
     #[test]
