@@ -100,7 +100,7 @@ Status: planned (M1 to M3).
 
 ### Packages
 On Windows: an MSI installer and a zip archive. On Linux: a Flatpak package, a deb package, an rpm package and a `tar.gz` archive.
-Status: planned (M8).
+Status: planned (M8); the tools are chosen ([record](decisions/m8-packaging-tools.md), T88).
 
 ## Open questions
 
@@ -110,6 +110,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Packages: the tool for each format is chosen (T88). |
 | 2026-12-11 | Changed | User interface: done, from the owner's acceptance run (T84). |
 | 2026-12-11 | Changed | Window modes: a notice naming the mode after each switch is planned (T135), as the owner asked. |
 | 2026-12-11 | Changed | User interface: a setting for starting a session by itself is planned (T134), as the owner asked. |
