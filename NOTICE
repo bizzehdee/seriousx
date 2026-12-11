@@ -1,203 +1,68 @@
 SeriousX
 Third-party attribution
 
-This file lists logic ported from open-source projects. Each entry names the
-project, its licence and the source file.
+This file lists, once for each project, the open-source projects that
+SeriousX ports logic or takes data from: the licence, the source files used,
+and where they are used.
 
-1. Microsoft device code request and token poll
-   Project:     xal-node (https://github.com/unknownskl/xal-node)
-   Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
-   Source file: src/msal.ts (doDeviceCodeAuth, doPollForDeviceCodeAuth)
-   Ported to:   crates/auth/src/device_code.rs
+1. xal-node (https://github.com/unknownskl/xal-node)
+   Licence:      MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
+   Used for:     the Microsoft device code sign-in, the Xbox user, XSTS,
+                 streaming and MSAL token requests, the token refresh, and
+                 the default client ID
+   Source files: src/msal.ts, src/lib/tokens/streamingtoken.ts,
+                 src/lib/tokens/msaltoken.ts
+   Used in:      crates/auth/src/device_code.rs, xbox.rs, streaming.rs,
+                 msal.rs, refresh.rs; crates/app/src/config.rs
 
-2. Xbox user token request and XSTS token request
-   Project:     xal-node (https://github.com/unknownskl/xal-node)
-   Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
-   Source file: src/msal.ts (doXstsAuthentication, doXstsAuthorization)
-   Ported to:   crates/auth/src/xbox.rs
+2. xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
+   Licence:      MIT, as declared in package.json (author: Jim Kroon,
+                 UnknownSKL); the repository holds no licence file at the
+                 commit used, a6511a645736f4988f77323284c6f0f36bf93aef
+   Used for:     the streaming service's requests (console list, session
+                 start, state, MSAL delivery, SDP and ICE exchange,
+                 keepalive, stop), the WebRTC offer and data channels, the
+                 Teredo candidates, the channel handshake, the input packets
+                 of the gamepad, keyboard and mouse, and the console's rumble
+   Source files: src/apiclient.ts, src/bin/server.ts, src/lib/stream.ts,
+                 src/example/stream.ts, src/lib/ice.ts, src/lib/teredo.ts,
+                 src/player.ts, src/lib/channel.ts, src/channel/*.ts,
+                 src/channel/input/packet.ts, src/channel/input/queue.ts,
+                 src/input/gamepad.ts, src/input/mousekeyboard.ts
+   Used in:      crates/signalling/src/, crates/transport/src/,
+                 crates/input/src/input_packet.rs, gamepad_state.rs,
+                 rumble.rs, keyboard_mouse.rs; crates/app/src/gamepad_link.rs,
+                 play.rs
 
-3. xHome streaming token request
-   Project:     xal-node (https://github.com/unknownskl/xal-node)
-   Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
-   Source file: src/msal.ts (getStreamToken), src/lib/tokens/streamingtoken.ts
-   Ported to:   crates/auth/src/streaming.rs
+3. greenlight (https://github.com/unknownskl/greenlight)
+   Licence:      MIT, Copyright (c) 2019 UnknownSKL (Jim Kroon)
+   Used for:     the failed session state and its error details
+   Source files: packages/desktop/main/helpers/streammanager.ts
+   Used in:      crates/signalling/src/wait.rs
 
-4. MSAL token request
-   Project:     xal-node (https://github.com/unknownskl/xal-node)
-   Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
-   Source file: src/msal.ts (getMsalToken), src/lib/tokens/msaltoken.ts
-   Ported to:   crates/auth/src/msal.rs
+4. FidelityFX Super Resolution 1
+   (https://github.com/GPUOpen-Effects/FidelityFX-FSR), commit
+   a21ffb8f6c13233ba336352bdff293894c706575
+   Licence:      MIT, Copyright (c) 2021 Advanced Micro Devices, Inc.
+   Used for:     edge-adaptive upscaling (EASU) and sharpening (RCAS)
+   Source files: ffx-fsr/ffx_fsr1.h, ffx-fsr/ffx_a.h
+   Used in:      crates/renderer-wgpu/src/scaling.wgsl, rcas.wgsl
 
-5. Microsoft token refresh request
-   Project:     xal-node (https://github.com/unknownskl/xal-node)
-   Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
-   Source file: src/msal.ts (refreshUserToken)
-   Ported to:   crates/auth/src/refresh.rs
+5. SDL (https://github.com/libsdl-org/SDL), commit
+   d9b6d25f3e5bf7af86dc6b1db01572b02536f75b
+   Licence:      zlib, Copyright (C) 1997-2025 Sam Lantinga
+   Used for:     a controller's GUID, the numbering of a Linux device's
+                 buttons, axes and hats, and XInput's guide button and
+                 vendor and product (ordinals 100 and 108)
+   Source files: src/joystick/SDL_joystick.c, src/core/windows/SDL_xinput.c,
+                 src/core/windows/SDL_xinput.h
+   Used in:      crates/controllers-native/src/database.rs, linux.rs,
+                 windows.rs
 
-6. Default client ID
-   Project:     xal-node (https://github.com/unknownskl/xal-node)
-   Licence:     MIT, Copyright (c) 2023 UnknownSKL (Jim Kroon)
-   Source file: src/msal.ts (the value of _clientId)
-   Used in:     crates/app/src/config.rs (DEFAULT_CLIENT_ID)
-
-7. Request headers, device information and console list request
-   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
-   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
-                The repository holds no licence file at the commit used,
-                a6511a645736f4988f77323284c6f0f36bf93aef.
-   Source file: src/apiclient.ts (get, getDeviceInfo, getConsoles),
-                src/bin/server.ts (the address and the token)
-   Ported to:   crates/signalling/src/client.rs,
-                crates/signalling/src/device_info.rs,
-                crates/signalling/src/console.rs
-
-8. Session start request
-   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
-   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
-                The repository holds no licence file at the commit used,
-                a6511a645736f4988f77323284c6f0f36bf93aef.
-   Source file: src/apiclient.ts (startStream, post),
-                src/lib/stream.ts (getSessionPath)
-   Ported to:   crates/signalling/src/session.rs,
-                crates/signalling/src/session_path.rs
-
-9. Session state request and the order of the states
-   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
-   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
-                The repository holds no licence file at the commit used,
-                a6511a645736f4988f77323284c6f0f36bf93aef.
-   Source file: src/lib/stream.ts (refreshState, waitForState),
-                src/example/stream.ts (the order of the states)
-   Ported to:   crates/signalling/src/wait.rs
-
-10. Failed session state and its error details
-   Project:     greenlight (https://github.com/unknownskl/greenlight)
-   Licence:     MIT, Copyright (c) 2019 UnknownSKL (Jim Kroon)
-   Source file: packages/desktop/main/helpers/streammanager.ts (monitorSession)
-   Ported to:   crates/signalling/src/wait.rs
-
-11. MSAL token delivery request
-   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
-   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
-                The repository holds no licence file at the commit used,
-                a6511a645736f4988f77323284c6f0f36bf93aef.
-   Source file: src/lib/stream.ts (sendMSALAuth),
-                src/example/stream.ts (onReadyToConnect)
-   Ported to:   crates/signalling/src/connect.rs,
-                crates/signalling/src/wait.rs
-
-12. Session stop request
-   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
-   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
-                The repository holds no licence file at the commit used,
-                a6511a645736f4988f77323284c6f0f36bf93aef.
-   Source file: src/lib/stream.ts (stop), src/apiclient.ts (delete)
-   Ported to:   crates/signalling/src/stop.rs
-
-13. SDP exchange requests
-   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
-   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
-                The repository holds no licence file at the commit used,
-                a6511a645736f4988f77323284c6f0f36bf93aef.
-   Source file: src/lib/stream.ts (sendSDPOffer, waitForSdpResponse),
-                src/example/stream.ts (loadPlayer)
-   Ported to:   crates/signalling/src/sdp.rs,
-                crates/signalling/src/exchange_response.rs
-
-14. ICE candidate exchange requests
-   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
-   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
-                The repository holds no licence file at the commit used,
-                a6511a645736f4988f77323284c6f0f36bf93aef.
-   Source file: src/lib/stream.ts (sendIceCandidates, waitForIceResponse),
-                src/example/stream.ts (loadPlayer),
-                src/lib/ice.ts (setRemoteCandidates, the end marker)
-   Ported to:   crates/signalling/src/ice.rs
-
-15. Keepalive request
-   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
-   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
-                The repository holds no licence file at the commit used,
-                a6511a645736f4988f77323284c6f0f36bf93aef.
-   Source file: src/lib/stream.ts (sendKeepalive),
-                src/example/stream.ts (the interval and the two codes)
-   Ported to:   crates/signalling/src/keepalive.rs
-
-16. Offer layout and data channel values
-   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
-   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
-                The repository holds no licence file at the commit used,
-                a6511a645736f4988f77323284c6f0f36bf93aef.
-   Source file: src/player.ts (the sections and their directions),
-                src/lib/channel.ts, src/channel/chat.ts, src/channel/control.ts,
-                src/channel/input.ts, src/channel/message.ts (labels and
-                protocol strings)
-   Ported to:   crates/transport/src/offer.rs,
-                crates/transport/src/channel_spec.rs
-
-17. Candidates for a Teredo address
-   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
-   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
-                The repository holds no licence file at the commit used,
-                a6511a645736f4988f77323284c6f0f36bf93aef.
-   Source file: src/lib/ice.ts (setRemoteCandidates), src/lib/teredo.ts
-   Ported to:   crates/transport/src/remote_candidate.rs
-
-18. Handshake on the message, control and input channels
-   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
-   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
-                The repository holds no licence file at the commit used,
-                a6511a645736f4988f77323284c6f0f36bf93aef.
-   Source file: src/channel/message.ts (onOpen, onMessage, sendConfig,
-                generateMessage), src/channel/control.ts (sendAuthorization,
-                sendGamepadState, requestKeyframeRequest),
-                src/channel/input.ts (start),
-                src/channel/input/packet.ts (setMetadata, toBuffer)
-   Ported to:   crates/transport/src/handshake.rs,
-                crates/transport/src/handshake_messages.rs
-
-19. Input packets of the gamepad
-   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
-   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
-                The repository holds no licence file at the commit used,
-                a6511a645736f4988f77323284c6f0f36bf93aef.
-   Source file: src/channel/input/packet.ts (setData, _writeGamepadData,
-                toBuffer, _normalizeAxisValue, _normalizeTriggerValue),
-                src/channel/input/queue.ts (getSequenceNum)
-   Ported to:   crates/input/src/input_packet.rs,
-                crates/input/src/gamepad_state.rs
-
-20. Rumble from the console
-   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
-   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
-                The repository holds no licence file at the commit used,
-                a6511a645736f4988f77323284c6f0f36bf93aef.
-   Source file: src/channel/input.ts (onMessage, the Vibration report),
-                src/input/gamepad.ts (handleVibration, the dual-rumble blend
-                of the trigger motors)
-   Ported to:   crates/input/src/rumble.rs
-
-21. Keyboard and mouse input
-   Project:     xbox-xcloud-player (https://github.com/unknownskl/xbox-xcloud-player)
-   Licence:     MIT, as declared in package.json (author: Jim Kroon, UnknownSKL).
-                The repository holds no licence file at the commit used,
-                a6511a645736f4988f77323284c6f0f36bf93aef.
-   Source file: src/channel/input/packet.ts (_writeMouseData,
-                _writeKeyboardData, the report types),
-                src/input/mousekeyboard.ts (attach, onPointerMove,
-                onPointerClick, onKeyDown, onKeyUp)
-   Ported to:   crates/input/src/input_packet.rs,
-                crates/input/src/keyboard_mouse.rs,
-                crates/app/src/gamepad_link.rs,
-                crates/app/src/play.rs
-
-22. Edge-adaptive upscaling (EASU) and sharpening (RCAS)
-   Project:     FidelityFX Super Resolution 1
-                (https://github.com/GPUOpen-Effects/FidelityFX-FSR),
-                commit a21ffb8f6c13233ba336352bdff293894c706575
-   Licence:     MIT, Copyright (c) 2021 Advanced Micro Devices, Inc.
-   Source file: ffx-fsr/ffx_fsr1.h (FsrEasuF, FsrEasuSetF, FsrEasuTapF,
-                FsrRcasF), ffx-fsr/ffx_a.h (APrxLoRcpF1, APrxLoRsqF1,
-                APrxMedRcpF1)
-   Ported to:   crates/renderer-wgpu/src/scaling.wgsl,
-                crates/renderer-wgpu/src/rcas.wgsl
+6. SDL_GameControllerDB (https://github.com/mdqinc/SDL_GameControllerDB),
+   commit 7593c5fe37f730b9a0dba7f60e1cb2d22ee6e4de
+   Licence:      zlib, Copyright (C) 1997-2025 Sam Lantinga; the licence is
+                 crates/controllers-native/data/LICENSE-gamecontrollerdb.txt
+   Used for:     the controller mappings, as data
+   Source files: gamecontrollerdb.txt
+   Used in:      crates/controllers-native/data/gamecontrollerdb.txt

@@ -9,7 +9,7 @@
 5. Check the current version and API of each crate before use. Pin exact versions in `Cargo.toml`.
 6. Never write a token to a log, a test fixture, a commit or an error message.
 7. Stop and ask the owner when a step needs the Microsoft account, the console or a target machine.
-8. Add an entry to `NOTICE` for each piece of logic ported from an open-source project. Include the project name, the licence and the source file.
+8. List in `NOTICE` each open-source project that logic is ported from or data is taken from, once: its licence, the source files used, and where they are used. A new use of a listed project extends its entry.
 9. Keep unsafe code inside backend crates. Add a comment that states why each unsafe block is correct.
 10. Keep the builds for Linux and Windows passing after every milestone.
 11. Report the measured delay per stage at the end of M4, M8 and M9.
@@ -40,6 +40,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | `NOTICE` lists each project once, as the owner asked. |
 | 2026-12-11 | Changed | Automated build: the release workflow runs on a pushed release tag, as the owner asked. |
 | 2026-12-10 | Changed | Automated build: the system packages a Linux build needs. |
 | 2026-12-10 | Created | The eleven agent rules and the owner steps from the owner's handover, and the owner's decision that the automated build runs only by hand during development. |
