@@ -31,7 +31,9 @@ pub(crate) enum Next {
     End,
 }
 
-/// The tries used since the connection was lost.
+/// The tries used for one session started from the picker. They are
+/// never given back: a try that loses its picture again uses another, so
+/// that a console that keeps dropping the stream ends the tries.
 #[derive(Debug, Default)]
 pub(crate) struct Reconnect {
     used: u32,
@@ -40,19 +42,13 @@ pub(crate) struct Reconnect {
 impl Reconnect {
     /// What follows `outcome`.
     pub(crate) fn after(&mut self, outcome: Outcome) -> Next {
-        if outcome.picture_shown {
-            // A working session again: a later drop gets every try.
-            self.used = 0;
-        }
         let reconnecting = self.used > 0;
         let try_failed = reconnecting && (outcome.failed || outcome.connection_lost);
         let dropped = outcome.picture_shown && outcome.connection_lost;
         if !(try_failed || dropped) {
-            self.used = 0;
             return Next::End;
         }
         if self.used >= TRIES {
-            self.used = 0;
             return Next::GiveUp;
         }
         self.used += 1;
@@ -117,16 +113,22 @@ mod tests {
             Next::Try(3)
         );
         assert_eq!(reconnect.after(FAILED_TRY), Next::GiveUp);
-        assert_eq!(reconnect.after(FAILED_TRY), Next::End);
     }
 
     #[test]
-    fn a_try_with_a_picture_resets_the_tries() {
+    fn a_try_that_drops_again_uses_a_try() {
+        let mut reconnect = Reconnect::default();
+        assert_eq!(reconnect.after(DROPPED), Next::Try(1));
+        assert_eq!(reconnect.after(DROPPED), Next::Try(2));
+        assert_eq!(reconnect.after(DROPPED), Next::Try(3));
+        assert_eq!(reconnect.after(DROPPED), Next::GiveUp);
+    }
+
+    #[test]
+    fn a_try_that_ends_otherwise_ends_the_session() {
         let mut reconnect = Reconnect::default();
         reconnect.after(DROPPED);
-        reconnect.after(FAILED_TRY);
 
-        assert_eq!(reconnect.after(DROPPED), Next::Try(1));
         assert_eq!(
             reconnect.after(Outcome {
                 connection_lost: false,

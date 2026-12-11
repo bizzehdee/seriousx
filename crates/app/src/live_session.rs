@@ -435,6 +435,11 @@ async fn stream<T: Transport, S: FrameSink>(
         if std::mem::take(&mut stream.asked) {
             keyframe.reset();
         }
+        if stream.handshake.ended_by_console() {
+            writeln!(out, "The console ended the session.")?;
+            stream.received.ending = Ending::ByService;
+            break;
+        }
         if stream.connected && !announced {
             writeln!(out, "{}", options.connected_note)?;
             out.flush()?;

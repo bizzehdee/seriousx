@@ -37,7 +37,7 @@ A decoder that ignores its input and returns moving NV12 frames in system memory
 Status: done (M4).
 
 ### Stream recovery
-After a decoder error the client rebuilds the decoder and asks the console for a new keyframe. When the connection to the console is lost after a picture, the client starts a new session on the same console, up to 3 tries 3 seconds apart, with "Reconnecting to <console>, try <n> of 3" on the loading screen; a try that shows a picture makes the count start again, and after 3 failed tries the picker says so ([spec](../specs/spec-TASK-96.md)). A session that the user or the streaming service ends is not reconnected. Design: [Architecture](architecture.md).
+After a decoder error the client rebuilds the decoder and asks the console for a new keyframe. When the connection to the console is lost after a picture, the client starts a new session on the same console, with "Reconnecting to <console>, try <n> of 3" on the loading screen, 3 seconds before each try. A session gets 3 tries in all: a try that loses its picture again uses another, and after the third the picker says so ([spec](../specs/spec-TASK-96.md), [B12](../specs/spec-BUG-12.md)). A session that the user, the streaming service or the console ends is not reconnected; the console ends it, for example, when it is used in person, and the client answers its message as the reference does. Design: [Architecture](architecture.md).
 Status: in progress: the keyframe request and the decoder recovery exist (M4); reconnect is built (T96); error messages are planned (M9).
 
 ### Latency overlay
@@ -106,6 +106,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Stream recovery: the console's own disconnect ends the session, and reconnect has 3 tries in all (B12). |
 | 2026-12-11 | Changed | Stream recovery: reconnect after a lost connection, up to 3 tries (T96). |
 | 2026-12-10 | Changed | Gamepad input and settings window: controller button remapping per controller, on an outline of the controller (T120). |
 | 2026-12-10 | Changed | Latency overlay and settings window: the overlay's key is a key binding, F3 by default (T119). |

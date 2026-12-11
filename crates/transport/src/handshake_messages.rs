@@ -64,11 +64,23 @@ struct KeyframeRequest<'a> {
     ifr_requested: bool,
 }
 
-#[derive(Deserialize)]
-struct Incoming {
-    r#type: String,
+#[derive(Serialize)]
+struct TransactionComplete<'a> {
+    r#type: &'a str,
+    content: &'a str,
+    id: &'a str,
+    cv: &'a str,
+}
+
+/// A message from the console on the message channel.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+pub(crate) struct Incoming {
+    #[serde(rename = "type")]
+    pub(crate) kind: String,
     #[serde(default)]
-    target: Option<String>,
+    pub(crate) target: Option<String>,
+    #[serde(default)]
+    pub(crate) id: Option<String>,
 }
 
 /// The JSON text of `value`. A struct of texts, numbers and flags always
@@ -172,12 +184,23 @@ pub(crate) fn client_metadata(elapsed: Duration) -> [u8; CLIENT_METADATA_BYTES] 
 
 /// The type and the target of a message of the console, when it is a JSON
 /// object with a type.
-pub(crate) fn incoming(data: &[u8]) -> Option<(String, Option<String>)> {
+pub(crate) fn incoming(data: &[u8]) -> Option<Incoming> {
     if data.len() > MAX_MESSAGE_BYTES {
         return None;
     }
-    let message: Incoming = serde_json::from_slice(data).ok()?;
-    Some((message.r#type, message.target))
+    serde_json::from_slice(data).ok()
+}
+
+/// The answer to the console's transaction `id` that takes it with no
+/// result: the `content` is the JSON text of an empty text, as the
+/// reference sends.
+pub(crate) fn transaction_complete(id: &str) -> Vec<u8> {
+    text(&TransactionComplete {
+        r#type: "TransactionComplete",
+        content: "\"\"",
+        id,
+        cv: "",
+    })
 }
 
 #[cfg(test)]
@@ -243,7 +266,7 @@ mod tests {
         );
         let targets: Vec<String> = messages
             .iter()
-            .map(|message| incoming(message).unwrap().1.unwrap())
+            .map(|message| incoming(message).unwrap().target.unwrap())
             .collect();
         assert_eq!(
             targets,
@@ -269,17 +292,33 @@ mod tests {
     }
 
     #[test]
-    fn an_incoming_message_gives_its_type_and_target() {
+    fn an_incoming_message_gives_its_type_target_and_id() {
         assert_eq!(
             incoming(br#"{"type":"HandshakeAck"}"#),
-            Some(("HandshakeAck".to_owned(), None))
+            Some(Incoming {
+                kind: "HandshakeAck".to_owned(),
+                target: None,
+                id: None,
+            })
         );
         assert_eq!(
-            incoming(br#"{"type":"Message","target":"/a/b","content":"{}"}"#),
-            Some(("Message".to_owned(), Some("/a/b".to_owned())))
+            incoming(br#"{"type":"Message","target":"/a/b","content":"{}","id":"m-1"}"#),
+            Some(Incoming {
+                kind: "Message".to_owned(),
+                target: Some("/a/b".to_owned()),
+                id: Some("m-1".to_owned()),
+            })
         );
         assert_eq!(incoming(b"not json"), None);
         assert_eq!(incoming(br#"{"target":"/a/b"}"#), None);
         assert_eq!(incoming(&vec![b' '; MAX_MESSAGE_BYTES + 1]), None);
+    }
+
+    #[test]
+    fn a_transaction_is_completed_with_the_text_of_the_reference() {
+        assert_eq!(
+            string(&transaction_complete("t-7")),
+            r#"{"type":"TransactionComplete","content":"\"\"","id":"t-7","cv":""}"#
+        );
     }
 }

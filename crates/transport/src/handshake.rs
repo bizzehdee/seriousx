@@ -10,7 +10,12 @@ use uuid::Uuid;
 
 use crate::handshake_messages::{
     ACKNOWLEDGEMENT, client_metadata, configuration_messages, control_messages, hello, incoming,
+    transaction_complete,
 };
+
+/// The target of the console's message that ends the session, which the
+/// console sends when, for example, it is used in person.
+const SERVER_DISCONNECT: &str = "/streaming/sessionLifetimeManagement/serverInitiatedDisconnect";
 
 /// How often the reference asks for a keyframe on the control channel.
 pub const KEYFRAME_INTERVAL: Duration = Duration::from_secs(5);
@@ -25,6 +30,7 @@ pub struct Handshake {
     input_open: bool,
     acknowledged: bool,
     complete: bool,
+    ended_by_console: bool,
 }
 
 impl Handshake {
@@ -37,7 +43,13 @@ impl Handshake {
             input_open: false,
             acknowledged: false,
             complete: false,
+            ended_by_console: false,
         }
+    }
+
+    /// Whether the console asked to end the session.
+    pub fn ended_by_console(&self) -> bool {
+        self.ended_by_console
     }
 
     /// Whether everything of the handshake is sent.
@@ -64,10 +76,20 @@ impl Handshake {
                 channel: Channel::Message,
                 data,
             } => match incoming(data) {
-                Some((kind, _)) if kind == ACKNOWLEDGEMENT => self.acknowledged = true,
-                Some((kind, target)) => {
-                    tracing::info!(%kind, target = target.as_deref(), "console message not handled");
+                Some(message) if message.kind == ACKNOWLEDGEMENT => self.acknowledged = true,
+                Some(message) if message.target.as_deref() == Some(SERVER_DISCONNECT) => {
+                    // The reference answers before it closes, so that the
+                    // console's transaction completes.
+                    let id = message.id.as_deref().unwrap_or_default();
+                    transport.send(Channel::Message, &transaction_complete(id))?;
+                    self.ended_by_console = true;
+                    tracing::info!(kind = %message.kind, "the console ended the session");
                 }
+                Some(message) => tracing::info!(
+                    kind = %message.kind,
+                    target = message.target.as_deref(),
+                    "console message not handled"
+                ),
                 None => tracing::debug!("a console message that is not JSON was ignored"),
             },
             _ => {}
@@ -271,5 +293,47 @@ mod tests {
 
         assert_eq!(results, [false; 6]);
         assert_eq!(transport.sent.len(), 1);
+    }
+
+    #[test]
+    fn the_consoles_disconnect_is_answered_and_reported() {
+        let started = Instant::now();
+        let mut transport = Recording::default();
+        let mut handshake = Handshake::new(started);
+        let disconnect = message(
+            r#"{"type":"TransactionStart","target":"/streaming/sessionLifetimeManagement/serverInitiatedDisconnect","id":"t-9","cv":"1"}"#,
+        );
+
+        handshake
+            .handle(&mut transport, &disconnect, started)
+            .expect("the send succeeds");
+
+        assert!(handshake.ended_by_console());
+        assert_eq!(transport.sent.len(), 1);
+        let (channel, data) = &transport.sent[0];
+        assert_eq!(*channel, Channel::Message);
+        assert_eq!(
+            std::str::from_utf8(data).expect("text"),
+            r#"{"type":"TransactionComplete","content":"\"\"","id":"t-9","cv":""}"#
+        );
+    }
+
+    #[test]
+    fn other_console_messages_do_not_end_the_session() {
+        let started = Instant::now();
+        let mut transport = Recording::default();
+        let mut handshake = Handshake::new(started);
+
+        for text in [
+            r#"{"type":"Message","target":"/streaming/properties/titleinfo","id":"m-1"}"#,
+            r#"{"type":"TransactionStart","target":"/streaming/systemUi/messages/ShowMessageDialog","id":"t-1"}"#,
+        ] {
+            handshake
+                .handle(&mut transport, &message(text), started)
+                .expect("the send succeeds");
+        }
+
+        assert!(!handshake.ended_by_console());
+        assert!(transport.sent.is_empty());
     }
 }
