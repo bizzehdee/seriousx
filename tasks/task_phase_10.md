@@ -23,7 +23,7 @@ Add reconnect, keyframe recovery and error messages, a software decoder and a so
 - [ ] T130: Decision record for software rendering: `wgpu` on a CPU adapter (WARP through DirectX 12 on Windows, llvmpipe through Vulkan on Linux) or another renderer, what each needs on the target machines, and its delay.
 - [ ] T131: Software renderer backend. Choosing it in the settings window's renderer option or with `--renderer` forces software rendering, as the owner asked.
 - [x] T132: Decision record for the stream resolution: whether the streaming service lets the client ask for a resolution, read from the current source of the reference projects, which values it accepts, and what the console sends for each. [Record](../docs/decisions/m9-stream-resolution.md), [summary](../summaries/summary-TASK-132.md).
-- [ ] T133: An option for the highest stream resolution the client accepts, in the settings window, `seriousx.toml` and the command line, if T132 finds a way. The owner asked for it.
+- [x] T133: An option for the highest stream resolution the client accepts, in the settings window, `seriousx.toml` and the command line, if T132 finds a way. The owner asked for it. [Summary](../summaries/summary-TASK-133.md)
 - [x] T134: A setting for the start of a session when the console picker opens: start on the only console when the account has one, start on the console of the last session, or never start without the user. In the settings window and `seriousx.toml`. The default keeps today's behaviour, the only console. The owner asked for it. [Summary](../summaries/summary-TASK-134.md)
 - [x] T135: A notice in the window after each switch of the window mode, by its key or by the settings window, that names the mode now in use: windowed, borderless full screen or exclusive full screen. It shows for a moment over any screen and over the stream, and is not sent to the console. The owner asked for it. [Summary](../summaries/summary-TASK-135.md)
 
@@ -43,6 +43,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T133 is done: the highest stream resolution, Full or Reduced. |
 | 2026-12-11 | Changed | T132 is done: the system name chooses between the console's own size and 720p; the owner chose to build T133 with both. |
 | 2026-12-11 | Changed | T135 is done: the window mode notice. |
 | 2026-12-11 | Changed | T134 is done: the session start setting. |

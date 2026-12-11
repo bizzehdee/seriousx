@@ -4,11 +4,13 @@ The client has no database. It holds these items.
 
 | Item | Stored in | Notes |
 |---|---|---|
+| 2026-12-11 | Added | The highest stream resolution setting (T133). |
 | 2026-12-11 | Added | The start of a session setting and the last console's state file (T134). |
 | Refresh token | The operating system's credential store, through `keyring-core`. On Windows the credential has "Local" persistence, so it does not roam to other machines. Fallback on Linux, when the system has no credential store: the file `refresh-token` in `$XDG_DATA_HOME/seriousx/`, or in `~/.local/share/seriousx/`. The file is not encrypted; it has mode 0600 in a directory with mode 0700. Windows has no fallback. | The only token the client stores (R11 in [Constraints](constraints.md)). "Sign out" deletes it. |
 | Web token, streaming token, MSAL token | Memory only. | Derived from the refresh token. See [Authentication](authentication.md). |
 | Client ID | A built-in default: the client ID of the reference project `xal-node`, one constant in `crates/app/src/config.rs`. The key `client_id` in the `[auth]` table of the user's `seriousx.toml` replaces it. The file is optional. The file is in `%APPDATA%\seriousx\` on Windows, and in `$XDG_CONFIG_HOME/seriousx/` or `~/.config/seriousx/` on Linux. | The owner decided on 2026-12-10 to build the default in. A client ID is not a secret. The client does not write the file. See risk K1 in [Risks](risks.md). |
 | Input device | The key `input_device` in the `[input]` table of the user's `seriousx.toml`, optional: the name of a controller as `seriousx controllers` prints it, or `keyboard and mouse`. The option `--input-device` of `play` replaces it for one run. | Decided by the owner on 2026-12-10 (T109). Without it, the client follows the first connected controller. The client does not write the file. |
+| Highest stream resolution | The key `max_resolution` in the `[video]` table of `seriousx.toml`, optional: `full` (the default) or `reduced`. `--max-resolution` of `play` and `record` replaces it. | Sent to the service only as the system name in `x-ms-device-info`. |
 | Start of a session, and the last console | The key `start` in the `[session]` table of `seriousx.toml`, optional: `only-console` (the default), `last-console` or `never`. The server ID of the last console whose session showed a picture, in `session.toml` in the client's state folder (`$XDG_STATE_HOME/seriousx`, else `~/.local/state/seriousx`; `%LOCALAPPDATA%\seriousx` on Windows), next to `window.toml`. | The server ID is never logged. The state folder is the user's alone on Unix (0700). |
 | Recorded API responses | Test fixtures in the repository. | All tokens removed before the response is saved. |
 

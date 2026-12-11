@@ -23,7 +23,7 @@ use crate::settings_screen::InputPick;
 use crate::{
     args::{self, ArgsError, CommandSpec, ErrorKind, Matches, OptSpec, ProgramSpec},
     capture::Capture,
-    config::{self, Config, ConfigError, InputDeviceName},
+    config::{self, Config, ConfigError, InputDeviceName, ResolutionSetting},
     console_prompt,
     consoles::{self, ConsolesError},
     controllers, logging,
@@ -77,6 +77,7 @@ pub enum Command {
         seconds: u64,
         timeout: u64,
         capture: Option<PathBuf>,
+        max_resolution: Option<ResolutionSetting>,
         config: Option<PathBuf>,
     },
     Play {
@@ -86,6 +87,7 @@ pub enum Command {
         renderer: Option<String>,
         present_mode: Option<PresentModeArg>,
         input_device: Option<InputDeviceName>,
+        max_resolution: Option<ResolutionSetting>,
         config: Option<PathBuf>,
     },
 }
@@ -116,6 +118,19 @@ const CONNECT_TIMEOUT: OptSpec = OptSpec {
     help: "How many seconds to wait for the session to be ready, and for each answer of the console while connecting.",
     default: Some("60"),
     values: &[],
+    required: false,
+};
+
+/// `--max-resolution` of `record` and `play`.
+const MAX_RESOLUTION: OptSpec = OptSpec {
+    name: "max-resolution",
+    value: Some("LEVEL"),
+    help: "The highest stream resolution to ask the service for. Replaces `max_resolution` of the configuration file. Without either, full.",
+    default: None,
+    values: &[
+        ("full", "The console's own output size"),
+        ("reduced", "720p"),
+    ],
     required: false,
 };
 
@@ -198,6 +213,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                     values: &[],
                     required: false,
                 },
+                MAX_RESOLUTION,
                 CONFIG,
             ],
         },
@@ -250,6 +266,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                     values: &[],
                     required: false,
                 },
+                MAX_RESOLUTION,
                 CONFIG,
             ],
         },
@@ -312,6 +329,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
                 MAX_SESSION_TIMEOUT_SECS,
             )?,
             capture: values.path("capture"),
+            max_resolution: values.max_resolution()?,
             config: values.path("config"),
         },
         "play" => Command::Play {
@@ -325,6 +343,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
             renderer: values.text("renderer")?,
             present_mode: values.present_mode()?,
             input_device: values.input_device()?,
+            max_resolution: values.max_resolution()?,
             config: values.path("config"),
         },
         other => unreachable!("the subcommand {other} is in the table but not here"),
@@ -396,6 +415,21 @@ impl Values<'_> {
             }
         };
         Ok(Some(mode))
+    }
+
+    fn max_resolution(&self) -> Result<Option<ResolutionSetting>, ArgsError> {
+        self.text("max-resolution")?
+            .map(|text| {
+                ResolutionSetting::from_name(&text).ok_or_else(|| {
+                    self.invalid(
+                        ErrorKind::InvalidValue,
+                        "max-resolution",
+                        &text,
+                        "the possible values are full and reduced",
+                    )
+                })
+            })
+            .transpose()
     }
 
     fn input_device(&self) -> Result<Option<InputDeviceName>, ArgsError> {
@@ -577,6 +611,7 @@ pub fn run(cli: Cli) -> ExitCode {
             seconds,
             timeout,
             capture,
+            max_resolution,
             config,
         }) => run_record(
             &output,
@@ -591,6 +626,7 @@ pub fn run(cli: Cli) -> ExitCode {
                 console_messages: None,
             },
             config.as_deref(),
+            max_resolution,
         ),
         Some(Command::Play {
             console,
@@ -599,8 +635,13 @@ pub fn run(cli: Cli) -> ExitCode {
             renderer,
             present_mode,
             input_device,
+            max_resolution,
             config,
         }) => load_config(config.as_deref()).and_then(|config| {
+            let mut config = config;
+            if max_resolution.is_some() {
+                config.video.max_resolution = max_resolution;
+            }
             let input = input_choice(input_device, &config);
             play::play(
                 PlayOptions {
@@ -691,7 +732,7 @@ fn run_sign_in(config_path: Option<&Path>) -> Result<(), CliError> {
 }
 
 fn run_consoles(config_path: Option<&Path>) -> Result<(), CliError> {
-    let (manager, client, runtime) = start_signed_in(config_path)?;
+    let (manager, client, runtime) = start_signed_in(config_path, None)?;
     runtime.block_on(async {
         stored_sign_in::use_stored_sign_in(&manager).await?;
         consoles::list_consoles(&client, &mut io::stdout().lock()).await?;
@@ -704,7 +745,7 @@ fn run_session(
     timeout: Duration,
     config_path: Option<&Path>,
 ) -> Result<(), CliError> {
-    let (manager, client, runtime) = start_signed_in(config_path)?;
+    let (manager, client, runtime) = start_signed_in(config_path, None)?;
     runtime.block_on(async {
         stored_sign_in::use_stored_sign_in(&manager).await?;
         session::run_session(
@@ -726,6 +767,7 @@ fn run_record(
     capture: Option<&Path>,
     options: &RecordOptions<'_>,
     config_path: Option<&Path>,
+    max_resolution: Option<ResolutionSetting>,
 ) -> Result<(), CliError> {
     // Created before anything else, so that a path that cannot be written
     // costs no session. An existing file is never overwritten.
@@ -746,34 +788,35 @@ fn run_record(
         }
     };
 
-    let result = start_signed_in(config_path).and_then(|(manager, client, runtime)| {
-        let client = match &capture {
-            Some(capture) => client.with_reply_capture(capture.sink()),
-            None => client,
-        };
-        let save_message = capture
-            .as_ref()
-            .map(|capture| |message: &[u8]| capture.save_message(message));
-        let options = RecordOptions {
-            console_messages: save_message.as_ref().map(|save| save as &dyn Fn(&[u8])),
-            ..*options
-        };
-        runtime.block_on(async {
-            stored_sign_in::use_stored_sign_in(&manager).await?;
-            let mut transport = WebRtcTransport::new()
-                .await
-                .map_err(RecordError::Transport)?;
-            record::run_record(
-                &client,
-                &mut transport,
-                &options,
-                &mut frames,
-                &mut io::stdout().lock(),
-            )
-            .await?;
-            Ok(())
-        })
-    });
+    let result =
+        start_signed_in(config_path, max_resolution).and_then(|(manager, client, runtime)| {
+            let client = match &capture {
+                Some(capture) => client.with_reply_capture(capture.sink()),
+                None => client,
+            };
+            let save_message = capture
+                .as_ref()
+                .map(|capture| |message: &[u8]| capture.save_message(message));
+            let options = RecordOptions {
+                console_messages: save_message.as_ref().map(|save| save as &dyn Fn(&[u8])),
+                ..*options
+            };
+            runtime.block_on(async {
+                stored_sign_in::use_stored_sign_in(&manager).await?;
+                let mut transport = WebRtcTransport::new()
+                    .await
+                    .map_err(RecordError::Transport)?;
+                record::run_record(
+                    &client,
+                    &mut transport,
+                    &options,
+                    &mut frames,
+                    &mut io::stdout().lock(),
+                )
+                .await?;
+                Ok(())
+            })
+        });
 
     let size = frames
         .into_inner()
@@ -827,13 +870,23 @@ fn run_record(
 /// What a subcommand that needs the stored sign-in starts from.
 fn start_signed_in(
     config_path: Option<&Path>,
+    max_resolution: Option<ResolutionSetting>,
 ) -> Result<(Arc<TokenManager>, SignallingClient, Runtime), CliError> {
-    start_signed_in_with(load_config(config_path)?)
+    let mut config = load_config(config_path)?;
+    if max_resolution.is_some() {
+        config.video.max_resolution = max_resolution;
+    }
+    start_signed_in_with(config)
 }
 
 fn start_signed_in_with(
     config: Config,
 ) -> Result<(Arc<TokenManager>, SignallingClient, Runtime), CliError> {
+    let resolution = config.video.max_resolution.unwrap_or_default();
+    tracing::debug!(
+        max_resolution = resolution.name(),
+        "the highest stream resolution"
+    );
     let Start {
         client,
         store,
@@ -845,7 +898,8 @@ fn start_signed_in_with(
         Arc::new(SystemTime::now),
     ));
     let client = SignallingClient::new(Arc::clone(&manager))
-        .map_err(|error| CliError::Setup(Box::new(error)))?;
+        .map_err(|error| CliError::Setup(Box::new(error)))?
+        .with_resolution(resolution.into());
     Ok((manager, client, runtime))
 }
 
@@ -940,6 +994,7 @@ mod tests {
                 renderer: Some("wgpu".to_owned()),
                 present_mode: Some(PresentModeArg::Immediate),
                 input_device: None,
+                max_resolution: None,
                 config: None,
             })
         );
@@ -968,6 +1023,7 @@ mod tests {
                 renderer: None,
                 present_mode: None,
                 input_device: None,
+                max_resolution: None,
                 config: Some(PathBuf::from("some.toml")),
             })
         );
@@ -986,6 +1042,7 @@ mod tests {
                 renderer: None,
                 present_mode: None,
                 input_device: None,
+                max_resolution: None,
                 config: None,
             })
         );
@@ -1063,6 +1120,39 @@ mod tests {
             ),
             DeviceChoice::Named("Keyboard and mouse".to_owned())
         );
+    }
+
+    #[test]
+    fn play_and_record_take_a_highest_resolution() {
+        let cli = Cli::try_parse_from(["seriousx", "play", "--max-resolution", "reduced"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Command::Play {
+                max_resolution: Some(ResolutionSetting::Reduced),
+                ..
+            })
+        ));
+
+        let cli = Cli::try_parse_from([
+            "seriousx",
+            "record",
+            "--output",
+            "a.h264",
+            "--max-resolution=full",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Command::Record {
+                max_resolution: Some(ResolutionSetting::Full),
+                ..
+            })
+        ));
+
+        let error =
+            Cli::try_parse_from(["seriousx", "play", "--max-resolution", "720p"]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidValue);
+        assert!(Cli::try_parse_from(["seriousx", "session", "--max-resolution", "full"]).is_err());
     }
 
     #[test]
@@ -1151,6 +1241,7 @@ mod tests {
                 seconds: 10,
                 timeout: 60,
                 capture: None,
+                max_resolution: None,
                 config: None
             })
         );

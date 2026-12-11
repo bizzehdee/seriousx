@@ -4,7 +4,7 @@ mod support;
 
 use serde_json::{Value, json};
 use seriousx_auth::AuthError;
-use seriousx_signalling::SignallingError;
+use seriousx_signalling::{SignallingError, StreamResolution};
 use support::{
     BEARER, CONSOLES_PATH, auth::ok, console_body as console, console_list_body as list,
     mount_unauthorized, signed_in_client,
@@ -66,6 +66,32 @@ async fn the_request_carries_the_headers_of_the_reference() {
     assert_eq!(value("content-type"), "application/json");
     let device_info: Value = serde_json::from_str(value("x-ms-device-info")).unwrap();
     assert_eq!(device_info["dev"]["os"]["name"], "windows");
+}
+
+#[tokio::test]
+async fn a_reduced_client_reports_android() {
+    let server = MockServer::start().await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let client = client.with_resolution(StreamResolution::Reduced);
+    mount_list(&server, ok(list(&[], Value::Null)), 1).await;
+
+    client.consoles().await.unwrap();
+
+    let requests = server.received_requests().await.unwrap();
+    let request = requests
+        .iter()
+        .find(|request| request.url.path() == CONSOLES_PATH)
+        .unwrap();
+    let device_info: Value = serde_json::from_str(
+        request
+            .headers
+            .get("x-ms-device-info")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(device_info["dev"]["os"]["name"], "android");
 }
 
 #[tokio::test]

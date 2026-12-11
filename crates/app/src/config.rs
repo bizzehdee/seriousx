@@ -11,6 +11,7 @@ use serde::Deserialize;
 use seriousx_auth::ClientId;
 use seriousx_core::PresentMode;
 use seriousx_input::{Button, ButtonMap, ButtonMaps};
+use seriousx_signalling::StreamResolution;
 
 use crate::{
     key_bindings::{Binding, KeyBindings, KeysError},
@@ -173,6 +174,9 @@ pub struct VideoSection {
     /// How finished pictures reach the display. Without it, no tearing.
     #[serde(default)]
     pub present_mode: Option<PresentModeSetting>,
+    /// The highest stream resolution. Without it, full.
+    #[serde(default)]
+    pub max_resolution: Option<ResolutionSetting>,
 }
 
 /// The name of a decoder or a renderer in the file.
@@ -279,6 +283,45 @@ impl SessionStart {
             Self::OnlyConsole => "only-console",
             Self::LastConsole => "last-console",
             Self::Never => "never",
+        }
+    }
+}
+
+/// The highest stream resolution as the file names it
+/// (`docs/decisions/m9-stream-resolution.md`).
+#[derive(Debug, Default, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ResolutionSetting {
+    /// The console's own output size.
+    #[default]
+    Full,
+    /// 720p.
+    Reduced,
+}
+
+impl ResolutionSetting {
+    /// Every value, in the order the settings window lists them.
+    pub const ALL: [Self; 2] = [Self::Full, Self::Reduced];
+
+    /// The value as the file and the command line hold it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Reduced => "reduced",
+        }
+    }
+
+    /// The value of `name`, as the file and the command line hold it.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|setting| setting.name() == name)
+    }
+}
+
+impl From<ResolutionSetting> for StreamResolution {
+    fn from(setting: ResolutionSetting) -> Self {
+        match setting {
+            ResolutionSetting::Full => StreamResolution::Full,
+            ResolutionSetting::Reduced => StreamResolution::Reduced,
         }
     }
 }
@@ -752,6 +795,24 @@ mod tests {
 
             assert_eq!(config.video.present_mode, Some(setting));
         }
+    }
+
+    #[test]
+    fn each_resolution_has_its_name_in_the_file() {
+        assert_eq!(Config::default().video.max_resolution, None);
+        for setting in ResolutionSetting::ALL {
+            let text = format!("[video]\nmax_resolution = \"{}\"\n", setting.name());
+            let config: Config = toml_edit::de::from_str(&text).unwrap();
+
+            assert_eq!(config.video.max_resolution, Some(setting));
+            assert_eq!(ResolutionSetting::from_name(setting.name()), Some(setting));
+        }
+        assert!(toml_edit::de::from_str::<Config>("[video]\nmax_resolution = \"720p\"\n").is_err());
+        assert_eq!(ResolutionSetting::from_name("720p"), None);
+        assert_eq!(
+            StreamResolution::from(ResolutionSetting::Reduced),
+            StreamResolution::Reduced
+        );
     }
 
     #[test]

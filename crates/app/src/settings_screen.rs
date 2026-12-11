@@ -11,7 +11,7 @@ use seriousx_input::DeviceChoice;
 use seriousx_input::{Button, ButtonMap, ButtonMaps};
 
 use crate::{
-    config::{PresentModeSetting, SessionStart},
+    config::{PresentModeSetting, ResolutionSetting, SessionStart},
     config_edit::Settings,
     controller_outline,
     key_bindings::{Binding, ClientAction, KeyBindings, KeysError},
@@ -85,6 +85,8 @@ pub(crate) struct SettingsDraft {
     pub(crate) renderer: Option<String>,
     pub(crate) renderers: Vec<&'static str>,
     pub(crate) present_mode: PresentModeSetting,
+    /// The highest stream resolution.
+    pub(crate) max_resolution: ResolutionSetting,
     /// When the picker starts a session by itself.
     pub(crate) session_start: SessionStart,
     /// The recordings folder as typed; empty for the Videos folder.
@@ -161,6 +163,7 @@ impl SettingsDraft {
                 .present_mode
                 .unwrap_or(PresentModeSetting::NoTearing),
             session_start: settings.session_start.unwrap_or_default(),
+            max_resolution: settings.max_resolution.unwrap_or_default(),
             folder: settings
                 .recordings_folder
                 .as_ref()
@@ -207,6 +210,8 @@ impl SettingsDraft {
             renderer: self.renderer.clone(),
             present_mode: Some(self.present_mode),
             recordings_folder,
+            max_resolution: (self.max_resolution != ResolutionSetting::default())
+                .then_some(self.max_resolution),
             // The default is stored as no key.
             session_start: (self.session_start != SessionStart::default())
                 .then_some(self.session_start),
@@ -496,6 +501,7 @@ impl SettingsDraft {
                 backend_row(ui, "Decoder", &mut self.decoder, &self.decoders);
                 backend_row(ui, "Renderer", &mut self.renderer, &self.renderers);
                 self.present_mode_row(ui);
+                self.resolution_row(ui);
                 self.session_start_row(ui);
                 ui.label("Recordings folder");
                 ui.horizontal(|ui| {
@@ -620,6 +626,19 @@ impl SettingsDraft {
         ui.end_row();
     }
 
+    fn resolution_row(&mut self, ui: &mut egui::Ui) {
+        ui.label("Highest resolution");
+        egui::ComboBox::from_id_salt("highest resolution")
+            .width(VALUE_WIDTH)
+            .selected_text(resolution_text(self.max_resolution))
+            .show_ui(ui, |ui| {
+                for level in ResolutionSetting::ALL {
+                    ui.selectable_value(&mut self.max_resolution, level, resolution_text(level));
+                }
+            });
+        ui.end_row();
+    }
+
     fn session_start_row(&mut self, ui: &mut egui::Ui) {
         ui.label("Start a session");
         egui::ComboBox::from_id_salt("session start")
@@ -694,6 +713,13 @@ fn backend_row(
 
 /// A present mode as the screen names it, with what `--present-mode` says
 /// of it.
+fn resolution_text(level: ResolutionSetting) -> &'static str {
+    match level {
+        ResolutionSetting::Full => "Full: the console's own size",
+        ResolutionSetting::Reduced => "Reduced: 720p",
+    }
+}
+
 fn session_start_text(start: SessionStart) -> &'static str {
     match start {
         SessionStart::OnlyConsole => "By itself when the account has one console",
@@ -746,6 +772,7 @@ mod tests {
             },
             button_maps: ButtonMaps::new(),
             session_start: Some(SessionStart::Never),
+            max_resolution: Some(ResolutionSetting::Reduced),
         }
     }
 

@@ -17,6 +17,7 @@ mod wait;
 
 pub use client::SignallingClient;
 pub use console::{Console, ConsoleList};
+pub use device_info::StreamResolution;
 pub use error::SignallingError;
 pub use keepalive::{KEEPALIVE_INTERVAL, Keepalive};
 pub use session::Session;

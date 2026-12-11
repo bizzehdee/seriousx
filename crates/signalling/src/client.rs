@@ -16,7 +16,7 @@ use seriousx_auth::{
 };
 
 use crate::{
-    device_info::{CLIENT_HEADER, CLIENT_VALUE, DEVICE_INFO_HEADER, DEVICE_INFO_VALUE},
+    device_info::{CLIENT_HEADER, CLIENT_VALUE, DEVICE_INFO_HEADER, StreamResolution},
     error::SignallingError,
 };
 
@@ -36,6 +36,7 @@ pub struct SignallingClient {
     tokens: Arc<TokenManager>,
     base_url: Option<Url>,
     capture: Option<ReplyCapture>,
+    resolution: StreamResolution,
 }
 
 /// One request, without the parts that every request shares.
@@ -64,7 +65,16 @@ impl SignallingClient {
             tokens,
             base_url: None,
             capture: None,
+            resolution: StreamResolution::default(),
         })
+    }
+
+    /// Asks the service for streams of at most `resolution`, through the
+    /// system that every request reports.
+    #[must_use]
+    pub fn with_resolution(mut self, resolution: StreamResolution) -> Self {
+        self.resolution = resolution;
+        self
     }
 
     /// Sends every request to `base_url` in place of the default region.
@@ -143,7 +153,7 @@ impl SignallingClient {
             .header(ACCEPT, JSON)
             .header(CONTENT_TYPE, JSON)
             .header(CLIENT_HEADER, CLIENT_VALUE)
-            .header(DEVICE_INFO_HEADER, DEVICE_INFO_VALUE)
+            .header(DEVICE_INFO_HEADER, self.resolution.device_info())
             .bearer_auth(token.token.expose());
         let builder = match body {
             Some(body) => builder.json(body),

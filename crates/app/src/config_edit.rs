@@ -14,7 +14,7 @@ use seriousx_input::{Button, ButtonMaps};
 use toml_edit::{DocumentMut, Item, Table, value};
 
 use crate::{
-    config::{Config, PresentModeSetting, SENDS_NOTHING, SessionStart},
+    config::{Config, PresentModeSetting, ResolutionSetting, SENDS_NOTHING, SessionStart},
     key_bindings::{ClientAction, KeyBindings},
 };
 
@@ -32,6 +32,7 @@ pub(crate) struct Settings {
     pub(crate) decoder: Option<String>,
     pub(crate) renderer: Option<String>,
     pub(crate) present_mode: Option<PresentModeSetting>,
+    pub(crate) max_resolution: Option<ResolutionSetting>,
     pub(crate) recordings_folder: Option<PathBuf>,
     pub(crate) keys: KeyBindings,
     /// The controllers' mappings; a controller at the default has none.
@@ -60,6 +61,7 @@ impl Settings {
                 .as_ref()
                 .map(|name| name.as_str().to_owned()),
             present_mode: config.video.present_mode,
+            max_resolution: config.video.max_resolution,
             recordings_folder: config
                 .recording
                 .folder
@@ -136,6 +138,12 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         "video",
         "present_mode",
         settings.present_mode.map(|mode| mode.name().to_owned()),
+    );
+    set(
+        document,
+        "video",
+        "max_resolution",
+        settings.max_resolution.map(|level| level.name().to_owned()),
     );
     set(document, "recording", "folder", folder);
     for action in ClientAction::ALL {
@@ -286,6 +294,7 @@ mod tests {
             decoder: Some("gpu-video".to_owned()),
             renderer: Some("wgpu".to_owned()),
             present_mode: Some(PresentModeSetting::Vsync),
+            max_resolution: Some(ResolutionSetting::Reduced),
             recordings_folder: Some(PathBuf::from(CLIPS)),
             keys: KeyBindings {
                 window_mode: "Ctrl+KeyM".parse().unwrap(),
@@ -338,6 +347,7 @@ mod tests {
         assert!(!text.contains("show_overlay"));
         assert!(!text.contains("[buttons"));
         assert!(!text.contains("start ="));
+        assert!(!text.contains("max_resolution"));
         assert!(text.contains("client_id"));
     }
 
