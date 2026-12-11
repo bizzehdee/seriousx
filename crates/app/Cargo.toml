@@ -28,7 +28,6 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 toml_edit.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 

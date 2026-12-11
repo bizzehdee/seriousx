@@ -29,6 +29,18 @@ pub fn stamp_utc(time: SystemTime) -> Option<String> {
     })
 }
 
+/// Formats a time as `YYYY-MM-DDTHH:MM:SS.ffffffZ` in UTC, with microseconds,
+/// for a log line; none for a time before 1970 or after the year 9999.
+pub fn log_stamp_utc(time: SystemTime) -> Option<String> {
+    let micros = time
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .ok()?
+        .subsec_micros();
+    parts(time).map(|[year, month, day, hour, minute, second]| {
+        format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{micros:06}Z")
+    })
+}
+
 /// The year, month, day, hour, minute and second of a time in UTC.
 fn parts(time: SystemTime) -> Option<[u64; 6]> {
     let seconds = time.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_secs();
@@ -104,6 +116,20 @@ mod tests {
 
         assert_eq!(format_utc(before_1970), OUT_OF_RANGE);
         assert_eq!(format_utc(after_9999), OUT_OF_RANGE);
+    }
+
+    #[test]
+    fn a_log_stamp_gives_the_time_with_microseconds() {
+        let time = SystemTime::UNIX_EPOCH + Duration::new(1_796_906_096, 264_619_999);
+
+        assert_eq!(
+            log_stamp_utc(time).as_deref(),
+            Some("2026-12-10T12:34:56.264619Z")
+        );
+        assert_eq!(
+            log_stamp_utc(SystemTime::UNIX_EPOCH - Duration::from_secs(1)),
+            None
+        );
     }
 
     #[test]

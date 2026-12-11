@@ -15,7 +15,7 @@ Add reconnect, keyframe recovery and error messages, a software decoder and a so
 - [ ] T102: Report of the measured delay per stage. Needs the owner.
 - [x] T106: Review of every third-party crate that the workspace has added: remove each crate that nothing uses, and list each crate that a small amount of own code could replace, with the size of that code and the packages that would leave the lock file. Report the list to the owner, who decides on each replacement. A crate that handles security, for example TLS, DTLS or the credential store, is not replaced by own code. [Record](../docs/decisions/t106-crate-review.md), [summary](../summaries/summary-TASK-106.md).
 - [x] T125: Read `seriousx.toml` and the window-mode state file with `toml_edit`'s reader in place of `toml`, as the owner chose in T106. [Summary](../summaries/summary-TASK-125.md)
-- [ ] T126: An own log writer in place of `tracing-subscriber`, keeping the filter that writes only the workspace's messages, as the owner chose in T106.
+- [x] T126: An own log writer in place of `tracing-subscriber`, keeping the filter that writes only the workspace's messages, as the owner chose in T106. [Summary](../summaries/summary-TASK-126.md)
 - [ ] T127: An own command-line parser in place of `clap`, with the same subcommands, options, help and version text and range checks, as the owner chose in T106.
 - [ ] T122: Decision record for an own controller layer in place of `gilrs`, as the owner asked: what each system offers for Xbox controllers (on Windows, Windows.Gaming.Input with trigger rumble, XInput and its undocumented call that reads the guide button, and Microsoft's GameInput; on Linux, evdev from the kernel's Xbox drivers, and hidraw for trigger rumble), what `gilrs` leaves out, the unsafe code each path needs, and the cost of keeping it. The owner decides whether to build it.
 - [ ] T128: Decision record for the software H.264 decoder: the crate or library, its version and licence, the unsafe code it brings, and whether it decodes the console's stream in time on both target machines. The owner approves the dependency.
@@ -43,6 +43,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T126 is done: the own log writer. |
 | 2026-12-11 | Changed | T125 is done: `toml` is gone. |
 | 2026-12-11 | Changed | T98 is done: delivered by T57, T60 and T61, found in the audit of open tasks. |
 | 2026-12-11 | Added | T135: a notice naming the window mode after each switch, as the owner asked. |
