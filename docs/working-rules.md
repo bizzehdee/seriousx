@@ -16,7 +16,7 @@
 
 ## Automated build
 
-During development the automated build runs only when a person starts it by hand. It does not run on a push or on a pull request, because GitHub Actions minutes cost money. The owner decides when this changes.
+During development the automated build runs only when a person starts it by hand. It does not run on a push or on a pull request, because GitHub Actions minutes cost money. The owner decides when this changes. The release workflow (T136) is the exception the owner asked for: it runs when a tag `release/X.Y.Z` is pushed.
 
 A build on Linux needs three system packages, which the Linux job installs: `pkg-config`, `libasound2-dev` (ALSA, for `cpal`) and `libudev-dev` (for `gilrs`). On Ubuntu: `sudo apt-get install pkg-config libasound2-dev libudev-dev`. Windows needs none.
 
@@ -40,5 +40,6 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Automated build: the release workflow runs on a pushed release tag, as the owner asked. |
 | 2026-12-10 | Changed | Automated build: the system packages a Linux build needs. |
 | 2026-12-10 | Created | The eleven agent rules and the owner steps from the owner's handover, and the owner's decision that the automated build runs only by hand during development. |

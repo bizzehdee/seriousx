@@ -15,13 +15,18 @@ Fix build and runtime differences on Windows. Package the client for Windows and
 - [ ] T91: Linux `tar.gz` archive with the binary, `LICENSE` and `NOTICE`.
 - [ ] T92: Linux deb package.
 - [ ] T93: Linux rpm package.
-- [ ] T94: Linux Flatpak package.
+- [ ] T94: Linux Flatpak package, built from source as Flathub builds it: a manifest for the application ID `com.bizzeh.seriousx` with the crates vendored by `flatpak-cargo-generator`, an AppStream metainfo file, a desktop file and an icon. It builds locally with `flatpak-builder`. Blocked until Flathub's Rust extension for the runtime reaches the workspace's Rust version, as the owner chose.
 - [ ] T95: Report of the measured delay per stage on Windows. Needs the owner.
+- [ ] T136: Release workflow: a push of a tag `release/X.Y.Z` starts it; it sets the version X.Y.Z in the workspace, builds on Linux and on Windows, makes the zip, MSI, `tar.gz`, deb and rpm packages of T89 to T93, creates the GitHub release for the tag, or, when it exists, removes its packages, and attaches the five new ones. The Flatpak is not attached. The owner asked for it.
+- [ ] T137: Flathub submission of `com.bizzeh.seriousx`, from T94's manifest: the proof that the owner controls `bizzeh.com`, and the first submission, which Flathub reviews. Needs the owner.
+- [ ] T138: Flathub updates: the Flathub manifest watches the tags `release/X.Y.Z` with Flathub's update checker (`x-checker-data`), whose bot opens the update pull request, as the owner chose. No secret in this repository.
 
 ## Done when
 
 - The results of M1 to M7 are the same on Windows as on Linux.
 - Each of the six packages is built, and the client starts from each one on its platform.
+- A tag `release/X.Y.Z` makes a GitHub release with the five packages other than the Flatpak, at version X.Y.Z.
+- The Flatpak is on Flathub, or waits only for Flathub's Rust.
 - The measured delay per stage is reported to the owner.
 
 ## Open questions
@@ -32,6 +37,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Added | T136 to T138: the release workflow and Flathub, as the owner asked; T94 builds from source for Flathub. |
 | 2026-12-11 | Changed | T88 is done: the owner chose the tool for each package format. |
 | 2026-12-11 | Changed | T87 is done: M1 to M7 work on Windows; the one difference from Linux, B17, has a fix that the owner has yet to see. |
 | 2026-12-11 | Changed | T86 is done: the adapter choice of T54 already passes over the Intel GPU. |

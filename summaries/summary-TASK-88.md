@@ -24,4 +24,4 @@
 
 ## Follow-up
 
-None.
+- The same day the owner asked for a release workflow and for the Flatpak on Flathub, and chose Flathub's source build over the runner's binary. The record is updated, and T94, T136, T137 and T138 carry the work.
