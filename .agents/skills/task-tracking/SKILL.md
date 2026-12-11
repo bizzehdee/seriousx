@@ -41,6 +41,21 @@ it: the owner, an agent or the public. Blank issues are off on the website.
 - The spec goes below the form's headings, as `## Spec` (see Specs).
 - Change a form only with the owner's agreement; this table follows the forms.
 
+## Titles and descriptions
+
+- Every issue has a real title: a short name for the bug or the task, as a
+  reader scanning the issue list needs it, such as "Sound drifts behind the
+  picture after a system sound" or "Settings in a session". Never a sentence
+  cut short, a copy of the description's first line, a placeholder, or a bare
+  number or prefix. A bug's title says what goes wrong; a task's says what it
+  delivers. Keep it under about 80 characters.
+- Every issue has a description when it is opened: the form's headings, filled
+  in so that a reader understands the bug or the task without asking. A title
+  alone is never an issue.
+- The spec is added to the description later, when the work is about to start
+  (see Specs): edit the issue's body and append `## Spec` below the form's
+  headings. Until then the description stands alone.
+
 ## Delivery phases
 
 Each phase is a milestone, titled `Phase <n>: <name> (M<x>)`. Its description
@@ -75,8 +90,7 @@ then. A request the owner declines is closed as not planned, with the reason.
   titles keep the `T<n>:` prefix, and T<n> is issue #n. Issues #164 to #191 are
   bugs B1 to B28. A new task or bug has no prefix: its issue number names it
   everywhere, as `#<n>`.
-- A task's title says what it delivers. Each task is small enough to finish and
-  commit alone ([[git-and-commits]]).
+- Each task is small enough to finish and commit alone ([[git-and-commits]]).
 - Open the issue before starting the task. Show the user the tasks you drafted
   for a phase before working through them.
 - Close a task only when it is done and its tests pass ([[testing-standards]]).
@@ -194,6 +208,7 @@ owner's words, with anything private removed.
 ## Checklist
 
 - [ ] Every phase and task derives from a plan that passed its review.
+- [ ] Every issue has a real title and a description that details it.
 - [ ] Every phase is a milestone whose state matches reality.
 - [ ] Every task worked on is an issue labelled `task`, in its phase's milestone.
 - [ ] Every started task and every bug fix had its spec in its issue's body before any other work on it.
