@@ -56,6 +56,10 @@ The window is titled "SeriousX". On Linux it also has the application name "Seri
 While the window waits, it shows the loading screen: the [logo](design/logo.md), "SeriousX", "Loading" and a moving spinner. It shows when the window opens, while the stored sign-in is checked, and while a session starts until the console's first picture, with the console's name in small type beneath when the session was started from the picker. Beneath it, while a session starts, one line for each stage: the finished ones with how long they took ("Session ready after 12.3 s", "Connected after 1.1 s") and the current one with its running time ("Starting the session", "Connecting to the console", "Waiting for the first picture"). When a start fails before the first picture, the picker's reason line ends with the stage it had reached and how long it ran, for example "The session did not become ready in time. (Starting the session: 60.0 s)". `seriousx play` shows it from the moment its window can draw until the first picture.
 Status: done (M7), accepted by the owner on Windows on 2026-12-11 (T84, T87): the start-up flow (T78), the sign-in screen (T79 and T124), the console picker (T80), the stream view (T81), the sign-out control (T82), the name in the window (T83), the loading screen (T121), the session progress (T118), recording in the stream view (T117), the window modes (T110) and the running title in the window title (T114).
 
+### Scaling filter
+An option chooses how the picture is scaled to the window, on the GPU in the renderer's draw, so that a better filter than the bilinear filtering of today adds no copy and no queue.
+Status: planned (M9, T139 and T140), as the owner asked.
+
 ### Highest stream resolution
 The setting "Resolution" (`[video] max_resolution`, and `--max-resolution` of `play` and `record`) asks the service for "Full", the console's own output size, or "Reduced", 720p. The service chooses by the system the client reports, Windows or Android, as both reference projects do ([record](decisions/m9-stream-resolution.md)); no size in between exists. It applies from the next start of the client.
 Status: done (M9, T132 and T133); what "Reduced" gives the owner's console is unverified.
@@ -111,6 +115,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Added | Scaling filter, planned, as the owner asked. |
 | 2026-12-11 | Changed | Settings window, window modes and the notice: the owner's names for the options ("Resolution", "Session Auto Start", "Windowed full screen"). |
 | 2026-12-11 | Changed | Backend selection: the `software` renderer (T131). |
 | 2026-12-11 | Changed | Highest stream resolution: Full or Reduced, in the settings window, the file and the command line (T133). |
