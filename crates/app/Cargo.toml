@@ -1,6 +1,6 @@
 [package]
 name = "seriousx-app"
-description = "The SeriousX application: window, UI and wiring."
+description = "SeriousX: a native Xbox Remote Play client."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -44,3 +44,23 @@ path = "src/main.rs"
 
 [lints]
 workspace = true
+
+# The Linux packages (T92, T93; docs/decisions/m8-packaging-tools.md).
+# `cargo deb` reads its paths from this folder, `cargo generate-rpm -p` from
+# the workspace root; in both, `target/release/` stands for the build's
+# target folder.
+[package.metadata.deb]
+name = "seriousx"
+maintainer = "SeriousX <https://github.com/bizzehdee/seriousx>"
+copyright = "SeriousX contributors"
+extended-description = "A native Xbox Remote Play client: it streams games from the user's own Xbox console, with video, sound, controller, keyboard and mouse."
+section = "games"
+priority = "optional"
+depends = "$auto"
+recommends = "mesa-vulkan-drivers | vulkan-icd, gnome-keyring | kwalletmanager | keepassxc"
+assets = [
+    ["target/release/seriousx", "usr/bin/", "755"],
+    ["../../LICENSE", "usr/share/doc/seriousx/", "644"],
+    ["../../NOTICE", "usr/share/doc/seriousx/", "644"],
+]
+
