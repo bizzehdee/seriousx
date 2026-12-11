@@ -79,6 +79,10 @@ What the figures show:
 
 The images under `target/probe/t139/` show the same frame scaled by each filter, for the owner to compare by eye. Viewed at three times their size, the agent could see that bilinear is the softest when making larger, but could not rank the others reliably at the size shown; the owner's view decides.
 
+## The owner's choice
+
+On 2026-12-11 the owner chose four filters for T140 to offer: **bilinear**, **Catmull-Rom**, **FSR 1** and **Lanczos-3**, after the agent suggested the first three and left Lanczos-3 out for its cost. FSR 1 makes pictures larger only, so the agent suggested that it hands over to Catmull-Rom when the window is smaller than the stream. Left to T140's spec: whether FSR 1 runs RCAS after EASU, and whether Lanczos-3 runs one axis at a time to lower its cost.
+
 ## Not verified
 
 - The Linux target machine's AMD GPU: the same test runs there with `SERIOUSX_NV12_DIR` pointing at the two NV12 frames.

@@ -115,6 +115,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | Scaling filter: the four filters the owner chose (T139). |
 | 2026-12-11 | Changed | Scaling filter: the record of the filters (T139). |
 | 2026-12-11 | Changed | Latency overlay: the data rate and the picture size, planned (T141). |
 | 2026-12-11 | Changed | Backend selection: a 32-bit FFmpeg is refused with what to install (B20). |
