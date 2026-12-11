@@ -11,7 +11,7 @@ Fix build and runtime differences on Windows. Package the client for Windows and
 - [x] T87: Windows runs of the M1 to M7 acceptance tests, with each difference from Linux recorded as a bug or as a new task. Needs the owner.
 - [x] T88: Decision record for the packaging tools: the tool chosen for each of the six package formats, with its version and licence. [Record](../docs/decisions/m8-packaging-tools.md), [summary](../summaries/summary-TASK-88.md).
 - [x] T89: Windows zip archive with the binary, `LICENSE` and `NOTICE`. [Summary](../summaries/summary-TASK-89.md)
-- [ ] T90: Windows MSI installer.
+- [x] T90: Windows MSI installer. [Summary](../summaries/summary-TASK-90.md)
 - [x] T91: Linux `tar.gz` archive with the binary, `LICENSE` and `NOTICE`. [Summary](../summaries/summary-TASK-91.md)
 - [x] T92: Linux deb package. [Summary](../summaries/summary-TASK-92.md)
 - [x] T93: Linux rpm package. [Summary](../summaries/summary-TASK-93.md)
@@ -37,6 +37,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T90 is done: the Windows MSI installer. |
 | 2026-12-11 | Changed | T93 is done: the Linux rpm package. |
 | 2026-12-11 | Changed | T92 is done: the Linux deb package. |
 | 2026-12-11 | Changed | T91 is done: the Linux `tar.gz` archive. |

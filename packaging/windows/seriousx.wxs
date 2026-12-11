@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Windows installer of SeriousX (T90). Built by msi.ps1, which defines:
+    Version       the version, three numbers
+    BinaryPath    the release build's seriousx.exe
+    LicensePath   LICENSE
+    NoticePath    NOTICE
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- The upgrade code never changes: it is how a newer MSI finds the
+       installed one to replace. -->
+  <Package
+      Name="SeriousX"
+      Manufacturer="SeriousX"
+      Version="$(var.Version)"
+      UpgradeCode="B78C88B1-2810-45CC-9FE2-17894BCAA0C0"
+      Scope="perMachine"
+      Language="1033">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of SeriousX is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="SeriousX">
+        <Component Id="Binary">
+          <File Id="SeriousxExe" Source="$(var.BinaryPath)" Name="seriousx.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="Licence">
+          <File Source="$(var.LicensePath)" Name="LICENSE" KeyPath="yes" />
+        </Component>
+        <Component Id="Notice">
+          <File Source="$(var.NoticePath)" Name="NOTICE" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- The Start menu shortcut's key path is a value under HKCU, as
+         Windows Installer's ICE38, ICE43 and ICE57 require for a shortcut
+         in a folder that can be per user. -->
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut">
+        <Shortcut
+            Id="SeriousxShortcut"
+            Name="SeriousX"
+            Description="A native Xbox Remote Play client"
+            Target="[INSTALLFOLDER]seriousx.exe"
+            WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue
+            Root="HKCU"
+            Key="Software\SeriousX"
+            Name="StartMenuShortcut"
+            Type="integer"
+            Value="1"
+            KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <ComponentRef Id="Binary" />
+      <ComponentRef Id="Licence" />
+      <ComponentRef Id="Notice" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>
