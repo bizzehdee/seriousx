@@ -130,11 +130,13 @@
 
 ### B13: On Windows the connection to the console ends a few seconds after each connect
 - Reported: 2026-12-11, by the owner, while starting T87.
-- Status: open
+- Status: closed, not a fault of the client: a second client was streaming from the same console
 - Observed: `seriousx` with no command, on Windows at `604fe43` (debug build), started a session on the account's one console. Each time: "Connected", then the warning "frames are dropped until a keyframe arrives" from the `gpu-video` decoder, then "The connection to the console ended." about 10 seconds after the previous start, then a new start by reconnect (T96). Seven cycles in 70 seconds before the owner reported it.
 - Expected: The session stays connected, as `seriousx play` did on Windows in M4 to M6.
 - Reproduce: On Windows, signed in, with one console on the account: run `target\debug\seriousx.exe`.
-- Diagnosis: Not started. The transport code has not changed since M6. The transport reports the end when ICE reaches `Disconnected` or `str0m` is no longer alive.
+- Diagnosis: Candidate 1 is confirmed. The transport code has not changed since M6; it reports the end when ICE reaches `Disconnected` or `str0m` is no longer alive. Candidates were: (1) a second client streaming from the same console, so that each new session takes the console from the other; (2) a fault on Windows in the transport or the network; (3) something the client sends since M6 that makes the console drop it. The owner's Linux machine was running `seriousx` at the same time, and it was in the same loop. With it closed, the Windows session stayed connected, as the owner reported. Each client's reconnect (T96) started a new session after its drop and took the console back, which B14 made endless. See the [learning](../.learnings/one-console-one-stream.md).
+- Spec: [spec-BUG-13](../specs/spec-BUG-13.md)
+- Summary: [summary-BUG-13](../summaries/summary-BUG-13.md)
 
 ### B14: Reconnect never gives up when each try shows a picture and then drops
 - Reported: 2026-12-11, found by the agent from the owner's log of B13.
