@@ -20,7 +20,7 @@ Add reconnect, keyframe recovery and error messages, a software decoder and a so
 - [ ] T122: Decision record for an own controller layer in place of `gilrs`, as the owner asked: what each system offers for Xbox controllers (on Windows, Windows.Gaming.Input with trigger rumble, XInput and its undocumented call that reads the guide button, and Microsoft's GameInput; on Linux, evdev from the kernel's Xbox drivers, and hidraw for trigger rumble), what `gilrs` leaves out, the unsafe code each path needs, and the cost of keeping it. The owner decides whether to build it.
 - [ ] T128: Decision record for the software H.264 decoder: the crate or library, its version and licence, the unsafe code it brings, and whether it decodes the console's stream in time on both target machines. The owner approves the dependency.
 - [ ] T129: Software H.264 decoder backend, in its own crate, giving pictures in system memory. Choosing it in the settings window's decoder option or with `--decoder` forces software decoding, as the owner asked.
-- [ ] T130: Decision record for software rendering: `wgpu` on a CPU adapter (WARP through DirectX 12 on Windows, llvmpipe through Vulkan on Linux) or another renderer, what each needs on the target machines, and its delay.
+- [x] T130: Decision record for software rendering: `wgpu` on a CPU adapter (WARP through DirectX 12 on Windows, llvmpipe through Vulkan on Linux) or another renderer, what each needs on the target machines, and its delay. [Record](../docs/decisions/m9-software-rendering.md), [summary](../summaries/summary-TASK-130.md).
 - [ ] T131: Software renderer backend. Choosing it in the settings window's renderer option or with `--renderer` forces software rendering, as the owner asked.
 - [x] T132: Decision record for the stream resolution: whether the streaming service lets the client ask for a resolution, read from the current source of the reference projects, which values it accepts, and what the console sends for each. [Record](../docs/decisions/m9-stream-resolution.md), [summary](../summaries/summary-TASK-132.md).
 - [x] T133: An option for the highest stream resolution the client accepts, in the settings window, `seriousx.toml` and the command line, if T132 finds a way. The owner asked for it. [Summary](../summaries/summary-TASK-133.md)
@@ -43,6 +43,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-11 | Changed | T130 is done: `wgpu`'s software adapter, with a decoder that gives pictures in memory, as the owner chose. |
 | 2026-12-11 | Changed | T133 is done: the highest stream resolution, Full or Reduced. |
 | 2026-12-11 | Changed | T132 is done: the system name chooses between the console's own size and 720p; the owner chose to build T133 with both. |
 | 2026-12-11 | Changed | T135 is done: the window mode notice. |
