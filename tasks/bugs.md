@@ -198,3 +198,12 @@
 - Diagnosis: Candidate 1 is confirmed by a test of the layout: "Exclusive full screen" after "Fill the screen" was two lines high. Candidate: the notice's `egui::Area` gives its label a narrow width, so egui wraps the text; `ModeNotice::show` in `crates/app/src/mode_notice.rs` does not turn wrapping off.
 - Spec: [spec-BUG-19](../specs/spec-BUG-19.md)
 - Summary: [summary-BUG-19](../summaries/summary-BUG-19.md)
+
+### B20: The log says no FFmpeg was found when one was found but cannot be loaded
+- Reported: 2026-12-11, by the owner, after T128's measurement on Windows failed.
+- Status: open
+- Observed: With a 32-bit FFmpeg 9 in a folder of the user's `PATH`, the client's reason is "no FFmpeg 4.4 to 9.1 libraries were found". A probe that loads the same files with the same flags gets Windows error 193 ("not a valid Win32 application"): the DLLs are 32-bit (machine `014C`) and the client is 64-bit.
+- Expected: The reason says that an FFmpeg was found and why it cannot be loaded, without its path. A later folder of `PATH` that holds a usable FFmpeg is still tried.
+- Reproduce: Put a 32-bit FFmpeg shared build's `bin` folder on `PATH` and run `cargo test -p seriousx-decoder-ffmpeg --test recorded_stream -- --ignored an_installed`.
+- Diagnosis: Confirmed by reading the code and by the probe. `open` in `crates/decoder-ffmpeg/src/library.rs` on Windows takes only the first folder of `PATH` with both files, and turns the loader's error into "nothing here" (`.ok()?`), so `load` reports the same reason as when no file exists. T129's spec asks the log to say why no FFmpeg was used.
+- Spec: [spec-BUG-20](../specs/spec-BUG-20.md)
