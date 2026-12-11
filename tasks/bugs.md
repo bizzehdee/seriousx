@@ -285,8 +285,10 @@
 
 ### B27: The native backend lists controllers by another name than it reports them
 - Reported: 2026-12-11, found by the agent in the same review; the owner called it a relevant finding.
-- Status: open
+- Status: fixed
 - Observed: On Linux, `Event::Connected` names a controller by the kernel's name (`EVIOCGNAME`), while `NativeControllers::controllers()` lists it by the database line's name (`Reader::publish`). The two differ for a controller the database knows.
 - Expected: One name, the kernel's, as the input system chooses and remaps controllers by the name of `Event::Connected`.
 - Reproduce: Not reproduced; read from the code. Nothing outside the crate calls `controllers()` yet.
 - Diagnosis: Confirmed by reading the code.
+- Spec: [spec-BUG-27](../specs/spec-BUG-27.md)
+- Summary: [summary-BUG-27](../summaries/summary-BUG-27.md)

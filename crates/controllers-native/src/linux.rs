@@ -438,6 +438,8 @@ impl Controls {
 
 struct Device {
     id: ControllerId,
+    /// The kernel's name of the device, as `Event::Connected` gives it.
+    name: String,
     path: PathBuf,
     file: File,
     controls: Controls,
@@ -536,6 +538,7 @@ impl Device {
         controls.set_state(&keys_down(&file), &values);
         let device = Self {
             id,
+            name: name.clone(),
             path: path.to_owned(),
             file,
             controls,
@@ -875,7 +878,7 @@ impl Reader {
             .iter()
             .map(|device| Controller {
                 id: device.id,
-                name: device.controls.mapping.name.clone(),
+                name: device.name.clone(),
             })
             .collect();
     }
