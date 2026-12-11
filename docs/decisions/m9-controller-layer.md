@@ -92,6 +92,7 @@ A throwaway probe on the Windows target machine read the owner's controller, a P
 - **`XInputGetStateEx` reads the guide button**: bit `0x0400`, 9 presses of 9 with "Allow your controller to open Game Bar" on, and 6 of 6 with it off. With the setting on, the Game Bar opened as well: Windows takes the press, and the client sees it too. Every other button arrived with its usual bit.
 - **Its cost**: 14.7 and 14.0 µs per read of the slot in use, about 1.5 % of one processor core at a read every 1 ms. A read of an empty slot costs far more (the first run, which also read the three empty slots, averaged 184 µs), so only slots in use should be read every 1 ms.
 - **Windows.Gaming.Input** listed the controller as a `RawGameController` of 14 buttons, 6 axes and no switches, after 0.2 to 0.3 seconds, and each read took 0.4 µs, but no reading ever changed. The candidate, not tested: the probe was a console program with no window, and Windows.Gaming.Input gives a desktop program's readings only while one of its windows has focus. T148 tests it in the client's window.
+- **T148 answered it**, 2026-12-11: in a live session with `--input-system native`, inside the client's window, Windows.Gaming.Input read every button, both sticks and both triggers of the same controller, the guide button arrived through XInput and opened the console's guide, and the body's motors rumbled. So the probe got no readings because it had no window.
 
 ### Linux
 
