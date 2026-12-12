@@ -134,8 +134,9 @@ impl AuthClient {
                 "offeringId": OFFERING_ID,
             }));
 
-        let response = self.http.send(SERVICE, request).await?.success_json()?;
-        let token = StreamingToken::from_response(response)?;
+        let reply = self.http.send(SERVICE, request).await?;
+        self.capture("streaming-token", &reply);
+        let token = StreamingToken::from_response(reply.success_json()?)?;
 
         tracing::info!(
             expires_in_secs = token.expires_in.as_secs(),

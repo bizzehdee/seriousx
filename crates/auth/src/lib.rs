@@ -12,6 +12,7 @@ mod http;
 mod keyring_store;
 mod msal;
 mod refresh;
+mod reply_capture;
 mod secret;
 mod state;
 mod streaming;

@@ -37,6 +37,7 @@ impl AuthClient {
                 ("scope", SCOPE),
             ]);
         let reply = self.http.send(SERVICE, request).await?;
+        self.capture("microsoft-refresh", &reply);
 
         if reply.status == StatusCode::BAD_REQUEST {
             // The reference treats every HTTP 400 as a refresh token that

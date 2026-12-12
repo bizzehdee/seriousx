@@ -43,7 +43,9 @@ impl AuthClient {
                 ("refresh_token", refresh_token.expose()),
             ]);
 
-        let response: MsalTokenResponse = self.http.send(SERVICE, request).await?.success_json()?;
+        let reply = self.http.send(SERVICE, request).await?;
+        self.capture("msal-token", &reply);
+        let response: MsalTokenResponse = reply.success_json()?;
 
         tracing::info!("MSAL token issued");
         Ok(MsalToken {

@@ -143,6 +143,11 @@ impl TestClock {
 }
 
 pub fn manager(server: &MockServer, store: &MemoryStore, clock: &TestClock) -> TokenManager {
+    manager_with(client(server), store, clock)
+}
+
+/// A client that sends every request to `server`.
+pub fn client(server: &MockServer) -> AuthClient {
     let mut endpoints = Endpoints::production();
     for service in [
         Service::MicrosoftLogin,
@@ -153,7 +158,10 @@ pub fn manager(server: &MockServer, store: &MemoryStore, clock: &TestClock) -> T
     ] {
         endpoints = endpoints.with_base_url(service, &server.uri()).unwrap();
     }
-    let client = AuthClient::new(ClientId::new(CLIENT_ID).unwrap(), endpoints).unwrap();
+    AuthClient::new(ClientId::new(CLIENT_ID).unwrap(), endpoints).unwrap()
+}
+
+pub fn manager_with(client: AuthClient, store: &MemoryStore, clock: &TestClock) -> TokenManager {
     let clock = clock.clone();
     TokenManager::new(
         client,

@@ -46,7 +46,7 @@ The token names come from [`xal-node`](https://unknownskl.github.io/xal-node/doc
 ## Rules
 
 1. Store only the refresh token. Derive every other token from it.
-2. Never write a token to a log, an error message or a test fixture.
+2. Never write a token to a log, an error message or a test fixture. The capture of replies for fixtures (`AuthClient::with_reply_capture`) is handed each body with every string replaced by a placeholder of the same shape, except in a short list of fields that hold no secret, so no token leaves the crate through it.
 3. On an HTTP 401 response, refresh one time and retry one time. If that fails, set `AuthState` to `SignedOut`. The client then deletes the stored refresh token: a sign-in that the services have rejected does not stay stored. A caller passes its request to `TokenManager`, which applies this rule; the caller does not handle HTTP 401 itself.
 4. "Sign out" deletes the stored refresh token and drops every token in memory. It does not revoke the refresh token at Microsoft: the reference has no such request.
 
@@ -63,6 +63,7 @@ None. The unverified assumptions about sign-in (A1 to A3) are in [Risks](risks.m
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-12 | Changed | Rule 2 names the redacted capture of replies for fixtures (#13). |
 | 2026-12-10 | Changed | The web token is not used for the console list. |
 | 2026-12-10 | Changed | The fallback store is `FileStore`: its protection, when the client uses it, and what happens to a left token file. |
 | 2026-12-10 | Changed | Rule 4 names the tokens in memory, and that the refresh token is not revoked at Microsoft. |

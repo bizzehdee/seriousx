@@ -162,8 +162,9 @@ impl AuthClient {
             .post(self.endpoints.url(SERVICE, DEVICE_CODE_PATH))
             .form(&[("client_id", self.client_id.as_str()), ("scope", SCOPE)]);
 
-        let response: DeviceCodeResponse =
-            self.http.send(SERVICE, request).await?.success_json()?;
+        let reply = self.http.send(SERVICE, request).await?;
+        self.capture("device-code", &reply);
+        let response: DeviceCodeResponse = reply.success_json()?;
         let code = DeviceCode::from_response(response)?;
 
         tracing::info!(
@@ -203,6 +204,7 @@ impl AuthClient {
                     ("device_code", code.device_code.expose()),
                 ]);
             let reply = self.http.send(SERVICE, request).await?;
+            self.capture("device-code-token", &reply);
 
             if reply.status != StatusCode::BAD_REQUEST {
                 let tokens: TokenResponse = reply.success_json()?;

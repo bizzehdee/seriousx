@@ -54,6 +54,14 @@ impl RelyingParty {
             RelyingParty::Gssv => "http://gssv.xboxlive.com/",
         }
     }
+
+    /// The name of the reply in a capture.
+    fn capture_name(self) -> &'static str {
+        match self {
+            RelyingParty::Web => "xsts-token-web",
+            RelyingParty::Gssv => "xsts-token-gssv",
+        }
+    }
 }
 
 /// An Xbox user token or an XSTS token.
@@ -159,8 +167,9 @@ impl AuthClient {
                 "TokenType": TOKEN_TYPE,
             }));
 
-        let response = self.http.send(SERVICE, request).await?.success_json()?;
-        let token = XboxToken::from_response(SERVICE, response)?;
+        let reply = self.http.send(SERVICE, request).await?;
+        self.capture("xbox-user-token", &reply);
+        let token = XboxToken::from_response(SERVICE, reply.success_json()?)?;
 
         tracing::info!("Xbox user token issued");
         Ok(token)
@@ -193,8 +202,9 @@ impl AuthClient {
                 "TokenType": TOKEN_TYPE,
             }));
 
-        let response = self.http.send(SERVICE, request).await?.success_json()?;
-        let token = XboxToken::from_response(SERVICE, response)?;
+        let reply = self.http.send(SERVICE, request).await?;
+        self.capture(relying_party.capture_name(), &reply);
+        let token = XboxToken::from_response(SERVICE, reply.success_json()?)?;
 
         tracing::info!(?relying_party, "XSTS token issued");
         Ok(token)
