@@ -113,6 +113,22 @@ pub struct Motors {
     pub right_trigger: f32,
 }
 
+impl Motors {
+    /// The strong and the weak motor of a controller without trigger
+    /// motors. The weak one carries some of the triggers' rumble, as the
+    /// reference does for such controllers.
+    pub fn dual_motors(&self) -> (f32, f32) {
+        let room = if self.right < 0.6 {
+            (0.6 - self.right) / 2.0
+        } else {
+            0.0
+        };
+        let triggers = (self.left_trigger + self.right_trigger) / 4.0;
+        let weak = (self.right + room.min(triggers)).min(1.0);
+        (self.left, weak)
+    }
+}
+
 /// A rumble: the motors on for `on`, off for `off`, `times` times.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Rumble {

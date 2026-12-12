@@ -3,6 +3,8 @@
 
 use std::time::Duration;
 
+use seriousx_controllers_native::Motors;
+
 /// The report type of a rumble on the input channel.
 const VIBRATION_REPORT: u8 = 128;
 const VIBRATION_BYTES: usize = 13;
@@ -51,14 +53,13 @@ impl Rumble {
     /// The weak one carries some of the triggers' rumble, as the reference
     /// does for such gamepads.
     pub fn dual_motors(&self) -> (f32, f32) {
-        let room = if self.right_motor < 0.6 {
-            (0.6 - self.right_motor) / 2.0
-        } else {
-            0.0
-        };
-        let triggers = (self.left_trigger_motor + self.right_trigger_motor) / 4.0;
-        let weak = (self.right_motor + room.min(triggers)).min(1.0);
-        (self.left_motor, weak)
+        Motors {
+            left: self.left_motor,
+            right: self.right_motor,
+            left_trigger: self.left_trigger_motor,
+            right_trigger: self.right_trigger_motor,
+        }
+        .dual_motors()
     }
 
     /// True when every motor rests.
