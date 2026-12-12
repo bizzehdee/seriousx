@@ -3935,6 +3935,7 @@ dependencies = [
  "serde",
  "serde_json",
  "seriousx-core",
+ "socket2",
  "str0m",
  "tokio",
  "tracing",

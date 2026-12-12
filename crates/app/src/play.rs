@@ -1785,6 +1785,7 @@ async fn stream_console(
     }
     gamepad.keyboard_mouse = keyboard_mouse.take();
     if options.measure {
+        transport.measure();
         screen.renderer.measure_gpu();
         // The times of frames drawn before the session are not its own.
         let _ = screen.renderer.take_gpu_times();
@@ -1803,7 +1804,7 @@ async fn stream_console(
     .await;
     *keyboard_mouse = gamepad.keyboard_mouse.take();
     if let Some(performance) = screen.performance.take()
-        && let Err(error) = performance.report(&mut io::stdout())
+        && let Err(error) = performance.report(transport.socket_figures(), &mut io::stdout())
     {
         tracing::warn!(%error, "the performance figures could not be written");
     }

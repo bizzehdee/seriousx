@@ -356,3 +356,34 @@ async fn an_answer_without_an_offer_is_refused() {
         "the transport did not accept the answer: no offer is waiting for an answer"
     );
 }
+
+/// The caller's other branch wins, and `next_event`'s future is dropped:
+/// the socket is unread from then until the next call (T154).
+#[tokio::test]
+async fn a_dropped_wait_counts_as_unread_until_the_next_call() {
+    let mut transport = WebRtcTransport::with_local_address(LOOPBACK).await.unwrap();
+    transport.measure();
+    let other_branch = || tokio::time::sleep(Duration::from_millis(1));
+
+    tokio::select! {
+        _ = transport.next_event() => panic!("no peer, so no event"),
+        () = other_branch() => {}
+    }
+    std::thread::sleep(Duration::from_millis(20));
+    tokio::select! {
+        _ = transport.next_event() => panic!("no peer, so no event"),
+        () = other_branch() => {}
+    }
+
+    let figures = transport.socket_figures().unwrap();
+    let unread = figures.unread.expect("one stretch");
+    assert!(unread.max >= Duration::from_millis(20), "{unread:?}");
+    assert!(figures.receive_buffer.is_some_and(|bytes| bytes > 0));
+}
+
+#[tokio::test]
+async fn the_socket_is_not_measured_unless_asked() {
+    let transport = WebRtcTransport::with_local_address(LOOPBACK).await.unwrap();
+
+    assert_eq!(transport.socket_figures(), None);
+}

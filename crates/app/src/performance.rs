@@ -11,7 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use seriousx_core::{Spread, SpreadFigures};
 use seriousx_process_figures::ThreadTime;
+use seriousx_transport::SocketFigures;
 
 /// How often the processor use and the memory are sampled, and the GPU
 /// time logged.
@@ -113,8 +115,8 @@ impl PerformanceMeter {
         })
     }
 
-    /// The session's figures.
-    pub(crate) fn summary(&self) -> Summary {
+    /// The session's figures, with the transport's `socket` figures.
+    pub(crate) fn summary(&self, socket: Option<SocketFigures>) -> Summary {
         let seconds = match (self.first_frame, self.last_frame) {
             (Some(first), Some(last)) => last.duration_since(first).as_secs_f64(),
             _ => 0.0,
@@ -126,6 +128,7 @@ impl PerformanceMeter {
             present: self.present.figures(),
             total: self.total.figures(),
             gpu: self.gpu.figures(),
+            socket,
             processor: self.processor.session_shares(),
             sampled: self.processor.sampled,
             most_memory: self.most_memory,
@@ -136,9 +139,14 @@ impl PerformanceMeter {
         }
     }
 
-    /// Writes the session's summary to `out` and logs it.
-    pub(crate) fn report(&self, out: &mut impl Write) -> io::Result<()> {
-        let summary = self.summary();
+    /// Writes the session's summary, with the transport's `socket`
+    /// figures, to `out` and logs it.
+    pub(crate) fn report(
+        &self,
+        socket: Option<SocketFigures>,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
+        let summary = self.summary(socket);
         tracing::info!("{summary}");
         writeln!(out, "{summary}")
     }
@@ -263,75 +271,6 @@ fn megabytes(bytes: u64) -> u64 {
     bytes / (1024 * 1024)
 }
 
-/// Durations counted in buckets of a fixed step, and one bucket above a
-/// limit, with the largest kept exactly. A percentile is the upper edge of
-/// its bucket: no delay of that rank is longer.
-struct Spread {
-    step: Duration,
-    counts: Vec<u64>,
-    above: u64,
-    count: u64,
-    max: Duration,
-}
-
-impl Spread {
-    fn new(step: Duration, limit: Duration) -> Self {
-        let buckets = (limit.as_nanos() / step.as_nanos()) as usize;
-        Self {
-            step,
-            counts: vec![0; buckets],
-            above: 0,
-            count: 0,
-            max: Duration::ZERO,
-        }
-    }
-
-    fn add(&mut self, time: Duration) {
-        let bucket = (time.as_nanos() / self.step.as_nanos()) as usize;
-        match self.counts.get_mut(bucket) {
-            Some(count) => *count += 1,
-            None => self.above += 1,
-        }
-        self.count += 1;
-        self.max = self.max.max(time);
-    }
-
-    /// The delay at or below which `fraction` of all fall, by nearest rank.
-    fn percentile(&self, fraction: f64) -> Option<Duration> {
-        if self.count == 0 {
-            return None;
-        }
-        let rank = ((fraction * self.count as f64).ceil() as u64).clamp(1, self.count);
-        let mut seen = 0;
-        for (bucket, count) in self.counts.iter().enumerate() {
-            seen += count;
-            if seen >= rank {
-                let edge = self.step * (bucket as u32 + 1);
-                return Some(edge.min(self.max));
-            }
-        }
-        // In the bucket above the limit: only the largest is known.
-        Some(self.max)
-    }
-
-    fn figures(&self) -> Option<SpreadFigures> {
-        Some(SpreadFigures {
-            median: self.percentile(0.5)?,
-            p95: self.percentile(0.95)?,
-            p99: self.percentile(0.99)?,
-            max: self.max,
-        })
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct SpreadFigures {
-    median: Duration,
-    p95: Duration,
-    p99: Duration,
-    max: Duration,
-}
-
 /// One session's figures.
 pub(crate) struct Summary {
     frames: u64,
@@ -341,6 +280,7 @@ pub(crate) struct Summary {
     present: Option<SpreadFigures>,
     total: Option<SpreadFigures>,
     gpu: Option<SpreadFigures>,
+    socket: Option<SocketFigures>,
     processor: Vec<(String, f64)>,
     sampled: Duration,
     most_memory: Option<u64>,
@@ -381,6 +321,7 @@ impl fmt::Display for Summary {
                 None => writeln!(f, "  {stage}: not measured.")?,
             }
         }
+        write_socket(f, self.socket.as_ref())?;
         if self.processor.is_empty() {
             writeln!(f, "Processor: not measured.")?;
         } else {
@@ -414,6 +355,41 @@ impl fmt::Display for Summary {
     }
 }
 
+/// The socket's lines of the summary (T154).
+fn write_socket(f: &mut fmt::Formatter<'_>, socket: Option<&SocketFigures>) -> fmt::Result {
+    let Some(socket) = socket else {
+        return writeln!(f, "Socket: not measured.");
+    };
+    writeln!(
+        f,
+        "Socket, in µs: median, 95th percentile, 99th percentile, maximum."
+    )?;
+    match socket.unread {
+        Some(unread) => writeln!(
+            f,
+            "  Unread between two reads: {}; {:.1}% of the time.",
+            microseconds(&unread),
+            socket.unread_share * 100.0
+        )?,
+        None => writeln!(f, "  Unread between two reads: not measured.")?,
+    }
+    match socket.handling {
+        Some(handling) => writeln!(f, "  Handling a packet: {}.", microseconds(&handling))?,
+        None => writeln!(f, "  Handling a packet: not measured.")?,
+    }
+    match socket.receive_buffer {
+        Some(bytes) => writeln!(f, "Socket receive buffer: {bytes} bytes."),
+        None => writeln!(f, "Socket receive buffer: not read."),
+    }
+}
+
+/// A spread's four figures in whole microseconds.
+fn microseconds(figures: &SpreadFigures) -> String {
+    [figures.median, figures.p95, figures.p99, figures.max]
+        .map(|time| time.as_micros().to_string())
+        .join(", ")
+}
+
 /// `time` in milliseconds, to two decimals.
 fn milliseconds(time: Duration) -> String {
     format!("{:.2}", time.as_secs_f64() * 1000.0)
@@ -433,52 +409,6 @@ mod tests {
             name: name.to_owned(),
             time,
         }
-    }
-
-    #[test]
-    fn the_percentiles_are_the_upper_edges_of_their_buckets() {
-        let mut spread = Spread::new(STAGE_STEP, STAGE_LIMIT);
-        for micros in 1..=100 {
-            spread.add(Duration::from_micros(micros * 100));
-        }
-
-        let figures = spread.figures().unwrap();
-
-        // The 50th of 0.1 ms to 10 ms is 5 ms, in the bucket that ends at 5.05.
-        assert_eq!(figures.median, Duration::from_micros(5_050));
-        assert_eq!(figures.p95, Duration::from_micros(9_550));
-        assert_eq!(figures.p99, Duration::from_micros(9_950));
-        assert_eq!(figures.max, ms(10));
-    }
-
-    #[test]
-    fn a_percentile_is_never_above_the_largest() {
-        let mut spread = Spread::new(STAGE_STEP, STAGE_LIMIT);
-        spread.add(Duration::from_micros(1_010));
-
-        assert_eq!(spread.percentile(0.5), Some(Duration::from_micros(1_010)));
-    }
-
-    #[test]
-    fn delays_above_the_limit_give_the_largest() {
-        let mut spread = Spread::new(STAGE_STEP, STAGE_LIMIT);
-        for _ in 0..90 {
-            spread.add(ms(2));
-        }
-        for extra in 0..10 {
-            spread.add(ms(300 + extra));
-        }
-
-        let figures = spread.figures().unwrap();
-
-        assert_eq!(figures.median, Duration::from_micros(2_050));
-        assert_eq!(figures.p95, ms(309));
-        assert_eq!(figures.max, ms(309));
-    }
-
-    #[test]
-    fn an_empty_spread_has_no_figures() {
-        assert_eq!(Spread::new(GPU_STEP, GPU_LIMIT).figures(), None);
     }
 
     #[test]
@@ -557,6 +487,17 @@ mod tests {
             present: None,
             total: spread.figures(),
             gpu: None,
+            socket: Some(SocketFigures {
+                unread: Some(SpreadFigures {
+                    median: Duration::from_micros(310),
+                    p95: Duration::from_micros(450),
+                    p99: Duration::from_micros(600),
+                    max: Duration::from_micros(7_800),
+                }),
+                unread_share: 0.123,
+                handling: None,
+                receive_buffer: Some(212_992),
+            }),
             processor: vec![("seriousx draw".to_owned(), 0.25), ("".to_owned(), 0.05)],
             sampled: Duration::from_secs(10),
             most_memory: Some(300 * 1024 * 1024),
@@ -571,6 +512,10 @@ mod tests {
              Present: not measured.\n  \
              Total: 4.00, 4.00, 4.00, 4.00.\n  \
              GPU drawing: not measured.\n\
+             Socket, in µs: median, 95th percentile, 99th percentile, maximum.\n  \
+             Unread between two reads: 310, 450, 600, 7800; 12.3% of the time.\n  \
+             Handling a packet: not measured.\n\
+             Socket receive buffer: 212992 bytes.\n\
              Processor, as a share of one core over 10 s: 30% in all; seriousx draw 25.0%, (unnamed) 5.0%.\n\
              Resident memory, the most seen: 300 MB.\n\
              From the client's start to its first picture: 4.21 s."

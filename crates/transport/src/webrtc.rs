@@ -24,6 +24,7 @@ use crate::{
     local_address::default_route_address,
     offer::{rtc_config, write_offer},
     remote_candidate,
+    socket_measure::{SocketFigures, SocketMeasure},
 };
 
 /// Larger than any UDP packet that a WebRTC peer sends.
@@ -52,6 +53,8 @@ pub struct WebRtcTransport {
     /// When the newest packet arrived.
     received_at: Instant,
     closed: bool,
+    /// With `play --measure`: the socket's figures (T154).
+    measure: Option<SocketMeasure>,
 }
 
 impl WebRtcTransport {
@@ -90,7 +93,20 @@ impl WebRtcTransport {
             buffer: vec![0; RECEIVE_BUFFER_BYTES],
             received_at: now,
             closed: false,
+            measure: None,
         })
+    }
+
+    /// Starts measuring the socket: the stretches in which it is not read,
+    /// and the time to handle each packet (T154).
+    pub fn measure(&mut self) {
+        let receive_buffer = socket2::SockRef::from(&self.socket).recv_buffer_size().ok();
+        self.measure = Some(SocketMeasure::new(receive_buffer));
+    }
+
+    /// The socket's figures so far; none unless [`Self::measure`] was called.
+    pub fn socket_figures(&self) -> Option<SocketFigures> {
+        self.measure.as_ref().map(SocketMeasure::figures)
     }
 
     /// Turns an event of `str0m` into an event for the caller, when the
@@ -219,6 +235,10 @@ impl Transport for WebRtcTransport {
     }
 
     async fn next_event(&mut self) -> Result<TransportEvent, TransportError> {
+        let _away = self
+            .measure
+            .as_mut()
+            .map(|measure| measure.back(Instant::now()));
         loop {
             if self.closed || !self.rtc.is_alive() {
                 self.closed = true;
@@ -256,6 +276,9 @@ impl Transport for WebRtcTransport {
                             self.rtc
                                 .handle_input(Input::Receive(self.received_at, receive))
                                 .map_err(connection)?;
+                            if let Some(measure) = &mut self.measure {
+                                measure.handled(self.received_at, Instant::now());
+                            }
                             note_slow_packet(self.received_at);
                         }
                         Err(_) => tracing::debug!("a packet that is not WebRTC was ignored"),
