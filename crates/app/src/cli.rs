@@ -1052,6 +1052,13 @@ fn run_record(
                         saved.messages_left_out
                     )?;
                 }
+                if saved.replies_left_out > 0 {
+                    writeln!(
+                        out,
+                        "Replies not saved, beyond the limit of one run: {}.",
+                        saved.replies_left_out
+                    )?;
+                }
             }
             // A recording that failed is the error to report.
             Err(error) if result.is_ok() => return Err(CliError::Capture(error)),

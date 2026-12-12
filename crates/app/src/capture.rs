@@ -7,6 +7,7 @@
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::{
+    collections::HashMap,
     fs::{DirBuilder, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
@@ -21,11 +22,17 @@ const FILE_MODE: u32 = 0o600;
 /// The most messages of the console that one run saves, so that a console
 /// cannot fill the disk.
 const MAX_MESSAGES: usize = 100;
+/// The most replies that one run saves. A poll sends the same request many
+/// times, so a run that waits long could otherwise fill the disk.
+const MAX_REPLIES: usize = 100;
 
 #[derive(Default)]
 struct State {
     saved: Saved,
     messages: usize,
+    replies: usize,
+    /// How many replies of each name were saved.
+    names: HashMap<&'static str, usize>,
     failure: Option<io::Error>,
 }
 
@@ -47,6 +54,8 @@ pub struct Saved {
     pub files: usize,
     /// The number of console messages that came after the limit of one run.
     pub messages_left_out: usize,
+    /// The number of replies that came after the limit of one run.
+    pub replies_left_out: usize,
 }
 
 /// A new folder that receives one file for each captured reply.
@@ -72,6 +81,9 @@ impl Capture {
     }
 
     /// The function that saves the reply `name` as the file `<name>.json`.
+    /// A later reply of the same name is saved as `<name>-2.json`, then
+    /// `<name>-3.json`, and so on. A reply after the limit of one run is
+    /// counted and not saved.
     ///
     /// It cannot fail where it is called, inside a request. [`Self::finish`]
     /// reports the first failure.
@@ -79,11 +91,20 @@ impl Capture {
         let folder = self.folder.clone();
         let state = Arc::clone(&self.state);
         move |name, body| {
-            let result = save(&folder.join(format!("{name}.json")), body);
-            state
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .note(result);
+            let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+            if state.replies == MAX_REPLIES {
+                state.saved.replies_left_out += 1;
+                return;
+            }
+            state.replies += 1;
+            let count = state.names.entry(name).or_default();
+            *count += 1;
+            let file = match *count {
+                1 => format!("{name}.json"),
+                count => format!("{name}-{count}.json"),
+            };
+            let result = save(&folder.join(file), body);
+            state.note(result);
         }
     }
 
@@ -195,19 +216,52 @@ mod tests {
     }
 
     #[test]
-    fn a_second_reply_with_the_same_name_is_a_failure_and_replaces_nothing() {
+    fn a_later_reply_with_the_same_name_is_numbered_and_replaces_nothing() {
         let path = NewPath::new("twice");
         let capture = Capture::create(&path.0).unwrap();
         let sink = capture.sink();
 
-        sink("sdp-answer", b"first");
-        sink("sdp-answer", b"second");
+        sink("session-state", b"first");
+        sink("session-state", b"second");
+        sink("session-state", b"third");
+
+        assert_eq!(capture.finish().unwrap().files, 3);
+        assert_eq!(
+            fs::read(path.0.join("session-state.json")).unwrap(),
+            b"first"
+        );
+        assert_eq!(
+            fs::read(path.0.join("session-state-2.json")).unwrap(),
+            b"second"
+        );
+        assert_eq!(
+            fs::read(path.0.join("session-state-3.json")).unwrap(),
+            b"third"
+        );
+    }
+
+    #[test]
+    fn the_replies_after_the_limit_of_one_run_are_counted_and_not_saved() {
+        let path = NewPath::new("reply-limit");
+        let capture = Capture::create(&path.0).unwrap();
+        let sink = capture.sink();
+
+        for _ in 0..MAX_REPLIES + 3 {
+            sink("device-code-token", b"{}");
+        }
+        capture.save_message(b"{}");
 
         assert_eq!(
-            capture.finish().unwrap_err().kind(),
-            io::ErrorKind::AlreadyExists
+            capture.finish().unwrap(),
+            Saved {
+                files: MAX_REPLIES + 1,
+                messages_left_out: 0,
+                replies_left_out: 3
+            }
         );
-        assert_eq!(fs::read(path.0.join("sdp-answer.json")).unwrap(), b"first");
+        assert!(path.0.join("device-code-token-100.json").exists());
+        assert!(!path.0.join("device-code-token-101.json").exists());
+        assert!(path.0.join("message-001.json").exists());
     }
 
     #[test]
@@ -223,7 +277,8 @@ mod tests {
             capture.finish().unwrap(),
             Saved {
                 files: 3,
-                messages_left_out: 0
+                messages_left_out: 0,
+                replies_left_out: 0
             }
         );
         assert_eq!(fs::read(path.0.join("message-001.json")).unwrap(), b"first");
@@ -246,7 +301,8 @@ mod tests {
             capture.finish().unwrap(),
             Saved {
                 files: MAX_MESSAGES,
-                messages_left_out: 2
+                messages_left_out: 2,
+                replies_left_out: 0
             }
         );
         assert_eq!(fs::read_dir(&path.0).unwrap().count(), MAX_MESSAGES);
