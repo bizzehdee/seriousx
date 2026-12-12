@@ -307,3 +307,47 @@ pub async fn sign_in(manager: &TokenManager) {
     let code = manager.start_sign_in().await.unwrap();
     manager.complete_sign_in(&code, no_wait).await.unwrap();
 }
+
+/// The shortest run of token characters that the fixture check looks at.
+const MIN_SECRET_RUN: usize = 40;
+
+/// The values in `text` shaped like a live token: a JWT, or a run of at
+/// least [`MIN_SECRET_RUN`] base64 characters that mixes lower case, upper
+/// case and digits and is not made of placeholders (`x`, `X`, `0`).
+pub fn token_shaped(text: &str) -> Vec<String> {
+    let is_token_char =
+        |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=' | '_' | '-');
+    text.split(|c: char| !is_token_char(c))
+        .filter(|run| {
+            let jwt = run.starts_with("eyJ") && run.len() > 10;
+            let long_mixed = run.len() >= MIN_SECRET_RUN
+                && run.chars().any(|c| c.is_ascii_lowercase())
+                && run.chars().any(|c| c.is_ascii_uppercase())
+                && run.chars().any(|c| c.is_ascii_digit())
+                && run
+                    .chars()
+                    .any(|c| c.is_ascii_alphanumeric() && !matches!(c, 'x' | 'X' | '0'));
+            jwt || long_mixed
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Fails when a file in the folder `fixtures` holds a value shaped like a
+/// live token. The message names the file, not the value.
+pub fn assert_no_token_in_fixtures(fixtures: &std::path::Path) {
+    let mut checked = 0;
+    for entry in std::fs::read_dir(fixtures).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let found = token_shaped(&text).len();
+        assert_eq!(
+            found,
+            0,
+            "{} holds {found} token-shaped values",
+            path.display()
+        );
+        checked += 1;
+    }
+    assert!(checked > 0, "no fixture in {}", fixtures.display());
+}
