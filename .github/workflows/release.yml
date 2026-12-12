@@ -85,7 +85,7 @@ jobs:
       # The build packages of docs/working-rules.md, and dpkg-dev, whose
       # dpkg-shlibdeps finds the deb's library dependencies.
       - name: Install the build packages
-        run: sudo apt-get install --yes --no-install-recommends pkg-config libasound2-dev libudev-dev dpkg-dev
+        run: sudo apt-get install --yes --no-install-recommends pkg-config libasound2-dev dpkg-dev
 
       - name: Install cargo-deb
         run: cargo install --locked cargo-deb --version 3.8.0

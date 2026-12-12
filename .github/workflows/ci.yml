@@ -47,7 +47,7 @@ jobs:
 
       - name: Install the build packages
         if: runner.os == 'Linux'
-        run: sudo apt-get install --yes --no-install-recommends pkg-config libasound2-dev libudev-dev
+        run: sudo apt-get install --yes --no-install-recommends pkg-config libasound2-dev
 
       - name: Check formatting
         run: cargo fmt --all --check
