@@ -34,7 +34,7 @@ Each package is named `seriousx-<directory>`, for example `seriousx-core`. The `
 3. `pipeline` is the only crate that knows the list of backends.
 4. `app` contains no sign-in logic and no decoder logic. It displays state and forwards user actions.
 5. Unsafe code is allowed only inside backend crates.
-. `input` is the only crate that knows the controller backends: `gilrs` for the "Compatible" input system, and `controllers-native`, a backend crate that depends on no project crate and gives plain readings, for "Native" (T146).
+. `input` is the only crate that knows the controller backend, `controllers-native`, a backend crate that depends on no project crate and gives plain readings (T146; `gilrs`, the other backend, was removed in #193).
 
 A future backend is one new crate plus one new entry in the candidate list in `pipeline`.
 
@@ -180,6 +180,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-12 | Changed | Dependency rules: `input` has one controller backend, `controllers-native`; `gilrs` is removed (#193). |
 | 2026-12-11 | Changed | Workspace layout and dependency rules: the `controllers-native` crate, and `input` choosing the controller backend (T146). |
 | 2026-12-10 | Changed | Core interfaces: `Renderer` takes an `OverPainter`, has `redraw` and `target_format`, and no longer `set_overlay`; the overlay is part of `app`'s UI. |
 | 2026-12-10 | Added | Threads of the UI: the draw thread draws every screen, as the owner decided for phase 8. |

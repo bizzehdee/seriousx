@@ -19,7 +19,7 @@
 
 During development the automated build runs only when a person starts it by hand. It does not run on a push or on a pull request, because GitHub Actions minutes cost money. The owner decides when this changes. The release workflow (T136) is the exception the owner asked for: it runs when a tag `release/X.Y.Z` is pushed.
 
-A build on Linux needs three system packages, which the Linux job installs: `pkg-config`, `libasound2-dev` (ALSA, for `cpal`) and `libudev-dev` (for `gilrs`). On Ubuntu: `sudo apt-get install pkg-config libasound2-dev libudev-dev`. Windows needs none.
+A build on Linux needs two system packages, which the Linux job installs: `pkg-config` and `libasound2-dev` (ALSA, for `cpal`). On Ubuntu: `sudo apt-get install pkg-config libasound2-dev`. Windows needs none.
 
 To satisfy rule 10, start one run at the end of each milestone and record its result in the task summary.
 
@@ -41,6 +41,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-12 | Changed | Automated build: a Linux build no longer needs `libudev-dev`, which only `gilrs` used (#193). |
 | 2026-12-11 | Changed | Other projects' source code is cited, not stored, as the owner asked. |
 | 2026-12-11 | Changed | `NOTICE` lists each project once, as the owner asked. |
 | 2026-12-11 | Changed | Automated build: the release workflow runs on a pushed release tag, as the owner asked. |

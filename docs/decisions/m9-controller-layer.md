@@ -1,5 +1,7 @@
 # M9: An own controller layer in place of `gilrs`
 
+**Later:** the owner decided on 2026-12-12 to remove `gilrs`, and the client's own controller input became the only one ([#193](https://github.com/bizzehdee/seriousx/issues/193)).
+
 Researched on 2026-12-11 by the code agent, for T122 in [Phase 10](https://github.com/bizzehdee/seriousx/milestone/10), as the owner asked on 2026-12-10. The owner decides whether to build anything. The owner's criteria, given during the work: "the 2 core features are low latency, and maximum compatibility".
 
 Sources: `gilrs` 0.11.2 and `gilrs-core` 0.6.8 read from the `cargo` registry (a crates.io release cannot change); SDL's XInput loader and gamepad header (`libsdl-org/SDL` at commit `d9b6d25f`) and the Linux `xpad` and `hid-microsoft` drivers (`torvalds/linux` at commit `b3b75d4f`), read in their repositories; the rest archived in `research/sources/t122-controllers-2026-12-11/` (Microsoft Learn excerpts, the GameInput redistributable's licence, SDL's licence, and the `xpad` and `hidraw` documents).

@@ -2,6 +2,8 @@
 
 Established: 2026-12-10, from probes of the owner's "Generic X-Box pad" (Linux `xpad` driver) with `gilrs` 0.11.2, and from the source of `gilrs` and `gilrs-core` 0.6.8 (bugs B7 and B8).
 
+**Since 2026-12-12** `gilrs` is no longer in the build ([#193](https://github.com/bizzehdee/seriousx/issues/193)). What it says about `gilrs` is history; what it says about the `xpad` driver's codes still holds, and [native-linux-reader-follows-sdl.md](native-linux-reader-follows-sdl.md) relies on it.
+
 When `gilrs` has no SDL mapping for a pad, `mapping_source()` is `MappingSource::Driver`, and its own evdev mapping applies:
 
 - The triggers, which `xpad` reports on `ABS_Z` and `ABS_RZ`, are the axes `Axis::LeftZ` and `Axis::RightZ`. The pad has no `Button::LeftTrigger2` or `RightTrigger2`. An axis's raw range is mapped to -1 to 1, so a released trigger is about -1 (-0.992 for 0 to 255) and a full one 1.
