@@ -10,7 +10,7 @@ use std::{
 use serde_json::{Value, json};
 use seriousx_app::{
     live_session::{
-        Ending, FrameSink, GamepadChannel, LiveError, LiveOptions, Stage, Wants, run_live,
+        Ending, FrameSink, GamepadChannel, LiveError, LiveOptions, Received, Stage, Wants, run_live,
     },
     record::{RecordError, RecordOptions, run_record},
     session::SessionError,
@@ -831,6 +831,88 @@ async fn no_keyframe_is_asked_for_before_the_handshake_is_complete() {
     let transport = session_that_asks(vec![TransportEvent::Connected, frame(&FRAME_ONE)]).await;
 
     assert!(transport.sent_on(Channel::Control).is_empty());
+}
+
+/// A sink that decodes apart from `take`, as the decode thread does
+/// (T155): each frame's outcome comes back through `decoded`, and is the
+/// given one.
+struct DecodingApart {
+    outcome: fn() -> Result<Wants, std::io::Error>,
+    sender: tokio::sync::mpsc::UnboundedSender<Result<Wants, std::io::Error>>,
+    outcomes: tokio::sync::mpsc::UnboundedReceiver<Result<Wants, std::io::Error>>,
+}
+
+impl DecodingApart {
+    fn new(outcome: fn() -> Result<Wants, std::io::Error>) -> Self {
+        let (sender, outcomes) = tokio::sync::mpsc::unbounded_channel();
+        Self {
+            outcome,
+            sender,
+            outcomes,
+        }
+    }
+}
+
+impl FrameSink for DecodingApart {
+    type Error = std::io::Error;
+
+    fn take(&mut self, _: EncodedVideoFrame) -> Result<Wants, std::io::Error> {
+        self.sender.send((self.outcome)()).unwrap();
+        Ok(Wants::Nothing)
+    }
+
+    async fn decoded(&mut self) -> Result<Wants, std::io::Error> {
+        match self.outcomes.recv().await {
+            Some(outcome) => outcome,
+            None => std::future::pending().await,
+        }
+    }
+}
+
+/// Runs a session whose sink decodes apart, each frame giving `outcome`,
+/// until a short time has passed.
+async fn session_decoding_apart(
+    outcome: fn() -> Result<Wants, std::io::Error>,
+) -> (Scripted, Result<Received, LiveError<std::io::Error>>) {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let mut transport = Scripted::new(stream(), false);
+    let mut sink = DecodingApart::new(outcome);
+
+    let result = run_live(
+        &client,
+        &mut transport,
+        &live_options(),
+        &mut sink,
+        None,
+        tokio::time::sleep(SHORT),
+        &mut Vec::new(),
+    )
+    .await;
+    (transport, result)
+}
+
+#[tokio::test]
+async fn a_keyframe_wanted_after_a_decode_apart_is_requested() {
+    let (transport, result) = session_decoding_apart(|| Ok(Wants::Keyframe)).await;
+
+    result.unwrap();
+    let requests = transport
+        .sent_on(Channel::Control)
+        .iter()
+        .filter(|message| **message == keyframe_request())
+        .count();
+    assert_eq!(requests, 1);
+}
+
+#[tokio::test]
+async fn a_failure_of_a_decode_apart_ends_the_session() {
+    let (_, result) =
+        session_decoding_apart(|| Err(std::io::Error::other("the decoder failed"))).await;
+
+    assert!(matches!(result, Err(LiveError::Frames(_))));
 }
 
 /// Runs a session that feeds `changes` of a gamepad, until a short time

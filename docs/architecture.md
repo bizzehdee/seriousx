@@ -50,9 +50,11 @@ A future backend is one new crate plus one new entry in the candidate list in `p
 
 Steps 1 to 4 should run without a queue between them. Each queue adds delay.
 
+With the `ffmpeg` decoder, step 3 runs on a thread of its own, "seriousx decode" ([T155](https://github.com/bizzehdee/seriousx/issues/155)): the draw thread hands it each frame, goes on reading the socket, and shows each picture as it comes back. The hand-off holds a frame only while the decoder is still busy with an earlier one, when before the frame waited in the socket. The GPU decoders take a fraction of a millisecond a frame and stay on the draw thread.
+
 ## Threads of the UI
 
-The window thread handles `winit`'s events. The draw thread owns the window's GPU surface from the moment the window opens: it draws every screen with `egui`, and during a stream the video and the overlay, so steps 3 and 4 above stay on one thread. The window thread turns `winit`'s events into `egui` input with `egui-winit` and sends them to the draw thread. See the [UI decision record](decisions/m7-ui-structure.md).
+The window thread handles `winit`'s events. The draw thread owns the window's GPU surface from the moment the window opens: it draws every screen with `egui`, and during a stream the video and the overlay, so steps 3 and 4 above stay on one thread, apart from FFmpeg's decoding (see the data path). The window thread turns `winit`'s events into `egui` input with `egui-winit` and sends them to the draw thread. See the [UI decision record](decisions/m7-ui-structure.md).
 
 ## Core interfaces
 
@@ -188,6 +190,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-12 | Changed | Data path during a stream: the `ffmpeg` decoder runs on a thread of its own ([T155](https://github.com/bizzehdee/seriousx/issues/155)). |
 | 2026-12-12 | Changed | Core interfaces: `Renderer::measure`, `take_measures` and `gpu_memory` replace `measure_gpu` and `take_gpu_times` (T155). |
 | 2026-12-12 | Added | Core interfaces: `Renderer::measure_gpu` and `take_gpu_times`, for each frame's GPU time when measuring (T153). |
 | 2026-12-12 | Added | Workspace layout and dependency rule 7: the `process-figures` backend crate (T153). Rule 6's number, lost in an earlier change, is restored. |

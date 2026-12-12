@@ -1,7 +1,9 @@
 use crate::{DecodeError, EncodedVideoFrame, VideoFrame};
 
 /// Turns encoded frames into pictures.
-pub trait VideoDecoder {
+///
+/// `Send`, so that a decoder can run on a thread of its own (T155).
+pub trait VideoDecoder: Send {
     /// Takes one complete frame. A decoder never reads network packets.
     fn submit(&mut self, frame: &EncodedVideoFrame) -> Result<(), DecodeError>;
 

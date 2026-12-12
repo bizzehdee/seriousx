@@ -112,6 +112,19 @@ pub fn renderer_choices() -> Vec<&'static str> {
         .collect()
 }
 
+/// Whether the decoder named `name` decodes on the processor, for long
+/// enough that the client runs it on a thread of its own, so that the
+/// socket is read meanwhile (T155). FFmpeg took a median 6.7 ms a frame
+/// at 1440p; the GPU decoders take a fraction of a millisecond.
+pub fn decodes_on_processor(name: &str) -> bool {
+    #[cfg(feature = "ffmpeg")]
+    if name == seriousx_decoder_ffmpeg::FfmpegBackend::NAME {
+        return true;
+    }
+    let _ = name;
+    false
+}
+
 /// Whether `renderer`, an override, names the software renderer, whose GPU
 /// context is made on the software adapter.
 pub fn is_software_renderer(renderer: Option<&str>) -> bool {
@@ -150,6 +163,13 @@ mod names_tests {
 
         assert_eq!(decoder_names(), decoders);
         assert_eq!(renderer_names(), renderers);
+    }
+
+    #[test]
+    fn only_ffmpeg_decodes_on_the_processor() {
+        assert_eq!(decodes_on_processor("ffmpeg"), cfg!(feature = "ffmpeg"));
+        assert!(!decodes_on_processor("gpu-video"));
+        assert!(!decodes_on_processor("test-pattern"));
     }
 
     #[cfg(feature = "renderer-wgpu")]

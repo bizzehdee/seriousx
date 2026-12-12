@@ -10,6 +10,7 @@ pub mod console_prompt;
 pub mod consoles;
 mod controller_outline;
 pub mod controllers;
+mod decode_thread;
 mod delay_overlay;
 mod gamepad_link;
 pub mod input_delay;

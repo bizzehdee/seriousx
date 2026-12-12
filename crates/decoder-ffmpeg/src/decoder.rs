@@ -201,6 +201,12 @@ impl FfmpegDecoder {
     }
 }
 
+// SAFETY: the context, packet and frame are this decoder's alone, created
+// in `open` and freed in `Drop`, and reached only through `&mut self`, so
+// no two threads use them at once. FFmpeg ties none of them to the thread
+// that made them, so the decoder can run on its own thread (T155).
+unsafe impl Send for FfmpegDecoder {}
+
 impl VideoDecoder for FfmpegDecoder {
     fn submit(&mut self, frame: &EncodedVideoFrame) -> Result<(), DecodeError> {
         if frame.data.is_empty() {

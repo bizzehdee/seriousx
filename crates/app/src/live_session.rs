@@ -57,6 +57,13 @@ pub trait FrameSink {
 
     fn take(&mut self, frame: EncodedVideoFrame) -> Result<Wants, Self::Error>;
 
+    /// Waits until the sink has shown a picture that it decoded apart from
+    /// [`FrameSink::take`], on a thread of its own (T155), and gives what
+    /// it wants then. A sink that decodes in `take` never ends it.
+    fn decoded(&mut self) -> impl Future<Output = Result<Wants, Self::Error>> {
+        std::future::pending()
+    }
+
     /// Takes an audio packet as it arrives. A sink without sound ignores
     /// it.
     fn take_audio(&mut self, packet: EncodedAudioPacket) -> Result<(), Self::Error> {
@@ -240,10 +247,8 @@ impl<S: FrameSink> Stream<'_, S> {
                 self.received.after_gap += u64::from(!frame.contiguous);
                 self.received.first.get_or_insert(frame.received_at);
                 self.received.last = Some(frame.received_at);
-                let wants = self.sink.take(frame).map_err(LiveError::Frames)?;
-                if wants == Wants::Keyframe {
-                    self.ask_for_keyframe(transport)?;
-                }
+                let wants = self.sink.take(frame);
+                self.on_wants(transport, wants)?;
             }
             TransportEvent::AudioPacket(packet) => {
                 self.received.audio_packets += 1;
@@ -251,6 +256,18 @@ impl<S: FrameSink> Stream<'_, S> {
             }
             TransportEvent::Closed => self.closed = true,
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// Asks for a keyframe when the sink wants one.
+    fn on_wants<T: Transport>(
+        &mut self,
+        transport: &mut T,
+        wants: Result<Wants, S::Error>,
+    ) -> Result<(), LiveError<S::Error>> {
+        if wants.map_err(LiveError::Frames)? == Wants::Keyframe {
+            self.ask_for_keyframe(transport)?;
         }
         Ok(())
     }
@@ -412,6 +429,7 @@ async fn stream<T: Transport, S: FrameSink>(
     while !stream.closed {
         tokio::select! {
             event = transport.next_event() => stream.on_event(transport, event?)?,
+            wants = stream.sink.decoded() => stream.on_wants(transport, wants)?,
             () = &mut until => break,
             _ = keepalive.tick() => {
                 // The transport is read while the request runs, so that no
@@ -422,6 +440,7 @@ async fn stream<T: Transport, S: FrameSink>(
                     tokio::select! {
                         outcome = &mut call => break outcome,
                         event = transport.next_event() => stream.on_event(transport, event?)?,
+                        wants = stream.sink.decoded() => stream.on_wants(transport, wants)?,
                     }
                 };
                 if outcome.map_err(LiveError::Signalling)? == Keepalive::Ended {

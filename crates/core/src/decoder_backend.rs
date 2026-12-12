@@ -1,7 +1,10 @@
 use crate::{GraphicsContext, Unsupported, VideoDecoder};
 
 /// One way to decode video, which may or may not work on this machine.
-pub trait DecoderBackend {
+///
+/// `Send`, so that a recovering decoder can run on a thread of its own
+/// (T155).
+pub trait DecoderBackend: Send {
     /// The name in the log and in the `--decoder` option.
     fn name(&self) -> &'static str;
 

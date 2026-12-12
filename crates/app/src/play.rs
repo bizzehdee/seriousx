@@ -53,6 +53,7 @@ use crate::{
     app_icon,
     config::{self, SessionStart},
     config_edit::{self, SaveError, Settings},
+    decode_thread::{DecodeThread, Outcome},
     delay_overlay,
     input_delay::InputDelayMeter,
     key_bindings::{Binding, Capture, CaptureStep, ClientAction, KeyBindings, KeyUse, KeyWatch},
@@ -162,6 +163,9 @@ pub enum StreamFault {
     Recovery(#[from] RecoveryError),
     #[error("a frame could not be shown")]
     Render(#[from] RenderError),
+    /// The decode thread ended without saying why: it panicked.
+    #[error("the decode thread stopped")]
+    DecodeThread,
 }
 
 /// Why `play` ended with an error.
@@ -697,9 +701,17 @@ impl Stream {
 }
 
 /// The decoder and the renderer, in front of the window.
+/// Where the frames are decoded (T155).
+enum Decoding {
+    /// On the draw thread, between reads of the socket.
+    Here(RecoveringDecoder),
+    /// On a thread of its own, so that the socket is read meanwhile.
+    Apart(DecodeThread),
+}
+
 struct Screen {
     window: Arc<Window>,
-    decoder: RecoveringDecoder,
+    decoding: Decoding,
     renderer: Box<dyn Renderer>,
     state: Arc<WindowState>,
     shown_size: u64,
@@ -776,9 +788,18 @@ impl Screen {
             "decoder and renderer selected"
         );
         let ui = UiDraw::new(context, &gfx.device, renderer.target_format());
+        let decoding = if seriousx_pipeline::decodes_on_processor(decoder.name()) {
+            tracing::info!(
+                decoder = decoder.name(),
+                "the decoder runs on a thread of its own"
+            );
+            Decoding::Apart(DecodeThread::start(decoder).map_err(PlayError::Runtime)?)
+        } else {
+            Decoding::Here(decoder)
+        };
         Ok(Self {
             window,
-            decoder,
+            decoding,
             renderer,
             state,
             shown_size: 0,
@@ -806,13 +827,38 @@ impl Screen {
         })
     }
 
-    /// Decodes one frame and shows the picture it gives.
+    /// Decodes one frame and shows the picture it gives; or, with the
+    /// decoder on its own thread, hands the frame to it.
     fn show(&mut self, frame: EncodedVideoFrame) -> Result<Wants, StreamFault> {
-        let size = self.follow_size();
         self.data_rate.add(frame.data.len(), frame.received_at);
-        let started = Instant::now();
-        let decoded = self.decoder.submit(&frame)?;
-        note_slow_stream_step("decode the frame", started);
+        match &mut self.decoding {
+            Decoding::Apart(thread) => {
+                thread.submit(frame);
+                Ok(Wants::Nothing)
+            }
+            Decoding::Here(decoder) => {
+                let started = Instant::now();
+                let decoded = decoder.submit(&frame);
+                note_slow_stream_step("decode the frame", started);
+                let name = decoder.name();
+                self.display(decoded?, name)
+            }
+        }
+    }
+
+    /// Waits for what the decode thread made of its next frame, and shows
+    /// it. Never ends when the frames decode on this thread.
+    async fn next_decoded(&mut self) -> Result<Wants, StreamFault> {
+        let Decoding::Apart(thread) = &mut self.decoding else {
+            return std::future::pending().await;
+        };
+        let Outcome { decoded, decoder } = thread.next().await.ok_or(StreamFault::DecodeThread)?;
+        self.display(decoded?, decoder)
+    }
+
+    /// Shows what `decoder` made of a frame.
+    fn display(&mut self, decoded: Decoded, decoder: &'static str) -> Result<Wants, StreamFault> {
+        let size = self.follow_size();
         match decoded {
             Decoded::Picture(picture) => {
                 self.awaiting_keyframe = false;
@@ -875,10 +921,7 @@ impl Screen {
             Decoded::Nothing => Ok(Wants::Nothing),
             Decoded::KeyframeWanted => {
                 if !self.awaiting_keyframe {
-                    tracing::warn!(
-                        decoder = self.decoder.name(),
-                        "frames are dropped until a keyframe arrives"
-                    );
+                    tracing::warn!(decoder, "frames are dropped until a keyframe arrives");
                     self.awaiting_keyframe = true;
                 }
                 Ok(Wants::Keyframe)
@@ -991,6 +1034,10 @@ impl FrameSink for Screen {
         } else {
             wants
         })
+    }
+
+    fn decoded(&mut self) -> impl Future<Output = Result<Wants, StreamFault>> {
+        self.next_decoded()
     }
 
     fn take_audio(&mut self, packet: EncodedAudioPacket) -> Result<(), StreamFault> {
@@ -2067,7 +2114,7 @@ fn note_slow_step(step: &'static str, started: Instant) {
 
 /// Logs `step` of the stream, outside presenting, as slow when it has taken
 /// longer than [`SLOW_PRESENT_STEP`] since `started` (bug B21, step 2).
-fn note_slow_stream_step(step: &'static str, started: Instant) {
+pub(crate) fn note_slow_stream_step(step: &'static str, started: Instant) {
     let took = started.elapsed();
     if took > SLOW_PRESENT_STEP {
         tracing::warn!(
