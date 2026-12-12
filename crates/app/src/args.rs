@@ -77,6 +77,11 @@ impl Matches {
     pub fn value(&self, name: &str) -> Option<&OsStr> {
         self.values.get(name).map(OsString::as_os_str)
     }
+
+    /// Whether the subcommand's flag `name` was given.
+    pub fn has(&self, name: &str) -> bool {
+        self.values.contains_key(name)
+    }
 }
 
 /// Why a command line was not run, as `clap` named the cases.
@@ -194,6 +199,14 @@ where
                     &format!("the argument '--{name}' cannot be used multiple times"),
                     Some(command),
                 ));
+            }
+            // A flag takes no value; given, it is kept with an empty one.
+            if spec.value.is_none() {
+                if inline.is_some() {
+                    return Err(unexpected(&text, Some(command)));
+                }
+                matches.values.insert(spec.name, OsString::new());
+                continue;
             }
             // The value keeps the system's encoding: a path need not be
             // UTF-8.
@@ -436,6 +449,15 @@ mod tests {
                 hidden: false,
             },
             OptSpec {
+                name: "quiet",
+                value: None,
+                help: "Say less.",
+                default: None,
+                values: &[],
+                required: false,
+                hidden: false,
+            },
+            OptSpec {
                 name: "break-it",
                 value: Some("SECONDS"),
                 help: "Break it, for a test.",
@@ -475,6 +497,25 @@ mod tests {
             assert_eq!(matches.value("output"), Some(OsStr::new("a.h264")));
             assert_eq!(matches.value("seconds"), Some(OsStr::new("5")));
         }
+    }
+
+    #[test]
+    fn a_subcommands_flag_takes_no_value() {
+        let matches = parse_strs(&["record", "--quiet", "--output", "a"]).unwrap();
+
+        assert!(matches.has("quiet"));
+        assert_eq!(matches.value("output"), Some(OsStr::new("a")));
+        assert!(
+            !parse_strs(&["record", "--output", "a"])
+                .unwrap()
+                .has("quiet")
+        );
+        assert_eq!(
+            parse_strs(&["record", "--output", "a", "--quiet=yes"])
+                .unwrap_err()
+                .kind(),
+            ErrorKind::UnknownArgument
+        );
     }
 
     #[test]
