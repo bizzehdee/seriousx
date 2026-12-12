@@ -169,7 +169,7 @@ where
             let (locked, measuring) = {
                 let mut shared = shared.lock().unwrap_or_else(PoisonError::into_inner);
                 let locked = Instant::now();
-                let level = shared.playout.level();
+                let level = shared.playout.is_playing().then(|| shared.playout.level());
                 shared.playout.fill(&mut scratch, channels);
                 let measuring = match &mut shared.measure {
                     Some(measure) => {

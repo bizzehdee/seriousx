@@ -585,7 +585,7 @@ fn write_sound(f: &mut fmt::Formatter<'_>, sound: Option<&SoundSummary>) -> fmt:
     match figures.level {
         Some(level) => writeln!(
             f,
-            "Sound waiting to play, in ms: lowest {}, 1st percentile {}, 5th percentile {}, median {}.",
+            "Sound waiting to play while it plays, in ms: lowest {}, 1st percentile {}, 5th percentile {}, median {}.",
             milliseconds(level.lowest),
             milliseconds(level.p1),
             milliseconds(level.p5),
@@ -792,7 +792,7 @@ mod tests {
              The sound output, in ms: median, 95th percentile, 99th percentile, maximum.\n  \
              The device's buffer: 4.00, 4.00, 4.00, 4.00.\n  \
              The output's latency: not measured.\n\
-             Sound waiting to play, in ms: lowest 21.00, 1st percentile 30.00, 5th percentile 35.00, median 40.00.\n\
+             Sound waiting to play while it plays, in ms: lowest 21.00, 1st percentile 30.00, 5th percentile 35.00, median 40.00.\n\
              Sound: 1 underruns, 100.0 ms dropped, 2 catch-ups.\n\
              Processor, as a share of one core over 10 s: 30% in all; seriousx draw 25.0%, (unnamed) 5.0%.\n\
              Resident memory, the most seen: 300 MB.\n\

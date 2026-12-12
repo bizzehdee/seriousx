@@ -31,8 +31,11 @@ pub(crate) struct Callback {
     /// From the call to the predicted playing of its first sample, when
     /// the system gives both instants.
     pub(crate) latency: Option<Duration>,
-    /// Samples for each channel waiting before the call filled the buffer.
-    pub(crate) level: usize,
+    /// Samples for each channel waiting before the call filled the buffer,
+    /// while the sound was playing. Before the first sound, and while the
+    /// playout waits to start again, none: those calls would show an empty
+    /// buffer that is not the sound running dry.
+    pub(crate) level: Option<usize>,
 }
 
 /// The figures being gathered.
@@ -67,7 +70,9 @@ impl SoundMeasure {
         if let Some(latency) = call.latency {
             self.latency.add(latency);
         }
-        self.level.add(frames_time(call.level));
+        if let Some(level) = call.level {
+            self.level.add(frames_time(level));
+        }
     }
 
     /// Notes how long a push waited for the lock.
@@ -105,7 +110,7 @@ pub struct SoundFigures {
     pub device_buffer: Option<SpreadFigures>,
     /// From a call to the predicted playing of its first sample.
     pub latency: Option<SpreadFigures>,
-    /// The sound waiting in the playout as each call begins.
+    /// The sound waiting in the playout as each call begins, while it plays.
     pub level: Option<LevelFigures>,
 }
 
@@ -143,14 +148,21 @@ mod tests {
             previous_work: None,
             frames: 480,
             latency: Some(Duration::from_millis(20)),
-            level: 1920,
+            level: Some(1920),
         });
         measure.callback(&Callback {
             wait: Duration::from_micros(5),
             previous_work: Some(Duration::from_micros(40)),
             frames: 480,
             latency: None,
-            level: 960,
+            level: Some(960),
+        });
+        measure.callback(&Callback {
+            wait: Duration::from_micros(1),
+            previous_work: None,
+            frames: 480,
+            latency: None,
+            level: None,
         });
         measure.push(Duration::from_micros(2));
 

@@ -214,6 +214,12 @@ impl Playout {
         pair
     }
 
+    /// Whether the samples are playing: from when enough waits until the
+    /// buffer runs dry.
+    pub fn is_playing(&self) -> bool {
+        self.playing
+    }
+
     /// Samples for each channel that wait.
     pub fn level(&self) -> usize {
         self.samples.len() / CHANNELS
