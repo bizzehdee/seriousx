@@ -16,6 +16,9 @@ Status: done (M4): live video shows in the window on Windows and on Linux, decod
 
 ### Audio stream
 The client decodes Opus audio and plays it in sync with the video. When more than 100 ms of sound waits, as after a system sound on Windows stops the output for a moment (B21), the setting "Audio Catch Up" (`[audio] catch_up`, and `--audio-catch-up` of `play`) decides how it catches up: "Drop Late Audio" (`drop`, the default) drops the late sound at once, a short skip; "Speed Up Audio" (`speed-up`) plays it 5 % fast until it is back in sync, a slight rise in pitch for a second or two. It applies from the next session.
+
+The playout holds 40 ms of sound; the output device adds its own buffer after it. On Linux the output asks for periods of 256 frames, 5.3 ms, which cut the device's predicted latency on the target machine from 32 to 16 ms; a device that refuses them gets the system's default ([T156](https://github.com/bizzehdee/seriousx/issues/156)). On Windows the system's default stays.
+
 Status: done on Windows (M5): the console's sound plays on the default output device, 40 ms behind the picture, with clock drift corrected; in sync over the owner's 10-minute run. On Linux the sound played and the owner found it fine in a session of about 6 minutes on 2026-12-10; the 10-minute sync run was not repeated there.
 
 ### Gamepad input and rumble
@@ -130,6 +133,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-12 | Changed | Audio stream: on Linux the output asks for 256-frame periods, halving the device's latency ([T156](https://github.com/bizzehdee/seriousx/issues/156)). |
 | 2026-12-12 | Changed | Command-line tool: `play --measure` also gives the sound path's figures ([T156](https://github.com/bizzehdee/seriousx/issues/156)). |
 | 2026-12-12 | Added | Settings window and command-line tool: the network receive buffer, `[network] receive_buffer_kib` and `--receive-buffer` ([#194](https://github.com/bizzehdee/seriousx/issues/194)). |
 | 2026-12-12 | Changed | Command-line tool: `play --measure` also gives the present's steps, when the GPU finished each frame, and the GPU memory (T155). |
