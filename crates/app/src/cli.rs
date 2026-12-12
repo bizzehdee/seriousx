@@ -97,6 +97,7 @@ pub enum Command {
         audio_catch_up: Option<CatchUpSetting>,
         force_decoder_error: Option<u64>,
         input_system: Option<InputSystemSetting>,
+        measure_input_delay: bool,
         config: Option<PathBuf>,
     },
 }
@@ -182,6 +183,17 @@ const FORCE_DECODER_ERROR: OptSpec = OptSpec {
 /// The range of `--force-decoder-error`: below 5 seconds, failures could
 /// come faster than recovery.
 const FORCE_DECODER_ERROR_SECS: std::ops::RangeInclusive<u64> = 5..=3600;
+
+/// `--measure-input-delay` of `play` (T151).
+const MEASURE_INPUT_DELAY: OptSpec = OptSpec {
+    name: "measure-input-delay",
+    value: None,
+    help: "Measure the delay from each press of the A button to its input packet, and write it when each session ends.",
+    default: None,
+    values: &[],
+    required: false,
+    hidden: true,
+};
 
 /// `--input-system` of `play`.
 const INPUT_SYSTEM: OptSpec = OptSpec {
@@ -369,6 +381,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                 AUDIO_CATCH_UP,
                 INPUT_SYSTEM,
                 FORCE_DECODER_ERROR,
+                MEASURE_INPUT_DELAY,
                 OptSpec {
                     name: "input-device",
                     value: Some("NAME"),
@@ -461,6 +474,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
             audio_catch_up: values.audio_catch_up()?,
             force_decoder_error: values.force_decoder_error()?,
             input_system: values.input_system()?,
+            measure_input_delay: values.matches.has("measure-input-delay"),
             config: values.path("config"),
         },
         other => unreachable!("the subcommand {other} is in the table but not here"),
@@ -839,6 +853,7 @@ pub fn run(cli: Cli) -> ExitCode {
             audio_catch_up,
             force_decoder_error,
             input_system,
+            measure_input_delay,
             config,
         }) => load_config(config.as_deref()).and_then(|config| {
             let mut config = config;
@@ -852,6 +867,7 @@ pub fn run(cli: Cli) -> ExitCode {
                     timeout: Duration::from_secs(timeout),
                     input,
                     force_decoder_error: force_decoder_error.map(Duration::from_secs),
+                    measure_input_delay,
                     ..video_options(
                         Overrides {
                             decoder,
@@ -1290,6 +1306,7 @@ mod tests {
                 audio_catch_up: Some(CatchUpSetting::SpeedUp),
                 force_decoder_error: None,
                 input_system: Some(InputSystemSetting::Native),
+                measure_input_delay: false,
                 config: None,
             })
         );
@@ -1323,6 +1340,7 @@ mod tests {
                 audio_catch_up: None,
                 force_decoder_error: None,
                 input_system: None,
+                measure_input_delay: false,
                 config: Some(PathBuf::from("some.toml")),
             })
         );
@@ -1346,6 +1364,7 @@ mod tests {
                 audio_catch_up: None,
                 force_decoder_error: None,
                 input_system: None,
+                measure_input_delay: false,
                 config: None,
             })
         );
@@ -1353,6 +1372,24 @@ mod tests {
             PresentMode::from(PresentModeArg::NoTearing),
             PresentMode::default()
         );
+    }
+
+    #[test]
+    fn play_takes_the_hidden_flag_that_measures_the_input_delay() {
+        let measured = |arguments: &[&str]| {
+            let cli = Cli::try_parse_from(arguments.iter().copied()).unwrap();
+            let Some(Command::Play {
+                measure_input_delay,
+                ..
+            }) = cli.command
+            else {
+                panic!("not play");
+            };
+            measure_input_delay
+        };
+
+        assert!(measured(&["seriousx", "play", "--measure-input-delay"]));
+        assert!(!measured(&["seriousx", "play"]));
     }
 
     #[test]

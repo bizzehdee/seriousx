@@ -871,6 +871,7 @@ async fn session_with_input(
             }
             receiver
         }),
+        input_delay: None,
     };
 
     run_live(
@@ -983,6 +984,7 @@ async fn the_consoles_rumble_reaches_the_gamepad_reader() {
         changes: changes_receiver,
         rumble,
         keyboard_mouse: None,
+        input_delay: None,
     };
 
     run_live(

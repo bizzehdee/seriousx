@@ -55,6 +55,7 @@ use crate::{
     config::{self, SessionStart},
     config_edit::{self, SaveError, Settings},
     delay_overlay,
+    input_delay::InputDelayMeter,
     key_bindings::{Binding, Capture, CaptureStep, ClientAction, KeyBindings, KeyUse, KeyWatch},
     keyboard_mouse_window::WindowKeyboardMouse,
     last_console,
@@ -115,6 +116,9 @@ pub struct PlayOptions {
     pub audio_catch_up: CatchUp,
     /// Which system reads the controllers.
     pub input_system: InputSystem,
+    /// Measures the delay from each press of A to its input packet, and
+    /// reports it when each session ends (T151).
+    pub measure_input_delay: bool,
     /// For the recovery test: the decoder fails this often (T97).
     pub force_decoder_error: Option<Duration>,
     /// The name or the server ID of the console. Without it the account
@@ -1769,6 +1773,11 @@ async fn stream_console(
         options.button_maps.clone(),
         options.input_system,
     );
+    if options.measure_input_delay {
+        gamepad.input_delay = InputDelayMeter::start()
+            .inspect_err(|error| tracing::warn!(%error, "the input delay cannot be measured"))
+            .ok();
+    }
     gamepad.keyboard_mouse = keyboard_mouse.take();
     let naming = name_titles(signed_in, screen);
     let received = live_session::run_live(
@@ -1782,6 +1791,11 @@ async fn stream_console(
     )
     .await;
     *keyboard_mouse = gamepad.keyboard_mouse.take();
+    if let Some(meter) = gamepad.input_delay.take()
+        && let Err(error) = meter.report(&mut io::stdout())
+    {
+        tracing::warn!(%error, "the input delay could not be written");
+    }
     // The reader ends within its poll time once its receiver is gone.
     drop(gamepad);
     if let Some(reader) = reader {
@@ -1992,6 +2006,7 @@ fn gamepad_reader(
         changes: receiver,
         rumble,
         keyboard_mouse: None,
+        input_delay: None,
     };
     match reader {
         Ok(reader) => (channel, Some(reader)),

@@ -19,6 +19,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::{
     gamepad_link::GamepadLink,
+    input_delay::InputDelayMeter,
     session::{self, AskConsole, SessionError},
     title_info::{self, TitleInfo},
 };
@@ -30,6 +31,8 @@ pub struct GamepadChannel {
     pub changes: UnboundedReceiver<GamepadChange>,
     pub rumble: std::sync::mpsc::Sender<Rumble>,
     pub keyboard_mouse: Option<UnboundedReceiver<KeyboardMouseInput>>,
+    /// With `--measure-input-delay`: given each gamepad state sent (T151).
+    pub input_delay: Option<InputDelayMeter>,
 }
 
 /// The shortest time between two keyframe requests that a sink asks for.
@@ -370,14 +373,18 @@ async fn stream<T: Transport, S: FrameSink>(
     while_waiting(sink, negotiate(client, transport, session, options.timeout)).await??;
 
     let started = Instant::now();
-    let mut link = GamepadLink::new(started);
     let rumble = gamepad.as_ref().map(|channel| channel.rumble.clone());
     // Borrowed field by field, so that both receivers stay in the channel
     // for the next session.
-    let (mut changes, mut keyboard_mouse) = match gamepad {
-        Some(channel) => (Some(&mut channel.changes), channel.keyboard_mouse.as_mut()),
-        None => (None, None),
+    let (mut changes, mut keyboard_mouse, meter) = match gamepad {
+        Some(channel) => (
+            Some(&mut channel.changes),
+            channel.keyboard_mouse.as_mut(),
+            channel.input_delay.as_mut(),
+        ),
+        None => (None, None, None),
     };
+    let mut link = GamepadLink::new(started).measured_by(meter);
     let mut stream = Stream {
         handshake: Handshake::new(started),
         console_messages: options.console_messages,

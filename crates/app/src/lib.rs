@@ -12,6 +12,7 @@ mod controller_outline;
 pub mod controllers;
 mod delay_overlay;
 mod gamepad_link;
+pub mod input_delay;
 mod key_bindings;
 mod keyboard_mouse_window;
 mod last_console;

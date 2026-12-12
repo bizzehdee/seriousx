@@ -10,6 +10,8 @@ use seriousx_input::{
 };
 use seriousx_transport::gamepad_changed;
 
+use crate::input_delay::InputDelayMeter;
+
 /// The index under which the console knows the client's gamepad. The
 /// handshake announces and withdraws this one.
 const GAMEPAD_INDEX: u8 = 0;
@@ -22,7 +24,7 @@ const KEYBOARD_MOUSE_INDEX: u8 = 1;
 const MAX_FRAMES: usize = u8::MAX as usize;
 
 /// What is to be sent for the gamepad once the handshake allows it.
-pub(crate) struct GamepadLink {
+pub(crate) struct GamepadLink<'m> {
     writer: InputPacketWriter,
     connected: bool,
     /// Whether the console was told that the gamepad is attached.
@@ -35,9 +37,11 @@ pub(crate) struct GamepadLink {
     keys: Vec<KeyChange>,
     /// The mouse changes not yet sent, in order.
     moves: Vec<MouseChange>,
+    /// Given each state sent, with `--measure-input-delay` (T151).
+    meter: Option<&'m mut InputDelayMeter>,
 }
 
-impl GamepadLink {
+impl<'m> GamepadLink<'m> {
     /// `started` is the session's start, the time base of the input
     /// channel's packets.
     pub(crate) fn new(started: Instant) -> Self {
@@ -49,7 +53,17 @@ impl GamepadLink {
             keyboard_mouse_announced: false,
             keys: Vec::new(),
             moves: Vec::new(),
+            meter: None,
         }
+    }
+
+    /// Gives `meter` each state sent from now on.
+    pub(crate) fn measured_by(mut self, meter: Option<&'m mut InputDelayMeter>) -> Self {
+        self.meter = meter;
+        if let Some(meter) = self.meter.as_deref_mut() {
+            meter.begin();
+        }
+        self
     }
 
     pub(crate) fn keyboard_mouse(&mut self, input: KeyboardMouseInput) {
@@ -88,6 +102,9 @@ impl GamepadLink {
                 .gamepad_report(&[(GAMEPAD_INDEX, state)], Instant::now())
         {
             transport.send(Channel::Input, &packet)?;
+            if let Some(meter) = self.meter.as_deref_mut() {
+                meter.sent(&state, Instant::now());
+            }
         }
         self.flush_keyboard_mouse(transport)
     }
