@@ -63,6 +63,7 @@ pub struct Cli {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     SignIn {
+        capture: Option<PathBuf>,
         config: Option<PathBuf>,
     },
     SignOut,
@@ -236,7 +237,19 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
         CommandSpec {
             name: "sign-in",
             help: "Sign in with a Microsoft account and print when the tokens expire.\n\nUses the stored sign-in when there is one, and stores a new one.",
-            options: &[CONFIG],
+            options: &[
+                OptSpec {
+                    name: "capture",
+                    value: Some("FOLDER"),
+                    help: "A new folder for the replies of the sign-in services, with every token replaced. It must not exist.\n\nFor recording test fixtures. Run `sign-out` first to capture a sign-in with a code. A reply can still name the account. Keep the folder private.",
+                    default: None,
+                    values: &[],
+                    required: false,
+                    // For recording test fixtures only (T97's rule).
+                    hidden: true,
+                },
+                CONFIG,
+            ],
         },
         CommandSpec {
             name: "sign-out",
@@ -402,6 +415,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
     let values = Values { spec, matches };
     Ok(match spec.name {
         "sign-in" => Command::SignIn {
+            capture: values.path("capture"),
             config: values.path("config"),
         },
         "sign-out" => Command::SignOut,
@@ -775,7 +789,9 @@ pub fn run(cli: Cli) -> ExitCode {
     // The window's runs, which a launcher may start with no terminal.
     let in_window = matches!(cli.command, None | Some(Command::Play { .. }));
     let result = match cli.command {
-        Some(Command::SignIn { config }) => run_sign_in(config.as_deref()),
+        Some(Command::SignIn { capture, config }) => {
+            run_sign_in(capture.as_deref(), config.as_deref())
+        }
         Some(Command::SignOut) => run_sign_out(),
         Some(Command::Controllers) => run_controllers(),
         Some(Command::Consoles { config }) => run_consoles(config.as_deref()),
@@ -849,7 +865,7 @@ pub fn run(cli: Cli) -> ExitCode {
                     )
                 },
                 Box::new(move || {
-                    let (manager, client, runtime) = start_signed_in_with(config)?;
+                    let (manager, client, runtime) = start_signed_in_with(config, None)?;
                     Ok(SignedIn {
                         manager,
                         client,
@@ -908,25 +924,44 @@ fn start_with(config: Config) -> Result<Start, CliError> {
     })
 }
 
-fn run_sign_in(config_path: Option<&Path>) -> Result<(), CliError> {
-    let Start {
-        client,
-        store,
-        runtime,
-    } = start(config_path)?;
-    store.write_notice(&mut io::stdout().lock())?;
-    let manager = TokenManager::new(client, store.store, Arc::new(SystemTime::now));
-    runtime.block_on(sign_in::sign_in(
-        &manager,
-        tokio::time::sleep,
-        SystemTime::now,
-        &mut io::stdout().lock(),
-    ))?;
-    Ok(())
+fn run_sign_in(capture: Option<&Path>, config_path: Option<&Path>) -> Result<(), CliError> {
+    let capture = capture
+        .map(Capture::create)
+        .transpose()
+        .map_err(CliError::CaptureFolder)?;
+    let result = start(config_path).and_then(|start| {
+        let Start {
+            client,
+            store,
+            runtime,
+        } = start;
+        let client = match &capture {
+            Some(capture) => client.with_reply_capture(capture.sink()),
+            None => client,
+        };
+        store.write_notice(&mut io::stdout().lock())?;
+        let manager = TokenManager::new(client, store.store, Arc::new(SystemTime::now));
+        runtime.block_on(sign_in::sign_in(
+            &manager,
+            tokio::time::sleep,
+            SystemTime::now,
+            &mut io::stdout().lock(),
+        ))?;
+        Ok(())
+    });
+    match capture {
+        Some(capture) => report_capture(
+            &mut io::stdout().lock(),
+            capture,
+            result,
+            "Every token in them is replaced, but they can name the account.",
+        ),
+        None => result,
+    }
 }
 
 fn run_consoles(config_path: Option<&Path>) -> Result<(), CliError> {
-    let (manager, client, runtime) = start_signed_in(config_path, None)?;
+    let (manager, client, runtime) = start_signed_in(config_path, None, None)?;
     runtime.block_on(async {
         stored_sign_in::use_stored_sign_in(&manager).await?;
         consoles::list_consoles(&client, &mut io::stdout().lock()).await?;
@@ -939,7 +974,7 @@ fn run_session(
     timeout: Duration,
     config_path: Option<&Path>,
 ) -> Result<(), CliError> {
-    let (manager, client, runtime) = start_signed_in(config_path, None)?;
+    let (manager, client, runtime) = start_signed_in(config_path, None, None)?;
     runtime.block_on(async {
         stored_sign_in::use_stored_sign_in(&manager).await?;
         session::run_session(
@@ -982,8 +1017,8 @@ fn run_record(
         }
     };
 
-    let result =
-        start_signed_in(config_path, max_resolution).and_then(|(manager, client, runtime)| {
+    let result = start_signed_in(config_path, max_resolution, capture.as_ref()).and_then(
+        |(manager, client, runtime)| {
             let client = match &capture {
                 Some(capture) => client.with_reply_capture(capture.sink()),
                 None => client,
@@ -1010,7 +1045,8 @@ fn run_record(
                 .await?;
                 Ok(())
             })
-        });
+        },
+    );
 
     let size = frames
         .into_inner()
@@ -1033,37 +1069,54 @@ fn run_record(
         )?,
         (Err(_), Err(_)) => {}
     }
-    if let Some(capture) = capture {
-        let folder = capture.folder().display().to_string();
-        match capture.finish() {
-            Ok(saved) if saved.files == 0 => {
-                writeln!(out, "Nothing was captured. The folder {folder} is empty.")?;
-            }
-            Ok(saved) => {
+    match capture {
+        Some(capture) => report_capture(
+            &mut out,
+            capture,
+            result,
+            "They hold network addresses and can name the account and what the console is running.",
+        ),
+        None => result,
+    }
+}
+
+/// Prints what `capture` saved, with `warning` on what the files hold, and
+/// returns `result`, or the capture's failure when `result` is a success.
+fn report_capture(
+    out: &mut impl Write,
+    capture: Capture,
+    result: Result<(), CliError>,
+    warning: &str,
+) -> Result<(), CliError> {
+    let folder = capture.folder().display().to_string();
+    match capture.finish() {
+        Ok(saved) if saved.files == 0 => {
+            writeln!(out, "Nothing was captured. The folder {folder} is empty.")?;
+        }
+        Ok(saved) => {
+            writeln!(
+                out,
+                "Files captured: {}, in {folder}. {warning} Keep them private.",
+                saved.files
+            )?;
+            if saved.messages_left_out > 0 {
                 writeln!(
                     out,
-                    "Files captured: {}, in {folder}. They hold network addresses and can name what the console is running. Keep them private.",
-                    saved.files
+                    "Console messages not saved, beyond the limit of one run: {}.",
+                    saved.messages_left_out
                 )?;
-                if saved.messages_left_out > 0 {
-                    writeln!(
-                        out,
-                        "Console messages not saved, beyond the limit of one run: {}.",
-                        saved.messages_left_out
-                    )?;
-                }
-                if saved.replies_left_out > 0 {
-                    writeln!(
-                        out,
-                        "Replies not saved, beyond the limit of one run: {}.",
-                        saved.replies_left_out
-                    )?;
-                }
             }
-            // A recording that failed is the error to report.
-            Err(error) if result.is_ok() => return Err(CliError::Capture(error)),
-            Err(_) => {}
+            if saved.replies_left_out > 0 {
+                writeln!(
+                    out,
+                    "Replies not saved, beyond the limit of one run: {}.",
+                    saved.replies_left_out
+                )?;
+            }
         }
+        // A run that failed is the error to report.
+        Err(error) if result.is_ok() => return Err(CliError::Capture(error)),
+        Err(_) => {}
     }
     result
 }
@@ -1072,16 +1125,20 @@ fn run_record(
 fn start_signed_in(
     config_path: Option<&Path>,
     max_resolution: Option<ResolutionSetting>,
+    capture: Option<&Capture>,
 ) -> Result<(Arc<TokenManager>, SignallingClient, Runtime), CliError> {
     let mut config = load_config(config_path)?;
     if max_resolution.is_some() {
         config.video.max_resolution = max_resolution;
     }
-    start_signed_in_with(config)
+    start_signed_in_with(config, capture)
 }
 
+/// The token manager, the signalling client and the runtime. With
+/// `capture`, the replies of the token chain go to it.
 fn start_signed_in_with(
     config: Config,
+    capture: Option<&Capture>,
 ) -> Result<(Arc<TokenManager>, SignallingClient, Runtime), CliError> {
     let resolution = config.video.max_resolution.unwrap_or_default();
     tracing::debug!(
@@ -1093,6 +1150,10 @@ fn start_signed_in_with(
         store,
         runtime,
     } = start_with(config)?;
+    let client = match capture {
+        Some(capture) => client.with_reply_capture(capture.sink()),
+        None => client,
+    };
     let manager = Arc::new(TokenManager::new(
         client,
         store.store,
@@ -1116,7 +1177,7 @@ fn run_ui() -> Result<(), CliError> {
     play::open_ui(
         options,
         Box::new(move || {
-            let (manager, client, runtime) = start_signed_in_with(config)?;
+            let (manager, client, runtime) = start_signed_in_with(config, None)?;
             Ok(SignedIn {
                 manager,
                 client,
@@ -1177,7 +1238,21 @@ mod tests {
         assert_eq!(
             cli.command,
             Some(Command::SignIn {
+                capture: None,
                 config: Some(PathBuf::from("some.toml"))
+            })
+        );
+    }
+
+    #[test]
+    fn sign_in_takes_a_folder_for_the_captured_replies() {
+        let cli = Cli::try_parse_from(["seriousx", "sign-in", "--capture", "captures"]).unwrap();
+
+        assert_eq!(
+            cli.command,
+            Some(Command::SignIn {
+                capture: Some(PathBuf::from("captures")),
+                config: None
             })
         );
     }
@@ -1660,7 +1735,7 @@ mod tests {
     fn a_named_configuration_file_that_is_missing_is_an_error() {
         let path = std::env::temp_dir().join("seriousx-cli-test-no-such-file.toml");
 
-        let error = run_sign_in(Some(&path)).unwrap_err();
+        let error = run_sign_in(None, Some(&path)).unwrap_err();
 
         let mut text = Vec::new();
         write_error(&mut text, &error).unwrap();
