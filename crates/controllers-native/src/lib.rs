@@ -11,12 +11,14 @@
 mod database;
 #[cfg(target_os = "linux")]
 mod linux;
+mod press_watch;
 #[cfg(windows)]
 mod windows;
 
 use std::time::Duration;
 
 pub use database::{Database, Guid, Mapping, RawState};
+pub use press_watch::PressWatch;
 
 /// A controller, while it is connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

@@ -16,3 +16,6 @@ pub use input_packet::InputPacketWriter;
 pub use input_system::{Gamepads, InputSystem, controller_names};
 pub use keyboard_mouse::{KeyChange, KeyState, KeyboardMouseInput, MouseChange};
 pub use rumble::Rumble;
+/// The A button's presses, watched outside both input systems, for
+/// measuring the input delay (T151).
+pub use seriousx_controllers_native::{NativeError, PressWatch};

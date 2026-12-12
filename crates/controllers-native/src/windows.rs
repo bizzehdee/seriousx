@@ -26,6 +26,8 @@ use windows::{
     core::{PCSTR, w},
 };
 
+pub(crate) mod press_watch;
+
 use crate::{
     Buttons, Controller, ControllerId, Database, Event, Guid, Mapping, Motors, NativeError,
     RawState, Reading, Rumble, rumble_is_on,
