@@ -9,3 +9,5 @@ So a JSON **text** whose key order must match a reference is written with `to_st
 Observed while writing the ICE exchange (T38): each candidate is sent as a JSON text inside the request body. Built with `json!`, the text had `sdpMLineIndex` before `sdpMid`, and the test that compares the body with the reference's form failed. Built with `to_string` on the struct, it passed.
 
 Whether the streaming service cares about the order is not known. A JSON parser does not. The order of the reference is kept because it is the only one known to work.
+
+The same holds for a body that is parsed into a `Value` and written back. The redacted capture of the sign-in replies (#13, `crates/auth/src/reply_capture.rs`) does this, so its files have their keys in alphabetical order, not in the service's order. A fixture made from one does not show the service's key order; the raw captures of the streaming service do.
