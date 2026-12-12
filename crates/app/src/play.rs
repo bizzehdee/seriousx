@@ -34,7 +34,7 @@ use seriousx_pipeline::{
     DataRate, Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
 };
 use seriousx_signalling::{KEEPALIVE_INTERVAL, SignallingClient, SignallingError};
-use seriousx_transport::{KEYFRAME_INTERVAL, WebRtcTransport};
+use seriousx_transport::{KEYFRAME_INTERVAL, ReceiveBuffer, WebRtcTransport};
 use tokio::{
     runtime::Runtime,
     sync::{mpsc, oneshot},
@@ -114,6 +114,8 @@ pub struct PlayOptions {
     pub scaling_filter: ScalingFilter,
     /// How the sound catches up when it is late.
     pub audio_catch_up: CatchUp,
+    /// The socket's receive buffer that the transport asks for (#194).
+    pub receive_buffer: ReceiveBuffer,
     /// Measures the delay from each press of A to its input packet, and
     /// reports it when each session ends (T151).
     pub measure_input_delay: bool,
@@ -1502,6 +1504,7 @@ fn save_settings(settings: &Settings, options: &mut PlayOptions) -> Result<(), &
     options.button_maps = settings.button_maps.clone();
     options.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
     options.audio_catch_up = settings.audio_catch_up.unwrap_or_default().into();
+    options.receive_buffer = settings.receive_buffer.unwrap_or_default();
     Ok(())
 }
 
@@ -1769,7 +1772,9 @@ async fn stream_console(
     until: impl Future<Output = ()>,
     keyboard_mouse: &mut Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
 ) -> Result<Received, PlayError> {
-    let mut transport = WebRtcTransport::new().await.map_err(PlayError::Transport)?;
+    let mut transport = WebRtcTransport::new(options.receive_buffer)
+        .await
+        .map_err(PlayError::Transport)?;
     let live = LiveOptions {
         console,
         ask_console: ask,

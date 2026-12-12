@@ -14,7 +14,7 @@ use std::{
 use seriousx_core::{
     Channel, EncodedAudioPacket, EncodedVideoFrame, IceCandidate, Transport, TransportEvent,
 };
-use seriousx_transport::WebRtcTransport;
+use seriousx_transport::{ReceiveBuffer, WebRtcTransport};
 use str0m::{
     Candidate, Event, Input, Output, Rtc,
     change::SdpOffer,
@@ -223,7 +223,9 @@ struct Seen {
 #[tokio::test]
 async fn the_client_connects_opens_its_channels_and_receives_a_frame_and_audio() {
     let started = Instant::now();
-    let mut transport = WebRtcTransport::with_local_address(LOOPBACK).await.unwrap();
+    let mut transport = WebRtcTransport::with_local_address(LOOPBACK, ReceiveBuffer::default())
+        .await
+        .unwrap();
     let offer = transport.create_offer().unwrap();
     let (mut console, answer, console_candidate) = Console::answering(&offer).await;
 
@@ -322,7 +324,9 @@ async fn the_client_connects_opens_its_channels_and_receives_a_frame_and_audio()
 
 #[tokio::test]
 async fn sending_before_a_channel_is_open_is_an_error() {
-    let mut transport = WebRtcTransport::with_local_address(LOOPBACK).await.unwrap();
+    let mut transport = WebRtcTransport::with_local_address(LOOPBACK, ReceiveBuffer::default())
+        .await
+        .unwrap();
     transport.create_offer().unwrap();
 
     let error = transport.send(Channel::Control, b"x").unwrap_err();
@@ -332,7 +336,9 @@ async fn sending_before_a_channel_is_open_is_an_error() {
 
 #[tokio::test]
 async fn an_answer_that_is_not_sdp_is_refused() {
-    let mut transport = WebRtcTransport::with_local_address(LOOPBACK).await.unwrap();
+    let mut transport = WebRtcTransport::with_local_address(LOOPBACK, ReceiveBuffer::default())
+        .await
+        .unwrap();
     transport.create_offer().unwrap();
 
     let error = transport.accept_answer("not sdp").unwrap_err();
@@ -347,7 +353,9 @@ async fn an_answer_that_is_not_sdp_is_refused() {
 
 #[tokio::test]
 async fn an_answer_without_an_offer_is_refused() {
-    let mut transport = WebRtcTransport::with_local_address(LOOPBACK).await.unwrap();
+    let mut transport = WebRtcTransport::with_local_address(LOOPBACK, ReceiveBuffer::default())
+        .await
+        .unwrap();
 
     let error = transport.accept_answer("v=0\r\n").unwrap_err();
 
@@ -361,7 +369,9 @@ async fn an_answer_without_an_offer_is_refused() {
 /// the socket is unread from then until the next call (T154).
 #[tokio::test]
 async fn a_dropped_wait_counts_as_unread_until_the_next_call() {
-    let mut transport = WebRtcTransport::with_local_address(LOOPBACK).await.unwrap();
+    let mut transport = WebRtcTransport::with_local_address(LOOPBACK, ReceiveBuffer::default())
+        .await
+        .unwrap();
     transport.measure();
     let other_branch = || tokio::time::sleep(Duration::from_millis(1));
 
@@ -383,18 +393,23 @@ async fn a_dropped_wait_counts_as_unread_until_the_next_call() {
 
 #[tokio::test]
 async fn the_socket_is_not_measured_unless_asked() {
-    let transport = WebRtcTransport::with_local_address(LOOPBACK).await.unwrap();
+    let transport = WebRtcTransport::with_local_address(LOOPBACK, ReceiveBuffer::default())
+        .await
+        .unwrap();
 
     assert_eq!(transport.socket_figures(), None);
 }
 
-/// The transport asks for a larger receive buffer than the system's
-/// default (T155); the system may cap it, never below its default.
+/// The transport asks for the receive buffer it is given (T155, #194); the
+/// system may cap it, never below its own default.
 #[tokio::test]
 async fn the_socket_receive_buffer_is_at_least_the_default() {
     let plain = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let default = socket2::SockRef::from(&plain).recv_buffer_size().unwrap();
-    let mut transport = WebRtcTransport::with_local_address(LOOPBACK).await.unwrap();
+    let size = ReceiveBuffer::from_kib(4096).unwrap();
+    let mut transport = WebRtcTransport::with_local_address(LOOPBACK, size)
+        .await
+        .unwrap();
     transport.measure();
 
     let own = transport.socket_figures().unwrap().receive_buffer.unwrap();

@@ -9,6 +9,7 @@ use std::{
 use seriousx_input::DeviceChoice;
 
 use seriousx_input::{Button, ButtonMap, ButtonMaps};
+use seriousx_transport::ReceiveBuffer;
 
 use crate::{
     config::{
@@ -33,6 +34,9 @@ const KEY_WIDTH: f32 = 200.0;
 const CAPTURING: &str = "Press a key or a combination; Escape cancels";
 
 /// The line beside the options that apply only at the next start.
+/// The receive buffer row's help (#194).
+const RECEIVE_BUFFER_HELP: &str = "The network socket's receive buffer for the stream, from 256 to 16384 KiB; 2048 by default. A larger one loses fewer packets when SeriousX stalls. The system may give less: Linux caps it at net.core.rmem_max. Applies from the next session.";
+
 const AT_NEXT_START: &str =
     "The decoder, the renderer and the present mode apply when SeriousX next starts.";
 
@@ -91,6 +95,8 @@ pub(crate) struct SettingsDraft {
     pub(crate) scaling_filter: ScalingFilterSetting,
     /// How the sound catches up when it is late.
     pub(crate) audio_catch_up: CatchUpSetting,
+    /// The socket's receive buffer, in KiB (#194).
+    pub(crate) receive_buffer_kib: u32,
     /// The highest stream resolution.
     pub(crate) max_resolution: ResolutionSetting,
     /// When the picker starts a session by itself.
@@ -172,6 +178,7 @@ impl SettingsDraft {
             max_resolution: settings.max_resolution.unwrap_or_default(),
             scaling_filter: settings.scaling_filter.unwrap_or_default(),
             audio_catch_up: settings.audio_catch_up.unwrap_or_default(),
+            receive_buffer_kib: settings.receive_buffer.unwrap_or_default().kib(),
             folder: settings
                 .recordings_folder
                 .as_ref()
@@ -230,6 +237,8 @@ impl SettingsDraft {
                 .then_some(self.scaling_filter),
             audio_catch_up: (self.audio_catch_up != CatchUpSetting::default())
                 .then_some(self.audio_catch_up),
+            receive_buffer: ReceiveBuffer::from_kib(self.receive_buffer_kib)
+                .filter(|size| *size != ReceiveBuffer::default()),
             // The default is stored as no key.
             session_start: (self.session_start != SessionStart::default())
                 .then_some(self.session_start),
@@ -521,6 +530,7 @@ impl SettingsDraft {
                 self.present_mode_row(ui);
                 self.scaling_filter_row(ui);
                 self.audio_catch_up_row(ui);
+                self.receive_buffer_row(ui);
                 self.resolution_row(ui);
                 self.session_start_row(ui);
                 ui.label("Recordings folder");
@@ -677,6 +687,19 @@ impl SettingsDraft {
                     );
                 }
             });
+        ui.end_row();
+    }
+
+    /// The socket's receive buffer, in KiB, held within its limits (#194).
+    fn receive_buffer_row(&mut self, ui: &mut egui::Ui) {
+        ui.label("Receive Buffer");
+        ui.add(
+            egui::DragValue::new(&mut self.receive_buffer_kib)
+                .range(ReceiveBuffer::LIMITS)
+                .speed(16)
+                .suffix(" KiB"),
+        )
+        .on_hover_text(RECEIVE_BUFFER_HELP);
         ui.end_row();
     }
 
@@ -853,6 +876,7 @@ mod tests {
             max_resolution: Some(ResolutionSetting::Reduced),
             scaling_filter: Some(ScalingFilterSetting::Lanczos3),
             audio_catch_up: Some(CatchUpSetting::SpeedUp),
+            receive_buffer: ReceiveBuffer::from_kib(512),
         }
     }
 
@@ -887,6 +911,7 @@ mod tests {
 
         assert_eq!(draft.input, InputPick::FirstController);
         assert_eq!(draft.present_mode, PresentModeSetting::NoTearing);
+        assert_eq!(draft.receive_buffer_kib, 2048);
         assert_eq!(draft.session_start, SessionStart::OnlyConsole);
         assert_eq!(draft.scaling_filter, ScalingFilterSetting::Bilinear);
         assert_eq!(draft.audio_catch_up, CatchUpSetting::Drop);

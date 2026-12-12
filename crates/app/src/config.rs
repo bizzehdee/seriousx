@@ -13,6 +13,7 @@ use seriousx_auth::ClientId;
 use seriousx_core::{PresentMode, ScalingFilter};
 use seriousx_input::{Button, ButtonMap, ButtonMaps};
 use seriousx_signalling::StreamResolution;
+use seriousx_transport::ReceiveBuffer;
 
 use crate::{
     key_bindings::{Binding, KeyBindings, KeysError},
@@ -63,6 +64,38 @@ pub struct Config {
     /// The `[audio]` table.
     #[serde(default)]
     pub audio: AudioSection,
+    /// The `[network]` table (#194).
+    #[serde(default)]
+    pub network: NetworkSection,
+}
+
+/// The `[network]` table of the configuration file (#194).
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct NetworkSection {
+    /// The socket's receive buffer, in KiB. Without it, 2 MiB.
+    #[serde(default, deserialize_with = "receive_buffer")]
+    pub receive_buffer_kib: Option<ReceiveBuffer>,
+}
+
+/// `receive_buffer_kib`: a whole number of KiB within
+/// [`ReceiveBuffer::LIMITS`].
+fn receive_buffer<'de, D>(deserializer: D) -> Result<Option<ReceiveBuffer>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let kib = <i64 as Deserialize>::deserialize(deserializer)?;
+    u32::try_from(kib)
+        .ok()
+        .and_then(ReceiveBuffer::from_kib)
+        .map(Some)
+        .ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "receive_buffer_kib must be a whole number from {} to {}, not {kib}",
+                ReceiveBuffer::LIMITS.start(),
+                ReceiveBuffer::LIMITS.end()
+            ))
+        })
 }
 
 /// The `[buttons]` table of the configuration file: for each controller
@@ -932,6 +965,26 @@ mod tests {
             );
         }
         assert_eq!(Config::default().input.old_system, None);
+    }
+
+    #[test]
+    fn the_receive_buffer_is_read_within_its_limits() {
+        assert_eq!(Config::default().network.receive_buffer_kib, None);
+        let read = |text: &str| toml_edit::de::from_str::<Config>(text);
+
+        assert_eq!(
+            read("[network]\nreceive_buffer_kib = 4096\n")
+                .unwrap()
+                .network
+                .receive_buffer_kib,
+            ReceiveBuffer::from_kib(4096)
+        );
+        for refused in ["255", "16385", "-1", "\"2048\""] {
+            let error = read(&format!("[network]\nreceive_buffer_kib = {refused}\n")).unwrap_err();
+            if refused != "\"2048\"" {
+                assert!(error.to_string().contains("from 256 to 16384"), "{error}");
+            }
+        }
     }
 
     #[test]

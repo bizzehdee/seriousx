@@ -23,16 +23,10 @@ use crate::{
     channel_spec::by_label,
     local_address::default_route_address,
     offer::{rtc_config, write_offer},
+    receive_buffer::ReceiveBuffer,
     remote_candidate,
     socket_measure::{SocketFigures, SocketMeasure},
 };
-
-/// The socket's receive buffer that the transport asks for (T155). While
-/// the stream's thread decodes with FFmpeg the socket went unread for up
-/// to 35 ms, about 120 KB of packets at 27 Mbit/s, more than half of
-/// Linux's usual 212,992 bytes, which the packets share with the kernel's
-/// bookkeeping for each. The system may cap it lower.
-const SOCKET_RECEIVE_BUFFER_BYTES: usize = 1024 * 1024;
 
 /// Larger than any UDP packet that a WebRTC peer sends.
 const RECEIVE_BUFFER_BYTES: usize = 2000;
@@ -65,20 +59,23 @@ pub struct WebRtcTransport {
 }
 
 impl WebRtcTransport {
-    /// Opens a UDP socket and names the address of the default route in
-    /// the client's candidate.
-    pub async fn new() -> Result<Self, TransportError> {
+    /// Opens a UDP socket that asks for `receive_buffer`, and names the
+    /// address of the default route in the client's candidate.
+    pub async fn new(receive_buffer: ReceiveBuffer) -> Result<Self, TransportError> {
         let address = default_route_address().map_err(TransportError::Socket)?;
-        Self::with_local_address(address).await
+        Self::with_local_address(address, receive_buffer).await
     }
 
-    /// Opens a UDP socket on every IPv4 interface and names `address` in
-    /// the client's candidate.
-    pub async fn with_local_address(address: IpAddr) -> Result<Self, TransportError> {
+    /// Opens a UDP socket on every IPv4 interface that asks for
+    /// `receive_buffer`, and names `address` in the client's candidate.
+    pub async fn with_local_address(
+        address: IpAddr,
+        receive_buffer: ReceiveBuffer,
+    ) -> Result<Self, TransportError> {
         let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
             .await
             .map_err(TransportError::Socket)?;
-        enlarge_receive_buffer(&socket);
+        set_receive_buffer(&socket, receive_buffer);
         let port = socket.local_addr().map_err(TransportError::Socket)?.port();
         let local = SocketAddr::new(address, port);
 
@@ -328,16 +325,16 @@ impl Transport for WebRtcTransport {
     }
 }
 
-/// Asks for [`SOCKET_RECEIVE_BUFFER_BYTES`] of receive buffer, so that a
-/// stall of the stream's thread loses fewer packets, and logs what the
-/// system gave. A refusal leaves the system's size, as before.
-fn enlarge_receive_buffer(socket: &UdpSocket) {
+/// Asks for `size` of receive buffer, so that a stall of the stream's
+/// thread loses fewer packets (T155, #194), and logs what the system gave.
+/// The system may cap it; a refusal leaves the system's size.
+fn set_receive_buffer(socket: &UdpSocket, size: ReceiveBuffer) {
     let socket = socket2::SockRef::from(socket);
-    if let Err(error) = socket.set_recv_buffer_size(SOCKET_RECEIVE_BUFFER_BYTES) {
-        tracing::debug!(kind = ?error.kind(), "the socket's receive buffer was not enlarged");
+    if let Err(error) = socket.set_recv_buffer_size(size.bytes()) {
+        tracing::debug!(kind = ?error.kind(), asked_kib = size.kib(), "the socket's receive buffer was not set");
     }
     match socket.recv_buffer_size() {
-        Ok(bytes) => tracing::debug!(bytes, "the socket's receive buffer"),
+        Ok(bytes) => tracing::debug!(asked_kib = size.kib(), bytes, "the socket's receive buffer"),
         Err(error) => {
             tracing::debug!(kind = ?error.kind(), "the socket's receive buffer is unknown")
         }

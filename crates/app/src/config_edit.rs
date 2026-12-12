@@ -11,6 +11,7 @@ use std::{
 };
 
 use seriousx_input::{Button, ButtonMaps};
+use seriousx_transport::ReceiveBuffer;
 use toml_edit::{DocumentMut, Item, Table, value};
 
 use crate::{
@@ -38,6 +39,8 @@ pub(crate) struct Settings {
     pub(crate) max_resolution: Option<ResolutionSetting>,
     pub(crate) scaling_filter: Option<ScalingFilterSetting>,
     pub(crate) audio_catch_up: Option<CatchUpSetting>,
+    /// The socket's receive buffer; `None` for the default (#194).
+    pub(crate) receive_buffer: Option<ReceiveBuffer>,
     pub(crate) recordings_folder: Option<PathBuf>,
     pub(crate) keys: KeyBindings,
     /// The controllers' mappings; a controller at the default has none.
@@ -69,6 +72,7 @@ impl Settings {
             max_resolution: config.video.max_resolution,
             scaling_filter: config.video.scaling_filter,
             audio_catch_up: config.audio.catch_up,
+            receive_buffer: config.network.receive_buffer_kib,
             recordings_folder: config
                 .recording
                 .folder
@@ -139,7 +143,7 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         settings.input_device.clone(),
     );
     // The input system's key, which the client no longer reads (#193).
-    set(document, "input", "system", None);
+    set(document, "input", "system", None::<String>);
     set(document, "video", "decoder", settings.decoder.clone());
     set(document, "video", "renderer", settings.renderer.clone());
     set(
@@ -169,6 +173,12 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         settings
             .audio_catch_up
             .map(|catch_up| catch_up.name().to_owned()),
+    );
+    set(
+        document,
+        "network",
+        "receive_buffer_kib",
+        settings.receive_buffer.map(|size| i64::from(size.kib())),
     );
     set(document, "recording", "folder", folder);
     for action in ClientAction::ALL {
@@ -221,13 +231,18 @@ fn key_name(action: ClientAction) -> &'static str {
 
 /// Sets `key` of the table `table` to `text`, or removes it. A table that
 /// is missing is made only for a value.
-fn set(document: &mut DocumentMut, table: &str, key: &str, text: Option<String>) {
-    match text {
-        Some(text) => {
+fn set<V: Into<toml_edit::Value>>(
+    document: &mut DocumentMut,
+    table: &str,
+    key: &str,
+    given: Option<V>,
+) {
+    match given {
+        Some(given) => {
             if document.get(table).is_none() {
                 document.insert(table, toml_edit::table());
             }
-            document[table][key] = value(text);
+            document[table][key] = value(given);
         }
         None => {
             if let Some(table) = document.get_mut(table).and_then(Item::as_table_like_mut) {
@@ -322,6 +337,7 @@ mod tests {
             max_resolution: Some(ResolutionSetting::Reduced),
             scaling_filter: Some(ScalingFilterSetting::Fsr1Sharpened),
             audio_catch_up: Some(CatchUpSetting::SpeedUp),
+            receive_buffer: ReceiveBuffer::from_kib(4096),
             recordings_folder: Some(PathBuf::from(CLIPS)),
             keys: KeyBindings {
                 window_mode: "Ctrl+KeyM".parse().unwrap(),
@@ -377,6 +393,7 @@ mod tests {
         assert!(!text.contains("max_resolution"));
         assert!(!text.contains("scaling_filter"));
         assert!(!text.contains("catch_up"));
+        assert!(!text.contains("receive_buffer_kib"));
         assert!(!text.contains("system ="));
         assert!(text.contains("client_id"));
     }

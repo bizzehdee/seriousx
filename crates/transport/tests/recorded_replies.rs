@@ -8,7 +8,7 @@ use std::net::{IpAddr, Ipv4Addr};
 
 use serde_json::Value;
 use seriousx_core::{IceCandidate, Transport};
-use seriousx_transport::WebRtcTransport;
+use seriousx_transport::{ReceiveBuffer, WebRtcTransport};
 
 const SDP_REPLY: &str = include_str!("../../signalling/tests/fixtures/sdp-answer.json");
 const ICE_REPLY: &str = include_str!("../../signalling/tests/fixtures/ice-candidates.json");
@@ -49,9 +49,12 @@ fn answer_to(offer: &str) -> String {
 
 #[tokio::test]
 async fn the_transport_accepts_the_recorded_answer_and_candidates_of_a_console() {
-    let mut transport = WebRtcTransport::with_local_address(IpAddr::V4(Ipv4Addr::LOCALHOST))
-        .await
-        .unwrap();
+    let mut transport = WebRtcTransport::with_local_address(
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        ReceiveBuffer::default(),
+    )
+    .await
+    .unwrap();
     let offer = transport.create_offer().unwrap();
 
     transport.accept_answer(&answer_to(&offer)).unwrap();

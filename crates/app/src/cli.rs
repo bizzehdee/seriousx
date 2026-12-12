@@ -16,7 +16,7 @@ use seriousx_auth::{AuthClient, AuthError, Endpoints, StoreError, TokenManager};
 use seriousx_core::PresentMode;
 use seriousx_input::{DeviceChoice, GamepadError, controller_names};
 use seriousx_signalling::{KEEPALIVE_INTERVAL, SignallingClient};
-use seriousx_transport::{KEYFRAME_INTERVAL, WebRtcTransport};
+use seriousx_transport::{KEYFRAME_INTERVAL, ReceiveBuffer, WebRtcTransport};
 use tokio::runtime::Runtime;
 
 use crate::settings_screen::InputPick;
@@ -95,6 +95,7 @@ pub enum Command {
         max_resolution: Option<ResolutionSetting>,
         scaling_filter: Option<ScalingFilterSetting>,
         audio_catch_up: Option<CatchUpSetting>,
+        receive_buffer: Option<ReceiveBuffer>,
         force_decoder_error: Option<u64>,
         measure_input_delay: bool,
         measure: bool,
@@ -204,6 +205,17 @@ const MEASURE: OptSpec = OptSpec {
     values: &[],
     required: false,
     hidden: true,
+};
+
+/// `--receive-buffer` of `play` (#194).
+const RECEIVE_BUFFER: OptSpec = OptSpec {
+    name: "receive-buffer",
+    value: Some("KIB"),
+    help: "The network socket's receive buffer for the stream, in KiB, from 256 to 16384. Replaces `receive_buffer_kib` of the `[network]` table of the configuration file. Without either, 2048. The system may give less: Linux caps it at net.core.rmem_max.",
+    default: None,
+    values: &[],
+    required: false,
+    hidden: false,
 };
 
 /// `--audio-catch-up` of `play`.
@@ -370,6 +382,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                 },
                 SCALING_FILTER,
                 AUDIO_CATCH_UP,
+                RECEIVE_BUFFER,
                 FORCE_DECODER_ERROR,
                 MEASURE_INPUT_DELAY,
                 MEASURE,
@@ -463,6 +476,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
             max_resolution: values.max_resolution()?,
             scaling_filter: values.scaling_filter()?,
             audio_catch_up: values.audio_catch_up()?,
+            receive_buffer: values.receive_buffer()?,
             force_decoder_error: values.force_decoder_error()?,
             measure_input_delay: values.matches.has("measure-input-delay"),
             measure: values.matches.has("measure"),
@@ -569,6 +583,24 @@ impl Values<'_> {
         }
     }
 
+    fn receive_buffer(&self) -> Result<Option<ReceiveBuffer>, ArgsError> {
+        let Some(text) = self.text("receive-buffer")? else {
+            return Ok(None);
+        };
+        text.parse::<u32>()
+            .ok()
+            .and_then(ReceiveBuffer::from_kib)
+            .map(Some)
+            .ok_or_else(|| {
+                self.invalid(
+                    ErrorKind::ValueValidation,
+                    "receive-buffer",
+                    &text,
+                    "give a whole number of KiB from 256 to 16384",
+                )
+            })
+    }
+
     fn audio_catch_up(&self) -> Result<Option<CatchUpSetting>, ArgsError> {
         self.text("audio-catch-up")?
             .map(|text| {
@@ -645,6 +677,7 @@ struct Overrides {
     present_mode: Option<PresentModeArg>,
     scaling_filter: Option<ScalingFilterSetting>,
     audio_catch_up: Option<CatchUpSetting>,
+    receive_buffer: Option<ReceiveBuffer>,
 }
 
 /// The decoder, the renderer, the present mode and the recordings folder:
@@ -674,6 +707,10 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
             .or(config.audio.catch_up)
             .unwrap_or_default()
             .into(),
+        receive_buffer: overrides
+            .receive_buffer
+            .or(config.network.receive_buffer_kib)
+            .unwrap_or_default(),
         recordings_folder: config
             .recording
             .folder
@@ -821,6 +858,7 @@ pub fn run(cli: Cli) -> ExitCode {
             max_resolution,
             scaling_filter,
             audio_catch_up,
+            receive_buffer,
             force_decoder_error,
             measure_input_delay,
             measure,
@@ -846,6 +884,7 @@ pub fn run(cli: Cli) -> ExitCode {
                             present_mode,
                             scaling_filter,
                             audio_catch_up,
+                            receive_buffer,
                         },
                         &config,
                     )
@@ -1003,8 +1042,15 @@ fn run_record(
         }
     };
 
-    let result = start_signed_in(config_path, max_resolution, capture.as_ref()).and_then(
-        |(manager, client, runtime)| {
+    let result = load_config(config_path)
+        .and_then(|mut config| {
+            if max_resolution.is_some() {
+                config.video.max_resolution = max_resolution;
+            }
+            let receive_buffer = config.network.receive_buffer_kib.unwrap_or_default();
+            start_signed_in_with(config, capture.as_ref()).map(|started| (started, receive_buffer))
+        })
+        .and_then(|((manager, client, runtime), receive_buffer)| {
             let client = match &capture {
                 Some(capture) => client.with_reply_capture(capture.sink()),
                 None => client,
@@ -1018,7 +1064,7 @@ fn run_record(
             };
             runtime.block_on(async {
                 stored_sign_in::use_stored_sign_in(&manager).await?;
-                let mut transport = WebRtcTransport::new()
+                let mut transport = WebRtcTransport::new(receive_buffer)
                     .await
                     .map_err(RecordError::Transport)?;
                 record::run_record(
@@ -1031,8 +1077,7 @@ fn run_record(
                 .await?;
                 Ok(())
             })
-        },
-    );
+        });
 
     let size = frames
         .into_inner()
@@ -1268,6 +1313,7 @@ mod tests {
                 force_decoder_error: None,
                 measure_input_delay: false,
                 measure: false,
+                receive_buffer: None,
                 config: None,
             })
         );
@@ -1302,6 +1348,7 @@ mod tests {
                 force_decoder_error: None,
                 measure_input_delay: false,
                 measure: false,
+                receive_buffer: None,
                 config: Some(PathBuf::from("some.toml")),
             })
         );
@@ -1326,6 +1373,7 @@ mod tests {
                 force_decoder_error: None,
                 measure_input_delay: false,
                 measure: false,
+                receive_buffer: None,
                 config: None,
             })
         );
@@ -1359,6 +1407,51 @@ mod tests {
 
         assert!(measured(&["seriousx", "play", "--measure-input-delay"]));
         assert!(!measured(&["seriousx", "play"]));
+    }
+
+    #[test]
+    fn play_takes_a_receive_buffer_within_its_limits() {
+        let cli = Cli::try_parse_from(["seriousx", "play", "--receive-buffer", "4096"]).unwrap();
+        let Some(Command::Play { receive_buffer, .. }) = cli.command else {
+            panic!("not play");
+        };
+        assert_eq!(receive_buffer, ReceiveBuffer::from_kib(4096));
+
+        for refused in ["255", "16385", "2mb", "-1"] {
+            let error =
+                Cli::try_parse_from(["seriousx", "play", "--receive-buffer", refused]).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::ValueValidation, "{refused}");
+        }
+    }
+
+    #[test]
+    fn the_receive_buffer_comes_from_the_command_line_else_the_file_else_two_mebibytes() {
+        let none = || Overrides {
+            decoder: None,
+            renderer: None,
+            present_mode: None,
+            scaling_filter: None,
+            audio_catch_up: None,
+            receive_buffer: None,
+        };
+        let file = config_from("[network]\nreceive_buffer_kib = 512\n");
+
+        assert_eq!(
+            video_options(none(), &config_from("")).receive_buffer,
+            ReceiveBuffer::default()
+        );
+        assert_eq!(
+            video_options(none(), &file).receive_buffer,
+            ReceiveBuffer::from_kib(512).unwrap()
+        );
+        let given = Overrides {
+            receive_buffer: ReceiveBuffer::from_kib(8192),
+            ..none()
+        };
+        assert_eq!(
+            video_options(given, &file).receive_buffer,
+            ReceiveBuffer::from_kib(8192).unwrap()
+        );
     }
 
     #[test]
@@ -1809,6 +1902,7 @@ mod tests {
                 present_mode: Some(PresentModeArg::Immediate),
                 scaling_filter: Some(ScalingFilterSetting::Lanczos3),
                 audio_catch_up: Some(CatchUpSetting::SpeedUp),
+                receive_buffer: ReceiveBuffer::from_kib(8192),
             },
             &config,
         );
