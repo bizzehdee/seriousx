@@ -135,6 +135,15 @@ fn strength(value: f32, full: u16) -> u16 {
     (value.clamp(0.0, 1.0) * f32::from(full)) as u16
 }
 
+/// The strong and weak magnitudes of `FF_RUMBLE` for `motors`: the body's
+/// motors, with the triggers' rumble folded into the weak one, as the
+/// `gilrs` path does, since the kernel's force feedback has no trigger
+/// motors.
+fn rumble_magnitudes(motors: &Motors, full: u16) -> (u16, u16) {
+    let (strong, weak) = motors.dual_motors();
+    (strength(strong, full), strength(weak, full))
+}
+
 /// An `ioctl` request number, as the kernel's `_IOC` builds it.
 const fn ioc(direction: u64, number: u64, size: u64) -> u64 {
     (direction << 30) | (size << 16) | ((b'E' as u64) << 8) | number
@@ -733,8 +742,9 @@ impl Device {
         };
         // The union's rumble member: strong, then weak magnitude.
         let mut union = [0u8; std::mem::size_of::<libc::ff_rumble_effect>()];
-        union[..2].copy_from_slice(&strength(motors.left, self.full).to_ne_bytes());
-        union[2..4].copy_from_slice(&strength(motors.right, self.full).to_ne_bytes());
+        let (strong, weak) = rumble_magnitudes(&motors, self.full);
+        union[..2].copy_from_slice(&strong.to_ne_bytes());
+        union[2..4].copy_from_slice(&weak.to_ne_bytes());
         // SAFETY: `u` is the kernel's union, at least as large as an
         // `ff_rumble_effect`, whose bytes are copied to its start.
         unsafe {
@@ -1352,5 +1362,29 @@ mod tests {
             controls.apply((EV_SYN, SYN_REPORT, 0)),
             Applied::Changed(reading) if !reading.buttons.contains(Buttons::A)
         ));
+    }
+
+    #[test]
+    fn the_triggers_rumble_is_folded_into_the_weak_motor() {
+        let triggers = Motors {
+            left_trigger: 1.0,
+            right_trigger: 1.0,
+            ..Motors::default()
+        };
+        let body = Motors {
+            left: 1.0,
+            right: 0.5,
+            ..Motors::default()
+        };
+
+        let (strong, weak) = rumble_magnitudes(&triggers, u16::MAX);
+
+        assert_eq!(strong, 0);
+        assert!(weak > 0);
+        assert_eq!(
+            rumble_magnitudes(&body, u16::MAX),
+            (u16::MAX, strength(0.5, u16::MAX))
+        );
+        assert_eq!(rumble_magnitudes(&Motors::default(), u16::MAX), (0, 0));
     }
 }
