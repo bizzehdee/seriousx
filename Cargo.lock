@@ -3895,6 +3895,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "seriousx-process-figures"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows",
+]
+
+[[package]]
 name = "seriousx-renderer-wgpu"
 version = "0.1.0"
 dependencies = [

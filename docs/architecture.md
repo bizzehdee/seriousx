@@ -14,8 +14,9 @@ crates/
   auth/                     device code flow, token chain, credential store
   signalling/               console list, session start, SDP and ICE exchange
   transport/                WebRTC, frame assembly, data channels
-  input/                    gamepad state, input packets, rumble; chooses the input system
+  input/                    gamepad state, input packets, rumble
   controllers-native/       the own controller input on each system's interfaces
+  process-figures/          each thread's processor time and the memory, from the system
   audio/                    Opus decode, audio output
   pipeline/                 backend selection, fallback, keyframe recovery
   decoder-gpu-video/        first decoder backend
@@ -34,7 +35,8 @@ Each package is named `seriousx-<directory>`, for example `seriousx-core`. The `
 3. `pipeline` is the only crate that knows the list of backends.
 4. `app` contains no sign-in logic and no decoder logic. It displays state and forwards user actions.
 5. Unsafe code is allowed only inside backend crates.
-. `input` is the only crate that knows the controller backend, `controllers-native`, a backend crate that depends on no project crate and gives plain readings (T146; `gilrs`, the other backend, was removed in #193).
+6. `input` is the only crate that knows the controller backend, `controllers-native`, a backend crate that depends on no project crate and gives plain readings (T146; `gilrs`, the other backend, was removed in #193).
+7. `process-figures` is a backend crate that depends on no project crate. It reads the process's own threads and memory from the system, for `app`'s measuring (T153).
 
 A future backend is one new crate plus one new entry in the candidate list in `pipeline`.
 
@@ -180,6 +182,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-12 | Added | Workspace layout and dependency rule 7: the `process-figures` backend crate (T153). Rule 6's number, lost in an earlier change, is restored. |
 | 2026-12-12 | Changed | Dependency rules: `input` has one controller backend, `controllers-native`; `gilrs` is removed (#193). |
 | 2026-12-11 | Changed | Workspace layout and dependency rules: the `controllers-native` crate, and `input` choosing the controller backend (T146). |
 | 2026-12-10 | Changed | Core interfaces: `Renderer` takes an `OverPainter`, has `redraw` and `target_format`, and no longer `set_overlay`; the overlay is part of `app`'s UI. |
