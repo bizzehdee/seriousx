@@ -32,15 +32,57 @@ pub trait Renderer {
     /// pixels.
     fn resize(&mut self, size: (u32, u32));
 
-    /// Asks for the GPU time of each frame's drawing from now on, for
-    /// measuring (T153). A renderer that cannot time the GPU does nothing.
-    fn measure_gpu(&mut self) {}
+    /// Starts measuring each frame, for `play --measure` (T153, T155). A
+    /// renderer that cannot measure does nothing.
+    fn measure(&mut self) {}
 
-    /// The GPU times of the frames drawn since the last call that have
-    /// come back; none unless [`Renderer::measure_gpu`] was called.
-    fn take_gpu_times(&mut self) -> Vec<Duration> {
-        Vec::new()
+    /// What was measured of the frames since the last call; nothing unless
+    /// [`Renderer::measure`] was called.
+    fn take_measures(&mut self) -> RendererMeasures {
+        RendererMeasures::default()
     }
+
+    /// The GPU memory the renderer's device holds, in bytes, where the
+    /// backend reports it (T155).
+    fn gpu_memory(&self) -> Option<u64> {
+        None
+    }
+}
+
+/// What a renderer measured of its frames (T153, T155).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RendererMeasures {
+    /// The GPU time of each frame's drawing, from before its first pass to
+    /// after its last.
+    pub gpu: Vec<Duration>,
+    /// The steps of presenting each picture.
+    pub steps: Vec<PresentSteps>,
+    /// When the GPU finished each picture's frame.
+    pub gpu_done: Vec<GpuDone>,
+}
+
+/// The steps of presenting one picture, on the CPU.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PresentSteps {
+    /// Waiting for the surface's next texture.
+    pub acquire: Duration,
+    /// Copying a picture in system memory to the GPU; none for a picture
+    /// already there.
+    pub upload: Option<Duration>,
+    /// Recording the frame and submitting it.
+    pub draw: Duration,
+    /// Handing the frame to the surface.
+    pub present: Duration,
+}
+
+/// When the GPU finished the work of one picture's frame, its decoding
+/// included where the decoder's work is on the same queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GpuDone {
+    /// From the return of the frame's present.
+    pub after_present: Duration,
+    /// From the arrival of the frame's last packet.
+    pub after_received: Duration,
 }
 
 /// One frame of a renderer, after the renderer has drawn into it.

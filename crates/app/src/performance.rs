@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use seriousx_core::{Spread, SpreadFigures};
+use seriousx_core::{RendererMeasures, Spread, SpreadFigures};
 use seriousx_process_figures::ThreadTime;
 use seriousx_transport::SocketFigures;
 
@@ -25,6 +25,21 @@ const STAGE_LIMIT: Duration = Duration::from_millis(250);
 /// The same for the GPU time of a frame, which is far shorter.
 const GPU_STEP: Duration = Duration::from_micros(10);
 const GPU_LIMIT: Duration = Duration::from_millis(50);
+/// The same for the steps of the present stage (T155).
+const STEP_STEP: Duration = Duration::from_micros(5);
+const STEP_LIMIT: Duration = Duration::from_millis(100);
+/// The same for when the GPU finishes a frame (T155).
+const DONE_STEP: Duration = Duration::from_micros(10);
+const DONE_LIMIT: Duration = Duration::from_millis(250);
+/// The present stage's steps, in the order the summary gives them.
+const STEP_NAMES: [&str; 6] = [
+    "Running the UI",
+    "Notifying the window",
+    "Acquiring the surface's texture",
+    "Uploading the picture",
+    "Drawing and submitting",
+    "Presenting",
+];
 /// The share of one core below which a thread is left out of the summary.
 const SHOWN_SHARE: f64 = 0.001;
 
@@ -56,8 +71,27 @@ pub(crate) struct PerformanceMeter {
     gpu: Spread,
     /// The GPU times since the last sample, for the log.
     recent_gpu: Vec<Duration>,
+    /// The present stage's steps, as [`STEP_NAMES`] names them (T155).
+    steps: [Spread; 6],
+    /// When the GPU finished each frame: after its present, and after its
+    /// last packet (T155).
+    done_after_present: Spread,
+    done_after_received: Spread,
     processor: Processor,
     most_memory: Option<u64>,
+    most_gpu_memory: Option<u64>,
+}
+
+/// What is known of one frame shown, for [`PerformanceMeter::frame`].
+pub(crate) struct FrameFigures {
+    /// When its last packet arrived, when it was decoded, and when its
+    /// present returned.
+    pub(crate) instants: (Instant, Instant, Instant),
+    /// Running the UI and notifying the window, before the renderer.
+    pub(crate) ui: Duration,
+    pub(crate) notify: Duration,
+    /// What the renderer measured since the last frame.
+    pub(crate) renderer: RendererMeasures,
 }
 
 impl PerformanceMeter {
@@ -72,19 +106,45 @@ impl PerformanceMeter {
             total: Spread::new(STAGE_STEP, STAGE_LIMIT),
             gpu: Spread::new(GPU_STEP, GPU_LIMIT),
             recent_gpu: Vec::new(),
+            steps: std::array::from_fn(|_| Spread::new(STEP_STEP, STEP_LIMIT)),
+            done_after_present: Spread::new(DONE_STEP, DONE_LIMIT),
+            done_after_received: Spread::new(DONE_STEP, DONE_LIMIT),
             processor: Processor::default(),
             most_memory: None,
+            most_gpu_memory: None,
         }
     }
 
-    /// Notes a frame shown at `presented`, and the GPU times that have come
-    /// back. Every [`SAMPLE_EVERY`] from the first frame, samples the
-    /// threads and the memory, and gives what to log.
+    /// Notes a frame shown, and what the renderer measured. Every
+    /// [`SAMPLE_EVERY`] from the first frame, samples the threads, the
+    /// memory and the GPU memory, which `gpu_memory` reads, and gives what
+    /// to log.
     pub(crate) fn frame(
         &mut self,
-        (received, decoded, presented): (Instant, Instant, Instant),
-        gpu_times: Vec<Duration>,
+        figures: FrameFigures,
+        gpu_memory: impl FnOnce() -> Option<u64>,
     ) -> Option<Sample> {
+        let FrameFigures {
+            instants: (received, decoded, presented),
+            ui,
+            notify,
+            renderer,
+        } = figures;
+        self.steps[0].add(ui);
+        self.steps[1].add(notify);
+        for steps in renderer.steps {
+            self.steps[2].add(steps.acquire);
+            if let Some(upload) = steps.upload {
+                self.steps[3].add(upload);
+            }
+            self.steps[4].add(steps.draw);
+            self.steps[5].add(steps.present);
+        }
+        for done in renderer.gpu_done {
+            self.done_after_present.add(done.after_present);
+            self.done_after_received.add(done.after_received);
+        }
+        let gpu_times = renderer.gpu;
         self.first_frame.get_or_insert(presented);
         self.last_frame = Some(presented);
         self.frames += 1;
@@ -105,11 +165,14 @@ impl PerformanceMeter {
             .sample(presented, seriousx_process_figures::threads())?;
         let memory = seriousx_process_figures::resident_memory();
         self.most_memory = self.most_memory.max(memory);
+        let gpu_memory = gpu_memory();
+        self.most_gpu_memory = self.most_gpu_memory.max(gpu_memory);
         let mut gpu = std::mem::take(&mut self.recent_gpu);
         gpu.sort_unstable();
         Some(Sample {
             shares,
             memory,
+            gpu_memory,
             gpu_median: gpu.get(gpu.len().saturating_sub(1) / 2).copied(),
             gpu_max: gpu.last().copied(),
         })
@@ -128,10 +191,16 @@ impl PerformanceMeter {
             present: self.present.figures(),
             total: self.total.figures(),
             gpu: self.gpu.figures(),
+            steps: self.steps.each_ref().map(Spread::figures),
+            gpu_done: (
+                self.done_after_present.figures(),
+                self.done_after_received.figures(),
+            ),
             socket,
             processor: self.processor.session_shares(),
             sampled: self.processor.sampled,
             most_memory: self.most_memory,
+            most_gpu_memory: self.most_gpu_memory,
             start_up: self
                 .started
                 .zip(self.first_frame)
@@ -157,6 +226,7 @@ pub(crate) struct Sample {
     /// Each thread name's share of one core, the largest first.
     pub(crate) shares: Vec<(String, f64)>,
     pub(crate) memory: Option<u64>,
+    pub(crate) gpu_memory: Option<u64>,
     pub(crate) gpu_median: Option<Duration>,
     pub(crate) gpu_max: Option<Duration>,
 }
@@ -171,6 +241,7 @@ impl Sample {
             processor = %shares_text(&self.shares, 8),
             processor_total = format_args!("{:.0}%", total_share(&self.shares) * 100.0),
             memory_mb = self.memory.map(megabytes),
+            gpu_memory_mb = self.gpu_memory.map(megabytes),
             gpu_median_ms = ms(self.gpu_median),
             gpu_max_ms = ms(self.gpu_max),
             "performance figures"
@@ -280,10 +351,15 @@ pub(crate) struct Summary {
     present: Option<SpreadFigures>,
     total: Option<SpreadFigures>,
     gpu: Option<SpreadFigures>,
+    /// As [`STEP_NAMES`] names them.
+    steps: [Option<SpreadFigures>; 6],
+    /// After the present, and after the last packet.
+    gpu_done: (Option<SpreadFigures>, Option<SpreadFigures>),
     socket: Option<SocketFigures>,
     processor: Vec<(String, f64)>,
     sampled: Duration,
     most_memory: Option<u64>,
+    most_gpu_memory: Option<u64>,
     start_up: Option<Duration>,
 }
 
@@ -321,6 +397,36 @@ impl fmt::Display for Summary {
                 None => writeln!(f, "  {stage}: not measured.")?,
             }
         }
+        writeln!(
+            f,
+            "The present stage's steps, in µs: median, 95th percentile, 99th percentile, maximum."
+        )?;
+        for (name, figures) in STEP_NAMES.iter().zip(&self.steps) {
+            match figures {
+                Some(figures) => writeln!(f, "  {name}: {}.", microseconds(figures))?,
+                None => writeln!(f, "  {name}: none.")?,
+            }
+        }
+        writeln!(
+            f,
+            "The GPU finishing each frame, in ms: median, 95th percentile, 99th percentile, maximum."
+        )?;
+        for (name, figures) in [
+            ("After its present", self.gpu_done.0),
+            ("After its last packet", self.gpu_done.1),
+        ] {
+            match figures {
+                Some(figures) => writeln!(
+                    f,
+                    "  {name}: {}, {}, {}, {}.",
+                    milliseconds(figures.median),
+                    milliseconds(figures.p95),
+                    milliseconds(figures.p99),
+                    milliseconds(figures.max)
+                )?,
+                None => writeln!(f, "  {name}: not measured.")?,
+            }
+        }
         write_socket(f, self.socket.as_ref())?;
         if self.processor.is_empty() {
             writeln!(f, "Processor: not measured.")?;
@@ -340,6 +446,14 @@ impl fmt::Display for Summary {
                 megabytes(bytes)
             )?,
             None => writeln!(f, "Resident memory: not measured.")?,
+        }
+        match self.most_gpu_memory {
+            Some(bytes) => writeln!(
+                f,
+                "GPU memory held by the renderer's device, the most seen: {} MB.",
+                megabytes(bytes)
+            )?,
+            None => writeln!(f, "GPU memory: not reported.")?,
         }
         match self.start_up {
             Some(time) => write!(
@@ -487,6 +601,8 @@ mod tests {
             present: None,
             total: spread.figures(),
             gpu: None,
+            steps: [spread.figures(), None, None, None, None, None],
+            gpu_done: (spread.figures(), None),
             socket: Some(SocketFigures {
                 unread: Some(SpreadFigures {
                     median: Duration::from_micros(310),
@@ -501,6 +617,7 @@ mod tests {
             processor: vec![("seriousx draw".to_owned(), 0.25), ("".to_owned(), 0.05)],
             sampled: Duration::from_secs(10),
             most_memory: Some(300 * 1024 * 1024),
+            most_gpu_memory: None,
             start_up: Some(Duration::from_millis(4_210)),
         };
 
@@ -512,12 +629,23 @@ mod tests {
              Present: not measured.\n  \
              Total: 4.00, 4.00, 4.00, 4.00.\n  \
              GPU drawing: not measured.\n\
+             The present stage's steps, in µs: median, 95th percentile, 99th percentile, maximum.\n  \
+             Running the UI: 4000, 4000, 4000, 4000.\n  \
+             Notifying the window: none.\n  \
+             Acquiring the surface's texture: none.\n  \
+             Uploading the picture: none.\n  \
+             Drawing and submitting: none.\n  \
+             Presenting: none.\n\
+             The GPU finishing each frame, in ms: median, 95th percentile, 99th percentile, maximum.\n  \
+             After its present: 4.00, 4.00, 4.00, 4.00.\n  \
+             After its last packet: not measured.\n\
              Socket, in µs: median, 95th percentile, 99th percentile, maximum.\n  \
              Unread between two reads: 310, 450, 600, 7800; 12.3% of the time.\n  \
              Handling a packet: not measured.\n\
              Socket receive buffer: 212992 bytes.\n\
              Processor, as a share of one core over 10 s: 30% in all; seriousx draw 25.0%, (unnamed) 5.0%.\n\
              Resident memory, the most seen: 300 MB.\n\
+             GPU memory: not reported.\n\
              From the client's start to its first picture: 4.21 s."
         );
     }

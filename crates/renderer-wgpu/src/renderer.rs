@@ -4,11 +4,11 @@ use std::{
 };
 
 use seriousx_core::{
-    FrameData, GraphicsContext, OverPainter, PaintTarget, PresentMode, RenderError, Renderer,
-    SLOW_PRESENT_STEP, ScalingFilter, Unsupported, VideoFrame,
+    FrameData, GraphicsContext, OverPainter, PaintTarget, PresentMode, PresentSteps, RenderError,
+    Renderer, RendererMeasures, SLOW_PRESENT_STEP, ScalingFilter, Unsupported, VideoFrame,
 };
 
-use crate::{Nv12Painter, gpu_timer::GpuTimer, present_mode_choice};
+use crate::{Nv12Painter, frame_measure::FrameMeasure, gpu_timer::GpuTimer, present_mode_choice};
 
 /// Presents frames in system memory on the window's surface.
 ///
@@ -21,8 +21,12 @@ pub struct WgpuRenderer {
     config: wgpu::SurfaceConfiguration,
     configured: bool,
     painter: Nv12Painter,
-    /// With measuring asked for and the device able: each frame's GPU time.
-    timer: Option<GpuTimer>,
+    /// With measuring asked for: what is measured of each frame (T153,
+    /// T155).
+    measure: Option<FrameMeasure>,
+    /// The picture being presented, while measuring: its last packet's
+    /// arrival and its upload's time.
+    presenting: Option<(Instant, Option<Duration>)>,
 }
 
 impl WgpuRenderer {
@@ -78,7 +82,8 @@ impl WgpuRenderer {
             painter: Nv12Painter::new(&gfx.device, target_format, scaling),
             config,
             configured: false,
-            timer: None,
+            measure: None,
+            presenting: None,
         })
     }
 
@@ -98,13 +103,14 @@ impl WgpuRenderer {
     ) -> Result<(), RenderError> {
         let started = Instant::now();
         let acquired = self.surface.get_current_texture();
+        let acquire = started.elapsed();
         note_slow_step("acquire the surface texture", started);
         match acquired {
             wgpu::CurrentSurfaceTexture::Success(texture) => {
-                self.draw_and_present(texture, picture, over);
+                self.draw_and_present(texture, picture, over, acquire);
             }
             wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
-                self.draw_and_present(texture, picture, over);
+                self.draw_and_present(texture, picture, over, acquire);
                 self.configure();
             }
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
@@ -128,6 +134,7 @@ impl WgpuRenderer {
         texture: wgpu::SurfaceTexture,
         picture: Option<&FrameData>,
         over: &mut dyn OverPainter,
+        acquire: Duration,
     ) {
         let view = texture.texture.create_view(&wgpu::TextureViewDescriptor {
             format: Some(self.target_format()),
@@ -141,12 +148,27 @@ impl WgpuRenderer {
             (&view, (self.config.width, self.config.height)),
             picture,
             over,
-            self.timer.as_mut(),
+            self.measure
+                .as_mut()
+                .and_then(|measure| measure.timer.as_mut()),
         );
+        let draw = started.elapsed();
         note_slow_step("draw and submit", started);
         let started = Instant::now();
         self.queue.present(texture);
+        let presented = Instant::now();
         note_slow_step("present the surface texture", started);
+        if let (Some(measure), Some((received, upload))) =
+            (&mut self.measure, self.presenting.take())
+        {
+            let steps = PresentSteps {
+                acquire,
+                upload,
+                draw,
+                present: presented.duration_since(started),
+            };
+            measure.presented(&self.queue, steps, (received, presented));
+        }
     }
 }
 
@@ -220,10 +242,19 @@ impl Renderer for WgpuRenderer {
             tracing::debug!("frame dropped: the window has no area");
             return Ok(());
         }
-        if let FrameData::Cpu(picture) = &frame.data {
+        let started = Instant::now();
+        let uploaded = if let FrameData::Cpu(picture) = &frame.data {
             self.painter.upload(&self.device, &self.queue, picture);
+            Some(started.elapsed())
+        } else {
+            None
+        };
+        if self.measure.is_some() {
+            self.presenting = Some((frame.received_at, uploaded));
         }
-        self.show(Some(&frame.data), over)
+        let shown = self.show(Some(&frame.data), over);
+        self.presenting = None;
+        shown
     }
 
     fn redraw(&mut self, over: &mut dyn OverPainter) -> Result<(), RenderError> {
@@ -243,17 +274,23 @@ impl Renderer for WgpuRenderer {
         self.configure();
     }
 
-    fn measure_gpu(&mut self) {
-        if self.timer.is_none() {
-            self.timer = GpuTimer::new(&self.device, &self.queue);
-            if self.timer.is_none() {
-                tracing::info!("the GPU time is not measured: the device has no timestamp queries");
-            }
+    fn measure(&mut self) {
+        if self.measure.is_none() {
+            self.measure = Some(FrameMeasure::new(&self.device, &self.queue));
         }
     }
 
-    fn take_gpu_times(&mut self) -> Vec<Duration> {
-        self.timer.as_mut().map(GpuTimer::take).unwrap_or_default()
+    fn take_measures(&mut self) -> RendererMeasures {
+        self.measure
+            .as_mut()
+            .map(FrameMeasure::take)
+            .unwrap_or_default()
+    }
+
+    fn gpu_memory(&self) -> Option<u64> {
+        self.device
+            .generate_allocator_report()
+            .map(|report| report.total_reserved_bytes)
     }
 }
 

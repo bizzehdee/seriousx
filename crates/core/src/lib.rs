@@ -39,7 +39,8 @@ pub use nv12_planes::{Nv12Planes, Nv12SizeError};
 pub use present_mode::PresentMode;
 pub use render_error::RenderError;
 pub use renderer::{
-    GPU_TIMER_FEATURES, NoPainter, OverPainter, PaintTarget, Renderer, SLOW_PRESENT_STEP,
+    GPU_TIMER_FEATURES, GpuDone, NoPainter, OverPainter, PaintTarget, PresentSteps, Renderer,
+    RendererMeasures, SLOW_PRESENT_STEP,
 };
 pub use renderer_backend::RendererBackend;
 pub use scaling_filter::ScalingFilter;

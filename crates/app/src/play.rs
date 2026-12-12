@@ -64,7 +64,7 @@ use crate::{
     loading,
     mode_notice::ModeNotice,
     overlay_log::{Figures, OverlayLog},
-    performance::PerformanceMeter,
+    performance::{FrameFigures, PerformanceMeter},
     platform_output::{self, SystemClipboard},
     reconnect::{self, Reconnect},
     recording::{self, Recorder},
@@ -828,10 +828,12 @@ impl Screen {
                         bar.show(ui, Instant::now(), held);
                     }
                 });
+                let ui = started.elapsed();
                 note_slow_step("run the UI", started);
                 self.bar = bar;
                 let started = Instant::now();
                 self.window.pre_present_notify();
+                let notify = started.elapsed();
                 note_slow_step("notify the window", started);
                 let started = Instant::now();
                 self.renderer.present(picture, self.ui.painter())?;
@@ -839,10 +841,14 @@ impl Screen {
                 self.first_present();
                 let now = Instant::now();
                 if let Some(performance) = &mut self.performance {
-                    let gpu_times = self.renderer.take_gpu_times();
-                    if let Some(sample) =
-                        performance.frame((received_at, decoded_at, now), gpu_times)
-                    {
+                    let figures = FrameFigures {
+                        instants: (received_at, decoded_at, now),
+                        ui,
+                        notify,
+                        renderer: self.renderer.take_measures(),
+                    };
+                    let renderer = &self.renderer;
+                    if let Some(sample) = performance.frame(figures, || renderer.gpu_memory()) {
                         sample.log();
                     }
                 }
@@ -1786,9 +1792,9 @@ async fn stream_console(
     gamepad.keyboard_mouse = keyboard_mouse.take();
     if options.measure {
         transport.measure();
-        screen.renderer.measure_gpu();
+        screen.renderer.measure();
         // The times of frames drawn before the session are not its own.
-        let _ = screen.renderer.take_gpu_times();
+        let _ = screen.renderer.take_measures();
         screen.performance = Some(PerformanceMeter::new());
     }
     let naming = name_titles(signed_in, screen);
