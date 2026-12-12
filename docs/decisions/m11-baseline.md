@@ -15,6 +15,8 @@ Phase 12's rule is that every change is measured before and after on both target
 
 It does not measure the network, the console or the display: the delay a player sees also holds the encode on the console, the network, and the display's scan-out after the present.
 
+**Release builds only.** The owner saw on 2026-12-12 that a debug build's delays are about ten times a release build's, so a debug build's figures cannot be compared with these.
+
 **How to run it.** On each target machine, with the release build of the commit under test, at the default settings and with the window as it opens:
 
 1. Run `seriousx --verbose play --measure --console <name>` so the session starts without the picker.
@@ -26,7 +28,7 @@ The binary and package sizes are those of the release workflow's steps, `cargo b
 ## Linux target machine
 
 - Machine: AMD Ryzen 9 5950X, Ubuntu 26.04.1, kernel 7.0.0-48-generic.
-- Commit: 7081cf5 (the release binary and packages; the run is to come).
+- Commit: 7081cf5, release build.
 
 | What | Bytes |
 |---|---|
@@ -37,7 +39,20 @@ The binary and package sizes are those of the release workflow's steps, `cargo b
 
 The Flatpak is built by Flathub from source, outside the release workflow, so its size is not measured here.
 
-Run: to come.
+Run on 2026-12-12: one session of 467.1 s with moving video, `seriousx --verbose play --measure` without `--console`, at the default settings. The stream was 2560x1440 at about 27 Mbit/s (the overlay's log lines). 27,992 frames were received, none after a gap, and 27,992 shown: 59.9 a second.
+
+| Each frame, ms | Median | 95th | 99th | Maximum |
+|---|---|---|---|---|
+| Decode | 0.15 | 0.20 | 0.20 | 7.39 |
+| Present | 0.30 | 0.35 | 0.40 | 1.60 |
+| Total | 0.40 | 0.45 | 0.55 | 7.70 |
+| GPU drawing | 0.10 | 0.11 | 0.12 | 0.24 |
+
+- Processor, as a share of one core over 466 s: 6% in all. `seriousx draw` 4.9%, `stall watch` 0.5%, `seriousx` (the main thread) 0.2%, `cpal_alsa_out` 0.2%, `gpu-video: subm` 0.2%, `data-loop.0` 0.1%, `seriousx gamepa` 0.1%. Linux keeps 15 bytes of a thread's name, so the last is `seriousx gamepad`.
+- Resident memory, the most seen: 107 MB. The 5-second samples rose from 102 MB in the first minute to 107 MB at the end; whether it keeps rising over a longer session is not known.
+- From the client's start to its first picture: 13.84 s. Most of it is the streaming service's session start, which the client waits for. The run was started without `--console`; whether the console prompt asked, which would add the owner's answer to it, is not recorded.
+
+Observed, for the tasks that follow, and not investigated here: the `stall watch` thread, which only watches for the client being stalled (B21), uses more of a core than the sound's thread. Decode's maximum, 7.39 ms, is one frame in about 28,000: its 99th percentile is 0.20 ms.
 
 ## Windows target machine
 
