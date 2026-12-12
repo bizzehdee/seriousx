@@ -1,11 +1,13 @@
 //! The A button's presses on Linux (T151): each evdev device that has the A
 //! button, opened read-only and not grabbed, with the kernel's time of each
-//! press on the monotonic clock, the clock of `Instant`.
+//! press on the monotonic clock, the clock of `Instant`. A controller that
+//! connects again gets a new device, which `inotify` reports.
 
 use std::{
     fs::{File, OpenOptions},
     io::{ErrorKind, Read},
     os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -16,7 +18,8 @@ use std::{
 };
 
 use super::{
-    BTN_SOUTH, EV_KEY, INPUT_FOLDER, IOC_WRITE, KEY_MAX, WAKE, bits, ioc, is_gamepad, parse_event,
+    BTN_SOUTH, EV_KEY, INPUT_FOLDER, IOC_WRITE, KEY_MAX, WAKE, Watch, bits, ioc, is_gamepad,
+    parse_event,
 };
 use crate::NativeError;
 
@@ -24,27 +27,33 @@ fn eviocsclockid() -> u64 {
     ioc(IOC_WRITE, 0xa0, std::mem::size_of::<libc::c_int>() as u64)
 }
 
-/// Opens the gamepads now connected and watches them on a thread of its
-/// own until `stop`.
+/// Opens the gamepads now connected and watches them, and those that
+/// connect later, on a thread of its own until `stop`.
 pub(crate) fn watch(
     presses: Sender<Instant>,
     stop: Arc<AtomicBool>,
 ) -> Result<JoinHandle<()>, NativeError> {
-    let devices = open_gamepads();
+    let watch = Watch::new();
+    if watch.is_none() {
+        tracing::warn!("a controller that connects again will not be watched");
+    }
+    let mut devices = Vec::new();
+    open_gamepads(&mut devices);
     tracing::info!(devices = devices.len(), "watching the A button");
     std::thread::Builder::new()
         .name("press watch".to_owned())
-        .spawn(move || run(devices, &presses, &stop))
+        .spawn(move || run(watch, devices, &presses, &stop))
         .map_err(|error| NativeError::System(error.to_string()))
 }
 
-/// Every device under `/dev/input` that has the A button, so no keyboard,
-/// with its events stamped on the monotonic clock.
-fn open_gamepads() -> Vec<File> {
+/// Adds to `devices` every device under `/dev/input` not open yet that has
+/// the A button, so no keyboard, with its events stamped on the monotonic
+/// clock.
+fn open_gamepads(devices: &mut Vec<(PathBuf, File)>) {
     let Ok(entries) = std::fs::read_dir(INPUT_FOLDER) else {
-        return Vec::new();
+        return;
     };
-    entries
+    let found: Vec<(PathBuf, File)> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|path| {
@@ -52,42 +61,56 @@ fn open_gamepads() -> Vec<File> {
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| name.starts_with("event"))
         })
-        .filter_map(|path| {
-            let file = OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
-                .open(&path)
-                .ok()?;
-            if !is_gamepad(&bits(&file, EV_KEY, KEY_MAX)) {
-                return None;
-            }
-            let clock: libc::c_int = libc::CLOCK_MONOTONIC;
-            // SAFETY: EVIOCSCLOCKID reads one `int` through its argument.
-            // It sets the clock of this descriptor's events only.
-            let set = unsafe {
-                libc::ioctl(
-                    file.as_raw_fd(),
-                    eviocsclockid() as _,
-                    &clock as *const libc::c_int,
-                ) >= 0
-            };
-            if !set {
-                tracing::debug!("a gamepad's event clock could not be set; it is not watched");
-                return None;
-            }
-            Some(file)
-        })
-        .collect()
+        .filter(|path| !devices.iter().any(|(open, _)| open == path))
+        .filter_map(|path| open_gamepad(&path).map(|file| (path, file)))
+        .collect();
+    if !found.is_empty() {
+        tracing::debug!(devices = found.len(), "a gamepad to watch connected");
+    }
+    devices.extend(found);
 }
 
-fn run(mut devices: Vec<File>, presses: &Sender<Instant>, stop: &AtomicBool) {
+fn open_gamepad(path: &Path) -> Option<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+        .ok()?;
+    if !is_gamepad(&bits(&file, EV_KEY, KEY_MAX)) {
+        return None;
+    }
+    let clock: libc::c_int = libc::CLOCK_MONOTONIC;
+    // SAFETY: EVIOCSCLOCKID reads one `int` through its argument. It sets
+    // the clock of this descriptor's events only.
+    let set = unsafe {
+        libc::ioctl(
+            file.as_raw_fd(),
+            eviocsclockid() as _,
+            &clock as *const libc::c_int,
+        ) >= 0
+    };
+    if !set {
+        tracing::debug!("a gamepad's event clock could not be set; it is not watched");
+        return None;
+    }
+    Some(file)
+}
+
+fn run(
+    mut watch: Option<Watch>,
+    mut devices: Vec<(PathBuf, File)>,
+    presses: &Sender<Instant>,
+    stop: &AtomicBool,
+) {
     let size = std::mem::size_of::<libc::input_event>();
     let mut buffer = vec![0u8; size * 64];
-    while !stop.load(Ordering::Relaxed) && !devices.is_empty() {
-        let mut fds: Vec<libc::pollfd> = devices
+    while !stop.load(Ordering::Relaxed) {
+        let mut fds: Vec<libc::pollfd> = watch
             .iter()
-            .map(|device| libc::pollfd {
-                fd: device.as_raw_fd(),
+            .map(|watch| watch.file.as_raw_fd())
+            .chain(devices.iter().map(|(_, device)| device.as_raw_fd()))
+            .map(|fd| libc::pollfd {
+                fd,
                 events: libc::POLLIN,
                 revents: 0,
             })
@@ -103,13 +126,14 @@ fn run(mut devices: Vec<File>, presses: &Sender<Instant>, stop: &AtomicBool) {
         if ready <= 0 {
             continue;
         }
+        let offset = usize::from(watch.is_some());
         let mut gone = Vec::new();
-        for (index, fd) in fds.iter().enumerate() {
+        for (index, fd) in fds[offset..].iter().enumerate() {
             if fd.revents == 0 {
                 continue;
             }
             loop {
-                match devices[index].read(&mut buffer) {
+                match devices[index].1.read(&mut buffer) {
                     Ok(0) => {
                         gone.push(index);
                         break;
@@ -132,6 +156,10 @@ fn run(mut devices: Vec<File>, presses: &Sender<Instant>, stop: &AtomicBool) {
         }
         for index in gone.into_iter().rev() {
             devices.remove(index);
+            tracing::debug!("a watched gamepad was disconnected");
+        }
+        if offset == 1 && fds[0].revents != 0 && watch.as_mut().is_some_and(Watch::drain) {
+            open_gamepads(&mut devices);
         }
     }
 }
