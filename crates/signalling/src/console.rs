@@ -108,6 +108,7 @@ impl SignallingClient {
                     path: CONSOLES_PATH,
                 },
                 |reply| {
+                    self.capture("console-list", reply.body());
                     let response: ConsolesResponse = reply.success_json()?;
                     Ok(ConsoleList {
                         consoles: response

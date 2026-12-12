@@ -24,8 +24,11 @@ impl SignallingClient {
             body: &body,
         };
 
-        self.exchange(request, |reply| Ok(reply.require_success()?))
-            .await?;
+        self.exchange(request, |reply| {
+            self.capture("msal-delivery", reply.body());
+            Ok(reply.require_success()?)
+        })
+        .await?;
 
         tracing::info!("MSAL token sent to the session");
         Ok(())

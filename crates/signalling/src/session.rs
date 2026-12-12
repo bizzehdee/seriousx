@@ -72,6 +72,7 @@ impl SignallingClient {
 
         let session = self
             .exchange(request, |reply| {
+                self.capture("session-start", reply.body());
                 let response: StartResponse = reply.success_json()?;
                 let path = SessionPath::new(&response.session_path).ok_or(
                     SignallingError::InvalidField {

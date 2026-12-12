@@ -1,4 +1,5 @@
-//! The capture of the console's raw replies. Every value is made up.
+//! The capture of the raw replies of the streaming service. Every value is
+//! made up.
 
 mod support;
 
@@ -7,8 +8,14 @@ use std::{
     time::Duration,
 };
 
+use serde_json::{Value, json};
 use seriousx_core::IceCandidate;
-use support::{ICE_PATH, SDP_PATH, TestTime, session, signed_in_client};
+use seriousx_signalling::SignallingClient;
+use support::{
+    CONNECT_PATH, ICE_PATH, SDP_PATH, TestTime,
+    auth::{MSAL_PATH, MSAL_TOKEN, REFRESH_ONE, mount, ok},
+    mount_states, session, signed_in_client, state,
+};
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{method, path},
@@ -20,6 +27,15 @@ const SDP_BODY: &str = r#"{"exchangeResponse":"{\"sdp\":\"v=0\\r\\ns=answer\\r\\
 const ICE_BODY: &str = r#"{"exchangeResponse":"[{\"candidate\":\"a=candidate:1 1 UDP 100 198.51.100.20 9002 typ host \",\"sdpMid\":\"0\",\"sdpMLineIndex\":\"0\"}]"}"#;
 
 type Captured = Arc<Mutex<Vec<(&'static str, Vec<u8>)>>>;
+
+/// `client` with a capture that keeps each reply in the list it returns.
+fn capturing(client: SignallingClient) -> (SignallingClient, Captured) {
+    let captured = Captured::default();
+    let sink = Arc::clone(&captured);
+    let client = client
+        .with_reply_capture(move |name, body| sink.lock().unwrap().push((name, body.to_vec())));
+    (client, captured)
+}
 
 fn body(text: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_raw(text, "application/json")
@@ -58,11 +74,9 @@ fn candidate() -> IceCandidate {
 async fn the_capture_receives_each_reply_of_the_console_as_it_was_sent() {
     let server = MockServer::start().await;
     let (client, _) = signed_in_client(&server, 1).await;
-    let captured = Captured::default();
-    let sink = Arc::clone(&captured);
-    let client = client
-        .with_reply_capture(move |name, body| sink.lock().unwrap().push((name, body.to_vec())));
+    // Captured from here on: the replies before it are another test's.
     let session = session(&server, &client).await;
+    let (client, captured) = capturing(client);
     let not_yet = || ResponseTemplate::new(204);
     mount_exchange(&server, SDP_PATH, vec![not_yet(), body(SDP_BODY)]).await;
     mount_exchange(&server, ICE_PATH, vec![not_yet(), body(ICE_BODY)]).await;
@@ -99,11 +113,9 @@ async fn the_capture_receives_each_reply_of_the_console_as_it_was_sent() {
 async fn a_reply_that_the_client_refuses_is_captured_as_well() {
     let server = MockServer::start().await;
     let (client, _) = signed_in_client(&server, 1).await;
-    let captured = Captured::default();
-    let sink = Arc::clone(&captured);
-    let client = client
-        .with_reply_capture(move |name, body| sink.lock().unwrap().push((name, body.to_vec())));
+    // Captured from here on: the replies before it are another test's.
     let session = session(&server, &client).await;
+    let (client, captured) = capturing(client);
     mount_exchange(&server, SDP_PATH, vec![body(r#"{"unexpected":true}"#)]).await;
     let time = TestTime::new();
 
@@ -116,4 +128,58 @@ async fn a_reply_that_the_client_refuses_is_captured_as_well() {
         *captured.lock().unwrap(),
         [("sdp-answer", br#"{"unexpected":true}"#.to_vec())]
     );
+}
+
+#[tokio::test]
+async fn the_capture_receives_each_reply_before_the_connection_in_order() {
+    let server = MockServer::start().await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let (client, captured) = capturing(client);
+    let states = [
+        state("Provisioning"),
+        state("ReadyToConnect"),
+        state("Provisioned"),
+    ];
+    mount_states(&server, &states).await;
+    mount(
+        &server,
+        MSAL_PATH,
+        &format!("refresh_token={REFRESH_ONE}"),
+        ok(json!({ "access_token": MSAL_TOKEN })),
+        1,
+    )
+    .await;
+    Mock::given(method("POST"))
+        .and(path(CONNECT_PATH))
+        .respond_with(ResponseTemplate::new(202))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let time = TestTime::new();
+
+    let session = session(&server, &client).await;
+    client
+        .wait_until_ready(&session, TIMEOUT, |d| time.sleep(d), || time.now())
+        .await
+        .unwrap();
+
+    let captured = captured.lock().unwrap();
+    let names: Vec<_> = captured.iter().map(|(name, _)| *name).collect();
+    assert_eq!(
+        names,
+        [
+            "console-list",
+            "session-start",
+            "session-state",
+            "session-state",
+            "msal-delivery",
+            "session-state",
+        ]
+    );
+    let json_of = |index: usize| serde_json::from_slice::<Value>(&captured[index].1).unwrap();
+    assert_eq!(json_of(0)["results"][0]["deviceName"], json!("Living room"));
+    assert_eq!(json_of(1)["state"], json!("Provisioning"));
+    assert_eq!([json_of(2), json_of(3), json_of(5)], states);
+    // The service answers the delivery with no body.
+    assert!(captured[4].1.is_empty());
 }

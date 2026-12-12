@@ -141,6 +141,7 @@ impl SignallingClient {
 
     async fn state(&self, path: &str) -> Result<State, SignallingError> {
         self.exchange(Request::Get { path }, |reply| {
+            self.capture("session-state", reply.body());
             State::from_response(reply.success_json()?)
         })
         .await

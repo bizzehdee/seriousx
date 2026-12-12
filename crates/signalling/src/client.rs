@@ -86,12 +86,17 @@ impl SignallingClient {
         Ok(self)
     }
 
-    /// Gives the raw body of the console's reply in the SDP exchange and in
-    /// the ICE exchange to `capture`, with the name of the exchange.
+    /// Gives the raw body of each reply of the streaming service to
+    /// `capture`, with its name, whatever its status: `console-list`,
+    /// `session-start`, `session-state` (each poll), `msal-delivery`, and
+    /// the console's replies in the SDP exchange (`sdp-answer`) and in the
+    /// ICE exchange (`ice-candidates`). The keepalive and stop replies are
+    /// not given.
     ///
-    /// This is for recording fixtures. A body holds network addresses, and
-    /// the ICE password and certificate fingerprint of one connection, so
-    /// `capture` must keep it private. The client itself never logs a body.
+    /// This is for recording fixtures. A body holds console names and IDs,
+    /// a session path, network addresses, and the ICE password and
+    /// certificate fingerprint of one connection, so `capture` must keep it
+    /// private. The client itself never logs a body.
     pub fn with_reply_capture(
         mut self,
         capture: impl Fn(&'static str, &[u8]) + Send + Sync + 'static,
