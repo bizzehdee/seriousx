@@ -5,6 +5,7 @@
 
 mod backend;
 mod fit;
+mod gpu_timer;
 mod nv12_painter;
 mod present_mode_choice;
 mod renderer;

@@ -1,11 +1,14 @@
-use std::{sync::Arc, time::Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use seriousx_core::{
     FrameData, GraphicsContext, OverPainter, PaintTarget, PresentMode, RenderError, Renderer,
     SLOW_PRESENT_STEP, ScalingFilter, Unsupported, VideoFrame,
 };
 
-use crate::{Nv12Painter, present_mode_choice};
+use crate::{Nv12Painter, gpu_timer::GpuTimer, present_mode_choice};
 
 /// Presents frames in system memory on the window's surface.
 ///
@@ -18,6 +21,8 @@ pub struct WgpuRenderer {
     config: wgpu::SurfaceConfiguration,
     configured: bool,
     painter: Nv12Painter,
+    /// With measuring asked for and the device able: each frame's GPU time.
+    timer: Option<GpuTimer>,
 }
 
 impl WgpuRenderer {
@@ -73,6 +78,7 @@ impl WgpuRenderer {
             painter: Nv12Painter::new(&gfx.device, target_format, scaling),
             config,
             configured: false,
+            timer: None,
         })
     }
 
@@ -132,10 +138,10 @@ impl WgpuRenderer {
             &self.device,
             &self.queue,
             &mut self.painter,
-            &view,
-            (self.config.width, self.config.height),
+            (&view, (self.config.width, self.config.height)),
             picture,
             over,
+            self.timer.as_mut(),
         );
         note_slow_step("draw and submit", started);
         let started = Instant::now();
@@ -157,18 +163,19 @@ fn note_slow_step(step: &'static str, started: Instant) {
     }
 }
 
-/// Records and submits one frame into `view`: `picture`, or black without
-/// one, then `over`.
+/// Records and submits one frame into `target`, a view and its width and
+/// height in pixels: `picture`, or black without one, then `over`.
 fn draw_frame(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     painter: &mut Nv12Painter,
-    view: &wgpu::TextureView,
-    size: (u32, u32),
+    (view, size): (&wgpu::TextureView, (u32, u32)),
     picture: Option<&FrameData>,
     over: &mut dyn OverPainter,
+    mut timer: Option<&mut GpuTimer>,
 ) {
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    let timed = timer.as_mut().and_then(|timer| timer.begin(&mut encoder));
     match picture {
         None => painter.clear(&mut encoder, view),
         Some(FrameData::Cpu(_)) => painter.draw(device, queue, &mut encoder, view, size),
@@ -183,7 +190,17 @@ fn draw_frame(
         view,
         size,
     });
+    if let (Some(timer), Some(slot)) = (timer.as_deref(), timed) {
+        timer.end(&mut encoder, slot);
+    }
     queue.submit(before.into_iter().chain([encoder.finish()]));
+    if let Some(timer) = timer {
+        if let Some(slot) = timed {
+            timer.submitted(slot);
+        }
+        // Runs the read-back callbacks of earlier frames without waiting.
+        let _ = device.poll(wgpu::PollType::Poll);
+    }
 }
 
 impl Renderer for WgpuRenderer {
@@ -224,6 +241,19 @@ impl Renderer for WgpuRenderer {
         self.config.width = width;
         self.config.height = height;
         self.configure();
+    }
+
+    fn measure_gpu(&mut self) {
+        if self.timer.is_none() {
+            self.timer = GpuTimer::new(&self.device, &self.queue);
+            if self.timer.is_none() {
+                tracing::info!("the GPU time is not measured: the device has no timestamp queries");
+            }
+        }
+    }
+
+    fn take_gpu_times(&mut self) -> Vec<Duration> {
+        self.timer.as_mut().map(GpuTimer::take).unwrap_or_default()
     }
 }
 
@@ -293,10 +323,10 @@ mod tests {
                 &gfx.device,
                 &gfx.queue,
                 &mut painter,
-                &view,
-                (64, 36),
+                (&view, (64, 36)),
                 picture,
                 &mut over,
+                None,
             );
         }
 

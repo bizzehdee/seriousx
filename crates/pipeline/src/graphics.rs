@@ -62,7 +62,11 @@ pub async fn create_graphics(
         .await
         .map_err(|error| GraphicsError::NoAdapter(error.to_string()))?;
     let (device, queue) = adapter
-        .request_device(&wgpu::DeviceDescriptor::default())
+        .request_device(&wgpu::DeviceDescriptor {
+            // For measuring the GPU time of each frame (T153), when offered.
+            required_features: adapter.features() & seriousx_core::GPU_TIMER_FEATURES,
+            ..Default::default()
+        })
         .await
         .map_err(|error| GraphicsError::Device(error.to_string()))?;
     tracing::info!(

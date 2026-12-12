@@ -87,6 +87,10 @@ pub trait Renderer {
     fn redraw(&mut self, over: &mut dyn OverPainter) -> Result<(), RenderError>;
     fn target_format(&self) -> wgpu::TextureFormat;
     fn resize(&mut self, size: (u32, u32));
+    /// Measuring only (T153): asks for each frame's GPU time, and takes those
+    /// that have come back. Both do nothing by default.
+    fn measure_gpu(&mut self) {}
+    fn take_gpu_times(&mut self) -> Vec<Duration> { Vec::new() }
 }
 
 /// The paint hook: `app` paints its UI into the renderer's frame.
@@ -182,6 +186,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-12 | Added | Core interfaces: `Renderer::measure_gpu` and `take_gpu_times`, for each frame's GPU time when measuring (T153). |
 | 2026-12-12 | Added | Workspace layout and dependency rule 7: the `process-figures` backend crate (T153). Rule 6's number, lost in an earlier change, is restored. |
 | 2026-12-12 | Changed | Dependency rules: `input` has one controller backend, `controllers-native`; `gilrs` is removed (#193). |
 | 2026-12-11 | Changed | Workspace layout and dependency rules: the `controllers-native` crate, and `input` choosing the controller backend (T146). |

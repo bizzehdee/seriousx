@@ -20,7 +20,11 @@ pub fn request_video_device(
         ));
     }
     adapter
-        .request_device_with_video_support(&VideoDeviceDescriptor::default())
+        .request_device_with_video_support(&VideoDeviceDescriptor {
+            // For measuring the GPU time of each frame (T153), when offered.
+            wgpu_features: adapter.features() & seriousx_core::GPU_TIMER_FEATURES,
+            ..Default::default()
+        })
         .map_err(|error| Unsupported::new(format!("the video device failed: {error}")))
 }
 

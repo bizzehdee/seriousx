@@ -6,6 +6,11 @@ use crate::{RenderError, VideoFrame};
 /// slow (bug B21): one frame at 60 frames per second.
 pub const SLOW_PRESENT_STEP: Duration = Duration::from_millis(17);
 
+/// The GPU features a renderer needs to time each frame's drawing (T153).
+/// A device is requested with those of them that its adapter offers.
+pub const GPU_TIMER_FEATURES: wgpu::Features =
+    wgpu::Features::TIMESTAMP_QUERY.union(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
+
 /// Shows pictures in the window.
 pub trait Renderer {
     /// False when the renderer takes frames in system memory only. Every
@@ -26,6 +31,16 @@ pub trait Renderer {
     /// `size` is the new width and height of the window's surface in
     /// pixels.
     fn resize(&mut self, size: (u32, u32));
+
+    /// Asks for the GPU time of each frame's drawing from now on, for
+    /// measuring (T153). A renderer that cannot time the GPU does nothing.
+    fn measure_gpu(&mut self) {}
+
+    /// The GPU times of the frames drawn since the last call that have
+    /// come back; none unless [`Renderer::measure_gpu`] was called.
+    fn take_gpu_times(&mut self) -> Vec<Duration> {
+        Vec::new()
+    }
 }
 
 /// One frame of a renderer, after the renderer has drawn into it.
