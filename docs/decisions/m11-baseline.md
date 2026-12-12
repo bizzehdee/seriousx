@@ -56,8 +56,8 @@ Observed, for the tasks that follow, and not investigated here: the `stall watch
 
 ## Windows target machine
 
-Not measured yet.
+Not measured yet. The owner decided on 2026-12-12 to do the optimisation work on Linux first, each change measured on the Linux machine against the figures above, and to take the Windows run later.
 
 ## Result
 
-To come, when both machines are measured.
+On Linux, the baseline above. On Windows, to come.
