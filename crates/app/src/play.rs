@@ -65,7 +65,7 @@ use crate::{
     loading,
     mode_notice::ModeNotice,
     overlay_log::{Figures, OverlayLog},
-    performance::{FrameFigures, PerformanceMeter},
+    performance::{FrameFigures, PerformanceMeter, SoundReport},
     platform_output::{self, SystemClipboard},
     reconnect::{self, Reconnect},
     recording::{self, Recorder},
@@ -1043,8 +1043,11 @@ impl FrameSink for Screen {
     fn take_audio(&mut self, packet: EncodedAudioPacket) -> Result<(), StreamFault> {
         if let Some(sound) = &mut self.sound {
             let started = Instant::now();
-            sound.play(&packet);
+            let decoding = sound.play(&packet);
             note_slow_stream_step("hand over the sound", started);
+            if let Some(performance) = &mut self.performance {
+                performance.sound_decoded(decoding);
+            }
         }
         Ok(())
     }
@@ -1144,12 +1147,13 @@ struct Sound {
 
 impl Sound {
     /// The default output device and a decoder, or nothing, with a warning,
-    /// when either cannot start: the session goes on without sound.
-    fn open(catch_up: CatchUp) -> Option<Self> {
+    /// when either cannot start: the session goes on without sound. With
+    /// `measure`, the output keeps the sound path's figures (T156).
+    fn open(catch_up: CatchUp, measure: bool) -> Option<Self> {
         let opened = AudioDecoder::new()
             .map_err(|error| error.to_string())
             .and_then(|decoder| {
-                AudioOutput::open_default(catch_up)
+                AudioOutput::open_default(catch_up, measure)
                     .map(|output| Self {
                         decoder,
                         output,
@@ -1167,8 +1171,12 @@ impl Sound {
         }
     }
 
-    fn play(&mut self, packet: &EncodedAudioPacket) {
-        match self.decoder.decode(packet) {
+    /// Decodes `packet` and queues its sound. Gives how long decoding took.
+    fn play(&mut self, packet: &EncodedAudioPacket) -> Duration {
+        let started = Instant::now();
+        let decoded = self.decoder.decode(packet);
+        let took = started.elapsed();
+        match decoded {
             Ok(blocks) => {
                 self.decoded += 1;
                 for block in &blocks {
@@ -1180,6 +1188,15 @@ impl Sound {
                 tracing::debug!(%error, "audio packet skipped");
             }
         }
+        took
+    }
+
+    /// The output's figures and its playout's counts, when it measures.
+    fn report(&self) -> Option<SoundReport> {
+        self.output.measures().map(|figures| SoundReport {
+            figures,
+            stats: self.output.stats(),
+        })
     }
 }
 
@@ -1831,7 +1848,7 @@ async fn stream_console(
         console_messages: None,
         connected_note: "Connected. Close the window to end the session.",
     };
-    screen.sound = Sound::open(options.audio_catch_up);
+    screen.sound = Sound::open(options.audio_catch_up, options.measure);
     screen.picture_shown = false;
     screen.picture_at = None;
     screen.progress = Progress::default();
@@ -1862,7 +1879,11 @@ async fn stream_console(
     .await;
     *keyboard_mouse = gamepad.keyboard_mouse.take();
     if let Some(performance) = screen.performance.take()
-        && let Err(error) = performance.report(transport.socket_figures(), &mut io::stdout())
+        && let Err(error) = performance.report(
+            transport.socket_figures(),
+            screen.sound.as_ref().and_then(Sound::report),
+            &mut io::stdout(),
+        )
     {
         tracing::warn!(%error, "the performance figures could not be written");
     }

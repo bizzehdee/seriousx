@@ -1,11 +1,17 @@
-use std::sync::{Arc, Mutex, PoisonError};
+use std::{
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::{Duration, Instant},
+};
 
 use cpal::{
     FromSample, SampleFormat, SizedSample, StreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 
-use crate::{AudioBlock, CatchUp, Playout, PlayoutStats, SAMPLE_RATE};
+use crate::{
+    AudioBlock, CatchUp, Playout, PlayoutStats, SAMPLE_RATE,
+    sound_measure::{Callback, SoundFigures, SoundMeasure},
+};
 
 /// The output device could not be opened.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -48,16 +54,25 @@ pub(crate) fn choose(offers: &[Offer]) -> Result<Offer, AudioOutputError> {
         })
 }
 
+/// What the output's callback and the pushes share under one lock: the
+/// playout, and its figures while measuring (T156).
+struct Shared {
+    playout: Playout,
+    measure: Option<SoundMeasure>,
+}
+
 /// Plays samples on the system's default output device.
 pub struct AudioOutput {
-    playout: Arc<Mutex<Playout>>,
+    shared: Arc<Mutex<Shared>>,
     // Playing stops when the stream is dropped.
     _stream: cpal::Stream,
 }
 
 impl AudioOutput {
     /// `catch_up` is how the playout catches up when the sound is late.
-    pub fn open_default(catch_up: CatchUp) -> Result<Self, AudioOutputError> {
+    /// With `measure`, the sound path's figures are kept from the start
+    /// (T156).
+    pub fn open_default(catch_up: CatchUp, measure: bool) -> Result<Self, AudioOutputError> {
         let failed = |error: &dyn std::fmt::Display| AudioOutputError(error.to_string());
         let device = cpal::default_host()
             .default_output_device()
@@ -78,11 +93,14 @@ impl AudioOutput {
             sample_rate: SAMPLE_RATE,
             buffer_size: cpal::BufferSize::Default,
         };
-        let playout = Arc::new(Mutex::new(Playout::new(catch_up)));
+        let shared = Arc::new(Mutex::new(Shared {
+            playout: Playout::new(catch_up),
+            measure: measure.then(SoundMeasure::new),
+        }));
         let stream = match offer.format {
-            SampleFormat::F32 => build::<f32>(&device, &config, &playout),
-            SampleFormat::I16 => build::<i16>(&device, &config, &playout),
-            _ => build::<u16>(&device, &config, &playout),
+            SampleFormat::F32 => build::<f32>(&device, &config, &shared),
+            SampleFormat::I16 => build::<i16>(&device, &config, &shared),
+            _ => build::<u16>(&device, &config, &shared),
         }
         .map_err(|error| failed(&error))?;
         stream.play().map_err(|error| failed(&error))?;
@@ -93,58 +111,88 @@ impl AudioOutput {
             "audio output open"
         );
         Ok(Self {
-            playout,
+            shared,
             _stream: stream,
         })
     }
 
+    fn lock(&self) -> MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Queues a decoded block to be played.
     pub fn push(&self, block: &AudioBlock) {
-        self.playout
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(&block.samples);
+        let asked = Instant::now();
+        let mut shared = self.lock();
+        let wait = asked.elapsed();
+        shared.playout.push(&block.samples);
+        if let Some(measure) = &mut shared.measure {
+            measure.push(wait);
+        }
     }
 
     /// What the playout buffer is doing.
     pub fn stats(&self) -> PlayoutStats {
-        self.playout
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .stats()
+        self.lock().playout.stats()
     }
 
     /// Samples for each channel that wait to be played.
     pub fn level(&self) -> usize {
-        self.playout
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .level()
+        self.lock().playout.level()
+    }
+
+    /// The sound path's figures so far; none unless opened to measure.
+    pub fn measures(&self) -> Option<SoundFigures> {
+        self.lock().measure.as_ref().map(SoundMeasure::figures)
     }
 }
 
 fn build<T>(
     device: &cpal::Device,
     config: &StreamConfig,
-    playout: &Arc<Mutex<Playout>>,
+    shared: &Arc<Mutex<Shared>>,
 ) -> Result<cpal::Stream, cpal::Error>
 where
     T: SizedSample + FromSample<f32>,
 {
     let channels = usize::from(config.channels);
-    let playout = Arc::clone(playout);
+    let shared = Arc::clone(shared);
     let mut scratch = Vec::new();
+    // The work of the call before, noted at the next, so that a call takes
+    // the lock once.
+    let mut previous_work: Option<Duration> = None;
     device.build_output_stream::<T, _, _>(
         *config,
-        move |output: &mut [T], _| {
+        move |output: &mut [T], info: &cpal::OutputCallbackInfo| {
+            let called = Instant::now();
             scratch.resize(output.len(), 0.0);
-            playout
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .fill(&mut scratch, channels);
+            let (locked, measuring) = {
+                let mut shared = shared.lock().unwrap_or_else(PoisonError::into_inner);
+                let locked = Instant::now();
+                let level = shared.playout.level();
+                shared.playout.fill(&mut scratch, channels);
+                let measuring = match &mut shared.measure {
+                    Some(measure) => {
+                        let timestamp = info.timestamp();
+                        measure.callback(&Callback {
+                            wait: locked.saturating_duration_since(called),
+                            previous_work,
+                            frames: output.len() / channels.max(1),
+                            latency: timestamp
+                                .playback
+                                .checked_duration_since(timestamp.callback),
+                            level,
+                        });
+                        true
+                    }
+                    None => false,
+                };
+                (locked, measuring)
+            };
             for (sample, value) in output.iter_mut().zip(&scratch) {
                 *sample = T::from_sample(*value);
             }
+            previous_work = measuring.then(|| locked.elapsed());
         },
         |error| tracing::warn!(%error, "audio output error"),
         None,
@@ -168,7 +216,7 @@ mod tests {
     #[ignore = "needs an audio output device; run with --ignored"]
     fn the_default_device_opens_and_takes_samples() {
         let output =
-            AudioOutput::open_default(CatchUp::default()).expect("the default device opens");
+            AudioOutput::open_default(CatchUp::default(), true).expect("the default device opens");
         let silence = AudioBlock {
             samples: vec![0.0; 4800 * crate::CHANNELS],
             timestamp: 0,
@@ -179,6 +227,8 @@ mod tests {
         output.push(&silence);
 
         assert!(output.level() <= 4800);
+        let figures = output.measures().expect("opened to measure");
+        assert!(figures.push_wait.is_some());
     }
 
     #[test]

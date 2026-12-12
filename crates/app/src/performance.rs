@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use seriousx_audio::{PlayoutStats, SAMPLE_RATE, SoundFigures};
 use seriousx_core::{RendererMeasures, Spread, SpreadFigures};
 use seriousx_process_figures::ThreadTime;
 use seriousx_transport::SocketFigures;
@@ -31,6 +32,9 @@ const STEP_LIMIT: Duration = Duration::from_millis(100);
 /// The same for when the GPU finishes a frame (T155).
 const DONE_STEP: Duration = Duration::from_micros(10);
 const DONE_LIMIT: Duration = Duration::from_millis(250);
+/// Decoding a sound packet, in steps of 1 µs up to 20 ms (T156).
+const SOUND_STEP: Duration = Duration::from_micros(1);
+const SOUND_LIMIT: Duration = Duration::from_millis(20);
 /// The present stage's steps, in the order the summary gives them.
 const STEP_NAMES: [&str; 6] = [
     "Running the UI",
@@ -77,9 +81,17 @@ pub(crate) struct PerformanceMeter {
     /// last packet (T155).
     done_after_present: Spread,
     done_after_received: Spread,
+    /// Decoding each sound packet (T156).
+    sound_decode: Spread,
     processor: Processor,
     most_memory: Option<u64>,
     most_gpu_memory: Option<u64>,
+}
+
+/// The sound path's figures, as the output gives them (T156).
+pub(crate) struct SoundReport {
+    pub(crate) figures: SoundFigures,
+    pub(crate) stats: PlayoutStats,
 }
 
 /// What is known of one frame shown, for [`PerformanceMeter::frame`].
@@ -109,6 +121,7 @@ impl PerformanceMeter {
             steps: std::array::from_fn(|_| Spread::new(STEP_STEP, STEP_LIMIT)),
             done_after_present: Spread::new(DONE_STEP, DONE_LIMIT),
             done_after_received: Spread::new(DONE_STEP, DONE_LIMIT),
+            sound_decode: Spread::new(SOUND_STEP, SOUND_LIMIT),
             processor: Processor::default(),
             most_memory: None,
             most_gpu_memory: None,
@@ -178,8 +191,18 @@ impl PerformanceMeter {
         })
     }
 
-    /// The session's figures, with the transport's `socket` figures.
-    pub(crate) fn summary(&self, socket: Option<SocketFigures>) -> Summary {
+    /// Notes how long a sound packet took to decode.
+    pub(crate) fn sound_decoded(&mut self, took: Duration) {
+        self.sound_decode.add(took);
+    }
+
+    /// The session's figures, with the transport's `socket` figures and
+    /// the sound output's.
+    pub(crate) fn summary(
+        &self,
+        socket: Option<SocketFigures>,
+        sound: Option<SoundReport>,
+    ) -> Summary {
         let seconds = match (self.first_frame, self.last_frame) {
             (Some(first), Some(last)) => last.duration_since(first).as_secs_f64(),
             _ => 0.0,
@@ -197,6 +220,11 @@ impl PerformanceMeter {
                 self.done_after_received.figures(),
             ),
             socket,
+            sound: sound.map(|sound| SoundSummary {
+                decode: self.sound_decode.figures(),
+                figures: sound.figures,
+                stats: sound.stats,
+            }),
             processor: self.processor.session_shares(),
             sampled: self.processor.sampled,
             most_memory: self.most_memory,
@@ -209,13 +237,14 @@ impl PerformanceMeter {
     }
 
     /// Writes the session's summary, with the transport's `socket`
-    /// figures, to `out` and logs it.
+    /// figures and the sound output's, to `out` and logs it.
     pub(crate) fn report(
         &self,
         socket: Option<SocketFigures>,
+        sound: Option<SoundReport>,
         out: &mut impl Write,
     ) -> io::Result<()> {
-        let summary = self.summary(socket);
+        let summary = self.summary(socket, sound);
         tracing::info!("{summary}");
         writeln!(out, "{summary}")
     }
@@ -356,6 +385,7 @@ pub(crate) struct Summary {
     /// After the present, and after the last packet.
     gpu_done: (Option<SpreadFigures>, Option<SpreadFigures>),
     socket: Option<SocketFigures>,
+    sound: Option<SoundSummary>,
     processor: Vec<(String, f64)>,
     sampled: Duration,
     most_memory: Option<u64>,
@@ -428,6 +458,7 @@ impl fmt::Display for Summary {
             }
         }
         write_socket(f, self.socket.as_ref())?;
+        write_sound(f, self.sound.as_ref())?;
         if self.processor.is_empty() {
             writeln!(f, "Processor: not measured.")?;
         } else {
@@ -495,6 +526,88 @@ fn write_socket(f: &mut fmt::Formatter<'_>, socket: Option<&SocketFigures>) -> f
         Some(bytes) => writeln!(f, "Socket receive buffer: {bytes} bytes."),
         None => writeln!(f, "Socket receive buffer: not read."),
     }
+}
+
+/// The sound's figures of one session (T156).
+struct SoundSummary {
+    decode: Option<SpreadFigures>,
+    figures: SoundFigures,
+    stats: PlayoutStats,
+}
+
+/// The sound's lines of the summary (T156).
+fn write_sound(f: &mut fmt::Formatter<'_>, sound: Option<&SoundSummary>) -> fmt::Result {
+    let Some(sound) = sound else {
+        return writeln!(f, "Sound: not measured.");
+    };
+    let line = |f: &mut fmt::Formatter<'_>,
+                name: &str,
+                figures: Option<SpreadFigures>,
+                text: fn(&SpreadFigures) -> String| match figures {
+        Some(figures) => writeln!(f, "  {name}: {}.", text(&figures)),
+        None => writeln!(f, "  {name}: not measured."),
+    };
+    let figures = &sound.figures;
+    writeln!(
+        f,
+        "Sound, in µs: median, 95th percentile, 99th percentile, maximum."
+    )?;
+    line(f, "Decoding a packet", sound.decode, microseconds)?;
+    line(
+        f,
+        "A push waiting for the lock",
+        figures.push_wait,
+        microseconds,
+    )?;
+    line(
+        f,
+        "The output waiting for the lock",
+        figures.callback_wait,
+        microseconds,
+    )?;
+    line(f, "The output's work", figures.callback_work, microseconds)?;
+    writeln!(
+        f,
+        "The sound output, in ms: median, 95th percentile, 99th percentile, maximum."
+    )?;
+    line(
+        f,
+        "The device's buffer",
+        figures.device_buffer,
+        spread_milliseconds,
+    )?;
+    line(
+        f,
+        "The output's latency",
+        figures.latency,
+        spread_milliseconds,
+    )?;
+    match figures.level {
+        Some(level) => writeln!(
+            f,
+            "Sound waiting to play, in ms: lowest {}, 1st percentile {}, 5th percentile {}, median {}.",
+            milliseconds(level.lowest),
+            milliseconds(level.p1),
+            milliseconds(level.p5),
+            milliseconds(level.median)
+        )?,
+        None => writeln!(f, "Sound waiting to play: not measured.")?,
+    }
+    let stats = &sound.stats;
+    writeln!(
+        f,
+        "Sound: {} underruns, {:.1} ms dropped, {} catch-ups.",
+        stats.underruns,
+        stats.dropped as f64 * 1000.0 / f64::from(SAMPLE_RATE),
+        stats.catch_ups
+    )
+}
+
+/// A spread's four figures in milliseconds, to two decimals.
+fn spread_milliseconds(figures: &SpreadFigures) -> String {
+    [figures.median, figures.p95, figures.p99, figures.max]
+        .map(milliseconds)
+        .join(", ")
 }
 
 /// A spread's four figures in whole microseconds.
@@ -614,6 +727,34 @@ mod tests {
                 handling: None,
                 receive_buffer: Some(212_992),
             }),
+            sound: Some(SoundSummary {
+                decode: Some(SpreadFigures {
+                    median: Duration::from_micros(95),
+                    p95: Duration::from_micros(140),
+                    p99: Duration::from_micros(180),
+                    max: Duration::from_micros(900),
+                }),
+                figures: SoundFigures {
+                    callback_wait: None,
+                    callback_work: spread.figures(),
+                    push_wait: None,
+                    device_buffer: spread.figures(),
+                    latency: None,
+                    level: Some(seriousx_audio::LevelFigures {
+                        lowest: ms(21),
+                        p1: ms(30),
+                        p5: ms(35),
+                        median: ms(40),
+                    }),
+                },
+                stats: PlayoutStats {
+                    level: 1920.0,
+                    rate: 1.0,
+                    underruns: 1,
+                    dropped: 4800,
+                    catch_ups: 2,
+                },
+            }),
             processor: vec![("seriousx draw".to_owned(), 0.25), ("".to_owned(), 0.05)],
             sampled: Duration::from_secs(10),
             most_memory: Some(300 * 1024 * 1024),
@@ -643,6 +784,16 @@ mod tests {
              Unread between two reads: 310, 450, 600, 7800; 12.3% of the time.\n  \
              Handling a packet: not measured.\n\
              Socket receive buffer: 212992 bytes.\n\
+             Sound, in µs: median, 95th percentile, 99th percentile, maximum.\n  \
+             Decoding a packet: 95, 140, 180, 900.\n  \
+             A push waiting for the lock: not measured.\n  \
+             The output waiting for the lock: not measured.\n  \
+             The output's work: 4000, 4000, 4000, 4000.\n\
+             The sound output, in ms: median, 95th percentile, 99th percentile, maximum.\n  \
+             The device's buffer: 4.00, 4.00, 4.00, 4.00.\n  \
+             The output's latency: not measured.\n\
+             Sound waiting to play, in ms: lowest 21.00, 1st percentile 30.00, 5th percentile 35.00, median 40.00.\n\
+             Sound: 1 underruns, 100.0 ms dropped, 2 catch-ups.\n\
              Processor, as a share of one core over 10 s: 30% in all; seriousx draw 25.0%, (unnamed) 5.0%.\n\
              Resident memory, the most seen: 300 MB.\n\
              GPU memory: not reported.\n\
