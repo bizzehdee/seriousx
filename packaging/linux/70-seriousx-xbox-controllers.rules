@@ -1,0 +1,16 @@
+# SeriousX: gives the user at the seat write access to the hidraw node of
+# an Xbox controller on Bluetooth. SeriousX drives the controller's trigger
+# motors through it, which the kernel's force feedback cannot reach.
+#
+# Only these controllers, by bus (0005, Bluetooth), vendor and product: a
+# hidraw node gives raw access to its device, so no other device is opened.
+# The file is numbered below 73, so that the uaccess tag takes effect.
+
+# Xbox One S
+SUBSYSTEM=="hidraw", KERNELS=="0005:045E:02FD.*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNELS=="0005:045E:0B20.*", TAG+="uaccess"
+# Xbox Series X|S
+SUBSYSTEM=="hidraw", KERNELS=="0005:045E:0B13.*", TAG+="uaccess"
+# Xbox Elite Series 2
+SUBSYSTEM=="hidraw", KERNELS=="0005:045E:0B05.*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNELS=="0005:045E:0B22.*", TAG+="uaccess"

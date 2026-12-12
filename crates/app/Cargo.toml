@@ -61,6 +61,7 @@ assets = [
     ["../../NOTICE", "usr/share/doc/seriousx/", "644"],
     ["../../packaging/linux/com.bizzeh.seriousx.desktop", "usr/share/applications/", "644"],
     ["../../docs/design/logo.svg", "usr/share/icons/hicolor/scalable/apps/com.bizzeh.seriousx.svg", "644"],
+    ["../../packaging/linux/70-seriousx-xbox-controllers.rules", "usr/lib/udev/rules.d/", "644"],
 ]
 
 [package.metadata.generate-rpm]
@@ -75,6 +76,7 @@ assets = [
     { source = "NOTICE", dest = "/usr/share/doc/seriousx/NOTICE", mode = "644", doc = true },
     { source = "packaging/linux/com.bizzeh.seriousx.desktop", dest = "/usr/share/applications/com.bizzeh.seriousx.desktop", mode = "644" },
     { source = "docs/design/logo.svg", dest = "/usr/share/icons/hicolor/scalable/apps/com.bizzeh.seriousx.svg", mode = "644" },
+    { source = "packaging/linux/70-seriousx-xbox-controllers.rules", dest = "/usr/lib/udev/rules.d/70-seriousx-xbox-controllers.rules", mode = "644" },
 ]
 
 [package.metadata.generate-rpm.recommends]
