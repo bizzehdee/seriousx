@@ -61,7 +61,7 @@ Status: done (M7), accepted by the owner on Windows on 2026-12-11 (T84, T87): th
 
 ### Controller input system
 A second controller input system of the client's own reads the controllers through each system's interfaces: Windows.Gaming.Input, with XInput for the guide button, on Windows, and the kernel's evdev devices, with hidraw for the trigger motors over Bluetooth, on Linux. It keeps the controllers that `gilrs` supports by reading SDL's controller database as data. A setting chooses it in place of `gilrs`, which stays the default until the owner is happy with it ([record](decisions/m9-controller-layer.md)). The setting "Input System" (`[input] system`, and `--input-system` of `play`) has "Compatible" (`gilrs`, the default) and "Native", from the next session; `seriousx controllers` lists the names of the system the file names.
-Status: in progress (M10): the probes on both systems (T145), the setting (T146), the database (T147), and the Windows and Linux backends (T148, T149) are done, each backend run by the owner with a controller on its system. For the trigger motors over Bluetooth on Linux (T150), a probe showed that the pad's trigger motors answer a report written to its hidraw node, which the kernel's force feedback cannot send ([record](decisions/m9-controller-layer.md#linux-bluetooth-2026-12-12-t150)); the work is to come; the delay (T151) and the acceptance (T152) are to come.
+Status: in progress (M10): the probes on both systems (T145), the setting (T146), the database (T147), and the Windows and Linux backends (T148, T149) are done, each backend run by the owner with a controller on its system. For the trigger motors over Bluetooth on Linux (T150), a probe showed that the pad's trigger motors answer a report written to its hidraw node, which the kernel's force feedback cannot send ([record](decisions/m9-controller-layer.md#linux-bluetooth-2026-12-12-t150)); that work, the delay (T151) and the acceptance (T152) are to come. The Flatpak cannot install the udev rule that opens the hidraw node to the user, so in the Flatpak the native system rumbles the body motors only, as the owner decided on 2026-12-12.
 
 ### Scaling filter
 The setting "Scaling Filter" (`[video] scaling_filter`, and `--scaling-filter` of `play`) chooses how the picture is scaled to the window, on the GPU in the renderer's draw, so that no copy and no queue is added: "Bilinear" (the default), "Catmull-Rom", "FSR 1", "FSR 1 (sharpened)" or "Lanczos-3". FSR 1 enlarges only, so a picture drawn smaller takes Catmull-Rom; "FSR 1 (sharpened)" adds FSR 1's RCAS in a second pass from a texture of the drawn size. Every renderer and both kinds of picture use it. It applies from the next session.
@@ -124,6 +124,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-12 | Changed | Controller input system: in the Flatpak, the body motors only, as the owner decided (T150). |
 | 2026-12-12 | Changed | Controller input system: the Bluetooth probe of T150 is done; the trigger motors answer through hidraw. |
 | 2026-12-12 | Changed | Command-line tool: `record --capture` also saves the console list, the session start, each session state and the MSAL delivery (#29). |
 | 2026-12-12 | Changed | Command-line tool: `sign-in --capture`, and `record --capture` also saves the replies of the sign-in services, with every token replaced (#13). |
