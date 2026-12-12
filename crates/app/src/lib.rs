@@ -22,6 +22,7 @@ pub mod logging;
 mod logo;
 mod mode_notice;
 mod overlay_log;
+pub mod performance;
 mod platform_output;
 pub mod play;
 mod reconnect;

@@ -21,6 +21,7 @@ seriousx-auth.workspace = true
 seriousx-core.workspace = true
 seriousx-input.workspace = true
 seriousx-pipeline.workspace = true
+seriousx-process-figures.workspace = true
 seriousx-signalling.workspace = true
 seriousx-transport.workspace = true
 thiserror.workspace = true

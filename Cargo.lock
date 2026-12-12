@@ -3783,6 +3783,7 @@ dependencies = [
  "seriousx-core",
  "seriousx-input",
  "seriousx-pipeline",
+ "seriousx-process-figures",
  "seriousx-signalling",
  "seriousx-transport",
  "thiserror 2.0.21",

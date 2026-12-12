@@ -64,6 +64,7 @@ use crate::{
     loading,
     mode_notice::ModeNotice,
     overlay_log::{Figures, OverlayLog},
+    performance::PerformanceMeter,
     platform_output::{self, SystemClipboard},
     reconnect::{self, Reconnect},
     recording::{self, Recorder},
@@ -116,6 +117,9 @@ pub struct PlayOptions {
     /// Measures the delay from each press of A to its input packet, and
     /// reports it when each session ends (T151).
     pub measure_input_delay: bool,
+    /// Measures the performance figures of the optimisation pass, and
+    /// reports them when each session ends (T153).
+    pub measure: bool,
     /// For the recovery test: the decoder fails this often (T97).
     pub force_decoder_error: Option<Duration>,
     /// The name or the server ID of the console. Without it the account
@@ -733,6 +737,8 @@ struct Screen {
     mode_notice: ModeNotice,
     /// Warns when the system does not run the client for a while (B21).
     _stall_watch: Option<StallWatch>,
+    /// With `--measure`, during a session: its performance figures (T153).
+    performance: Option<PerformanceMeter>,
     // Dropped last: the decoder and the renderer use its device and
     // surface.
     _gfx: GraphicsContext,
@@ -793,6 +799,7 @@ impl Screen {
             presented: false,
             mode_notice: ModeNotice::default(),
             _stall_watch: StallWatch::start(),
+            performance: None,
             _gfx: gfx,
         })
     }
@@ -831,6 +838,14 @@ impl Screen {
                 note_slow_step("render and present", started);
                 self.first_present();
                 let now = Instant::now();
+                if let Some(performance) = &mut self.performance {
+                    let gpu_times = self.renderer.take_gpu_times();
+                    if let Some(sample) =
+                        performance.frame((received_at, decoded_at, now), gpu_times)
+                    {
+                        sample.log();
+                    }
+                }
                 if let Some(summary) = self.meter.record(received_at, decoded_at, now) {
                     self.delay_lines = summary.lines();
                     let bits = self.data_rate.take(now);
@@ -1769,6 +1784,12 @@ async fn stream_console(
             .ok();
     }
     gamepad.keyboard_mouse = keyboard_mouse.take();
+    if options.measure {
+        screen.renderer.measure_gpu();
+        // The times of frames drawn before the session are not its own.
+        let _ = screen.renderer.take_gpu_times();
+        screen.performance = Some(PerformanceMeter::new());
+    }
     let naming = name_titles(signed_in, screen);
     let received = live_session::run_live(
         &signed_in.client,
@@ -1781,6 +1802,11 @@ async fn stream_console(
     )
     .await;
     *keyboard_mouse = gamepad.keyboard_mouse.take();
+    if let Some(performance) = screen.performance.take()
+        && let Err(error) = performance.report(&mut io::stdout())
+    {
+        tracing::warn!(%error, "the performance figures could not be written");
+    }
     if let Some(meter) = gamepad.input_delay.take()
         && let Err(error) = meter.report(&mut io::stdout())
     {

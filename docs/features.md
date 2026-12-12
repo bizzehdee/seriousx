@@ -106,6 +106,8 @@ Subcommands of the `seriousx` binary, for work before the UI exists. Without a s
 
 `seriousx sign-in --capture <folder>`, also left out of `--help`, saves each reply of the sign-in services that the run calls, as a file in a new folder: the device code, each poll for the sign-in, the refresh, the Xbox user token, the two XSTS tokens and the streaming token. No token reaches the files: every string in a reply is replaced with a placeholder of the same shape, except in the fields that hold no secret, such as the address the user opens, the error code and the expiry times. A sign-in with a code is captured only when no sign-in is stored, so run `seriousx sign-out` first. The folder must not exist, and is private as for `record`.
 
+`seriousx play --measure`, which `--help` does not list because it is for measuring the client, gathers each session's performance figures (T153): the median, the 95th and 99th percentiles and the maximum of each stage's delay; the GPU time of each frame's drawing, where the device has timestamp queries; each thread's share of one core, sampled every 5 seconds from the first picture; the most resident memory seen; and, in the first session, the time from the client's start to its first picture. With `--verbose` the log gets the processor use, the memory and the GPU time every 5 seconds. When the session ends, the figures are written to standard output and to the log. The method and the baseline are in [the baseline record](decisions/m11-baseline.md).
+
 When the account has more than one console and `--console` is absent, `session`, `record` and `play` list the consoles with numbers and their power state and ask which one to use, if standard input is a terminal; otherwise they end with the message that names `--console`.
 
 Every subcommand takes `--verbose`. It writes the progress messages of the client to standard error. Without it, only warnings of the client are written. Messages of the libraries are never written, because they can hold network addresses and session descriptions.
@@ -126,6 +128,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-12 | Added | Command-line tool: `play --measure`, the performance figures of a session (T153). |
 | 2026-12-12 | Removed | Controller input system, Gamepad input and Settings window: `gilrs`, the "Input System" setting and `--input-system`; the client's own system is the only one, and an old `system` key is ignored ([#193](https://github.com/bizzehdee/seriousx/issues/193)). |
 | 2026-12-12 | Changed | Controller input system and Packages: the trigger motors of Xbox controllers on Bluetooth through hidraw, the udev rule in the deb, rpm and tar, and the trigger rumble folded into the weak motor elsewhere on Linux (T150). |
 | 2026-12-12 | Changed | Controller input system: in the Flatpak, the body motors only, as the owner decided (T150). |

@@ -97,6 +97,7 @@ pub enum Command {
         audio_catch_up: Option<CatchUpSetting>,
         force_decoder_error: Option<u64>,
         measure_input_delay: bool,
+        measure: bool,
         config: Option<PathBuf>,
     },
 }
@@ -188,6 +189,17 @@ const MEASURE_INPUT_DELAY: OptSpec = OptSpec {
     name: "measure-input-delay",
     value: None,
     help: "Measure the delay from each press of the A button to its input packet, and write it when each session ends.",
+    default: None,
+    values: &[],
+    required: false,
+    hidden: true,
+};
+
+/// `--measure` of `play` (T153).
+const MEASURE: OptSpec = OptSpec {
+    name: "measure",
+    value: None,
+    help: "Measure each stage's delay, the GPU time of each frame, each thread's processor use, the memory and the start-up time, and write them when each session ends.",
     default: None,
     values: &[],
     required: false,
@@ -360,6 +372,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                 AUDIO_CATCH_UP,
                 FORCE_DECODER_ERROR,
                 MEASURE_INPUT_DELAY,
+                MEASURE,
                 OptSpec {
                     name: "input-device",
                     value: Some("NAME"),
@@ -452,6 +465,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
             audio_catch_up: values.audio_catch_up()?,
             force_decoder_error: values.force_decoder_error()?,
             measure_input_delay: values.matches.has("measure-input-delay"),
+            measure: values.matches.has("measure"),
             config: values.path("config"),
         },
         other => unreachable!("the subcommand {other} is in the table but not here"),
@@ -809,6 +823,7 @@ pub fn run(cli: Cli) -> ExitCode {
             audio_catch_up,
             force_decoder_error,
             measure_input_delay,
+            measure,
             config,
         }) => load_config(config.as_deref()).and_then(|config| {
             let mut config = config;
@@ -823,6 +838,7 @@ pub fn run(cli: Cli) -> ExitCode {
                     input,
                     force_decoder_error: force_decoder_error.map(Duration::from_secs),
                     measure_input_delay,
+                    measure,
                     ..video_options(
                         Overrides {
                             decoder,
@@ -1251,6 +1267,7 @@ mod tests {
                 audio_catch_up: Some(CatchUpSetting::SpeedUp),
                 force_decoder_error: None,
                 measure_input_delay: false,
+                measure: false,
                 config: None,
             })
         );
@@ -1284,6 +1301,7 @@ mod tests {
                 audio_catch_up: None,
                 force_decoder_error: None,
                 measure_input_delay: false,
+                measure: false,
                 config: Some(PathBuf::from("some.toml")),
             })
         );
@@ -1307,6 +1325,7 @@ mod tests {
                 audio_catch_up: None,
                 force_decoder_error: None,
                 measure_input_delay: false,
+                measure: false,
                 config: None,
             })
         );
@@ -1339,6 +1358,20 @@ mod tests {
         };
 
         assert!(measured(&["seriousx", "play", "--measure-input-delay"]));
+        assert!(!measured(&["seriousx", "play"]));
+    }
+
+    #[test]
+    fn play_takes_the_hidden_flag_that_measures_the_performance() {
+        let measured = |arguments: &[&str]| {
+            let cli = Cli::try_parse_from(arguments.iter().copied()).unwrap();
+            let Some(Command::Play { measure, .. }) = cli.command else {
+                panic!("not play");
+            };
+            measure
+        };
+
+        assert!(measured(&["seriousx", "play", "--measure"]));
         assert!(!measured(&["seriousx", "play"]));
     }
 

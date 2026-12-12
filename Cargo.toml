@@ -52,6 +52,7 @@ seriousx-decoder-gpu-video = { path = "crates/decoder-gpu-video" }
 seriousx-decoder-test-pattern = { path = "crates/decoder-test-pattern" }
 seriousx-input = { path = "crates/input" }
 seriousx-pipeline = { path = "crates/pipeline" }
+seriousx-process-figures = { path = "crates/process-figures" }
 seriousx-signalling = { path = "crates/signalling" }
 seriousx-renderer-wgpu = { path = "crates/renderer-wgpu" }
 seriousx-transport = { path = "crates/transport" }
