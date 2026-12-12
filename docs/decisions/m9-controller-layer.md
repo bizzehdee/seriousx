@@ -102,4 +102,25 @@ Throwaway probes on the Linux target machine (Ubuntu, kernel 7.0, GNOME on Wayla
 - **The events.** Through the native reader, every button, the guide button (`BTN_MODE`), the d-pad, both triggers from 0 to 1 and both sticks to their full range arrived as the owner pressed them, each as one reading. Asked to press X then Y, the reader gave Y then X, which matches `xpad`'s swap for a pad without a database line ([learning](../../.learnings/native-linux-reader-follows-sdl.md)); the order the owner pressed in is not confirmed.
 - **Rumble.** No rumble at full strength, from the native reader, a raw `FF_RUMBLE` call, `gilrs`, Chrome or Steam. A `usbmon` capture showed `xpad` sending 127 for full strength, and the pad drops a rumble above 100: [#192](https://github.com/bizzehdee/seriousx/issues/192), fixed by scaling into 100 for these pads ([learning](../../.learnings/xpad-xbox-one-rumble-limit.md)). After the fix, the native reader's full-strength rumble moved both body motors in full.
 - **The state at connect.** The pad reports no button held through its connection, and no release after it ([learning](../../.learnings/xpad-reports-no-held-buttons-at-connect.md)), so B24's read at open shows nothing with this pad.
-- **The trigger motors over Bluetooth.** Not run: the owner's pad is wired, and on USB `xpad` drives it as a USB device with no hidraw node. It needs an Xbox controller on Bluetooth.
+- **The trigger motors over Bluetooth.** Not run on 2026-12-11: the owner's pad is wired, and on USB `xpad` drives it as a USB device with no hidraw node. Run on 2026-12-12 with a Bluetooth pad: see below.
+
+### Linux, Bluetooth, 2026-12-12 (T150)
+
+The owner's "Xbox Wireless Controller" (vendor `045e`, product `0b13`, the Series X|S controller) on Bluetooth, on the same machine. The kernel binds it to `hid-microsoft`, which gives it an evdev device and a hidraw node. Without a udev rule the hidraw node is root's only (mode `0600`), while the evdev device carries the seat's ACL; the probe ran after the owner gave their user access with `setfacl`.
+
+The report, from `hid-microsoft.c` (kernel commit `b3b75d4f`, `ms_ff_worker`) and SDL's `SDL_hidapi_xboxone.c` (commit `d9b6d25f`, `HIDAPI_DriverXboxOne_UpdateRumble`), which agree: output report 3, nine bytes, `03 <enable> <left trigger> <right trigger> <left body> <right body> <duration in 10 ms> <start delay> <loop count>`, each strength 0 to 100. SDL sends enable `0F`, duration `FF`, delay `00`, loop count `EB`. The kernel sends enable `03` (its `ENABLE_WEAK` and `ENABLE_STRONG`), the trigger strengths always 0, and duration and loop count `FF`.
+
+A throwaway probe wrote the report to the hidraw node, a step at a time for two seconds at strength 60, and the owner reported what they felt:
+
+| Step | Report | Felt |
+|---|---|---|
+| 1 to 4 | Each motor alone (left trigger, right trigger, left body, right body), enable `0F` | Rumble at each step |
+| 5 | All four, enable `0F` | Rumble |
+| 6 | Both triggers, enable `03` (the kernel's mask) | Nothing |
+| 7 | Both body motors through the kernel's `FF_RUMBLE` on the evdev device | Rumble |
+| 8 | Both triggers through hidraw, then the kernel's body rumble one second later | Rumble |
+
+So the trigger motors answer report 3 over hidraw, and only when enable bits 2 and 3 are set. The kernel's force feedback never sets them and always sends 0 for the triggers, so it cannot move the trigger motors: T150's condition holds.
+
+Not determined: whether, in step 8, the triggers went on once the kernel's report arrived, or stopped. The owner reported rumble in that step and not which motors. A client that sends all four strengths in one report through hidraw, and none through the kernel while it has the node open, does not depend on it.
+
