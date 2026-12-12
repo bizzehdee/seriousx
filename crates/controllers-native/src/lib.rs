@@ -1,7 +1,7 @@
 //! SeriousX's own controller input (phase 11): each system's interfaces,
 //! with SDL's controller database read as data for controllers that are not
-//! laid out as an Xbox controller. `seriousx-input` chooses it in place of
-//! `gilrs` when the user sets "Input System" to "Native".
+//! laid out as an Xbox controller. `seriousx-input` reads the controllers
+//! through it.
 //!
 //! It knows no other crate of the project: it gives plain readings, and
 //! `seriousx-input` turns them into what the console is sent.
@@ -202,20 +202,6 @@ impl NativeControllers {
     }
 }
 
-/// The rumble magnitude that is a motor's full strength on the controllers
-/// of `vendor` and `product`: below `u16::MAX` where the system's driver
-/// would send more than the controller takes, as `xpad` does to the Xbox One
-/// family (#192). For `gilrs`, which gives no device of its own to look at.
-pub fn rumble_full_strength(vendor: u16, product: u16) -> u16 {
-    #[cfg(target_os = "linux")]
-    return linux::full_strength_by_id(std::path::Path::new(linux::INPUT_CLASS), vendor, product);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (vendor, product);
-        u16::MAX
-    }
-}
-
 /// Whether the motors at `elapsed` into `rumble` are on: on for `on`, then
 /// off for `off`, `times` times.
 pub fn rumble_is_on(rumble: &Rumble, elapsed: Duration) -> bool {
@@ -244,6 +230,32 @@ mod tests {
 
         assert!(!buttons.contains(Buttons::A));
         assert!(buttons.contains(Buttons::GUIDE));
+    }
+
+    fn motors(left: f32, right: f32, left_trigger: f32, right_trigger: f32) -> Motors {
+        Motors {
+            left,
+            right,
+            left_trigger,
+            right_trigger,
+        }
+    }
+
+    #[test]
+    fn the_triggers_are_blended_into_the_weak_motor() {
+        // Room (0.6 - 0.2) / 2 = 0.2; triggers (0.4 + 0) / 4 = 0.1; the
+        // smaller, 0.1, is added to the right motor's 0.2.
+        let (strong, weak) = motors(0.5, 0.2, 0.4, 0.0).dual_motors();
+
+        assert_eq!(strong, 0.5);
+        assert!((weak - 0.3).abs() < 1e-6, "{weak}");
+    }
+
+    #[test]
+    fn a_right_motor_at_sixty_percent_or_more_takes_no_trigger_rumble() {
+        let (_, weak) = motors(0.5, 0.7, 1.0, 0.0).dual_motors();
+
+        assert!((weak - 0.7).abs() < 1e-6, "{weak}");
     }
 
     #[test]

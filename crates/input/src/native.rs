@@ -1,6 +1,6 @@
-//! The "Native" input system (T146): the project's own controller backend,
-//! `seriousx-controllers-native`, turned into the same `GamepadState` that
-//! the "Compatible" system gives.
+//! The controllers, read through the project's own backend,
+//! `seriousx-controllers-native` (phase 11), and turned into the state the
+//! console is sent.
 
 use std::{
     collections::HashMap,
@@ -40,9 +40,9 @@ const BUTTONS: [(Buttons, Button); 15] = [
 /// 0.3 seconds (T145).
 const LISTING: Duration = Duration::from_millis(600);
 
-/// The state that the console is sent for `reading`, through `map`: as the
-/// "Compatible" system builds it, with the same dead zone and trigger rest,
-/// and View and Menu together standing for the guide button.
+/// The state that the console is sent for `reading`, through `map`, with the
+/// dead zone and the trigger rest, and View and Menu together standing for
+/// the guide button.
 pub(crate) fn state_of(reading: &Reading, map: &ButtonMap) -> GamepadState {
     let trigger = |amount: f32| if amount < TRIGGER_REST { 0.0 } else { amount };
     let mut state = GamepadState {
@@ -119,7 +119,7 @@ fn is_chosen(choice: &DeviceChoice, name: &str) -> bool {
 
 /// Reads the controllers through the native backend and follows the one
 /// that a [`DeviceChoice`] names.
-pub(crate) struct NativeGamepads {
+pub struct Gamepads {
     native: NativeControllers,
     choice: DeviceChoice,
     /// The connected controllers' names, in the order they connected.
@@ -130,10 +130,11 @@ pub(crate) struct NativeGamepads {
     map: ButtonMap,
 }
 
-impl NativeGamepads {
-    pub(crate) fn new(choice: DeviceChoice, maps: ButtonMaps) -> Result<Self, GamepadError> {
+impl Gamepads {
+    /// Follows the controller that `choice` names, with its mapping in
+    /// `maps`.
+    pub fn new(choice: DeviceChoice, maps: ButtonMaps) -> Result<Self, GamepadError> {
         let native = NativeControllers::new().map_err(|error| GamepadError(error.to_string()))?;
-        tracing::info!("the native input system reads the controllers");
         Ok(Self {
             native,
             choice,
@@ -163,17 +164,20 @@ impl NativeGamepads {
         }
     }
 
-    pub(crate) fn is_connected(&self) -> bool {
+    /// Whether a gamepad is followed now.
+    pub fn is_connected(&self) -> bool {
         self.followed.is_some()
     }
 
-    pub(crate) fn state(&self) -> Option<GamepadState> {
+    /// The followed gamepad's state now.
+    pub fn state(&self) -> Option<GamepadState> {
         let id = self.followed?;
         let reading = self.readings.get(&id).copied().unwrap_or_default();
         Some(state_of(&reading, &self.map))
     }
 
-    pub(crate) fn rumble(&mut self, rumble: &Rumble) {
+    /// Plays `rumble` on the followed gamepad, in place of the one playing.
+    pub fn rumble(&mut self, rumble: &Rumble) {
         if let Some(id) = self.followed {
             self.native.rumble(id, native_rumble(rumble));
         }
@@ -224,21 +228,25 @@ impl NativeGamepads {
         }
     }
 
-    pub(crate) fn next_change(&mut self, timeout: Option<Duration>) -> Option<GamepadChange> {
+    /// Waits up to `timeout` for an event, and gives what it changed for
+    /// the followed gamepad.
+    pub fn next_change(&mut self, timeout: Option<Duration>) -> Option<GamepadChange> {
         let event = self.native.next_event(timeout)?;
         self.take(event).0
     }
 
-    pub(crate) fn next_press(&mut self, timeout: Option<Duration>) -> Option<Button> {
+    /// Waits up to `timeout` for an event, and gives the controller button
+    /// that it pressed on the followed controller, before any mapping.
+    pub fn next_press(&mut self, timeout: Option<Duration>) -> Option<Button> {
         let event = self.native.next_event(timeout)?;
         let (_, readings) = self.take(event);
         readings.and_then(|(before, after)| first_press(&before, &after))
     }
 }
 
-/// The names of the controllers that the native backend finds, after it has
-/// had time to list them.
-pub(crate) fn names() -> Result<Vec<String>, GamepadError> {
+/// The names of the connected controllers, after the backend has had time
+/// to list them: the names that [`DeviceChoice::Named`] takes.
+pub fn controller_names() -> Result<Vec<String>, GamepadError> {
     let mut native = NativeControllers::new().map_err(|error| GamepadError(error.to_string()))?;
     let mut names = Vec::new();
     let until = Instant::now() + LISTING;
@@ -265,7 +273,7 @@ mod tests {
     }
 
     #[test]
-    fn a_reading_becomes_the_state_the_compatible_system_would_send() {
+    fn a_reading_becomes_the_state_the_console_is_sent() {
         let mut held = reading(&[Buttons::A, Buttons::DPAD_LEFT, Buttons::GUIDE]);
         held.left_stick = (0.1, 1.0);
         held.right_stick = (-1.0, 0.0);

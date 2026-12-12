@@ -7,11 +7,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use seriousx_audio::CatchUp;
 use seriousx_auth::ClientId;
 use seriousx_core::{PresentMode, ScalingFilter};
-use seriousx_input::{Button, ButtonMap, ButtonMaps, InputSystem};
+use seriousx_input::{Button, ButtonMap, ButtonMaps};
 use seriousx_signalling::StreamResolution;
 
 use crate::{
@@ -485,45 +485,20 @@ pub struct InputSection {
     /// The controller to follow, by name. Without it, the first controller.
     #[serde(default)]
     pub input_device: Option<InputDeviceName>,
-    /// Which system reads the controllers. Without it, compatible.
-    #[serde(default)]
-    pub system: Option<InputSystemSetting>,
+    /// `system`, which chose the controller input system until `gilrs` was
+    /// removed (#193): a file that still has it loads, and it does nothing.
+    #[serde(default, rename = "system")]
+    pub old_system: Option<IgnoredKey>,
 }
 
-/// The controller input system as the file and the command line name it
-/// (T146).
-#[derive(Debug, Default, Clone, Copy, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum InputSystemSetting {
-    #[default]
-    Compatible,
-    Native,
-}
+/// A key that an earlier version of the client read, accepted with any value
+/// and ignored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IgnoredKey;
 
-impl InputSystemSetting {
-    /// Every value, in the order the settings window lists them.
-    pub const ALL: [Self; 2] = [Self::Compatible, Self::Native];
-
-    /// The value as the file and the command line hold it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Compatible => "compatible",
-            Self::Native => "native",
-        }
-    }
-
-    /// The value of `name`, as the file and the command line hold it.
-    pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|setting| setting.name() == name)
-    }
-}
-
-impl From<InputSystemSetting> for InputSystem {
-    fn from(setting: InputSystemSetting) -> Self {
-        match setting {
-            InputSystemSetting::Compatible => InputSystem::Compatible,
-            InputSystemSetting::Native => InputSystem::Native,
-        }
+impl<'de> Deserialize<'de> for IgnoredKey {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        serde::de::IgnoredAny::deserialize(deserializer).map(|_| Self)
     }
 }
 
@@ -941,20 +916,22 @@ mod tests {
     }
 
     #[test]
-    fn each_input_system_has_its_name_in_the_file() {
-        assert_eq!(Config::default().input.system, None);
-        for setting in InputSystemSetting::ALL {
-            let text = format!("[input]\nsystem = \"{}\"\n", setting.name());
+    fn the_old_input_system_key_loads_with_any_value_and_does_nothing() {
+        for value in ["\"compatible\"", "\"native\"", "3"] {
+            let text = format!("[input]\ninput_device = \"Pad\"\nsystem = {value}\n");
             let config: Config = toml_edit::de::from_str(&text).unwrap();
 
-            assert_eq!(config.input.system, Some(setting));
-            assert_eq!(InputSystemSetting::from_name(setting.name()), Some(setting));
+            assert_eq!(config.input.old_system, Some(IgnoredKey), "{value}");
+            assert_eq!(
+                config
+                    .input
+                    .input_device
+                    .as_ref()
+                    .map(InputDeviceName::as_str),
+                Some("Pad")
+            );
         }
-        assert!(toml_edit::de::from_str::<Config>("[input]\nsystem = \"sdl\"\n").is_err());
-        assert_eq!(
-            InputSystem::from(InputSystemSetting::Native),
-            InputSystem::Native
-        );
+        assert_eq!(Config::default().input.old_system, None);
     }
 
     #[test]

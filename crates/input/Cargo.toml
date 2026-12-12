@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 seriousx-controllers-native.workspace = true
-gilrs.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

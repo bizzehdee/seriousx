@@ -96,7 +96,7 @@ const ABS_RZ: u16 = 0x05;
 const WAKE: Duration = Duration::from_millis(100);
 
 /// The input devices in sysfs, by the same names as under `/dev/input`.
-pub(crate) const INPUT_CLASS: &str = "/sys/class/input";
+const INPUT_CLASS: &str = "/sys/class/input";
 
 /// The magnitude that is a motor's full strength on an Xbox One-family
 /// controller on `xpad`: the driver divides a magnitude by 512, and the
@@ -123,30 +123,6 @@ fn full_strength(interface: &Path) -> u16 {
     } else {
         u16::MAX
     }
-}
-
-/// The full strength of the controllers of `vendor` and `product` among the
-/// devices of `input_class`, sysfs's input folder: the lowest of any of them,
-/// and `u16::MAX` when none is found (#192).
-pub(crate) fn full_strength_by_id(input_class: &Path, vendor: u16, product: u16) -> u16 {
-    let Ok(entries) = std::fs::read_dir(input_class) else {
-        return u16::MAX;
-    };
-    let id = |input: &Path, file: &str| {
-        std::fs::read_to_string(input.join("id").join(file))
-            .ok()
-            .and_then(|text| u16::from_str_radix(text.trim(), 16).ok())
-    };
-    entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with("event"))
-        .map(|entry| entry.path().join("device"))
-        .filter(|input| {
-            id(input, "vendor") == Some(vendor) && id(input, "product") == Some(product)
-        })
-        .map(|input| full_strength(&input.join("device")))
-        .min()
-        .unwrap_or(u16::MAX)
 }
 
 /// Whether a device with the key codes `keys` is a gamepad: it has the
@@ -211,8 +187,8 @@ fn trigger_report(motors: &Motors) -> [u8; 9] {
 
 /// The strong and weak magnitudes of `FF_RUMBLE` for `motors`: the body's
 /// motors, with the triggers' rumble folded into the weak one, as the
-/// `gilrs` path does, since the kernel's force feedback has no trigger
-/// motors.
+/// reference does for such gamepads, since the kernel's force feedback has
+/// no trigger motors.
 fn rumble_magnitudes(motors: &Motors, full: u16) -> (u16, u16) {
     let (strong, weak) = motors.dual_motors();
     (strength(strong, full), strength(weak, full))
@@ -1217,36 +1193,6 @@ mod tests {
         assert_eq!(full, XBOX_ONE_FULL);
         assert_eq!(strength(1.0, full) / 512, 100);
         assert_eq!(strength(0.5, full) / 512, 50);
-    }
-
-    #[test]
-    fn the_full_strength_is_found_by_vendor_and_product() {
-        let class =
-            std::env::temp_dir().join(format!("seriousx-sysfs-{}-by-id", std::process::id()));
-        let _ = std::fs::remove_dir_all(&class);
-        let pad = interface("by-id-pad", Some("xpad"), Some(["ff", "47", "d0"]));
-        let keyboard = interface("by-id-keyboard", Some("usbhid"), Some(["03", "01", "01"]));
-        for (event, vendor, product, folder) in [
-            ("event3", "3434", "0a10", &keyboard),
-            ("event7", "0e6f", "02ed", &pad),
-        ] {
-            let input = class.join(event).join("device");
-            std::fs::create_dir_all(input.join("id")).unwrap();
-            std::fs::write(input.join("id/vendor"), format!("{vendor}\n")).unwrap();
-            std::fs::write(input.join("id/product"), format!("{product}\n")).unwrap();
-            std::os::unix::fs::symlink(folder, input.join("device")).unwrap();
-        }
-        let pad_full = full_strength_by_id(&class, 0x0e6f, 0x02ed);
-        let keyboard_full = full_strength_by_id(&class, 0x3434, 0x0a10);
-        let unknown_full = full_strength_by_id(&class, 0x045e, 0x0b12);
-        let missing_full = full_strength_by_id(&class.join("missing"), 0x0e6f, 0x02ed);
-        let _ = std::fs::remove_dir_all(&class);
-        remove(&pad);
-        remove(&keyboard);
-        assert_eq!(pad_full, XBOX_ONE_FULL);
-        assert_eq!(keyboard_full, u16::MAX);
-        assert_eq!(unknown_full, u16::MAX);
-        assert_eq!(missing_full, u16::MAX);
     }
 
     #[test]

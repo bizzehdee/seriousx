@@ -15,8 +15,8 @@ use toml_edit::{DocumentMut, Item, Table, value};
 
 use crate::{
     config::{
-        CatchUpSetting, Config, InputSystemSetting, PresentModeSetting, ResolutionSetting,
-        SENDS_NOTHING, ScalingFilterSetting, SessionStart,
+        CatchUpSetting, Config, PresentModeSetting, ResolutionSetting, SENDS_NOTHING,
+        ScalingFilterSetting, SessionStart,
     },
     key_bindings::{ClientAction, KeyBindings},
 };
@@ -32,7 +32,6 @@ const FILE_MODE: u32 = 0o600;
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Settings {
     pub(crate) input_device: Option<String>,
-    pub(crate) input_system: Option<InputSystemSetting>,
     pub(crate) decoder: Option<String>,
     pub(crate) renderer: Option<String>,
     pub(crate) present_mode: Option<PresentModeSetting>,
@@ -56,7 +55,6 @@ impl Settings {
                 .input_device
                 .as_ref()
                 .map(|name| name.as_str().to_owned()),
-            input_system: config.input.system,
             decoder: config
                 .video
                 .decoder
@@ -140,12 +138,8 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         "input_device",
         settings.input_device.clone(),
     );
-    set(
-        document,
-        "input",
-        "system",
-        settings.input_system.map(|system| system.name().to_owned()),
-    );
+    // The input system's key, which the client no longer reads (#193).
+    set(document, "input", "system", None);
     set(document, "video", "decoder", settings.decoder.clone());
     set(document, "video", "renderer", settings.renderer.clone());
     set(
@@ -322,7 +316,6 @@ mod tests {
     fn all() -> Settings {
         Settings {
             input_device: Some("Generic X-Box pad".to_owned()),
-            input_system: Some(InputSystemSetting::Native),
             decoder: Some("gpu-video".to_owned()),
             renderer: Some("wgpu".to_owned()),
             present_mode: Some(PresentModeSetting::Vsync),
@@ -386,6 +379,22 @@ mod tests {
         assert!(!text.contains("catch_up"));
         assert!(!text.contains("system ="));
         assert!(text.contains("client_id"));
+    }
+
+    #[test]
+    fn saving_drops_the_old_input_system_key_and_keeps_the_rest() {
+        let folder = NewFolder::new("old-system");
+        let path = folder.with("[input]\ninput_device = \"Old pad\"\nsystem = \"compatible\"\n");
+        let settings = Settings {
+            input_device: Some("Old pad".to_owned()),
+            ..Settings::default()
+        };
+
+        save(&path, &settings).unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("system"), "{text}");
+        assert!(text.contains("input_device = \"Old pad\""), "{text}");
     }
 
     #[test]

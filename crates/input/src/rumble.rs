@@ -3,8 +3,6 @@
 
 use std::time::Duration;
 
-use seriousx_controllers_native::Motors;
-
 /// The report type of a rumble on the input channel.
 const VIBRATION_REPORT: u8 = 128;
 const VIBRATION_BYTES: usize = 13;
@@ -48,25 +46,6 @@ impl Rumble {
             repeat: data[12],
         })
     }
-
-    /// The strong and the weak motor of a gamepad without trigger motors.
-    /// The weak one carries some of the triggers' rumble, as the reference
-    /// does for such gamepads.
-    pub fn dual_motors(&self) -> (f32, f32) {
-        Motors {
-            left: self.left_motor,
-            right: self.right_motor,
-            left_trigger: self.left_trigger_motor,
-            right_trigger: self.right_trigger_motor,
-        }
-        .dual_motors()
-    }
-
-    /// True when every motor rests.
-    pub fn is_still(&self) -> bool {
-        let (strong, weak) = self.dual_motors();
-        strong == 0.0 && weak == 0.0
-    }
 }
 
 #[cfg(test)]
@@ -104,37 +83,5 @@ mod tests {
         let mut other = report();
         other[0] = 16;
         assert_eq!(Rumble::parse(&other), None);
-    }
-
-    #[test]
-    fn the_triggers_are_blended_into_the_weak_motor() {
-        let rumble = Rumble::parse(&report()).unwrap();
-
-        // Room (0.6 - 0.2) / 2 = 0.2; triggers (0.4 + 0) / 4 = 0.1; the
-        // smaller, 0.1, is added to the right motor's 0.2.
-        let (strong, weak) = rumble.dual_motors();
-
-        assert_eq!(strong, 0.5);
-        assert!((weak - 0.3).abs() < 1e-6, "{weak}");
-    }
-
-    #[test]
-    fn a_right_motor_at_sixty_percent_or_more_takes_no_trigger_rumble() {
-        let mut data = report();
-        data[5] = 70;
-        data[6] = 100;
-
-        let (_, weak) = Rumble::parse(&data).unwrap().dual_motors();
-
-        assert!((weak - 0.7).abs() < 1e-6, "{weak}");
-    }
-
-    #[test]
-    fn a_rumble_of_nothing_is_still() {
-        let mut data = report();
-        data[4..8].copy_from_slice(&[0, 0, 0, 0]);
-
-        assert!(Rumble::parse(&data).unwrap().is_still());
-        assert!(!Rumble::parse(&report()).unwrap().is_still());
     }
 }

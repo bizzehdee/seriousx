@@ -12,8 +12,7 @@ use seriousx_input::{Button, ButtonMap, ButtonMaps};
 
 use crate::{
     config::{
-        CatchUpSetting, InputSystemSetting, PresentModeSetting, ResolutionSetting,
-        ScalingFilterSetting, SessionStart,
+        CatchUpSetting, PresentModeSetting, ResolutionSetting, ScalingFilterSetting, SessionStart,
     },
     config_edit::Settings,
     controller_outline,
@@ -88,8 +87,6 @@ pub(crate) struct SettingsDraft {
     pub(crate) renderer: Option<String>,
     pub(crate) renderers: Vec<&'static str>,
     pub(crate) present_mode: PresentModeSetting,
-    /// Which system reads the controllers.
-    pub(crate) input_system: InputSystemSetting,
     /// How the picture is scaled to the window.
     pub(crate) scaling_filter: ScalingFilterSetting,
     /// How the sound catches up when it is late.
@@ -175,7 +172,6 @@ impl SettingsDraft {
             max_resolution: settings.max_resolution.unwrap_or_default(),
             scaling_filter: settings.scaling_filter.unwrap_or_default(),
             audio_catch_up: settings.audio_catch_up.unwrap_or_default(),
-            input_system: settings.input_system.unwrap_or_default(),
             folder: settings
                 .recordings_folder
                 .as_ref()
@@ -234,8 +230,6 @@ impl SettingsDraft {
                 .then_some(self.scaling_filter),
             audio_catch_up: (self.audio_catch_up != CatchUpSetting::default())
                 .then_some(self.audio_catch_up),
-            input_system: (self.input_system != InputSystemSetting::default())
-                .then_some(self.input_system),
             // The default is stored as no key.
             session_start: (self.session_start != SessionStart::default())
                 .then_some(self.session_start),
@@ -521,7 +515,6 @@ impl SettingsDraft {
             .spacing([16.0, 10.0])
             .show(ui, |ui| {
                 self.input_row(ui);
-                self.input_system_row(ui);
                 self.window_mode_row(ui);
                 backend_row(ui, "Decoder", &mut self.decoder, &self.decoders);
                 backend_row(ui, "Renderer", &mut self.renderer, &self.renderers);
@@ -670,19 +663,6 @@ impl SettingsDraft {
         ui.end_row();
     }
 
-    fn input_system_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("Input System");
-        egui::ComboBox::from_id_salt("input system")
-            .width(VALUE_WIDTH)
-            .selected_text(input_system_text(self.input_system))
-            .show_ui(ui, |ui| {
-                for system in InputSystemSetting::ALL {
-                    ui.selectable_value(&mut self.input_system, system, input_system_text(system));
-                }
-            });
-        ui.end_row();
-    }
-
     fn audio_catch_up_row(&mut self, ui: &mut egui::Ui) {
         ui.label("Audio Catch Up");
         egui::ComboBox::from_id_salt("audio catch up")
@@ -811,13 +791,6 @@ fn scaling_filter_text(filter: ScalingFilterSetting) -> &'static str {
     }
 }
 
-fn input_system_text(system: InputSystemSetting) -> &'static str {
-    match system {
-        InputSystemSetting::Compatible => "Compatible",
-        InputSystemSetting::Native => "Native",
-    }
-}
-
 fn catch_up_text(catch_up: CatchUpSetting) -> &'static str {
     match catch_up {
         CatchUpSetting::Drop => "Drop Late Audio",
@@ -880,7 +853,6 @@ mod tests {
             max_resolution: Some(ResolutionSetting::Reduced),
             scaling_filter: Some(ScalingFilterSetting::Lanczos3),
             audio_catch_up: Some(CatchUpSetting::SpeedUp),
-            input_system: Some(InputSystemSetting::Native),
         }
     }
 
@@ -918,7 +890,6 @@ mod tests {
         assert_eq!(draft.session_start, SessionStart::OnlyConsole);
         assert_eq!(draft.scaling_filter, ScalingFilterSetting::Bilinear);
         assert_eq!(draft.audio_catch_up, CatchUpSetting::Drop);
-        assert_eq!(draft.input_system, InputSystemSetting::Compatible);
         assert_eq!(
             draft.settings(|_| true),
             Ok(Settings {
@@ -945,16 +916,6 @@ mod tests {
                 "Lanczos-3"
             ]
         );
-    }
-
-    #[test]
-    fn the_input_systems_are_listed_with_the_owners_names() {
-        let names: Vec<&str> = InputSystemSetting::ALL
-            .into_iter()
-            .map(input_system_text)
-            .collect();
-
-        assert_eq!(names, ["Compatible", "Native"]);
     }
 
     #[test]
