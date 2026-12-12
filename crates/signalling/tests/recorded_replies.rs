@@ -1,17 +1,26 @@
-//! The replies of a real console in the SDP exchange and in the ICE
-//! exchange, read by the client.
+//! The replies of the real streaming service and of a real console, read by
+//! the client.
 //!
-//! The fixtures are the bodies that the streaming service sent on
-//! 2026-12-10. Every network address, the ICE user name and password, the
+//! The SDP and ICE fixtures are the bodies that the streaming service sent
+//! on 2026-12-10. Every network address, the ICE user name and password, the
 //! certificate fingerprint and the other values of that one session are
 //! replaced with made-up ones.
+//!
+//! The console list, session start and session state fixtures are the
+//! bodies it sent on 2026-12-12, saved by `seriousx record --capture`. The
+//! console's name, its server ID and the session ID are replaced with
+//! made-up ones. That session went from `Provisioning` to `Provisioned`
+//! with no `ReadyToConnect`, so it asked for no MSAL token.
 
 mod support;
 
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use seriousx_core::IceCandidate;
-use support::{ICE_PATH, SDP_PATH, TestTime, session, signed_in_client};
+use support::{
+    CONSOLES_PATH, ICE_PATH, PLAY_PATH, SDP_PATH, SERVER_ID, SESSION_PATH, STATE_PATH, TestTime,
+    auth::assert_no_token_in_fixtures, session, signed_in_client,
+};
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{method, path},
@@ -19,6 +28,10 @@ use wiremock::{
 
 const SDP_REPLY: &str = include_str!("fixtures/sdp-answer.json");
 const ICE_REPLY: &str = include_str!("fixtures/ice-candidates.json");
+const CONSOLE_LIST_REPLY: &str = include_str!("fixtures/console-list.json");
+const SESSION_START_REPLY: &str = include_str!("fixtures/session-start.json");
+const PROVISIONING_REPLY: &str = include_str!("fixtures/session-state-provisioning.json");
+const PROVISIONED_REPLY: &str = include_str!("fixtures/session-state-provisioned.json");
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Mounts the request that sends something at `at`, and `reply` as the
@@ -128,4 +141,62 @@ async fn the_recorded_candidates_of_a_console_are_read() {
             ),
         ]
     );
+}
+
+fn recorded(body: &str) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_raw(body, "application/json")
+}
+
+#[tokio::test]
+async fn a_recorded_console_list_session_start_and_wait_are_read() {
+    let server = MockServer::start().await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    Mock::given(method("GET"))
+        .and(path(CONSOLES_PATH))
+        .respond_with(recorded(CONSOLE_LIST_REPLY))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(PLAY_PATH))
+        .respond_with(recorded(SESSION_START_REPLY))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // The session was provisioning for ten polls before it was ready.
+    Mock::given(method("GET"))
+        .and(path(STATE_PATH))
+        .respond_with(recorded(PROVISIONING_REPLY))
+        .up_to_n_times(10)
+        .expect(10)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(STATE_PATH))
+        .respond_with(recorded(PROVISIONED_REPLY))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let time = TestTime::new();
+
+    let mut list = client.consoles().await.unwrap();
+    let console = list.consoles.remove(0);
+    let session = client.start_session(&console).await.unwrap();
+    client
+        .wait_until_ready(&session, TIMEOUT, |d| time.sleep(d), || time.now())
+        .await
+        .unwrap();
+
+    assert!(list.consoles.is_empty());
+    assert!(!list.more_available);
+    assert_eq!(console.name(), "Made-up console");
+    assert_eq!(console.server_id(), SERVER_ID);
+    assert_eq!(console.console_type(), "XboxSeriesX");
+    assert_eq!(console.power_state(), "ConnectedStandby");
+    assert_eq!(session.path(), SESSION_PATH);
+}
+
+#[test]
+fn no_fixture_holds_a_live_token() {
+    assert_no_token_in_fixtures(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"));
 }
