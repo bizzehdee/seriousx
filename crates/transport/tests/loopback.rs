@@ -387,3 +387,18 @@ async fn the_socket_is_not_measured_unless_asked() {
 
     assert_eq!(transport.socket_figures(), None);
 }
+
+/// The transport asks for a larger receive buffer than the system's
+/// default (T155); the system may cap it, never below its default.
+#[tokio::test]
+async fn the_socket_receive_buffer_is_at_least_the_default() {
+    let plain = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let default = socket2::SockRef::from(&plain).recv_buffer_size().unwrap();
+    let mut transport = WebRtcTransport::with_local_address(LOOPBACK).await.unwrap();
+    transport.measure();
+
+    let own = transport.socket_figures().unwrap().receive_buffer.unwrap();
+
+    println!("default {default} bytes, the transport's {own} bytes");
+    assert!(own >= default, "{own} < {default}");
+}

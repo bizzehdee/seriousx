@@ -27,6 +27,13 @@ use crate::{
     socket_measure::{SocketFigures, SocketMeasure},
 };
 
+/// The socket's receive buffer that the transport asks for (T155). While
+/// the stream's thread decodes with FFmpeg the socket went unread for up
+/// to 35 ms, about 120 KB of packets at 27 Mbit/s, more than half of
+/// Linux's usual 212,992 bytes, which the packets share with the kernel's
+/// bookkeeping for each. The system may cap it lower.
+const SOCKET_RECEIVE_BUFFER_BYTES: usize = 1024 * 1024;
+
 /// Larger than any UDP packet that a WebRTC peer sends.
 const RECEIVE_BUFFER_BYTES: usize = 2000;
 
@@ -71,6 +78,7 @@ impl WebRtcTransport {
         let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
             .await
             .map_err(TransportError::Socket)?;
+        enlarge_receive_buffer(&socket);
         let port = socket.local_addr().map_err(TransportError::Socket)?.port();
         let local = SocketAddr::new(address, port);
 
@@ -317,6 +325,22 @@ impl Transport for WebRtcTransport {
             .ok_or_else(|| connection("the video section is not ready"))?
             .request_keyframe(None, KeyframeRequestKind::Pli)
             .map_err(connection)
+    }
+}
+
+/// Asks for [`SOCKET_RECEIVE_BUFFER_BYTES`] of receive buffer, so that a
+/// stall of the stream's thread loses fewer packets, and logs what the
+/// system gave. A refusal leaves the system's size, as before.
+fn enlarge_receive_buffer(socket: &UdpSocket) {
+    let socket = socket2::SockRef::from(socket);
+    if let Err(error) = socket.set_recv_buffer_size(SOCKET_RECEIVE_BUFFER_BYTES) {
+        tracing::debug!(kind = ?error.kind(), "the socket's receive buffer was not enlarged");
+    }
+    match socket.recv_buffer_size() {
+        Ok(bytes) => tracing::debug!(bytes, "the socket's receive buffer"),
+        Err(error) => {
+            tracing::debug!(kind = ?error.kind(), "the socket's receive buffer is unknown")
+        }
     }
 }
 
