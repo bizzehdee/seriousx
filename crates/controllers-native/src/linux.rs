@@ -1,7 +1,10 @@
 //! The Linux backend (T149): the kernel's evdev devices under `/dev/input`,
 //! found by scanning and through `inotify`, read with `poll` on a thread of
 //! its own, mapped through SDL's controller database with SDL's numbering of
-//! a device's buttons, axes and hats, and rumbled through `FF_RUMBLE`.
+//! a device's buttons, axes and hats, and rumbled through `FF_RUMBLE`, or,
+//! for an Xbox controller on Bluetooth whose hidraw node the user can open,
+//! through the controller's rumble report, which also has the trigger
+//! motors (T150).
 
 use std::{
     collections::{HashMap, HashSet},
@@ -27,6 +30,27 @@ use crate::{
 };
 
 const INPUT_FOLDER: &str = "/dev/input";
+/// Where the kernel's device nodes are, hidraw's among them.
+const DEVICE_FOLDER: &str = "/dev";
+
+/// The bus, vendor and products of the Xbox controllers on Bluetooth that
+/// `hid-microsoft` rumbles with report 3, and that have trigger motors: the
+/// Xbox One S (`02FD`, `0B20`), the Series X|S (`0B13`) and the Elite
+/// Series 2 (`0B05`, `0B22`). `packaging/linux/70-seriousx-xbox-controllers.rules`
+/// opens the same ones to the user.
+const BLUETOOTH_BUS: u32 = 0x0005;
+const MICROSOFT_VENDOR: u32 = 0x045E;
+const TRIGGER_MOTOR_PRODUCTS: [u32; 5] = [0x02FD, 0x0B20, 0x0B13, 0x0B05, 0x0B22];
+/// The kernel's name of `hid-microsoft`, as the HID device's `uevent` gives it.
+const MICROSOFT_DRIVER: &str = "microsoft";
+/// The rumble report of these controllers: its ID, the enable byte for all
+/// four motors, and its duration in 10 ms, the longest, 2.55 s.
+const RUMBLE_REPORT_ID: u8 = 0x03;
+const ALL_MOTORS: u8 = 0x0F;
+const REPORT_DURATION: u8 = 0xFF;
+/// How often a rumble is sent again while a motor is on, well within the
+/// report's duration, so that the motors stop soon after the client does.
+const REPORT_REFRESH: Duration = Duration::from_secs(1);
 
 const EV_SYN: u16 = 0x00;
 const EV_KEY: u16 = 0x01;
@@ -133,6 +157,54 @@ fn is_gamepad(keys: &[bool]) -> bool {
 /// A motor's strength from 0 to 1 as a magnitude, `full` at full strength.
 fn strength(value: f32, full: u16) -> u16 {
     (value.clamp(0.0, 1.0) * f32::from(full)) as u16
+}
+
+/// The name under `/dev` of the hidraw node of the controller whose HID
+/// device is the sysfs folder `hid`, when it is one of the Xbox controllers
+/// on Bluetooth that have trigger motors and `hid-microsoft` drives it.
+fn trigger_motor_node(hid: &Path) -> Option<String> {
+    let uevent = std::fs::read_to_string(hid.join("uevent")).ok()?;
+    let field = |name: &str| {
+        uevent
+            .lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+    };
+    if field("DRIVER") != Some(MICROSOFT_DRIVER) {
+        return None;
+    }
+    // HID_ID=BBBB:VVVVVVVV:PPPPPPPP, in hexadecimal.
+    let mut id = field("HID_ID")?
+        .split(':')
+        .map(|part| u32::from_str_radix(part, 16).ok());
+    let (bus, vendor, product) = (id.next()??, id.next()??, id.next()??);
+    if bus != BLUETOOTH_BUS
+        || vendor != MICROSOFT_VENDOR
+        || !TRIGGER_MOTOR_PRODUCTS.contains(&product)
+    {
+        return None;
+    }
+    std::fs::read_dir(hid.join("hidraw"))
+        .ok()?
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .find(|name| name.starts_with("hidraw"))
+}
+
+/// The rumble report of an Xbox controller on Bluetooth for `motors`: each
+/// motor from 0 to 100, played once for the report's duration.
+fn trigger_report(motors: &Motors) -> [u8; 9] {
+    let percent = |value: f32| (value.clamp(0.0, 1.0) * 100.0).round() as u8;
+    [
+        RUMBLE_REPORT_ID,
+        ALL_MOTORS,
+        percent(motors.left_trigger),
+        percent(motors.right_trigger),
+        percent(motors.left),
+        percent(motors.right),
+        REPORT_DURATION,
+        0,
+        0,
+    ]
 }
 
 /// The strong and weak magnitudes of `FF_RUMBLE` for `motors`: the body's
@@ -524,6 +596,11 @@ struct Device {
     motors: Motors,
     /// The magnitude of a motor's full strength (#192).
     full: u16,
+    /// The hidraw node of an Xbox controller on Bluetooth, through which
+    /// all four motors are rumbled in place of `FF_RUMBLE` (T150).
+    report_node: Option<File>,
+    /// When the last rumble report was written to `report_node`.
+    reported: Option<Instant>,
 }
 
 impl Device {
@@ -610,6 +687,19 @@ impl Device {
         let full = path.file_name().map_or(u16::MAX, |event| {
             full_strength(&Path::new(INPUT_CLASS).join(event).join("device/device"))
         });
+        let report_node = path.file_name().and_then(|event| {
+            let node = trigger_motor_node(&Path::new(INPUT_CLASS).join(event).join("device/device"))?;
+            let opened = OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+                .open(Path::new(DEVICE_FOLDER).join(node));
+            if opened.is_err() {
+                tracing::debug!(
+                    "the controller's trigger motors cannot be reached; its rumble goes to the body motors"
+                );
+            }
+            opened.ok()
+        });
         // The state at this moment, buttons and d-pad included (B24).
         let values = axes
             .iter()
@@ -627,6 +717,8 @@ impl Device {
             rumble: None,
             motors: Motors::default(),
             full,
+            report_node,
+            reported: None,
         };
         Some((device, name))
     }
@@ -711,14 +803,44 @@ impl Device {
             }
             None => (Motors::default(), None),
         };
-        if wanted != self.motors && self.can_rumble {
-            self.set_motors(wanted);
+        if wanted != self.motors || self.refresh_at(wanted).is_some_and(|at| now >= at) {
+            self.set_motors(wanted, now);
         }
         self.motors = wanted;
-        next
+        match (next, self.refresh_at(wanted)) {
+            (Some(next), Some(refresh)) => Some(next.min(refresh)),
+            (next, refresh) => next.or(refresh),
+        }
     }
 
-    fn set_motors(&mut self, motors: Motors) {
+    /// When the rumble report of `wanted` must be written again: while a
+    /// motor is on, a second after the last one.
+    fn refresh_at(&self, wanted: Motors) -> Option<Instant> {
+        self.reported
+            .filter(|_| self.report_node.is_some() && wanted != Motors::default())
+            .map(|reported| reported + REPORT_REFRESH)
+    }
+
+    /// Sets the motors through the rumble report when the controller has
+    /// one, and through `FF_RUMBLE` otherwise or when the report fails.
+    fn set_motors(&mut self, motors: Motors, now: Instant) {
+        if let Some(node) = &mut self.report_node {
+            if node.write_all(&trigger_report(&motors)).is_ok() {
+                self.reported = Some(now);
+                // An effect left by a report that failed earlier.
+                if let Some(id) = self.effect {
+                    let _ = self.file.write_all(&event_bytes(EV_FF, id as u16, 0));
+                }
+                return;
+            }
+            tracing::debug!("the controller did not take the rumble report");
+        }
+        if self.can_rumble {
+            self.set_body_motors(motors);
+        }
+    }
+
+    fn set_body_motors(&mut self, motors: Motors) {
         let still = motors == Motors::default();
         if still {
             if let Some(id) = self.effect {
@@ -767,6 +889,16 @@ impl Device {
             .is_err()
         {
             tracing::debug!("the controller did not rumble");
+        }
+    }
+}
+
+impl Drop for Device {
+    /// Stops the motors of the rumble report, which would otherwise run on
+    /// for the rest of the report's duration.
+    fn drop(&mut self) {
+        if let Some(node) = &mut self.report_node {
+            let _ = node.write_all(&trigger_report(&Motors::default()));
         }
     }
 }
@@ -1386,5 +1518,88 @@ mod tests {
             (u16::MAX, strength(0.5, u16::MAX))
         );
         assert_eq!(rumble_magnitudes(&Motors::default(), u16::MAX), (0, 0));
+    }
+
+    /// A sysfs folder of one HID device, made under the system's temporary
+    /// folder, with its `uevent` and, when `node` is given, a hidraw child.
+    fn hid_device(name: &str, uevent: &str, node: Option<&str>) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("seriousx-sysfs-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root.join("hid");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("uevent"), uevent).unwrap();
+        if let Some(node) = node {
+            std::fs::create_dir_all(folder.join("hidraw").join(node)).unwrap();
+        }
+        folder
+    }
+
+    const SERIES_PAD: &str =
+        "DRIVER=microsoft\nHID_ID=0005:0000045E:00000B13\nHID_NAME=Xbox Wireless Controller\n";
+
+    #[test]
+    fn an_xbox_pad_on_bluetooth_has_its_hidraw_node_found() {
+        let folder = hid_device("trigger-series", SERIES_PAD, Some("hidraw9"));
+
+        assert_eq!(trigger_motor_node(&folder).as_deref(), Some("hidraw9"));
+        remove(&folder);
+    }
+
+    #[test]
+    fn any_other_device_has_no_trigger_motor_node() {
+        for (name, uevent, node) in [
+            (
+                "trigger-usb",
+                "DRIVER=microsoft\nHID_ID=0003:0000045E:00000B13\n",
+                Some("hidraw1"),
+            ),
+            (
+                "trigger-8bitdo",
+                "DRIVER=microsoft\nHID_ID=0005:0000045E:000002E0\n",
+                Some("hidraw2"),
+            ),
+            (
+                "trigger-generic",
+                "DRIVER=hid-generic\nHID_ID=0005:0000045E:00000B13\n",
+                Some("hidraw3"),
+            ),
+            ("trigger-no-node", SERIES_PAD, None),
+        ] {
+            let folder = hid_device(name, uevent, node);
+
+            assert_eq!(trigger_motor_node(&folder), None, "{name}");
+            remove(&folder);
+        }
+        assert_eq!(trigger_motor_node(Path::new("/no/such/folder")), None);
+    }
+
+    #[test]
+    fn the_rumble_report_carries_all_four_motors_from_0_to_100() {
+        let full = Motors {
+            left: 1.0,
+            right: 1.0,
+            left_trigger: 1.0,
+            right_trigger: 1.0,
+        };
+        let half = Motors {
+            left: 0.5,
+            right: 0.25,
+            left_trigger: 0.504,
+            right_trigger: 2.0,
+        };
+
+        assert_eq!(
+            trigger_report(&full),
+            [0x03, 0x0F, 100, 100, 100, 100, 0xFF, 0, 0]
+        );
+        assert_eq!(
+            trigger_report(&half),
+            [0x03, 0x0F, 50, 100, 50, 25, 0xFF, 0, 0]
+        );
+        assert_eq!(
+            trigger_report(&Motors::default()),
+            [0x03, 0x0F, 0, 0, 0, 0, 0xFF, 0, 0]
+        );
     }
 }
