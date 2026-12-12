@@ -27,6 +27,26 @@ pub(crate) struct Offer {
     pub(crate) format: SampleFormat,
 }
 
+/// The device's period that the output asks for on Linux, in frames:
+/// 5.3 ms at 48 kHz. cpal's ALSA backend makes the buffer two periods. With
+/// the system's default, PipeWire chose 512-frame periods and a predicted
+/// latency of 32 ms (T156). Elsewhere the system's default stays until it
+/// is measured there.
+#[cfg(target_os = "linux")]
+const DEVICE_PERIOD: Option<u32> = Some(256);
+#[cfg(not(target_os = "linux"))]
+const DEVICE_PERIOD: Option<u32> = None;
+
+/// The buffer sizes to try, in order: the period above, where there is
+/// one, then the system's default.
+fn buffer_sizes() -> Vec<cpal::BufferSize> {
+    DEVICE_PERIOD
+        .map(cpal::BufferSize::Fixed)
+        .into_iter()
+        .chain([cpal::BufferSize::Default])
+        .collect()
+}
+
 /// The sample formats that the output writes, best first.
 const FORMATS: [SampleFormat; 3] = [SampleFormat::F32, SampleFormat::I16, SampleFormat::U16];
 
@@ -88,32 +108,41 @@ impl AudioOutput {
             })
             .collect();
         let offer = choose(&offers)?;
-        let config = StreamConfig {
-            channels: offer.channels,
-            sample_rate: SAMPLE_RATE,
-            buffer_size: cpal::BufferSize::Default,
-        };
         let shared = Arc::new(Mutex::new(Shared {
             playout: Playout::new(catch_up),
             measure: measure.then(SoundMeasure::new),
         }));
-        let stream = match offer.format {
-            SampleFormat::F32 => build::<f32>(&device, &config, &shared),
-            SampleFormat::I16 => build::<i16>(&device, &config, &shared),
-            _ => build::<u16>(&device, &config, &shared),
+        let mut refused = None;
+        for buffer_size in buffer_sizes() {
+            let config = StreamConfig {
+                channels: offer.channels,
+                sample_rate: SAMPLE_RATE,
+                buffer_size,
+            };
+            match start(&device, offer.format, &config, &shared) {
+                Ok(stream) => {
+                    tracing::info!(
+                        format = ?offer.format,
+                        channels = offer.channels,
+                        rate = SAMPLE_RATE,
+                        ?buffer_size,
+                        "audio output open"
+                    );
+                    return Ok(Self {
+                        shared,
+                        _stream: stream,
+                    });
+                }
+                Err(error) => {
+                    tracing::info!(%error, ?buffer_size, "the output did not start with this buffer size");
+                    refused = Some(error);
+                }
+            }
         }
-        .map_err(|error| failed(&error))?;
-        stream.play().map_err(|error| failed(&error))?;
-        tracing::info!(
-            format = ?offer.format,
-            channels = offer.channels,
-            rate = SAMPLE_RATE,
-            "audio output open"
-        );
-        Ok(Self {
-            shared,
-            _stream: stream,
-        })
+        Err(failed(&refused.map_or_else(
+            || "no buffer size was tried".to_owned(),
+            |error| error.to_string(),
+        )))
     }
 
     fn lock(&self) -> MutexGuard<'_, Shared> {
@@ -145,6 +174,22 @@ impl AudioOutput {
     pub fn measures(&self) -> Option<SoundFigures> {
         self.lock().measure.as_ref().map(SoundMeasure::figures)
     }
+}
+
+/// Builds and starts the stream of `format` with `config`.
+fn start(
+    device: &cpal::Device,
+    format: SampleFormat,
+    config: &StreamConfig,
+    shared: &Arc<Mutex<Shared>>,
+) -> Result<cpal::Stream, Box<dyn std::error::Error>> {
+    let stream = match format {
+        SampleFormat::F32 => build::<f32>(device, config, shared),
+        SampleFormat::I16 => build::<i16>(device, config, shared),
+        _ => build::<u16>(device, config, shared),
+    }?;
+    stream.play()?;
+    Ok(stream)
 }
 
 fn build<T>(
@@ -227,8 +272,29 @@ mod tests {
         output.push(&silence);
 
         assert!(output.level() <= 4800);
+        std::thread::sleep(std::time::Duration::from_millis(300));
         let figures = output.measures().expect("opened to measure");
         assert!(figures.push_wait.is_some());
+        let buffer = figures.device_buffer.expect("the callback was called");
+        println!(
+            "device buffer {:?}, latency {:?}",
+            buffer.max,
+            figures.latency.map(|latency| latency.median)
+        );
+    }
+
+    #[test]
+    fn the_system_default_buffer_size_is_tried_last() {
+        let sizes = buffer_sizes();
+
+        assert_eq!(sizes.last(), Some(&cpal::BufferSize::Default));
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            sizes,
+            [cpal::BufferSize::Fixed(256), cpal::BufferSize::Default]
+        );
+        #[cfg(not(target_os = "linux"))]
+        assert_eq!(sizes, [cpal::BufferSize::Default]);
     }
 
     #[test]
