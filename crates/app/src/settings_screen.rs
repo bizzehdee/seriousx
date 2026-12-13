@@ -18,6 +18,7 @@ use crate::{
     config_edit::Settings,
     controller_outline,
     key_bindings::{Binding, ClientAction, KeyBindings, KeysError},
+    setting_effect::{self, Setting},
     window_mode::WindowMode,
 };
 
@@ -112,6 +113,10 @@ pub(crate) struct SettingsDraft {
     pub(crate) remap: Option<Remap>,
     /// Why the last save failed.
     pub(crate) failure: Option<&'static str>,
+    /// The settings the client runs with, in a session; none from the
+    /// picker. A setting that waits for the next session or start is
+    /// marked once the draft differs from them (#163).
+    pub(crate) session: Option<Settings>,
 }
 
 /// What a click on the outline waits to give a controller button.
@@ -189,6 +194,7 @@ impl SettingsDraft {
             button_maps: settings.button_maps.clone(),
             remap: None,
             failure: None,
+            session: None,
         }
     }
 
@@ -198,19 +204,14 @@ impl SettingsDraft {
         &self,
         is_dir: impl Fn(&Path) -> bool,
     ) -> Result<Settings, &'static str> {
-        let folder = self.folder.trim();
-        let recordings_folder = if folder.is_empty() {
-            None
-        } else {
-            let path = PathBuf::from(folder);
+        if let Some(path) = self.typed_folder() {
             if !path.is_absolute() {
                 return Err("Name the recordings folder with its whole path.");
             }
             if !is_dir(&path) {
                 return Err("The recordings folder does not exist.");
             }
-            Some(path)
-        };
+        }
         self.keys.check().map_err(KeysError::line)?;
         // The software adapter has no video decoder of its own (T130's record).
         if seriousx_pipeline::is_software_renderer(self.renderer.as_deref())
@@ -218,7 +219,18 @@ impl SettingsDraft {
         {
             return Err(SOFTWARE_NEEDS_MEMORY_PICTURES);
         }
-        Ok(Settings {
+        Ok(self.values())
+    }
+
+    /// The recordings folder as typed; none when the field is empty.
+    fn typed_folder(&self) -> Option<PathBuf> {
+        let folder = self.folder.trim();
+        (!folder.is_empty()).then(|| PathBuf::from(folder))
+    }
+
+    /// The settings that the screen shows, unchecked.
+    fn values(&self) -> Settings {
+        Settings {
             keys: self.keys,
             button_maps: self
                 .button_maps
@@ -230,7 +242,7 @@ impl SettingsDraft {
             decoder: self.decoder.clone(),
             renderer: self.renderer.clone(),
             present_mode: Some(self.present_mode),
-            recordings_folder,
+            recordings_folder: self.typed_folder(),
             max_resolution: (self.max_resolution != ResolutionSetting::default())
                 .then_some(self.max_resolution),
             scaling_filter: (self.scaling_filter != ScalingFilterSetting::default())
@@ -242,7 +254,16 @@ impl SettingsDraft {
             // The default is stored as no key.
             session_start: (self.session_start != SessionStart::default())
                 .then_some(self.session_start),
-        })
+        }
+    }
+
+    /// The settings that wait, in a session, for the next session or the
+    /// next start; none from the picker.
+    fn waits(&self) -> Vec<Setting> {
+        self.session
+            .as_ref()
+            .map(|running| setting_effect::waiting(&self.values(), running))
+            .unwrap_or_default()
     }
 
     /// The controllers whose mapping can be shown: those connected when the
@@ -519,20 +540,40 @@ impl SettingsDraft {
         ui.heading("Settings");
         ui.add_space(12.0);
         let mut picked = false;
+        let waits = self.waits();
+        let end_row = |ui: &mut egui::Ui, setting: Option<Setting>| {
+            if let Some(note) = setting
+                .filter(|setting| waits.contains(setting))
+                .and_then(|setting| setting.effect().note())
+            {
+                ui.label(note);
+            }
+            ui.end_row();
+        };
         egui::Grid::new(egui::Id::unique("settings"))
-            .num_columns(2)
+            .num_columns(3)
             .spacing([16.0, 10.0])
             .show(ui, |ui| {
                 self.input_row(ui);
+                end_row(ui, Some(Setting::InputDevice));
                 self.window_mode_row(ui);
+                end_row(ui, None);
                 backend_row(ui, "Decoder", &mut self.decoder, &self.decoders);
+                end_row(ui, Some(Setting::Decoder));
                 backend_row(ui, "Renderer", &mut self.renderer, &self.renderers);
+                end_row(ui, Some(Setting::Renderer));
                 self.present_mode_row(ui);
+                end_row(ui, Some(Setting::PresentMode));
                 self.scaling_filter_row(ui);
+                end_row(ui, Some(Setting::ScalingFilter));
                 self.audio_catch_up_row(ui);
+                end_row(ui, Some(Setting::AudioCatchUp));
                 self.receive_buffer_row(ui);
+                end_row(ui, Some(Setting::ReceiveBuffer));
                 self.resolution_row(ui);
+                end_row(ui, Some(Setting::MaxResolution));
                 self.session_start_row(ui);
+                end_row(ui, Some(Setting::SessionStart));
                 ui.label("Recordings folder");
                 ui.horizontal(|ui| {
                     ui.add(
@@ -544,12 +585,12 @@ impl SettingsDraft {
                         picked = true;
                     }
                 });
-                ui.end_row();
+                end_row(ui, Some(Setting::RecordingsFolder));
                 ui.label("Controller buttons");
                 if ui.button("Change").clicked() {
                     self.open_remap();
                 }
-                ui.end_row();
+                end_row(ui, Some(Setting::ButtonMaps));
             });
         ui.add_space(16.0);
         ui.label(egui::RichText::new("Keys").strong());
@@ -629,7 +670,6 @@ impl SettingsDraft {
                     ui.selectable_value(&mut self.input, pick, text);
                 }
             });
-        ui.end_row();
     }
 
     fn window_mode_row(&mut self, ui: &mut egui::Ui) {
@@ -653,7 +693,6 @@ impl SettingsDraft {
                     ui.selectable_value(&mut self.window_mode, mode, text);
                 }
             });
-        ui.end_row();
     }
 
     fn scaling_filter_row(&mut self, ui: &mut egui::Ui) {
@@ -670,7 +709,6 @@ impl SettingsDraft {
                     );
                 }
             });
-        ui.end_row();
     }
 
     fn audio_catch_up_row(&mut self, ui: &mut egui::Ui) {
@@ -687,7 +725,6 @@ impl SettingsDraft {
                     );
                 }
             });
-        ui.end_row();
     }
 
     /// The socket's receive buffer, in KiB, held within its limits (#194).
@@ -700,7 +737,6 @@ impl SettingsDraft {
                 .suffix(" KiB"),
         )
         .on_hover_text(RECEIVE_BUFFER_HELP);
-        ui.end_row();
     }
 
     fn resolution_row(&mut self, ui: &mut egui::Ui) {
@@ -713,7 +749,6 @@ impl SettingsDraft {
                     ui.selectable_value(&mut self.max_resolution, level, resolution_text(level));
                 }
             });
-        ui.end_row();
     }
 
     fn session_start_row(&mut self, ui: &mut egui::Ui) {
@@ -726,7 +761,6 @@ impl SettingsDraft {
                     ui.selectable_value(&mut self.session_start, start, session_start_text(start));
                 }
             });
-        ui.end_row();
     }
 
     fn present_mode_row(&mut self, ui: &mut egui::Ui) {
@@ -739,7 +773,6 @@ impl SettingsDraft {
                     ui.selectable_value(&mut self.present_mode, mode, present_mode_text(mode));
                 }
             });
-        ui.end_row();
     }
 }
 
@@ -792,7 +825,6 @@ fn backend_row(
                 ui.selectable_value(chosen, Some(stored.clone()), stored);
             }
         });
-    ui.end_row();
 }
 
 /// A present mode as the screen names it, with what `--present-mode` says
@@ -878,6 +910,92 @@ mod tests {
             audio_catch_up: Some(CatchUpSetting::SpeedUp),
             receive_buffer: ReceiveBuffer::from_kib(512),
         }
+    }
+
+    /// The texts drawn by `draft` in a 1280 by 720 window.
+    fn drawn_texts(draft: &mut SettingsDraft) -> Vec<String> {
+        let context = egui::Context::default();
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 720.0),
+            )),
+            ..egui::RawInput::default()
+        };
+        let mut shapes = Vec::new();
+        // The second frame, once egui knows every widget's size.
+        for _ in 0..2 {
+            let mut output = context.run_ui(input(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| draft.show(ui));
+            });
+            // No painter takes the textures in a test.
+            output.textures_delta.clear();
+            shapes = output
+                .shapes
+                .into_iter()
+                .map(|clipped| clipped.shape)
+                .collect();
+        }
+        let mut texts = Vec::new();
+        while let Some(shape) = shapes.pop() {
+            match shape {
+                egui::Shape::Vec(inner) => shapes.extend(inner),
+                egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
+                _ => {}
+            }
+        }
+        texts
+    }
+
+    const NEXT_SESSION: &str = "Applies to the next session";
+    const NEXT_START: &str = "Applies when SeriousX next starts";
+
+    fn notes(draft: &mut SettingsDraft) -> Vec<String> {
+        drawn_texts(draft)
+            .into_iter()
+            .filter(|text| text == NEXT_SESSION || text == NEXT_START)
+            .collect()
+    }
+
+    #[test]
+    fn in_a_session_an_unchanged_draft_marks_nothing() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.session = Some(stored());
+
+        assert_eq!(notes(&mut draft), Vec::<String>::new());
+    }
+
+    #[test]
+    fn in_a_session_a_changed_setting_that_waits_is_marked_with_when() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.session = Some(stored());
+        draft.input = InputPick::KeyboardMouse;
+
+        assert_eq!(notes(&mut draft), [NEXT_SESSION]);
+
+        draft.input = InputPick::Named("Pad B".to_owned());
+        draft.decoder = None;
+        assert_eq!(notes(&mut draft), [NEXT_START]);
+    }
+
+    #[test]
+    fn a_setting_that_applies_at_once_is_not_marked() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.session = Some(stored());
+        draft.scaling_filter = ScalingFilterSetting::Bilinear;
+        draft.audio_catch_up = CatchUpSetting::Drop;
+        draft.folder = String::new();
+
+        assert_eq!(notes(&mut draft), Vec::<String>::new());
+    }
+
+    #[test]
+    fn from_the_picker_nothing_is_marked() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.input = InputPick::KeyboardMouse;
+        draft.decoder = None;
+
+        assert_eq!(notes(&mut draft), Vec::<String>::new());
     }
 
     #[test]

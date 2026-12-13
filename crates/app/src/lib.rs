@@ -37,6 +37,7 @@ mod screens;
 pub mod session;
 mod session_end;
 mod session_progress;
+mod setting_effect;
 mod settings_screen;
 pub mod sign_in;
 pub mod sign_out;

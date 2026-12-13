@@ -1,0 +1,333 @@
+//! When each setting takes effect once saved: at once, from the next
+//! session, or from the next start of the client (#163). The settings
+//! window in a session marks those that wait.
+
+use seriousx_core::PresentMode;
+use seriousx_input::ButtonMaps;
+
+use crate::{config_edit::Settings, settings_screen::InputPick};
+
+/// When a saved setting takes effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Effect {
+    AtOnce,
+    /// From the next session: a session reads it when it starts.
+    NextSession,
+    /// From the next start of the client: it is used once, when the window
+    /// opens or the client signs in.
+    NextStart,
+}
+
+/// One setting of [`Settings`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Setting {
+    InputDevice,
+    Decoder,
+    Renderer,
+    PresentMode,
+    MaxResolution,
+    ScalingFilter,
+    AudioCatchUp,
+    ReceiveBuffer,
+    RecordingsFolder,
+    Keys,
+    ButtonMaps,
+    SessionStart,
+}
+
+impl Setting {
+    pub(crate) fn effect(self) -> Effect {
+        match self {
+            Self::ScalingFilter | Self::AudioCatchUp | Self::RecordingsFolder | Self::Keys => {
+                Effect::AtOnce
+            }
+            Self::InputDevice | Self::ReceiveBuffer | Self::ButtonMaps => Effect::NextSession,
+            // The picker starts a session by itself only before the first.
+            Self::Decoder
+            | Self::Renderer
+            | Self::PresentMode
+            | Self::MaxResolution
+            | Self::SessionStart => Effect::NextStart,
+        }
+    }
+}
+
+impl Effect {
+    /// The note beside a setting that waits; none for one that applies at
+    /// once.
+    pub(crate) fn note(self) -> Option<&'static str> {
+        match self {
+            Self::AtOnce => None,
+            Self::NextSession => Some("Applies to the next session"),
+            Self::NextStart => Some("Applies when SeriousX next starts"),
+        }
+    }
+}
+
+/// The settings in which `draft` differs from `running`, the settings the
+/// client runs with. A stored default is the same as no stored value.
+pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
+    // No `..`: a new setting fails to build here until it is placed.
+    let Settings {
+        input_device,
+        decoder,
+        renderer,
+        present_mode,
+        max_resolution,
+        scaling_filter,
+        audio_catch_up,
+        receive_buffer,
+        recordings_folder,
+        keys,
+        button_maps,
+        session_start,
+    } = draft;
+    let Settings {
+        input_device: running_input_device,
+        decoder: running_decoder,
+        renderer: running_renderer,
+        present_mode: running_present_mode,
+        max_resolution: running_max_resolution,
+        scaling_filter: running_scaling_filter,
+        audio_catch_up: running_audio_catch_up,
+        receive_buffer: running_receive_buffer,
+        recordings_folder: running_recordings_folder,
+        keys: running_keys,
+        button_maps: running_button_maps,
+        session_start: running_session_start,
+    } = running;
+    let present = |mode: &Option<_>| mode.map(PresentMode::from).unwrap_or_default();
+    [
+        (
+            Setting::InputDevice,
+            InputPick::of(input_device.as_deref())
+                != InputPick::of(running_input_device.as_deref()),
+        ),
+        (Setting::Decoder, decoder != running_decoder),
+        (Setting::Renderer, renderer != running_renderer),
+        (
+            Setting::PresentMode,
+            present(present_mode) != present(running_present_mode),
+        ),
+        (
+            Setting::MaxResolution,
+            max_resolution.unwrap_or_default() != running_max_resolution.unwrap_or_default(),
+        ),
+        (
+            Setting::ScalingFilter,
+            scaling_filter.unwrap_or_default() != running_scaling_filter.unwrap_or_default(),
+        ),
+        (
+            Setting::AudioCatchUp,
+            audio_catch_up.unwrap_or_default() != running_audio_catch_up.unwrap_or_default(),
+        ),
+        (
+            Setting::ReceiveBuffer,
+            receive_buffer.unwrap_or_default() != running_receive_buffer.unwrap_or_default(),
+        ),
+        (
+            Setting::RecordingsFolder,
+            recordings_folder != running_recordings_folder,
+        ),
+        (Setting::Keys, keys != running_keys),
+        (
+            Setting::ButtonMaps,
+            changed_maps(button_maps) != changed_maps(running_button_maps),
+        ),
+        (
+            Setting::SessionStart,
+            session_start.unwrap_or_default() != running_session_start.unwrap_or_default(),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(setting, differs)| differs.then_some(setting))
+    .collect()
+}
+
+/// The settings in which `draft` waits: those it changes from `running`
+/// that do not apply at once.
+pub(crate) fn waiting(draft: &Settings, running: &Settings) -> Vec<Setting> {
+    changed(draft, running)
+        .into_iter()
+        .filter(|setting| setting.effect() != Effect::AtOnce)
+        .collect()
+}
+
+/// The mappings that differ from the default.
+fn changed_maps(maps: &ButtonMaps) -> ButtonMaps {
+    maps.iter()
+        .filter(|(_, map)| !map.is_default())
+        .map(|(name, map)| (name.clone(), *map))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use seriousx_input::{Button, ButtonMap};
+    use seriousx_transport::ReceiveBuffer;
+
+    use super::*;
+    use crate::{
+        config::{
+            CatchUpSetting, PresentModeSetting, ResolutionSetting, ScalingFilterSetting,
+            SessionStart,
+        },
+        key_bindings::{Binding, ClientAction},
+    };
+
+    /// Each setting, and settings that differ from the default in it alone.
+    fn each_changed() -> Vec<(Setting, Settings)> {
+        let base = Settings::default();
+        let mut keys = base.keys;
+        keys.set(
+            ClientAction::ShowOverlay,
+            Binding::try_from("F4".to_owned()).expect("a key"),
+        );
+        let mut map = ButtonMap::default();
+        map.set(Button::A, Some(Button::B));
+        vec![
+            (
+                Setting::InputDevice,
+                Settings {
+                    input_device: Some("Pad".to_owned()),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::Decoder,
+                Settings {
+                    decoder: Some("ffmpeg".to_owned()),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::Renderer,
+                Settings {
+                    renderer: Some("wgpu".to_owned()),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::PresentMode,
+                Settings {
+                    present_mode: Some(PresentModeSetting::Immediate),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::MaxResolution,
+                Settings {
+                    max_resolution: Some(ResolutionSetting::Reduced),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::ScalingFilter,
+                Settings {
+                    scaling_filter: Some(ScalingFilterSetting::Lanczos3),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::AudioCatchUp,
+                Settings {
+                    audio_catch_up: Some(CatchUpSetting::SpeedUp),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::ReceiveBuffer,
+                Settings {
+                    receive_buffer: ReceiveBuffer::from_kib(4096),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::RecordingsFolder,
+                Settings {
+                    recordings_folder: Some(PathBuf::from("/videos")),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::Keys,
+                Settings {
+                    keys,
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::ButtonMaps,
+                Settings {
+                    button_maps: [("Pad".to_owned(), map)].into(),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::SessionStart,
+                Settings {
+                    session_start: Some(SessionStart::LastConsole),
+                    ..base
+                },
+            ),
+        ]
+    }
+
+    #[test]
+    fn each_setting_takes_effect_as_its_kind_says() {
+        let effects: Vec<(Setting, Effect)> = each_changed()
+            .into_iter()
+            .map(|(setting, _)| (setting, setting.effect()))
+            .collect();
+
+        assert_eq!(
+            effects,
+            [
+                (Setting::InputDevice, Effect::NextSession),
+                (Setting::Decoder, Effect::NextStart),
+                (Setting::Renderer, Effect::NextStart),
+                (Setting::PresentMode, Effect::NextStart),
+                (Setting::MaxResolution, Effect::NextStart),
+                (Setting::ScalingFilter, Effect::AtOnce),
+                (Setting::AudioCatchUp, Effect::AtOnce),
+                (Setting::ReceiveBuffer, Effect::NextSession),
+                (Setting::RecordingsFolder, Effect::AtOnce),
+                (Setting::Keys, Effect::AtOnce),
+                (Setting::ButtonMaps, Effect::NextSession),
+                (Setting::SessionStart, Effect::NextStart),
+            ]
+        );
+    }
+
+    #[test]
+    fn each_setting_changed_alone_is_found_and_waits_as_its_effect_says() {
+        let running = Settings::default();
+        for (setting, draft) in each_changed() {
+            assert_eq!(changed(&draft, &running), [setting], "{setting:?}");
+            let waits = setting.effect() != Effect::AtOnce;
+            assert_eq!(
+                waiting(&draft, &running),
+                if waits { vec![setting] } else { vec![] },
+                "{setting:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stored_default_is_the_same_as_none() {
+        let defaults = Settings {
+            present_mode: Some(PresentModeSetting::NoTearing),
+            max_resolution: Some(ResolutionSetting::Full),
+            scaling_filter: Some(ScalingFilterSetting::default()),
+            audio_catch_up: Some(CatchUpSetting::default()),
+            receive_buffer: Some(ReceiveBuffer::default()),
+            session_start: Some(SessionStart::default()),
+            button_maps: [("Pad".to_owned(), ButtonMap::default())].into(),
+            ..Settings::default()
+        };
+
+        assert_eq!(changed(&defaults, &Settings::default()), []);
+    }
+}
