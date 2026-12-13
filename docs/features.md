@@ -42,7 +42,7 @@ Status: done (M4).
 ### Stream recovery
 After a decoder error the client rebuilds the decoder and asks the console for a new keyframe. When the connection to the console is lost after a picture, the client starts a new session on the same console, up to 3 tries, 5, 15 and 30 seconds apart, with "Reconnecting to <console>, try <n> of 3" on the loading screen; a try that fails, or that drops less than 60 seconds after its first picture, uses one, and only a session that stays connected 60 seconds makes the count start again ([spec](https://github.com/bizzehdee/seriousx/issues/96), [B12](https://github.com/bizzehdee/seriousx/issues/175), [B14](https://github.com/bizzehdee/seriousx/issues/177)). After 3 failed tries the picker says so. A session that the user, the streaming service or the console ends is not reconnected; the console ends it, for example, when it is used in person, and the client answers its message as the reference does. Design: [Architecture](architecture.md).
 For the recovery test, `seriousx play --force-decoder-error <SECONDS>` (5 to 3600) makes the decoder fail that often from the first picture, as if it could not go on, and recovery answers as for a real failure (T97). It is for tests only, so `--help` does not list it.
-Status: in progress: the keyframe request and the decoder recovery exist (M4); reconnect is built (T96); the error messages (T99) and the forced decoder error (T97) are done (M9).
+Status: in progress: the keyframe request and the decoder recovery exist (M4); reconnect is done, its check reported by the owner on 2026-12-13 (T96); the error messages (T99) and the forced decoder error (T97) are done (M9).
 
 ### Latency overlay
 An overlay in the stream view shows the delay per stage, from "frame received" to "frame presented", the frames per second, the bitrate of the encoded video that arrived (`bitrate`, in Mbit/s), the size of the last picture (`resolution`), and the sound's buffer. It starts hidden. With `--verbose`, the log gets its figures every 5 seconds, shown or not: the mean and the worst delay of each stage over those 5 seconds, so that a hitch of one frame shows, with the frames per second, the bitrate, the resolution and the sound's buffer and underruns.
@@ -134,6 +134,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-13 | Changed | Stream recovery: reconnect done, from the owner's check ([T96](https://github.com/bizzehdee/seriousx/issues/96)). |
 | 2026-12-13 | Changed | Controller input system: accepted by the owner ([T152](https://github.com/bizzehdee/seriousx/issues/152)). |
 | 2026-12-13 | Changed | Controller input system: the delay measured on Linux, and its task dropped by the owner ([T151](https://github.com/bizzehdee/seriousx/issues/151)). |
 | 2026-12-13 | Changed | User interface and Settings window: "Settings" on the stream bar opens the window in a session, which says when each setting applies ([T163](https://github.com/bizzehdee/seriousx/issues/163)). |
