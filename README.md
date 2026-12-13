@@ -2,6 +2,10 @@
 
 Play games from your own Xbox console on a Windows or Linux PC.
 
+## Before you start
+
+Turn on remote play on your Xbox Series X|S or Xbox One. Xbox Support explains how: [How to set up remote play](https://support.xbox.com/help/games-apps/game-setup-and-play/how-to-set-up-remote-play).
+
 ## Download
 
 Get the latest version from the [releases page](https://github.com/bizzehdee/seriousx/releases/latest).
