@@ -54,6 +54,7 @@ use crate::{
     button_reader::{ButtonReader, next_press, read_buttons},
     config::{self, SessionStart},
     config_edit::{self, SaveError, Settings},
+    controller_hold::ControllerHold,
     decode_thread::{DecodeThread, Outcome},
     delay_overlay,
     folder_chooser::{FolderPick, next_pick, pick_folder},
@@ -755,6 +756,9 @@ struct Screen {
     _stall_watch: Option<StallWatch>,
     /// With `--measure`, during a session: its performance figures (T153).
     performance: Option<PerformanceMeter>,
+    /// Set while the settings window waits for a controller button, which
+    /// holds the session's controller back from the console (#163).
+    controller_held: Arc<AtomicBool>,
     // Dropped last: the decoder and the renderer use its device and
     // surface.
     _gfx: GraphicsContext,
@@ -825,6 +829,7 @@ impl Screen {
             mode_notice: ModeNotice::default(),
             _stall_watch: StallWatch::start(),
             performance: None,
+            controller_held: Arc::default(),
             _gfx: gfx,
         })
     }
@@ -1761,7 +1766,11 @@ async fn stream_console(
     screen.picture_shown = false;
     screen.picture_at = None;
     screen.progress = Progress::default();
-    let (mut gamepad, reader) = gamepad_reader(options.input.clone(), options.button_maps.clone());
+    let (mut gamepad, reader) = gamepad_reader(
+        options.input.clone(),
+        options.button_maps.clone(),
+        Arc::clone(&screen.controller_held),
+    );
     if options.measure_input_delay {
         gamepad.input_delay = InputDelayMeter::start()
             .inspect_err(|error| tracing::warn!(%error, "the input delay cannot be measured"))
@@ -1974,11 +1983,13 @@ impl WindowState {
 pub(crate) const GAMEPAD_POLL: Duration = Duration::from_millis(10);
 
 /// Reads the gamepad on a thread of its own, sends each change and plays
-/// each rumble, until the session drops its end. Without gamepad support
+/// each rumble, until the session drops its end. While `held` is set, the
+/// changes are held back as `ControllerHold` says. Without gamepad support
 /// the session gets nothing, with a warning.
 fn gamepad_reader(
     choice: DeviceChoice,
     maps: ButtonMaps,
+    held: Arc<AtomicBool>,
 ) -> (GamepadChannel, Option<JoinHandle<()>>) {
     let (sender, receiver) = mpsc::unbounded_channel();
     let (rumble, rumbles) = std::sync::mpsc::channel::<Rumble>();
@@ -1995,14 +2006,17 @@ fn gamepad_reader(
             if let Some(state) = gamepads.state() {
                 let _ = sender.send(GamepadChange::State(state));
             }
-            while !sender.is_closed() {
+            let mut hold = ControllerHold::default();
+            'read: while !sender.is_closed() {
                 while let Ok(rumble) = rumbles.try_recv() {
                     gamepads.rumble(&rumble);
                 }
-                if let Some(change) = gamepads.next_change(Some(GAMEPAD_POLL))
-                    && sender.send(change).is_err()
-                {
-                    break;
+                let change = gamepads.next_change(Some(GAMEPAD_POLL));
+                let sent = hold.pass(held.load(Ordering::Relaxed), change, || gamepads.state());
+                for change in sent.into_iter().flatten() {
+                    if sender.send(change).is_err() {
+                        break 'read;
+                    }
                 }
             }
         });
