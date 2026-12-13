@@ -753,6 +753,8 @@ struct Screen {
     window: Arc<Window>,
     decoding: Decoding,
     renderer: Box<dyn Renderer>,
+    /// The filter the renderer scales with (#195).
+    scaling_filter: ScalingFilter,
     state: Arc<WindowState>,
     shown_size: u64,
     awaiting_keyframe: bool,
@@ -844,6 +846,7 @@ impl Screen {
             window,
             decoding,
             renderer,
+            scaling_filter: options.scaling_filter,
             state,
             shown_size: 0,
             awaiting_keyframe: false,
@@ -996,8 +999,11 @@ impl Screen {
         // The window thread has gone when the window is closing.
         let _ = self.proxy.send_event(ToWindow::SetMode(mode));
         let _ = self.proxy.send_event(ToWindow::SetKeys(settings.keys));
-        self.renderer
-            .set_scaling_filter(settings.scaling_filter.unwrap_or_default().into());
+        follow_scaling_filter(
+            self.renderer.as_mut(),
+            &mut self.scaling_filter,
+            settings.scaling_filter.unwrap_or_default().into(),
+        );
         if let Some(sound) = &self.sound {
             sound
                 .output
@@ -1745,6 +1751,32 @@ fn adopt_saved(
     saved.session_start.unwrap_or_default()
 }
 
+/// Readies `renderer`, which scales with `in_use`, for a session with
+/// `options`: the session scales with the options' filter (#195), and with
+/// `--measure` the renderer measures the session's frames.
+fn ready_renderer(renderer: &mut dyn Renderer, in_use: &mut ScalingFilter, options: &PlayOptions) {
+    follow_scaling_filter(renderer, in_use, options.scaling_filter);
+    if options.measure {
+        renderer.measure();
+        // The times of frames drawn before the session are not its own.
+        let _ = renderer.take_measures();
+    }
+}
+
+/// Makes `renderer`, which scales with `in_use`, scale with `wanted`. A
+/// filter already in use leaves the renderer as it is, since changing it
+/// rebuilds the renderer's scaling.
+fn follow_scaling_filter(
+    renderer: &mut dyn Renderer,
+    in_use: &mut ScalingFilter,
+    wanted: ScalingFilter,
+) {
+    if *in_use != wanted {
+        renderer.set_scaling_filter(wanted);
+        *in_use = wanted;
+    }
+}
+
 /// Gives `options` the settings that apply from the next session.
 fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.input = InputPick::of(settings.input_device.as_deref()).choice();
@@ -1957,11 +1989,13 @@ async fn stream_console(
             .ok();
     }
     gamepad.keyboard_mouse = keyboard_mouse.take();
+    ready_renderer(
+        screen.renderer.as_mut(),
+        &mut screen.scaling_filter,
+        options,
+    );
     if options.measure {
         transport.measure();
-        screen.renderer.measure();
-        // The times of frames drawn before the session are not its own.
-        let _ = screen.renderer.take_measures();
         screen.performance = Some(PerformanceMeter::new());
     }
     let naming = name_titles(signed_in, screen);
@@ -2277,6 +2311,93 @@ fn log_figures(figures: &Figures, audio: Option<&seriousx_audio::PlayoutStats>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A renderer that records what it is told.
+    #[derive(Default)]
+    struct TestRenderer {
+        filters: Vec<ScalingFilter>,
+        measuring: bool,
+    }
+
+    impl Renderer for TestRenderer {
+        fn accepts_gpu_frames(&self) -> bool {
+            false
+        }
+
+        fn present(
+            &mut self,
+            _frame: seriousx_core::VideoFrame,
+            _over: &mut dyn seriousx_core::OverPainter,
+        ) -> Result<(), RenderError> {
+            Ok(())
+        }
+
+        fn redraw(
+            &mut self,
+            _over: &mut dyn seriousx_core::OverPainter,
+        ) -> Result<(), RenderError> {
+            Ok(())
+        }
+
+        fn target_format(&self) -> wgpu::TextureFormat {
+            wgpu::TextureFormat::Bgra8Unorm
+        }
+
+        fn resize(&mut self, _size: (u32, u32)) {}
+
+        fn set_scaling_filter(&mut self, filter: ScalingFilter) {
+            self.filters.push(filter);
+        }
+
+        fn measure(&mut self) {
+            self.measuring = true;
+        }
+    }
+
+    #[test]
+    fn a_session_scales_with_the_filter_of_its_options() {
+        // Bug #195: a filter saved from the picker waited for the next start.
+        let mut renderer = TestRenderer::default();
+        let mut in_use = ScalingFilter::Bilinear;
+        let options = PlayOptions {
+            scaling_filter: ScalingFilter::Lanczos3,
+            ..PlayOptions::default()
+        };
+
+        ready_renderer(&mut renderer, &mut in_use, &options);
+
+        assert_eq!(renderer.filters, [ScalingFilter::Lanczos3]);
+        assert_eq!(in_use, ScalingFilter::Lanczos3);
+    }
+
+    #[test]
+    fn a_filter_already_in_use_leaves_the_renderer_as_it_is() {
+        let mut renderer = TestRenderer::default();
+        let mut in_use = ScalingFilter::Fsr1;
+
+        follow_scaling_filter(&mut renderer, &mut in_use, ScalingFilter::Fsr1);
+
+        assert!(renderer.filters.is_empty());
+        assert_eq!(in_use, ScalingFilter::Fsr1);
+    }
+
+    #[test]
+    fn a_session_measures_its_frames_only_when_asked() {
+        let mut renderer = TestRenderer::default();
+        ready_renderer(
+            &mut renderer,
+            &mut ScalingFilter::Bilinear,
+            &PlayOptions::default(),
+        );
+        assert!(!renderer.measuring);
+
+        let options = PlayOptions {
+            measure: true,
+            ..PlayOptions::default()
+        };
+        ready_renderer(&mut renderer, &mut ScalingFilter::Bilinear, &options);
+        assert!(renderer.measuring);
+    }
 
     #[test]
     fn without_the_settings_window_presses_reach_the_console_unless_the_ui_took_them() {
