@@ -28,7 +28,7 @@ use seriousx_core::{
     SLOW_PRESENT_STEP, ScalingFilter, TransportError,
 };
 use seriousx_input::{
-    Button, ButtonMaps, DeviceChoice, GamepadChange, Gamepads, KeyboardMouseInput, Rumble,
+    ButtonMaps, DeviceChoice, GamepadChange, Gamepads, KeyboardMouseInput, Rumble,
 };
 use seriousx_pipeline::{
     DataRate, Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
@@ -51,10 +51,12 @@ use winit::{
 
 use crate::{
     app_icon,
+    button_reader::{ButtonReader, next_press, read_buttons},
     config::{self, SessionStart},
     config_edit::{self, SaveError, Settings},
     decode_thread::{DecodeThread, Outcome},
     delay_overlay,
+    folder_chooser::{FolderPick, next_pick, pick_folder},
     input_delay::InputDelayMeter,
     key_bindings::{Binding, Capture, CaptureStep, ClientAction, KeyBindings, KeyUse, KeyWatch},
     keyboard_mouse_window::WindowKeyboardMouse,
@@ -1218,10 +1220,6 @@ enum Step {
 /// A running job of the screens.
 type Work<'a> = Pin<Box<dyn Future<Output = Step> + 'a>>;
 
-/// The system's folder chooser, open for the recordings folder: the
-/// folder chosen, or none when the user closed it.
-type FolderPick = Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>>;
-
 /// Checks the stored sign-in and shows the screens that follow, and the
 /// sessions started from them, until the window closes. One job runs at a
 /// time, beside the window's input; a session holds the window until it
@@ -1664,95 +1662,6 @@ fn start_job(signed_in: &SignedIn, job: Job, code: Option<DeviceCode>) -> Work<'
 }
 
 /// The end of the running job, or never when none runs.
-/// A thread that reads one controller's button presses while the remapping
-/// of its buttons is shown. Dropping it stops the thread within a poll.
-struct ButtonReader {
-    controller: String,
-    stop: Arc<AtomicBool>,
-    /// Each button pressed; none when the controllers could not be read.
-    presses: mpsc::UnboundedReceiver<Option<Button>>,
-    /// Set once the reading failed, so that it is neither waited on nor
-    /// started again for the same controller.
-    failed: bool,
-}
-
-impl Drop for ButtonReader {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
-}
-
-/// Starts reading the button presses of `controller`.
-fn read_buttons(controller: String) -> ButtonReader {
-    let stop = Arc::new(AtomicBool::new(false));
-    let (sender, presses) = mpsc::unbounded_channel();
-    let choice = DeviceChoice::Named(controller.clone());
-    let stopped = Arc::clone(&stop);
-    let started = std::thread::Builder::new()
-        .name("seriousx buttons".to_owned())
-        .spawn(move || {
-            let mut gamepads = match Gamepads::new(choice, ButtonMaps::new()) {
-                Ok(gamepads) => gamepads,
-                Err(error) => {
-                    tracing::warn!(%error, "the controller's buttons cannot be read");
-                    let _ = sender.send(None);
-                    return;
-                }
-            };
-            while !stopped.load(Ordering::Relaxed) {
-                if let Some(button) = gamepads.next_press(Some(GAMEPAD_POLL))
-                    && sender.send(Some(button)).is_err()
-                {
-                    return;
-                }
-            }
-        });
-    if let Err(error) = started {
-        // The receiver then ends at once, as a failed read.
-        tracing::warn!(%error, "the controller's buttons cannot be read");
-    }
-    tracing::info!("reading the controller's buttons");
-    ButtonReader {
-        controller,
-        stop,
-        presses,
-        failed: false,
-    }
-}
-
-/// The next button press of `reader`, if one reads; never ends otherwise.
-/// A thread that ended is a failed read.
-async fn next_press(reader: &mut Option<ButtonReader>) -> Option<Button> {
-    match reader {
-        Some(reader) if !reader.failed => {
-            let pressed = reader.presses.recv().await.flatten();
-            reader.failed = pressed.is_none();
-            pressed
-        }
-        _ => std::future::pending().await,
-    }
-}
-
-/// Waits for the folder chooser, if one is open; never ends otherwise.
-async fn next_pick(pick: &mut Option<FolderPick>) -> Option<rfd::FileHandle> {
-    match pick {
-        Some(pick) => pick.await,
-        None => std::future::pending().await,
-    }
-}
-
-/// Opens the system's folder chooser over `window`, at `folder` or else
-/// at the Videos folder.
-fn pick_folder(window: &Window, folder: Option<PathBuf>) -> FolderPick {
-    let mut dialog = rfd::AsyncFileDialog::new()
-        .set_title("Recordings folder")
-        .set_parent(window);
-    if let Some(folder) = folder.or_else(recording::folder) {
-        dialog = dialog.set_directory(folder);
-    }
-    Box::pin(dialog.pick_folder())
-}
-
 async fn next_step(work: &mut Option<Work<'_>>) -> Step {
     match work {
         Some(work) => work.await,
@@ -2062,7 +1971,7 @@ impl WindowState {
 /// How long the gamepad reader waits for an event before it plays a
 /// waiting rumble and looks whether the session still wants its changes.
 /// Input is not delayed by it: an event ends the wait at once.
-const GAMEPAD_POLL: Duration = Duration::from_millis(10);
+pub(crate) const GAMEPAD_POLL: Duration = Duration::from_millis(10);
 
 /// Reads the gamepad on a thread of its own, sends each change and plays
 /// each rumble, until the session drops its end. Without gamepad support

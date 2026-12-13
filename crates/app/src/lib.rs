@@ -2,6 +2,7 @@
 
 mod app_icon;
 pub mod args;
+mod button_reader;
 pub mod capture;
 pub mod cli;
 pub mod config;
@@ -12,6 +13,7 @@ mod controller_outline;
 pub mod controllers;
 mod decode_thread;
 mod delay_overlay;
+mod folder_chooser;
 mod gamepad_link;
 pub mod input_delay;
 mod key_bindings;
