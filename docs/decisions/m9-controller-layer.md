@@ -80,7 +80,7 @@ On 2026-12-11 the owner chose to build C as a second input system that the user 
 
 - That `XInputGetStateEx` reads the guide button on this laptop, with the Game Bar setting on and off: it needs the owner's controller and presses.
 - Whether Windows.Gaming.Input's `RawGameController` shows the guide button among its buttons.
-- The delays above are read from the code, not measured.
+- The delays above are read from the code. On Linux they were measured later, for both systems, in the [delay record](m10-controller-delay.md); on Windows they were not, because T151 was dropped.
 - GameInput v0's guide callback, and how the Game Bar setting affects it.
 - SDL3's delay and its fit with `winit`.
 - The Xbox Wireless Adapter on Linux, which needs a driver outside the kernel; not researched.
