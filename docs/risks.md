@@ -6,7 +6,7 @@ An item is untested until a file in [`docs/decisions/`](decisions/) records its 
 
 A1 holds with the reference client ID: the owner signed in on 2026-12-10 and received a streaming token. See [the first live sign-in](decisions/a1-first-sign-in.md). A later start with the stored refresh token also works: see [the acceptance run](https://github.com/bizzehdee/seriousx/issues/21).
 
-A2 is untested. The owner decided on 2026-12-10 to use the reference client ID for now, and no sign-in has been made with a self-registered one.
+A2 is untested, and will stay so. The owner decided on 2026-12-10 to use the reference client ID for now, and on 2026-12-13 to keep signing in with the client ID of an official app, as other projects do, and dropped the test of a self-registered one ([T103](https://github.com/bizzehdee/seriousx/issues/103)).
 
 A3 no longer applies: the owner decided on 2026-12-10 not to use `xal`. See [the A3 desk check](decisions/a3-xal-desk-check.md).
 
@@ -35,7 +35,7 @@ A10 is measured: 3.28 and about 2.95 MB per second in two runs, for a stream of 
 
 | # | Risk | Response |
 |---|---|---|
-| K1 | The client depends on the client ID of an official app. Microsoft can block that use. | The client ID is a setting. Its built-in default is one constant in the configuration module, and `client_id` in `seriousx.toml` replaces it without a new build. No other code holds it. Verify A2. |
+| K1 | The client depends on the client ID of an official app. Microsoft can block that use. | The client ID is a setting. Its built-in default is one constant in the configuration module, and `client_id` in `seriousx.toml` replaces it without a new build. No other code holds it. The owner accepts the risk: on 2026-12-13 they decided not to test a self-registered ID (A2). |
 | K2 | The streaming API is private. Microsoft can change it without notice. | Keep all API details inside `signalling` and `auth`. Keep recorded responses as tests. |
 | K3 | `xal` states that it is unofficial and that Microsoft does not endorse it. An unofficial client may conflict with the Xbox terms of service. | The owner must check the terms before any distribution. This is the owner's decision, not the agent's. |
 | K4 | `gpu-video` is at version 0.5.0 and is partly documented. | Pin exact versions. Wrap each crate behind the project's own traits. |
@@ -49,6 +49,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-13 | Changed | A2 and K1: the owner keeps the client ID of an official app, and A2's test (T103) is dropped. |
 | 2026-12-11 | Changed | Links to tasks, bugs, specs and summaries point at their GitHub issues and milestones, where they moved. |
 | 2026-12-11 | Changed | A8 holds on the NVIDIA GPU of the Windows target machine, from T85. |
 | 2026-12-10 | Changed | A7 holds on a GPU on both target machines, from T57 and T63. |
