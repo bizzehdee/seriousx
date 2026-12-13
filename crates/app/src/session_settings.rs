@@ -1,0 +1,319 @@
+//! The settings window over the video of a session started from the UI
+//! (#163): its draft, the folder chooser and the controller reading that it
+//! opened, and what its actions do. The caller applies a save.
+
+use std::{path::PathBuf, time::Instant};
+
+use tokio::sync::oneshot;
+
+use crate::{
+    button_reader::{self, ButtonReader, read_buttons},
+    config_edit::{self, SaveError, Settings},
+    folder_chooser::FolderPick,
+    key_bindings::Binding,
+    settings_screen::{SettingsAction, SettingsDraft},
+    window_mode::WindowMode,
+};
+
+/// The opacity of the window's panel, out of 255.
+const PANEL_ALPHA: u8 = 230;
+
+/// The most of the window's height that the panel takes; its content
+/// scrolls beyond it.
+const SHARE_OF_HEIGHT: f32 = 0.8;
+
+/// The space inside the panel's edge, in points.
+const PANEL_MARGIN: i8 = 16;
+
+/// How the window closed.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Closed {
+    Cancelled,
+    /// The settings and the window mode were saved, and are to be applied.
+    Saved(Settings, WindowMode),
+}
+
+/// The settings window while it is open over the video.
+pub(crate) struct SessionSettings {
+    draft: SettingsDraft,
+    /// The configuration file that Save writes; none when the system names
+    /// no folder for it.
+    path: Option<PathBuf>,
+    /// The folder chooser, while it is open: the folder chosen, or none.
+    chosen: Option<oneshot::Receiver<Option<PathBuf>>>,
+    /// The controller that the remapping shows, while it reads its buttons.
+    reader: Option<ButtonReader>,
+}
+
+impl SessionSettings {
+    pub(crate) fn new(draft: SettingsDraft, path: Option<PathBuf>) -> Self {
+        Self {
+            draft,
+            path,
+            chosen: None,
+            reader: None,
+        }
+    }
+
+    /// Takes what arrived since the last frame, at `now`: how the setting
+    /// of a key ended, the folder chosen, and the controller buttons
+    /// pressed. Reads the buttons of the controller that the remapping
+    /// shows, and stops reading when it no longer shows one.
+    pub(crate) fn take_arrivals(&mut self, captured: Option<Option<Binding>>, now: Instant) {
+        if let Some(binding) = captured {
+            self.draft.take_binding(binding);
+        }
+        if let Some(chosen) = &mut self.chosen {
+            match chosen.try_recv() {
+                Ok(folder) => {
+                    self.chosen = None;
+                    // Never the path: it can hold the user's name.
+                    tracing::info!(chosen = folder.is_some(), "the folder chooser closed");
+                    if let Some(folder) = folder {
+                        self.draft.take_folder(&folder);
+                    }
+                }
+                Err(oneshot::error::TryRecvError::Empty) => {}
+                Err(oneshot::error::TryRecvError::Closed) => self.chosen = None,
+            }
+        }
+        let wanted = self.draft.read_controller();
+        if self
+            .reader
+            .as_ref()
+            .map(|reader| reader.controller.as_str())
+            != wanted
+        {
+            self.reader = wanted.map(|controller| read_buttons(controller.to_owned()));
+        }
+        if let Some(reader) = &mut self.reader {
+            while let Some(pressed) = reader.try_press() {
+                button_reader::log_press(pressed, self.draft.waiting());
+                self.draft.take_press(pressed, now);
+            }
+        }
+    }
+
+    /// Draws the window in the middle of the video. Gives what the user
+    /// asked.
+    pub(crate) fn show(&mut self, ui: &egui::Ui) -> Option<SettingsAction> {
+        let context = ui.ctx();
+        let height = context.content_rect().height() * SHARE_OF_HEIGHT;
+        egui::Area::new(egui::Id::unique("session settings"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(context, |ui| {
+                egui::Frame::new()
+                    .fill(egui::Color32::from_black_alpha(PANEL_ALPHA))
+                    .inner_margin(PANEL_MARGIN)
+                    .corner_radius(4)
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .max_height(height)
+                            .show(ui, |ui| self.draft.show(ui))
+                            .inner
+                    })
+                    .inner
+            })
+            .inner
+    }
+
+    /// Does `action`. The folder chooser opens with `open_chooser`, given
+    /// the folder it opens at. Gives how the window closed, if it did.
+    pub(crate) fn act(
+        &mut self,
+        action: SettingsAction,
+        open_chooser: impl FnOnce(Option<PathBuf>) -> FolderPick,
+    ) -> Option<Closed> {
+        match action {
+            SettingsAction::Save(settings, mode) => match self.save(&settings) {
+                Ok(()) => {
+                    tracing::info!("the settings were saved in a session");
+                    return Some(Closed::Saved(settings, mode));
+                }
+                Err(failure) => self.draft.failure = Some(failure),
+            },
+            SettingsAction::Refused(failure) => self.draft.failure = Some(failure),
+            // A second press while the chooser is open is ignored.
+            SettingsAction::PickFolder if self.chosen.is_none() => {
+                tracing::info!("the folder chooser opened");
+                let pick = open_chooser(self.draft.folder_to_open());
+                let (sender, chosen) = oneshot::channel();
+                // On the draw thread's runtime, which runs it between frames.
+                tokio::spawn(async move {
+                    let folder = pick.await.map(|handle| handle.path().to_owned());
+                    // The window has closed when nothing waits for it.
+                    let _ = sender.send(folder);
+                });
+                self.chosen = Some(chosen);
+            }
+            SettingsAction::PickFolder => {}
+            SettingsAction::CaptureKey(action) => self.draft.capturing = Some(action),
+            SettingsAction::Cancel => return Some(Closed::Cancelled),
+        }
+        None
+    }
+
+    fn save(&self, settings: &Settings) -> Result<(), &'static str> {
+        let path = self
+            .path
+            .as_deref()
+            .ok_or_else(|| SaveError::Unwritable.line())?;
+        config_edit::save(path, settings).map_err(|error| error.line())
+    }
+
+    /// Whether a key's binding is being set by pressing it.
+    pub(crate) fn capturing(&self) -> bool {
+        self.draft.capturing.is_some()
+    }
+
+    /// Whether the remapping waits for a controller button, which holds the
+    /// session's controller back from the console.
+    pub(crate) fn waits_for_press(&self) -> bool {
+        self.draft.waiting().is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::{
+        config::ScalingFilterSetting,
+        key_bindings::ClientAction,
+        settings_screen::{Offered, Target},
+    };
+
+    fn draft() -> SettingsDraft {
+        SettingsDraft::new(
+            &Settings::default(),
+            Offered {
+                controllers: Vec::new(),
+                window_mode: WindowMode::Windowed,
+                exclusive_offered: false,
+                decoders: Vec::new(),
+                renderers: Vec::new(),
+            },
+        )
+    }
+
+    fn no_chooser(_: Option<PathBuf>) -> FolderPick {
+        unreachable!("no folder chooser is opened")
+    }
+
+    /// A configuration file in the system's temporary folder that does not
+    /// exist yet, removed when this is dropped.
+    struct NewFile(PathBuf);
+
+    impl NewFile {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "seriousx-session-settings-{}-{name}.toml",
+                std::process::id()
+            ));
+            let _ = fs::remove_file(&path);
+            Self(path)
+        }
+    }
+
+    impl Drop for NewFile {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_save_writes_the_file_and_gives_the_settings_to_apply() {
+        let file = NewFile::new("save");
+        let mut window = SessionSettings::new(draft(), Some(file.0.clone()));
+        let settings = Settings {
+            scaling_filter: Some(ScalingFilterSetting::Lanczos3),
+            ..Settings::default()
+        };
+
+        let closed = window.act(
+            SettingsAction::Save(settings.clone(), WindowMode::FillScreen),
+            no_chooser,
+        );
+
+        assert_eq!(
+            closed,
+            Some(Closed::Saved(settings, WindowMode::FillScreen))
+        );
+        let text = fs::read_to_string(&file.0).unwrap();
+        assert!(text.contains("scaling_filter = \"lanczos3\""), "{text}");
+    }
+
+    #[test]
+    fn a_save_with_no_file_keeps_the_window_open_with_why() {
+        let mut window = SessionSettings::new(draft(), None);
+
+        let closed = window.act(
+            SettingsAction::Save(Settings::default(), WindowMode::Windowed),
+            no_chooser,
+        );
+
+        assert_eq!(closed, None);
+        assert_eq!(window.draft.failure, Some(SaveError::Unwritable.line()));
+    }
+
+    #[test]
+    fn a_refused_save_keeps_the_window_open_with_why() {
+        let file = NewFile::new("refused");
+        let mut window = SessionSettings::new(draft(), Some(file.0.clone()));
+
+        let closed = window.act(
+            SettingsAction::Refused("The recordings folder does not exist."),
+            no_chooser,
+        );
+
+        assert_eq!(closed, None);
+        assert_eq!(
+            window.draft.failure,
+            Some("The recordings folder does not exist.")
+        );
+        assert!(!file.0.exists());
+    }
+
+    #[test]
+    fn cancel_closes_the_window_and_writes_nothing() {
+        let file = NewFile::new("cancel");
+        let mut window = SessionSettings::new(draft(), Some(file.0.clone()));
+
+        let closed = window.act(SettingsAction::Cancel, no_chooser);
+
+        assert_eq!(closed, Some(Closed::Cancelled));
+        assert!(!file.0.exists());
+    }
+
+    #[test]
+    fn a_key_being_set_is_captured_until_its_end_arrives() {
+        let mut window = SessionSettings::new(draft(), None);
+
+        window.act(
+            SettingsAction::CaptureKey(ClientAction::ShowOverlay),
+            no_chooser,
+        );
+        assert!(window.capturing());
+
+        let f4 = Binding::try_from("F4".to_owned()).unwrap();
+        window.take_arrivals(Some(Some(f4)), Instant::now());
+
+        assert!(!window.capturing());
+        assert_eq!(window.draft.keys.of(ClientAction::ShowOverlay), f4);
+    }
+
+    #[test]
+    fn the_controller_is_held_only_while_a_press_is_waited_for() {
+        let mut draft = draft();
+        draft.open_remap();
+        let mut window = SessionSettings::new(draft, None);
+        assert!(!window.waits_for_press());
+
+        if let Some(remap) = &mut window.draft.remap {
+            remap.waiting = Some(Target::Nothing);
+        }
+
+        assert!(window.waits_for_press());
+    }
+}

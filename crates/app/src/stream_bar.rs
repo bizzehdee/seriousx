@@ -2,7 +2,8 @@
 //! controls that end the session and record its video. It shows when the
 //! pointer moves over the window, and hides a few seconds after it stops,
 //! but never while keyboard and mouse hold the pointer for the console. It
-//! stays while the field for a recording's name is open.
+//! stays while the field for a recording's name or the settings window is
+//! open.
 
 use std::time::{Duration, Instant};
 
@@ -27,6 +28,19 @@ pub(crate) enum BarAction {
     Record(String),
     /// Stop the recording.
     StopRecording,
+    /// Open the settings window over the video (#163).
+    OpenSettings,
+}
+
+/// What the bar shows, and whether it shows.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct BarState {
+    /// Whether keyboard and mouse hold the pointer for the console.
+    pub(crate) held: bool,
+    /// Whether a recording runs.
+    pub(crate) recording: bool,
+    /// Whether the settings window is open over the video.
+    pub(crate) settings_open: bool,
 }
 
 /// The field for a recording's name, while it is open.
@@ -57,23 +71,26 @@ pub(crate) struct StreamBar {
 }
 
 impl StreamBar {
-    /// Draws the bar when it is shown, at `now`, with the pointer `held`
-    /// for the console or not, and a recording running or not. Gives what
+    /// Draws the bar when it is shown, at `now`, in `state`. Gives what
     /// the user asked. `default_name` gives the name that the field starts
     /// with.
     pub(crate) fn show(
         &mut self,
         ui: &egui::Ui,
         now: Instant,
-        held: bool,
-        recording: bool,
+        state: BarState,
         default_name: impl FnOnce() -> String,
     ) -> Option<BarAction> {
+        let BarState {
+            held,
+            recording,
+            settings_open,
+        } = state;
         if ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO) {
             self.moved = Some(now);
         }
         let open = self.field.is_some();
-        if held || !(open || shown(self.moved, now, self.over_bar, held)) {
+        if held || !(open || settings_open || shown(self.moved, now, self.over_bar, held)) {
             self.over_bar = false;
             return None;
         }
@@ -100,6 +117,12 @@ impl StreamBar {
                                     failure: None,
                                     focus: true,
                                 });
+                            }
+                            if ui
+                                .add_enabled(!settings_open, egui::Button::new("Settings"))
+                                .clicked()
+                            {
+                                action = Some(BarAction::OpenSettings);
                             }
                         });
                         if let Some(field) = &mut self.field {
@@ -173,6 +196,142 @@ fn name_field(ui: &mut egui::Ui, field: &mut NameField) -> FieldOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Runs one frame of `bar` in a 1280 by 720 window with `events`, at
+    /// `now`, in `state`. Gives what the user asked, and where each text
+    /// drawn starts.
+    fn frame(
+        context: &egui::Context,
+        bar: &mut StreamBar,
+        events: Vec<egui::Event>,
+        now: Instant,
+        state: BarState,
+    ) -> (Option<BarAction>, Vec<(String, egui::Pos2)>) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 720.0),
+            )),
+            events,
+            ..egui::RawInput::default()
+        };
+        let mut action = None;
+        let mut output = context.run_ui(input, |ui| {
+            action = bar.show(ui, now, state, String::new);
+        });
+        // No painter takes the textures in a test.
+        output.textures_delta.clear();
+        let mut shapes: Vec<egui::Shape> = output
+            .shapes
+            .into_iter()
+            .map(|clipped| clipped.shape)
+            .collect();
+        let mut texts = Vec::new();
+        while let Some(shape) = shapes.pop() {
+            match shape {
+                egui::Shape::Vec(inner) => shapes.extend(inner),
+                egui::Shape::Text(text) => {
+                    texts.push((text.galley.text().to_owned(), text.pos));
+                }
+                _ => {}
+            }
+        }
+        (action, texts)
+    }
+
+    fn moved(to: egui::Pos2) -> egui::Event {
+        egui::Event::PointerMoved(to)
+    }
+
+    fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    fn place(texts: &[(String, egui::Pos2)], wanted: &str) -> Option<egui::Pos2> {
+        texts
+            .iter()
+            .find(|(text, _)| text == wanted)
+            .map(|(_, pos)| *pos)
+    }
+
+    #[test]
+    fn the_settings_button_asks_for_the_settings() {
+        let context = egui::Context::default();
+        let mut bar = StreamBar::default();
+        let now = Instant::now();
+        let state = BarState::default();
+        frame(
+            &context,
+            &mut bar,
+            vec![moved(egui::pos2(600.0, 400.0))],
+            now,
+            state,
+        );
+        // A new area is drawn from its second frame, once its size is known.
+        frame(
+            &context,
+            &mut bar,
+            vec![moved(egui::pos2(620.0, 380.0))],
+            now,
+            state,
+        );
+        let (_, texts) = frame(
+            &context,
+            &mut bar,
+            vec![moved(egui::pos2(640.0, 360.0))],
+            now,
+            state,
+        );
+        let settings = place(&texts, "Settings").expect("the bar shows its Settings button")
+            + egui::vec2(4.0, 4.0);
+
+        frame(
+            &context,
+            &mut bar,
+            vec![moved(settings), button(settings, true)],
+            now,
+            state,
+        );
+        let (action, _) = frame(
+            &context,
+            &mut bar,
+            vec![button(settings, false)],
+            now,
+            state,
+        );
+
+        assert_eq!(action, Some(BarAction::OpenSettings));
+    }
+
+    #[test]
+    fn the_bar_stays_while_the_settings_window_is_open() {
+        let context = egui::Context::default();
+        let mut bar = StreamBar::default();
+        let now = Instant::now();
+        let open = BarState {
+            settings_open: true,
+            ..BarState::default()
+        };
+
+        // A new area is drawn from its second frame, once its size is known.
+        frame(&context, &mut bar, Vec::new(), now + SHOWN_FOR * 10, open);
+        let (_, texts) = frame(&context, &mut bar, Vec::new(), now + SHOWN_FOR * 10, open);
+        let (_, closed) = frame(
+            &context,
+            &mut bar,
+            Vec::new(),
+            now + SHOWN_FOR * 10,
+            BarState::default(),
+        );
+
+        assert!(place(&texts, "End session").is_some(), "{texts:?}");
+        assert!(place(&closed, "End session").is_none(), "{closed:?}");
+    }
 
     #[test]
     fn the_bar_shows_after_a_move_and_hides_after_the_time() {

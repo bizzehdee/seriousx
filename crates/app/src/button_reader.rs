@@ -9,7 +9,7 @@ use std::sync::{
 use seriousx_input::{Button, ButtonMaps, DeviceChoice, Gamepads};
 use tokio::sync::mpsc;
 
-use crate::play::GAMEPAD_POLL;
+use crate::{play::GAMEPAD_POLL, settings_screen::Target};
 
 /// A thread that reads one controller's button presses while the remapping
 /// of its buttons is shown. Dropping it stops the thread within a poll.
@@ -77,5 +77,45 @@ pub(crate) async fn next_press(reader: &mut Option<ButtonReader>) -> Option<Butt
             pressed
         }
         _ => std::future::pending().await,
+    }
+}
+
+impl ButtonReader {
+    /// The next button press that has arrived, without waiting: the
+    /// button, or none, once, when the controllers could not be read.
+    /// Nothing when no press waits, or after a failed read.
+    pub(crate) fn try_press(&mut self) -> Option<Option<Button>> {
+        if self.failed {
+            return None;
+        }
+        let pressed = match self.presses.try_recv() {
+            Ok(pressed) => pressed,
+            Err(mpsc::error::TryRecvError::Empty) => return None,
+            // The thread ended: a failed read.
+            Err(mpsc::error::TryRecvError::Disconnected) => None,
+        };
+        self.failed = pressed.is_none();
+        Some(pressed)
+    }
+}
+
+/// Logs a press read for the remapping, as set to `waiting` or only shown;
+/// none is a failed read. Button names only, never the controller's name.
+pub(crate) fn log_press(pressed: Option<Button>, waiting: Option<Target>) {
+    match (pressed, waiting) {
+        (None, _) => tracing::warn!("the controller's buttons stopped being read"),
+        (Some(button), Some(Target::Sends(sent))) => tracing::info!(
+            button = button.name(),
+            sends = sent.name(),
+            "controller button set"
+        ),
+        (Some(button), Some(Target::Nothing)) => tracing::info!(
+            button = button.name(),
+            sends = "none",
+            "controller button set"
+        ),
+        (Some(button), None) => {
+            tracing::info!(button = button.name(), "controller button pressed");
+        }
     }
 }

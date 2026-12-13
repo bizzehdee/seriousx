@@ -153,6 +153,41 @@ pub(crate) fn waiting(draft: &Settings, running: &Settings) -> Vec<Setting> {
         .collect()
 }
 
+/// The settings the client runs with once `saved` applies, at the end of a
+/// session or on a save from the picker: `saved`, but with the settings of
+/// the next start still at `running`'s.
+pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
+    // No `..`: a new setting fails to build here until it is placed.
+    let Settings {
+        input_device,
+        decoder: _,
+        renderer: _,
+        present_mode: _,
+        max_resolution: _,
+        scaling_filter,
+        audio_catch_up,
+        receive_buffer,
+        recordings_folder,
+        keys,
+        button_maps,
+        session_start: _,
+    } = saved.clone();
+    Settings {
+        input_device,
+        decoder: running.decoder.clone(),
+        renderer: running.renderer.clone(),
+        present_mode: running.present_mode,
+        max_resolution: running.max_resolution,
+        scaling_filter,
+        audio_catch_up,
+        receive_buffer,
+        recordings_folder,
+        keys,
+        button_maps,
+        session_start: running.session_start,
+    }
+}
+
 /// The mappings that differ from the default.
 fn changed_maps(maps: &ButtonMaps) -> ButtonMaps {
     maps.iter()
@@ -329,5 +364,20 @@ mod tests {
         };
 
         assert_eq!(changed(&defaults, &Settings::default()), []);
+    }
+
+    #[test]
+    fn applying_a_save_keeps_the_settings_of_the_next_start() {
+        let running = Settings::default();
+        for (setting, saved) in each_changed() {
+            let applied = applied(&running, &saved);
+
+            let expected = if setting.effect() == Effect::NextStart {
+                running.clone()
+            } else {
+                saved
+            };
+            assert_eq!(applied, expected, "{setting:?}");
+        }
     }
 }

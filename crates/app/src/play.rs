@@ -51,7 +51,7 @@ use winit::{
 
 use crate::{
     app_icon,
-    button_reader::{ButtonReader, next_press, read_buttons},
+    button_reader::{self, ButtonReader, next_press, read_buttons},
     config::{self, SessionStart},
     config_edit::{self, SaveError, Settings},
     controller_hold::ControllerHold,
@@ -77,10 +77,12 @@ use crate::{
     session::AskConsole,
     session_end,
     session_progress::Progress,
-    settings_screen::{InputPick, Offered, SettingsAction, SettingsDraft, Target},
+    session_settings::{Closed, SessionSettings},
+    setting_effect,
+    settings_screen::{InputPick, Offered, SettingsAction, SettingsDraft},
     stall_watch::StallWatch,
     stored_sign_in::{self, StoredSignInError},
-    stream_bar::{BarAction, StreamBar},
+    stream_bar::{BarAction, BarState, StreamBar},
     title_hub::TitleHub,
     title_info::TitleInfo,
     ui_draw::{self, UiDraw},
@@ -392,25 +394,23 @@ impl ApplicationHandler<ToWindow> for PlayWindow {
             _ => egui_winit::EventResponse::default(),
         };
         let repaint = response.repaint;
-        // A click that the UI takes, such as on the stream bar, is not the
-        // console's, nor is a key typed into a field, such as a
-        // recording's name. Releases still go, so that no key stays down.
         let typing = self
             .egui
             .as_ref()
             .is_some_and(|egui| egui.state.egui_ctx().text_edit_focused());
-        let taken = match &event {
+        let settings_open = self.state.settings_open.load(Ordering::Relaxed);
+        let route = match &event {
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 ..
-            } => response.consumed,
-            WindowEvent::KeyboardInput { event, .. } => {
-                typing && event.state == ElementState::Pressed
+            } => route_press(Press::Click, response.consumed, typing, settings_open),
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                route_press(Press::Key, response.consumed, typing, settings_open)
             }
-            _ => false,
+            _ => Route::ClientAndConsole,
         };
-        if !taken {
-            self.handle(event);
+        if route != Route::Ui {
+            self.handle(event, route == Route::ClientAndConsole);
         }
         if let Some(input) = &self.keyboard_mouse {
             self.state
@@ -544,7 +544,9 @@ impl PlayWindow {
         !matches!(event, WindowEvent::Focused(false))
     }
 
-    fn handle(&mut self, event: WindowEvent) {
+    /// Handles `event`: the client's keys act, and it goes on to the
+    /// console unless `to_console` is false.
+    fn handle(&mut self, event: WindowEvent, to_console: bool) {
         match event {
             WindowEvent::CloseRequested => {
                 // The stream thread stops the session and then reports its
@@ -574,14 +576,16 @@ impl PlayWindow {
                     KeyUse::Act(action) => self.act(action),
                     KeyUse::Held => {}
                     KeyUse::Pass => {
-                        if let Some(input) = &mut self.keyboard_mouse {
+                        if let (true, Some(input)) = (to_console, &mut self.keyboard_mouse) {
                             input.key(event.physical_key, event.state);
                         }
                     }
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
-                if let (Some(input), Some(window)) = (&mut self.keyboard_mouse, &self.window) {
+                if let (true, Some(input), Some(window)) =
+                    (to_console, &mut self.keyboard_mouse, &self.window)
+                {
                     input.button(window.as_ref(), button, state);
                 }
             }
@@ -593,6 +597,39 @@ impl PlayWindow {
             }
             _ => {}
         }
+    }
+}
+
+/// A press of the window: a mouse button's or a key's.
+#[derive(Debug, Clone, Copy)]
+enum Press {
+    Click,
+    Key,
+}
+
+/// Where a press of the window goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Route {
+    /// To the UI alone.
+    Ui,
+    /// The client's own keys act on it; the console does not get it.
+    ClientOnly,
+    /// The client's own keys act on it, and the console gets it.
+    ClientAndConsole,
+}
+
+/// Where `press` goes: a click that the UI took, such as on the stream bar,
+/// is the UI's alone, as is a key typed into a field, such as a
+/// recording's name; while the settings window is open over the video,
+/// clicks are its own and key presses do not reach the console, though the
+/// client's keys still act (#163). Releases are not presses: they always
+/// go, so that nothing stays down.
+fn route_press(press: Press, ui_took: bool, typing: bool, settings_open: bool) -> Route {
+    match press {
+        Press::Click if ui_took || settings_open => Route::Ui,
+        Press::Key if typing => Route::Ui,
+        Press::Key if settings_open => Route::ClientOnly,
+        _ => Route::ClientAndConsole,
     }
 }
 
@@ -876,16 +913,30 @@ impl Screen {
                 let picture_size = picture.size();
                 let held = self.state.pointer_held.load(Ordering::Relaxed);
                 let mut bar = self.bar.take();
+                let (state, window, controller_held) = (
+                    Arc::clone(&self.state),
+                    Arc::clone(&self.window),
+                    Arc::clone(&self.controller_held),
+                );
+                let links = BarLinks {
+                    state: &state,
+                    window: &window,
+                    controller_held: &controller_held,
+                };
+                let mut saved = None;
                 let started = Instant::now();
                 self.run_ui(size, |ui, lines| {
                     delay_overlay::show(ui, lines);
                     if let Some(bar) = &mut bar {
-                        bar.show(ui, Instant::now(), held);
+                        saved = bar.show(ui, Instant::now(), held, &links);
                     }
                 });
                 let ui = started.elapsed();
                 note_slow_step("run the UI", started);
                 self.bar = bar;
+                if let Some((settings, mode)) = saved {
+                    self.apply_at_once(&settings, mode);
+                }
                 let started = Instant::now();
                 self.window.pre_present_notify();
                 let notify = started.elapsed();
@@ -938,6 +989,22 @@ impl Screen {
 }
 
 impl Screen {
+    /// Applies the settings saved in a session that take effect at once
+    /// (#163): the window mode, the client's keys, the scaling filter and
+    /// the sound's catch-up. The session bar keeps the recordings folder.
+    fn apply_at_once(&mut self, settings: &Settings, mode: WindowMode) {
+        // The window thread has gone when the window is closing.
+        let _ = self.proxy.send_event(ToWindow::SetMode(mode));
+        let _ = self.proxy.send_event(ToWindow::SetKeys(settings.keys));
+        self.renderer
+            .set_scaling_filter(settings.scaling_filter.unwrap_or_default().into());
+        if let Some(sound) = &self.sound {
+            sound
+                .output
+                .set_catch_up(settings.audio_catch_up.unwrap_or_default().into());
+        }
+    }
+
     /// Tells the renderer of a new size of the window. Gives the size.
     fn follow_size(&mut self) -> (u32, u32) {
         let size = self.state.size.load(Ordering::Relaxed);
@@ -1095,37 +1162,66 @@ async fn with_loading<O>(
 }
 
 /// The stream bar of a session started from the UI, the way to end the
-/// session, and the recording of its video.
+/// session, the recording of its video, and the settings window over it.
 struct SessionBar {
     bar: StreamBar,
     end: Option<oneshot::Sender<()>>,
     recorder: Recorder,
     /// The recordings folder of the settings; none for the Videos folder.
     folder: Option<PathBuf>,
+    /// The settings the client runs with in this session, against which
+    /// the settings window marks those that wait (#163).
+    running: Settings,
+    /// The settings window, while it is open.
+    settings: Option<SessionSettings>,
+    /// The settings last saved in this session, which apply in full after
+    /// it.
+    saved: Option<Settings>,
+}
+
+/// What the session bar reads and sets beside the UI.
+struct BarLinks<'a> {
+    state: &'a WindowState,
+    window: &'a Window,
+    /// Holds the session's controller back from the console.
+    controller_held: &'a AtomicBool,
 }
 
 impl SessionBar {
-    fn new(end: oneshot::Sender<()>, folder: Option<PathBuf>) -> Self {
+    fn new(end: oneshot::Sender<()>, folder: Option<PathBuf>, running: Settings) -> Self {
         Self {
             folder,
             bar: StreamBar::default(),
             end: Some(end),
             recorder: Recorder::default(),
+            running,
+            settings: None,
+            saved: None,
         }
     }
 
-    /// Draws the bar and the recording's badge at `now`, with the pointer
-    /// `held` for the console or not, and does what the user asked.
-    fn show(&mut self, ui: &egui::Ui, now: Instant, held: bool) {
+    /// Draws the bar, the recording's badge and the settings window at
+    /// `now`, with the pointer `held` for the console or not, and does what
+    /// the user asked. Gives the settings and the window mode saved, which
+    /// the caller applies at once where they take effect at once.
+    fn show(
+        &mut self,
+        ui: &egui::Ui,
+        now: Instant,
+        held: bool,
+        links: &BarLinks<'_>,
+    ) -> Option<(Settings, WindowMode)> {
         if let Some(badge) = self.recorder.badge(now) {
             recording_badge::show(ui, &badge);
         }
         let folder = self.folder.clone().or_else(recording::folder);
         let default_name = || recording::default_name(folder.as_deref(), SystemTime::now());
-        let action = self
-            .bar
-            .show(ui, now, held, self.recorder.is_recording(), default_name);
-        match action {
+        let state = BarState {
+            held,
+            recording: self.recorder.is_recording(),
+            settings_open: self.settings.is_some(),
+        };
+        match self.bar.show(ui, now, state, default_name) {
             Some(BarAction::EndSession) => {
                 if let Some(end) = self.end.take() {
                     // The session has ended when its end is gone.
@@ -1137,7 +1233,53 @@ impl SessionBar {
                 Err(failure) => self.bar.refused(failure),
             },
             Some(BarAction::StopRecording) => self.recorder.stop(),
+            Some(BarAction::OpenSettings) => {
+                tracing::info!("the settings opened in a session");
+                let mut draft = settings_draft(links.state);
+                draft.session = Some(self.running.clone());
+                self.settings = Some(SessionSettings::new(draft, config::default_path().ok()));
+            }
             None => {}
+        }
+        let saved = self.show_settings(ui, now, links);
+        let open = self.settings.as_ref();
+        links
+            .state
+            .set_capturing(open.is_some_and(SessionSettings::capturing));
+        links
+            .state
+            .settings_open
+            .store(open.is_some(), Ordering::Relaxed);
+        links.controller_held.store(
+            open.is_some_and(SessionSettings::waits_for_press),
+            Ordering::Relaxed,
+        );
+        saved
+    }
+
+    /// Draws the settings window, while it is open, and does what the user
+    /// asked of it. Gives the settings and the window mode saved.
+    fn show_settings(
+        &mut self,
+        ui: &egui::Ui,
+        now: Instant,
+        links: &BarLinks<'_>,
+    ) -> Option<(Settings, WindowMode)> {
+        let settings = self.settings.as_mut()?;
+        // Before the window says whether it sets a binding, so that an end
+        // already given is not started again.
+        settings.take_arrivals(links.state.take_capture(), now);
+        let closed = settings
+            .show(ui)
+            .and_then(|action| settings.act(action, |folder| pick_folder(links.window, folder)))?;
+        self.settings = None;
+        match closed {
+            Closed::Cancelled => None,
+            Closed::Saved(saved, mode) => {
+                self.folder = saved.recordings_folder.clone();
+                self.saved = Some(saved.clone());
+                Some((saved, mode))
+            }
         }
     }
 }
@@ -1249,6 +1391,11 @@ async fn run_screens(
     let mut next_job: Option<Job> = None;
     // The settings window can change it; the next listing uses the new one.
     let mut session_start = options.session_start;
+    // The settings the client runs with, as the configuration file held
+    // them at the start and as saves have applied since (#163).
+    let mut running = config::load_default()
+        .map(|config| Settings::of(&config))
+        .unwrap_or_default();
     let mut code: Option<DeviceCode> = None;
     let mut redraw = tokio::time::interval(SCREEN_REDRAW);
     let mut spinner = tokio::time::interval(loading::REDRAW);
@@ -1287,7 +1434,11 @@ async fn run_screens(
                             screen.loading_detail = Some(console.name.clone());
                         }
                         let (end, ended_by_user) = oneshot::channel();
-                        screen.bar = Some(SessionBar::new(end, options.recordings_folder.clone()));
+                        screen.bar = Some(SessionBar::new(
+                            end,
+                            options.recordings_folder.clone(),
+                            running.clone(),
+                        ));
                         let mut closed = false;
                         let streamed = stream_console(
                             signed_in,
@@ -1308,7 +1459,20 @@ async fn run_screens(
                         .await;
                         if let Some(mut bar) = screen.bar.take() {
                             bar.recorder.stop();
+                            if let Some(saved) = bar.saved.take() {
+                                session_start = adopt_saved(
+                                    &saved,
+                                    options,
+                                    &mut running,
+                                    &mut keyboard_mouse,
+                                    &screen.proxy,
+                                );
+                            }
                         }
+                        // The settings window closes with the session.
+                        screen.state.settings_open.store(false, Ordering::Relaxed);
+                        screen.state.set_capturing(false);
+                        screen.controller_held.store(false, Ordering::Relaxed);
                         if screen.picture_shown {
                             last_console::remember(&console.server_id);
                         }
@@ -1401,16 +1565,18 @@ async fn run_screens(
                     (shown.clone(), None)
                 }
                 Action::Settings(SettingsAction::Save(settings, mode)) => {
-                    let result = save_settings(&settings, options);
+                    let result = save_settings(&settings);
                     if result.is_ok() {
-                        session_start = settings.session_start.unwrap_or_default();
+                        session_start = adopt_saved(
+                            &settings,
+                            options,
+                            &mut running,
+                            &mut keyboard_mouse,
+                            &screen.proxy,
+                        );
                         // The window thread has gone when the window is closing.
                         let _ = screen.proxy.send_event(ToWindow::SetMode(mode));
                         let _ = screen.proxy.send_event(ToWindow::SetKeys(settings.keys));
-                        let wanted = options.input == DeviceChoice::KeyboardMouse;
-                        if let Some(sender) = follow_keyboard_mouse(&mut keyboard_mouse, wanted) {
-                            let _ = screen.proxy.send_event(ToWindow::KeyboardMouse(sender));
-                        }
                     }
                     (screens::after_save(&shown, result), None)
                 }
@@ -1441,19 +1607,7 @@ async fn run_screens(
                 (shown, next_job, code) = after_step(&shown, step, session_start);
             }
             pressed = next_press(&mut button_reader) => {
-                // Button names only, never the controller's name.
-                match (pressed, screens::waiting(&shown)) {
-                    (None, _) => tracing::warn!("the controller's buttons stopped being read"),
-                    (Some(button), Some(Target::Sends(sent))) => tracing::info!(
-                        button = button.name(), sends = sent.name(), "controller button set"
-                    ),
-                    (Some(button), Some(Target::Nothing)) => tracing::info!(
-                        button = button.name(), sends = "none", "controller button set"
-                    ),
-                    (Some(button), None) => {
-                        tracing::info!(button = button.name(), "controller button pressed");
-                    }
-                }
+                button_reader::log_press(pressed, screens::waiting(&shown));
                 shown = screens::after_press(&shown, pressed, Instant::now());
             }
             picked = next_pick(&mut folder_pick) => {
@@ -1538,7 +1692,8 @@ fn settings_draft(state: &WindowState) -> SettingsDraft {
 /// `wanted` (keyboard and mouse are the input device) differs from what
 /// `receiver` shows. Gives the window thread's handler: a sender whose
 /// input `receiver` then gets, or none to drop it; nothing when nothing
-/// changes. Called only on the picker, when no session holds `receiver`.
+/// changes. Called only between sessions, when no session holds
+/// `receiver`.
 fn follow_keyboard_mouse(
     receiver: &mut Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
     wanted: bool,
@@ -1559,20 +1714,45 @@ fn follow_keyboard_mouse(
     }
 }
 
-/// Stores `settings` in the configuration file, and gives `options` the
-/// ones that apply from the next session. Gives why not, as the settings
-/// screen says it.
-fn save_settings(settings: &Settings, options: &mut PlayOptions) -> Result<(), &'static str> {
+/// Stores `settings` in the configuration file. Gives why not, as the
+/// settings screen says it.
+fn save_settings(settings: &Settings) -> Result<(), &'static str> {
     let path = config::default_path().map_err(|_| SaveError::Unwritable.line())?;
     config_edit::save(&path, settings).map_err(|error| error.line())?;
     tracing::info!("the settings were saved");
+    Ok(())
+}
+
+/// Makes `saved`, stored by the settings window on the picker or in the
+/// session that just ended, the options of the next session and the
+/// settings the client runs with, and makes the window's keyboard and
+/// mouse follow the input device. Gives when the picker starts a session
+/// by itself.
+fn adopt_saved(
+    saved: &Settings,
+    options: &mut PlayOptions,
+    running: &mut Settings,
+    keyboard_mouse: &mut Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
+    proxy: &EventLoopProxy<ToWindow>,
+) -> SessionStart {
+    apply_settings(saved, options);
+    *running = setting_effect::applied(running, saved);
+    let wanted = options.input == DeviceChoice::KeyboardMouse;
+    if let Some(sender) = follow_keyboard_mouse(keyboard_mouse, wanted) {
+        // The window thread has gone when the window is closing.
+        let _ = proxy.send_event(ToWindow::KeyboardMouse(sender));
+    }
+    saved.session_start.unwrap_or_default()
+}
+
+/// Gives `options` the settings that apply from the next session.
+fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.input = InputPick::of(settings.input_device.as_deref()).choice();
     options.recordings_folder = settings.recordings_folder.clone();
     options.button_maps = settings.button_maps.clone();
     options.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
     options.audio_catch_up = settings.audio_catch_up.unwrap_or_default().into();
     options.receive_buffer = settings.receive_buffer.unwrap_or_default();
-    Ok(())
 }
 
 /// The screen and the job after `step`, with the device code that a wait
@@ -1923,6 +2103,9 @@ struct WindowState {
     exclusive_offered: AtomicBool,
     /// Whether the settings screen is setting a binding by pressing it.
     capturing: AtomicBool,
+    /// Whether the settings window is open over a session's video, which
+    /// keeps clicks and key presses from the console (#163).
+    settings_open: AtomicBool,
     /// How the setting of a binding ended, for the draw thread: the
     /// binding, or none when it was cancelled.
     captured: Mutex<Option<Option<Binding>>>,
@@ -2094,6 +2277,33 @@ fn log_figures(figures: &Figures, audio: Option<&seriousx_audio::PlayoutStats>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn without_the_settings_window_presses_reach_the_console_unless_the_ui_took_them() {
+        assert_eq!(
+            route_press(Press::Click, false, false, false),
+            Route::ClientAndConsole
+        );
+        assert_eq!(route_press(Press::Click, true, false, false), Route::Ui);
+        assert_eq!(
+            route_press(Press::Key, false, false, false),
+            Route::ClientAndConsole
+        );
+        assert_eq!(route_press(Press::Key, false, true, false), Route::Ui);
+    }
+
+    #[test]
+    fn with_the_settings_window_open_no_press_reaches_the_console() {
+        // A click on the video does not hold the pointer for the console.
+        assert_eq!(route_press(Press::Click, false, false, true), Route::Ui);
+        // The client's own keys still act.
+        assert_eq!(
+            route_press(Press::Key, false, false, true),
+            Route::ClientOnly
+        );
+        // A key typed into one of the window's fields is the field's alone.
+        assert_eq!(route_press(Press::Key, true, true, true), Route::Ui);
+    }
 
     #[test]
     fn a_size_survives_the_shared_value() {
