@@ -117,6 +117,17 @@ impl Playout {
         }
     }
 
+    /// Catches up as `catch_up` says from now on, as the settings changed
+    /// it during a session (#163). A speed-up in progress ends, and the
+    /// rate follows the level again.
+    pub fn set_catch_up(&mut self, catch_up: CatchUp) {
+        self.catch_up = catch_up;
+        if self.speeding {
+            self.speeding = false;
+            self.smoothed = self.level() as f64;
+        }
+    }
+
     /// Adds decoded samples, and drops the oldest beyond the limit.
     pub fn push(&mut self, samples: &[f32]) {
         self.samples.extend(samples);
@@ -369,6 +380,37 @@ mod tests {
         // 5 % fast each 10 ms buffer plays 24 more than arrive: about 110
         // buffers, 1.1 seconds.
         assert!((105..=115).contains(&fills), "{fills}");
+    }
+
+    #[test]
+    fn a_change_to_drop_ends_a_speed_up_in_progress() {
+        let mut playout = Playout::new(CatchUp::SpeedUp);
+        playout.push(&ramp(1, CATCH_UP_LEVEL + 500));
+        let mut output = vec![0.0; 960];
+        playout.fill(&mut output, 2);
+        assert_eq!(playout.stats().rate, CATCH_UP_RATE);
+
+        playout.set_catch_up(CatchUp::Drop);
+        // Late again, so Drop catches up at once instead.
+        playout.push(&ramp(1, 1000));
+        playout.fill(&mut output, 2);
+
+        assert!(playout.stats().rate < 1.01, "{:?}", playout.stats());
+        assert_eq!(playout.stats().catch_ups, 2);
+        assert!(playout.level() < START_LEVEL, "{}", playout.level());
+    }
+
+    #[test]
+    fn the_new_catch_up_acts_on_the_next_late_sound() {
+        let mut playout = Playout::new(CatchUp::Drop);
+        playout.set_catch_up(CatchUp::SpeedUp);
+        playout.push(&ramp(1, CATCH_UP_LEVEL + 500));
+        let mut output = vec![0.0; 960];
+
+        playout.fill(&mut output, 2);
+
+        assert_eq!(playout.stats().rate, CATCH_UP_RATE);
+        assert_eq!(playout.stats().dropped, 0);
     }
 
     #[test]

@@ -274,6 +274,11 @@ impl Renderer for WgpuRenderer {
         self.configure();
     }
 
+    fn set_scaling_filter(&mut self, filter: ScalingFilter) {
+        self.painter = Nv12Painter::new(&self.device, self.target_format(), filter);
+        tracing::info!(scaling_filter = ?filter, "the scaling filter changed");
+    }
+
     fn measure(&mut self) {
         if self.measure.is_none() {
             self.measure = Some(FrameMeasure::new(&self.device, &self.queue));

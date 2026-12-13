@@ -160,6 +160,11 @@ impl AudioOutput {
         }
     }
 
+    /// Catches up as `catch_up` says from now on (#163).
+    pub fn set_catch_up(&self, catch_up: CatchUp) {
+        self.lock().playout.set_catch_up(catch_up);
+    }
+
     /// What the playout buffer is doing.
     pub fn stats(&self) -> PlayoutStats {
         self.lock().playout.stats()

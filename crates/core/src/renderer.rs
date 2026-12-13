@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::{RenderError, VideoFrame};
+use crate::{RenderError, ScalingFilter, VideoFrame};
 
 /// A step of presenting a frame that takes longer than this is logged as
 /// slow (bug B21): one frame at 60 frames per second.
@@ -31,6 +31,10 @@ pub trait Renderer {
     /// `size` is the new width and height of the window's surface in
     /// pixels.
     fn resize(&mut self, size: (u32, u32));
+
+    /// Scales the next pictures with `filter`, as the settings changed it
+    /// during a session (#163).
+    fn set_scaling_filter(&mut self, filter: ScalingFilter);
 
     /// Starts measuring each frame, for `play --measure` (T153, T155). A
     /// renderer that cannot measure does nothing.
