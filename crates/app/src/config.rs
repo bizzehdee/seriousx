@@ -418,16 +418,22 @@ pub enum ScalingFilterSetting {
     Fsr1Sharpened,
     #[serde(rename = "lanczos3")]
     Lanczos3,
+    #[serde(rename = "nis")]
+    Nis,
+    #[serde(rename = "nis-sharpened")]
+    NisSharpened,
 }
 
 impl ScalingFilterSetting {
     /// Every value, in the order the settings window lists them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Bilinear,
         Self::CatmullRom,
         Self::Fsr1,
         Self::Fsr1Sharpened,
         Self::Lanczos3,
+        Self::Nis,
+        Self::NisSharpened,
     ];
 
     /// The value as the file and the command line hold it.
@@ -438,6 +444,8 @@ impl ScalingFilterSetting {
             Self::Fsr1 => "fsr1",
             Self::Fsr1Sharpened => "fsr1-sharpened",
             Self::Lanczos3 => "lanczos3",
+            Self::Nis => "nis",
+            Self::NisSharpened => "nis-sharpened",
         }
     }
 
@@ -455,6 +463,8 @@ impl From<ScalingFilterSetting> for ScalingFilter {
             ScalingFilterSetting::Fsr1 => ScalingFilter::Fsr1,
             ScalingFilterSetting::Fsr1Sharpened => ScalingFilter::Fsr1Sharpened,
             ScalingFilterSetting::Lanczos3 => ScalingFilter::Lanczos3,
+            ScalingFilterSetting::Nis => ScalingFilter::Nis,
+            ScalingFilterSetting::NisSharpened => ScalingFilter::NisSharpened,
         }
     }
 }
@@ -1022,6 +1032,14 @@ mod tests {
         assert_eq!(
             ScalingFilter::from(ScalingFilterSetting::Fsr1Sharpened),
             ScalingFilter::Fsr1Sharpened
+        );
+        assert_eq!(
+            ScalingFilter::from(ScalingFilterSetting::Nis),
+            ScalingFilter::Nis
+        );
+        assert_eq!(
+            ScalingFilter::from(ScalingFilterSetting::NisSharpened),
+            ScalingFilter::NisSharpened
         );
     }
 

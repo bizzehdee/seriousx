@@ -164,6 +164,11 @@ const SCALING_FILTER: OptSpec = OptSpec {
         ),
         ("fsr1-sharpened", "As fsr1, sharpened after enlarging"),
         ("lanczos3", "Lanczos with three lobes"),
+        (
+            "nis",
+            "NVIDIA Image Scaling when the picture is enlarged; Catmull-Rom when it is shrunk",
+        ),
+        ("nis-sharpened", "As nis, sharpened"),
     ],
     required: false,
     hidden: false,
@@ -624,7 +629,7 @@ impl Values<'_> {
                         ErrorKind::InvalidValue,
                         "scaling-filter",
                         &text,
-                        "the possible values are bilinear, catmull-rom, fsr1, fsr1-sharpened and lanczos3",
+                        "the possible values are bilinear, catmull-rom, fsr1, fsr1-sharpened, lanczos3, nis and nis-sharpened",
                     )
                 })
             })
@@ -1586,7 +1591,15 @@ mod tests {
             };
             assert_eq!(scaling_filter, Some(setting));
         }
-        assert!(Cli::try_parse_from(["seriousx", "play", "--scaling-filter", "nearest"]).is_err());
+        let error =
+            Cli::try_parse_from(["seriousx", "play", "--scaling-filter", "nearest"]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidValue);
+        assert!(
+            error
+                .to_string()
+                .contains("lanczos3, nis and nis-sharpened"),
+            "{error}"
+        );
     }
 
     #[test]

@@ -843,6 +843,8 @@ fn scaling_filter_text(filter: ScalingFilterSetting) -> &'static str {
         ScalingFilterSetting::Fsr1 => "FSR 1",
         ScalingFilterSetting::Fsr1Sharpened => "FSR 1 (sharpened)",
         ScalingFilterSetting::Lanczos3 => "Lanczos-3",
+        ScalingFilterSetting::Nis => "NIS",
+        ScalingFilterSetting::NisSharpened => "NIS (sharpened)",
     }
 }
 
@@ -1056,7 +1058,9 @@ mod tests {
                 "Catmull-Rom",
                 "FSR 1",
                 "FSR 1 (sharpened)",
-                "Lanczos-3"
+                "Lanczos-3",
+                "NIS",
+                "NIS (sharpened)"
             ]
         );
     }

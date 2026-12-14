@@ -12,7 +12,7 @@ The client has no database. It holds these items.
 | Input device | The key `input_device` in the `[input]` table of the user's `seriousx.toml`, optional: the name of a controller as `seriousx controllers` prints it, or `keyboard and mouse`. The option `--input-device` of `play` replaces it for one run. | Decided by the owner on 2026-12-10 (T109). Without it, the client follows the first connected controller. The client does not write the file. |
 | Input system | No longer stored (#193). A `system` key left in the `[input]` table of `seriousx.toml` is read and ignored, and the settings window removes it when it saves. | Never sent. |
 | Highest stream resolution | The key `max_resolution` in the `[video]` table of `seriousx.toml`, optional: `full` (the default) or `reduced`. `--max-resolution` of `play` and `record` replaces it. | Sent to the service only as the system name in `x-ms-device-info`. |
-| Scaling filter | The key `scaling_filter` in the `[video]` table of `seriousx.toml`, optional: `bilinear` (the default), `catmull-rom`, `fsr1`, `fsr1-sharpened` or `lanczos3`. `--scaling-filter` of `play` replaces it. | Used only by the renderer; never sent. |
+| Scaling filter | The key `scaling_filter` in the `[video]` table of `seriousx.toml`, optional: `bilinear` (the default), `catmull-rom`, `fsr1`, `fsr1-sharpened`, `lanczos3`, `nis` or `nis-sharpened`. `--scaling-filter` of `play` replaces it. | Used only by the renderer; never sent. |
 | Audio catch-up | The key `catch_up` in the `[audio]` table of `seriousx.toml`, optional: `drop` (the default) or `speed-up`. `--audio-catch-up` of `play` replaces it. | Used only by the sound's output; never sent. |
 | Network receive buffer | The key `receive_buffer_kib` in the `[network]` table of `seriousx.toml`, optional: a whole number of KiB from 256 to 16384; without it, 2048. `--receive-buffer` of `play` replaces it. (#194) | Used only by the client's own socket; never sent. |
 | Start of a session, and the last console | The key `start` in the `[session]` table of `seriousx.toml`, optional: `only-console` (the default), `last-console` or `never`. The server ID of the last console whose session showed a picture, in `session.toml` in the client's state folder (`$XDG_STATE_HOME/seriousx`, else `~/.local/state/seriousx`; `%LOCALAPPDATA%\seriousx` on Windows), next to `window.toml`. | The server ID is never logged. The state folder is the user's alone on Unix (0700). |
@@ -28,6 +28,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-14 | Changed | The scaling filter setting takes `nis` and `nis-sharpened` ([#199](https://github.com/bizzehdee/seriousx/issues/199)). |
 | 2026-12-12 | Added | The network receive buffer setting ([#194](https://github.com/bizzehdee/seriousx/issues/194)). |
 | 2026-12-12 | Changed | The input system setting is removed; an old key is ignored (#193). |
 | 2026-12-11 | Added | The input system setting (T146). |
