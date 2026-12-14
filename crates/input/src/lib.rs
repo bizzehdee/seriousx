@@ -7,6 +7,7 @@ mod input_packet;
 mod keyboard_mouse;
 mod native;
 mod rumble;
+mod virtual_pad;
 
 pub use button_map::{ALL_BUTTONS, ButtonMap, ButtonMaps};
 pub use gamepad_state::{Button, GamepadState};
@@ -18,3 +19,7 @@ pub use rumble::Rumble;
 /// The A button's presses, watched outside both input systems, for
 /// measuring the input delay (T151).
 pub use seriousx_controllers_native::{NativeError, PressWatch};
+pub use virtual_pad::{
+    ALL_MOUSE_BUTTONS, ALL_TARGETS, Direction, MOUSE_TICK, MOUSE_WINDOW, MouseButton, PadEvent,
+    PadInput, PadMap, PadTarget, Stick, VirtualPad, WindowInput,
+};

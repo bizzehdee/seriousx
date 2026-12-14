@@ -1,6 +1,6 @@
 /// A button of an Xbox gamepad. The value is its bit in the input
 /// packet's button mask (`src/channel/input/packet.ts` of the reference).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u16)]
 pub enum Button {
     Nexus = 1 << 1,
