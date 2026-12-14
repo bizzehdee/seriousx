@@ -10,6 +10,13 @@ use crate::title_info::TitleInfo;
 /// The window's title with nothing running.
 pub(crate) const APP_TITLE: &str = "SeriousX";
 
+/// The title ID the console sends for its dashboard, which TitleHub
+/// gives no name for.
+const DASHBOARD_ID: &str = "00000000";
+
+/// What the window shows for the dashboard.
+const DASHBOARD_NAME: &str = "Dashboard";
+
 /// The window's title with `title` running, or none.
 pub(crate) fn text(title: Option<&str>) -> String {
     match title {
@@ -19,10 +26,10 @@ pub(crate) fn text(title: Option<&str>) -> String {
 }
 
 /// Takes the titles that the console names, in order, and gives `show`
-/// what to show for each: the name, when it is known in this session,
-/// else the title ID and then the name that `name_of` finds. A name found
-/// after a newer title has arrived is kept but not shown. Ends when the
-/// sender of `titles` is gone.
+/// what to show for each: "Dashboard" for the dashboard; the name, when it
+/// is known in this session; else the title ID and then the name that
+/// `name_of` finds. A name found after a newer title has arrived is kept
+/// but not shown. Ends when the sender of `titles` is gone.
 pub(crate) async fn follow<F, Fut>(
     mut titles: mpsc::UnboundedReceiver<TitleInfo>,
     name_of: F,
@@ -33,6 +40,10 @@ pub(crate) async fn follow<F, Fut>(
 {
     let mut names: HashMap<String, String> = HashMap::new();
     while let Some(title) = titles.recv().await {
+        if title.id == DASHBOARD_ID {
+            show(DASHBOARD_NAME.to_owned());
+            continue;
+        }
         if let Some(name) = names.get(&title.id) {
             show(name.clone());
             continue;
@@ -118,5 +129,22 @@ mod tests {
 
         assert_eq!(shown, ["0000000A", "0000000B", "Contoso Racing"]);
         assert_eq!(asked, 2);
+    }
+
+    #[tokio::test]
+    async fn the_dashboard_shows_as_dashboard_without_asking() {
+        let (shown, asked) = shown(&["00000000"], &[]).await;
+
+        assert_eq!(shown, ["Dashboard"]);
+        assert_eq!(asked, 0);
+    }
+
+    #[tokio::test]
+    async fn a_title_after_the_dashboard_is_named() {
+        let known = [("0000000A", "Contoso Racing")];
+
+        let (shown, _) = shown(&["00000000", "0000000A"], &known).await;
+
+        assert_eq!(shown, ["Dashboard", "0000000A", "Contoso Racing"]);
     }
 }

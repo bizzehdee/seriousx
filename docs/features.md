@@ -88,7 +88,7 @@ In a session started from the UI, "Settings" on the stream bar opens the same wi
 Status: done (M7): the options, their storage, the key bindings and the controller remapping (T111, T112, T119, T120). The window in a session: built (T163); the owner's check is pending.
 
 ### Title of the running game
-The window title is "SeriousX - <title>", with the game or application that the console reports in its `/streaming/properties/titleinfo` messages. The client follows each such message: the title shows its title ID at once, then its name, which the client asks of Xbox Live's title service (TitleHub) with the web token, by title ID and then by package name ([decision](decisions/m7-title-name.md)). Each name is asked once in a session. When no name is found, the title ID stays; when the session ends, the title is "SeriousX" again. The log never holds the user's XUID, the title or its name.
+The window title is "SeriousX - <title>", with the game or application that the console reports in its `/streaming/properties/titleinfo` messages. The client follows each such message: the title shows its title ID at once, then its name, which the client asks of Xbox Live's title service (TitleHub) with the web token, by title ID and then by package name ([decision](decisions/m7-title-name.md)). Each name is asked once in a session. The dashboard, title ID `00000000`, shows as "Dashboard" at once, with no request ([#198](https://github.com/bizzehdee/seriousx/issues/198)). When no name is found, the title ID stays; when the session ends, the title is "SeriousX" again. The log never holds the user's XUID, the title or its name.
 Status: planned (M7).
 
 ### Command-line tool
@@ -134,6 +134,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-14 | Changed | Window title: the dashboard shows as "Dashboard" ([#198](https://github.com/bizzehdee/seriousx/issues/198)). |
 | 2026-12-13 | Changed | Stream recovery: reconnect done, from the owner's check ([T96](https://github.com/bizzehdee/seriousx/issues/96)). |
 | 2026-12-13 | Changed | Controller input system: accepted by the owner ([T152](https://github.com/bizzehdee/seriousx/issues/152)). |
 | 2026-12-13 | Changed | Controller input system: the delay measured on Linux, and its task dropped by the owner ([T151](https://github.com/bizzehdee/seriousx/issues/151)). |
