@@ -15,7 +15,7 @@ The client receives H.264 video over WebRTC, decodes it on the GPU, and presents
 Status: done (M4): live video shows in the window on Windows and on Linux, decoded on the GPU, with decoder recovery. On Linux it was seen by the owner on 2026-12-10, on the AMD GPU of the target machine.
 
 ### Audio stream
-The client decodes Opus audio and plays it in sync with the video. When more than 100 ms of sound waits, as after a system sound on Windows stops the output for a moment (B21), the setting "Audio Catch Up" (`[audio] catch_up`, and `--audio-catch-up` of `play`) decides how it catches up: "Drop Late Audio" (`drop`, the default) drops the late sound at once, a short skip; "Speed Up Audio" (`speed-up`) plays it 5 % fast until it is back in sync, a slight rise in pitch for a second or two. It applies from the next session.
+The client decodes Opus audio and plays it in sync with the video. When more than 100 ms of sound waits, as after a system sound on Windows stops the output for a moment (B21), the setting "Audio Catch Up" (`[audio] catch_up`, and `--audio-catch-up` of `play`) decides how it catches up: "Drop Late Audio" (`drop`, the default) drops the late sound at once, a short skip; "Speed Up Audio" (`speed-up`) plays it 5 % fast until it is back in sync, a slight rise in pitch for a second or two. Saved from the Settings window in a session, it applies at once ([#163](https://github.com/bizzehdee/seriousx/issues/163)).
 
 The playout holds 40 ms of sound; the output device adds its own buffer after it. On Linux the output asks for periods of 256 frames, 5.3 ms, which cut the device's predicted latency on the target machine from 32 to 16 ms; a device that refuses them gets the system's default ([T156](https://github.com/bizzehdee/seriousx/issues/156)). On Windows the system's default stays.
 
@@ -134,6 +134,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-14 | Changed | Audio: the catch-up applies at once when saved in a session, as since T163 ([#201](https://github.com/bizzehdee/seriousx/issues/201)). |
 | 2026-12-14 | Changed | Scaling filter: "NIS" and "NIS (sharpened)", NVIDIA Image Scaling ([#199](https://github.com/bizzehdee/seriousx/issues/199)). |
 | 2026-12-14 | Changed | Window title: the dashboard shows as "Dashboard" ([#198](https://github.com/bizzehdee/seriousx/issues/198)). |
 | 2026-12-13 | Changed | Stream recovery: reconnect done, from the owner's check ([T96](https://github.com/bizzehdee/seriousx/issues/96)). |
