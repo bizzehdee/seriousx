@@ -83,9 +83,46 @@ The images under `target/probe/t139/` show the same frame scaled by each filter,
 
 On 2026-12-11 the owner chose four filters for T140 to offer: **bilinear**, **Catmull-Rom**, **FSR 1** and **Lanczos-3**, after the agent suggested the first three and left Lanczos-3 out for its cost. FSR 1 makes pictures larger only, so the agent suggested that it hands over to Catmull-Rom when the window is smaller than the stream. Left to T140's spec: whether FSR 1 runs RCAS after EASU, and whether Lanczos-3 runs one axis at a time to lower its cost.
 
+## NIS (2026-12-14, #199)
+
+On 2026-12-14 the owner asked for NVIDIA Image Scaling (NIS) as a filter, after weighing the temporal upscalers (FSR 2 and later, DLSS, XeSS) and OptiScaler. Those were not taken: they need motion vectors, depth and camera jitter from a game's renderer, which a video stream does not carry, and OptiScaler is a proxy DLL that intercepts a game's own upscaler calls.
+
+### The owner's choices
+
+- NIS is ported as a fragment shader, in one pass into the target like EASU, not as NVIDIA's compute shader with an intermediate texture.
+- Two entries: "NIS" at NVIDIA's sharpness 0 and "NIS (sharpened)" at 0.5; `nis` and `nis-sharpened` in the file and on the command line.
+
+### The port
+
+`fs_nis` in `scaling.wgsl` and `nis.rs` follow NVScaler (`NIS_Scaler.h`, with NV12 input) and `NVScalerUpdateConfig` and the coefficient tables (`NIS_Config.h`) of NVIDIA Image Scaling v1.0.3, commit `35e13ba3`. Where it differs from NVIDIA's code:
+
+- Each pixel reads its own 6x6 luma support with 9 gathers and works out its four edge map entries, where the compute shader shares both across a tile.
+- The luma is expanded from limited range to levels in 0..1 and clamped there, since NIS's thresholds and sharpening ramp are for display-referred values in that range.
+- The result goes to RGB through the renderer's BT.709 conversion, with NIS's luma in place of the bilinear luma. NVIDIA's NV12 mode uses BT.601 coefficients.
+- As with EASU, NIS runs at any enlargement, though NVIDIA's config accepts 1x to 2x on each axis only; a picture drawn smaller takes Catmull-Rom.
+- The arrays are indexed by constants. A first port that indexed them in loops at run time took 2.25 ms at 1920x1080 to 2560x1440 and 5.28 ms to 3840x2160 on the NVIDIA GPU, four to five times the final port, and about the same as the final port on the Intel GPU. Removing parts of the shader one at a time put the cost in the 6x6 base filter's loops. The final port's images differ from the first port's in at most 25 bytes each, by one level.
+
+### Time per frame
+
+The same test and frame as above, built for release on 2026-12-14 on the same Windows machine, with the other filters run again for comparison. The mean in milliseconds, with the largest of the 200 in brackets:
+
+| Case | GPU | EASU | EASU + RCAS | NIS | NIS (sharpened) |
+|---|---|---|---|---|---|
+| 1280×720 to 2560×1440 | NVIDIA | 0.34 (0.38) | 0.50 (0.52) | 0.47 (0.49) | 0.47 (0.49) |
+| 1920×1080 to 2560×1440 | NVIDIA | 0.35 (0.38) | 0.54 (0.58) | 0.51 (0.52) | 0.50 (0.51) |
+| 1920×1080 to 3840×2160 | NVIDIA | 0.80 (0.83) | 1.12 (1.13) | 1.02 (1.04) | 1.07 (1.11) |
+| 1280×720 to 2560×1440 | Intel | 0.76 (2.91) | 1.18 (4.13) | 0.92 (3.63) | 0.87 (2.95) |
+| 1920×1080 to 2560×1440 | Intel | 0.82 (4.22) | 1.17 (5.52) | 0.89 (3.99) | 0.92 (3.46) |
+| 1920×1080 to 3840×2160 | Intel | 1.63 (5.91) | 2.53 (6.84) | 1.82 (4.79) | 1.83 (6.43) |
+
+NIS costs a little more than EASU and a little less than EASU with RCAS on both GPUs. Its sharpness does not change its cost. The images are under `target/probe/t139/` for the owner to compare by eye, beside the other filters'.
+
+On 2026-12-14 the owner tried both NIS entries in a live session on Windows with the NVIDIA GPU, and reported that they appear to work fine.
+
 ## Not verified
 
 - The Linux target machine's AMD GPU: the same test runs there with `SERIOUSX_NV12_DIR` pointing at the two NV12 frames.
 - The time inside a live session, where the renderer also draws the window's controls and the decoder shares the GPU.
-- How EASU and RCAS treat the compression artefacts of the stream: AMD asks for input without "high amplitude noise".
-- The hardware video processors and NVIDIA Image Scaling, which were not measured.
+- How EASU, RCAS and NIS treat the compression artefacts of the stream: AMD asks for input without "high amplitude noise", and NVIDIA notes that sharpening "can enhance noisy or grainy regions".
+- NIS's quality beyond 2x on each axis, outside NVIDIA's config's range.
+- The hardware video processors, which were not measured.

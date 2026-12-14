@@ -17,6 +17,13 @@ use std::{
     time::Duration,
 };
 
+use seriousx_core::ScalingFilter;
+
+// The renderer's own NIS coefficients and sharpening, so that the test
+// measures what the renderer draws.
+#[path = "../src/nis.rs"]
+mod nis;
+
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 const WARM_UP: u32 = 20;
 const RUNS: u32 = 200;
@@ -31,16 +38,20 @@ enum Filter {
     Lanczos3,
     Easu,
     EasuRcas,
+    Nis,
+    NisSharpened,
 }
 
 impl Filter {
-    const ALL: [Filter; 6] = [
+    const ALL: [Filter; 8] = [
         Filter::Bilinear,
         Filter::CatmullRom,
         Filter::CatmullRom9,
         Filter::Lanczos3,
         Filter::Easu,
         Filter::EasuRcas,
+        Filter::Nis,
+        Filter::NisSharpened,
     ];
 
     fn name(self) -> &'static str {
@@ -51,6 +62,8 @@ impl Filter {
             Filter::Lanczos3 => "lanczos-3",
             Filter::Easu => "easu",
             Filter::EasuRcas => "easu+rcas",
+            Filter::Nis => "nis",
+            Filter::NisSharpened => "nis-sharpened",
         }
     }
 
@@ -61,18 +74,34 @@ impl Filter {
             Filter::CatmullRom9 => "fs_catmull_rom_9",
             Filter::Lanczos3 => "fs_lanczos3",
             Filter::Easu | Filter::EasuRcas => "fs_easu",
+            Filter::Nis | Filter::NisSharpened => "fs_nis",
         }
     }
 
-    /// EASU scales up only: "1x to 4x area range" (`ffx_fsr1.h`). The
-    /// 9-tap Catmull-Rom has no widened kernel for making smaller.
+    /// EASU scales up only: "1x to 4x area range" (`ffx_fsr1.h`), and so
+    /// does NVScaler. The 9-tap Catmull-Rom has no widened kernel for
+    /// making smaller.
     fn scales(self, from: (u32, u32), to: (u32, u32)) -> bool {
         match self {
-            Filter::CatmullRom9 | Filter::Easu | Filter::EasuRcas => {
-                to.0 >= from.0 && to.1 >= from.1
-            }
+            Filter::CatmullRom9
+            | Filter::Easu
+            | Filter::EasuRcas
+            | Filter::Nis
+            | Filter::NisSharpened => to.0 >= from.0 && to.1 >= from.1,
             _ => true,
         }
+    }
+
+    /// NIS's sharpening for the shader's `Params`; zeros for other filters.
+    fn nis_sharpening(self) -> [f32; 4] {
+        let filter = match self {
+            Filter::Nis => ScalingFilter::Nis,
+            Filter::NisSharpened => ScalingFilter::NisSharpened,
+            _ => return [0.0; 4],
+        };
+        nis::sharpness(filter)
+            .map(nis::sharpening)
+            .expect("a NIS filter has a sharpness")
     }
 }
 
@@ -459,22 +488,10 @@ async fn each_scaling_filter_is_timed_and_drawn() {
         ..Default::default()
     });
     let rcas_params = uniform(&gpu, &[0.0, 0.0, (-RCAS_STOPS).exp2(), 0.0]);
+    let nis_coefficients = nis::coefficients(&gpu.device, &gpu.queue);
 
     for case in &CASES {
         let (luma, chroma) = planes(&gpu, &folder, case.source);
-        let params = uniform(
-            &gpu,
-            &[
-                case.source.0 as f32,
-                case.source.1 as f32,
-                (case.source.0 / 2) as f32,
-                (case.source.1 / 2) as f32,
-                case.output.0 as f32,
-                case.output.1 as f32,
-                0.0,
-                0.0,
-            ],
-        );
         let target = texture(
             &gpu,
             case.output,
@@ -517,6 +534,18 @@ async fn each_scaling_filter_is_timed_and_drawn() {
                 println!("{label}: not for making smaller");
                 continue;
             }
+            let mut params = vec![
+                case.source.0 as f32,
+                case.source.1 as f32,
+                (case.source.0 / 2) as f32,
+                (case.source.1 / 2) as f32,
+                case.output.0 as f32,
+                case.output.1 as f32,
+                0.0,
+                0.0,
+            ];
+            params.extend(filter.nis_sharpening());
+            let params = uniform(&gpu, &params);
             let scale_pipeline = pipeline(&gpu, &scaling, filter.entry_point(), FORMAT);
             let layout = scale_pipeline.get_bind_group_layout(0);
             let luma_view = view(&luma);
@@ -526,6 +555,7 @@ async fn each_scaling_filter_is_timed_and_drawn() {
                 (1, wgpu::BindingResource::TextureView(&chroma_view)),
                 (2, wgpu::BindingResource::Sampler(&sampler)),
                 (3, params_binding(&params)),
+                (4, wgpu::BindingResource::TextureView(&nis_coefficients)),
             ]
             .into_iter()
             .filter(|(binding, _)| uses(filter, *binding))
@@ -579,9 +609,9 @@ fn params_binding(buffer: &wgpu::Buffer) -> wgpu::BindingResource<'_> {
 /// shader holds only those.
 fn uses(filter: Filter, binding: u32) -> bool {
     match filter {
-        Filter::Bilinear => binding != 3,
-        Filter::CatmullRom9 => true,
-        Filter::CatmullRom | Filter::Lanczos3 => binding != 2,
-        Filter::Easu | Filter::EasuRcas => true,
+        Filter::Bilinear => binding < 3,
+        Filter::CatmullRom9 | Filter::Easu | Filter::EasuRcas => binding < 4,
+        Filter::CatmullRom | Filter::Lanczos3 => binding == 0 || binding == 1 || binding == 3,
+        Filter::Nis | Filter::NisSharpened => true,
     }
 }
