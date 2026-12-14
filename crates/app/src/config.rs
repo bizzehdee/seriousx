@@ -1,7 +1,7 @@
 //! The user's `seriousx.toml` configuration file.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env, fs,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -11,12 +11,14 @@ use serde::{Deserialize, Deserializer};
 use seriousx_audio::CatchUp;
 use seriousx_auth::ClientId;
 use seriousx_core::{PresentMode, ScalingFilter};
-use seriousx_input::{Button, ButtonMap, ButtonMaps};
+use seriousx_input::{
+    Button, ButtonMap, ButtonMaps, MouseButton, PadInput, PadMap, PadTarget, Stick,
+};
 use seriousx_signalling::StreamResolution;
 use seriousx_transport::ReceiveBuffer;
 
 use crate::{
-    key_bindings::{Binding, KeyBindings, KeysError},
+    key_bindings::{Binding, KeyBindings, KeysError, is_pad_key},
     user_dirs::user_config_dir,
 };
 
@@ -58,6 +60,9 @@ pub struct Config {
     /// The `[buttons]` table: a table per controller.
     #[serde(default)]
     pub buttons: ButtonsSection,
+    /// The `[virtual_pad]` table (#202).
+    #[serde(default)]
+    pub virtual_pad: VirtualPadSection,
     /// The `[session]` table.
     #[serde(default)]
     pub session: SessionSection,
@@ -153,6 +158,93 @@ impl TryFrom<BTreeMap<String, BTreeMap<String, String>>> for ButtonsSection {
             }
         }
         Ok(Self { maps })
+    }
+}
+
+/// The `[virtual_pad]` table of the configuration file (#202): the mouse's
+/// stick, its sensitivity, and in `[virtual_pad.keys]` the targets whose
+/// inputs differ from the default layout.
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "VirtualPadTable")]
+pub struct VirtualPadSection {
+    map: PadMap,
+}
+
+impl VirtualPadSection {
+    /// The virtual pad's mapping, the default where the table says nothing.
+    pub(crate) fn map(&self) -> PadMap {
+        self.map.clone()
+    }
+}
+
+/// The `[virtual_pad]` table as written, before its names are checked.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VirtualPadTable {
+    #[serde(default)]
+    mouse: Option<String>,
+    #[serde(default)]
+    sensitivity: Option<f64>,
+    #[serde(default)]
+    keys: BTreeMap<String, Vec<String>>,
+}
+
+/// Why the `[virtual_pad]` table was refused.
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum VirtualPadError {
+    #[error("[virtual_pad] mouse is not \"left_stick\" or \"right_stick\": {0}")]
+    Stick(String),
+    #[error(
+        "[virtual_pad] sensitivity is outside {min} to {max}: {0}",
+        min = PadMap::MIN_SENSITIVITY,
+        max = PadMap::MAX_SENSITIVITY
+    )]
+    Sensitivity(f64),
+    #[error("[virtual_pad.keys] names an unknown part of the pad: {0}")]
+    Target(String),
+    #[error("[virtual_pad.keys] names an unknown key or mouse button: {0}")]
+    Input(String),
+    #[error("[virtual_pad.keys] puts {0} on two parts of the pad")]
+    Twice(String),
+}
+
+impl TryFrom<VirtualPadTable> for VirtualPadSection {
+    type Error = VirtualPadError;
+
+    fn try_from(table: VirtualPadTable) -> Result<Self, Self::Error> {
+        let mut map = PadMap::default();
+        if let Some(mouse) = table.mouse {
+            map.set_mouse(Stick::named(&mouse).ok_or(VirtualPadError::Stick(mouse))?);
+        }
+        if let Some(sensitivity) = table.sensitivity {
+            let limits = f64::from(PadMap::MIN_SENSITIVITY)..=f64::from(PadMap::MAX_SENSITIVITY);
+            if !limits.contains(&sensitivity) {
+                return Err(VirtualPadError::Sensitivity(sensitivity));
+            }
+            map.set_sensitivity(sensitivity as f32);
+        }
+        let mut listed = BTreeSet::new();
+        for (target, names) in table.keys {
+            let target = PadTarget::named(&target).ok_or(VirtualPadError::Target(target))?;
+            let mut inputs = Vec::new();
+            for name in names {
+                let input = pad_input(&name).ok_or_else(|| VirtualPadError::Input(name.clone()))?;
+                if !listed.insert(input.clone()) {
+                    return Err(VirtualPadError::Twice(name));
+                }
+                inputs.push(input);
+            }
+            map.set_inputs(target, inputs);
+        }
+        Ok(Self { map })
+    }
+}
+
+/// The key or mouse button named `name` in `[virtual_pad.keys]`.
+pub(crate) fn pad_input(name: &str) -> Option<PadInput> {
+    match MouseButton::named(name) {
+        Some(button) => Some(PadInput::Mouse(button)),
+        None => is_pad_key(name).then(|| PadInput::key(name)),
     }
 }
 
@@ -1136,6 +1228,60 @@ mod tests {
             "[buttons.\"Pad\"]\na = 1\n",
         ] {
             let file = TempDir::new("t120-bad-buttons");
+            let path = file.file_with(text);
+
+            assert!(
+                matches!(load(&path), Err(ConfigError::Invalid { .. })),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn loads_the_virtual_pad_over_its_default_layout() {
+        let file = TempDir::new("202-virtual-pad");
+        let path = file.file_with(
+            "[virtual_pad]\nmouse = \"left_stick\"\nsensitivity = 2.5\n\n[virtual_pad.keys]\na = [\"KeyR\", \"MouseMiddle\"]\nguide = [\"KeyG\"]\nmenu = []\n",
+        );
+
+        let map = load(&path).unwrap().virtual_pad.map();
+
+        assert_eq!(map.mouse(), Stick::Left);
+        assert_eq!(map.sensitivity(), 2.5);
+        assert_eq!(
+            map.inputs_of(PadTarget::Button(Button::A)),
+            [PadInput::key("KeyR"), PadInput::Mouse(MouseButton::Middle)]
+        );
+        assert_eq!(map.inputs_of(PadTarget::Button(Button::X)), []);
+        assert_eq!(map.inputs_of(PadTarget::Button(Button::Menu)), []);
+        assert_eq!(
+            map.inputs_of(PadTarget::Button(Button::Nexus)),
+            [PadInput::key("KeyG")]
+        );
+        assert_eq!(
+            map.target_of(&PadInput::key("KeyW")),
+            Some(PadTarget::Stick(Stick::Left, seriousx_input::Direction::Up))
+        );
+    }
+
+    #[test]
+    fn without_the_table_the_virtual_pad_has_its_default_layout() {
+        assert!(Config::default().virtual_pad.map().is_default());
+    }
+
+    #[test]
+    fn refuses_unknown_virtual_pad_values() {
+        for text in [
+            "[virtual_pad]\nmouse = \"middle\"\n",
+            "[virtual_pad]\nsensitivity = 0.05\n",
+            "[virtual_pad]\nsensitivity = 11.0\n",
+            "[virtual_pad]\nturbo = true\n",
+            "[virtual_pad.keys]\nturbo = [\"KeyT\"]\n",
+            "[virtual_pad.keys]\na = [\"keyt\"]\n",
+            "[virtual_pad.keys]\na = [\"SuperLeft\"]\n",
+            "[virtual_pad.keys]\na = [\"KeyT\"]\nb = [\"KeyT\"]\n",
+        ] {
+            let file = TempDir::new("202-bad-virtual-pad");
             let path = file.file_with(text);
 
             assert!(

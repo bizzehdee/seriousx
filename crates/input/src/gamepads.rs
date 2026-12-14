@@ -37,11 +37,16 @@ pub enum DeviceChoice {
     Named(String),
     /// The keyboard and the mouse of the window. No controller is followed.
     KeyboardMouse,
+    /// The keyboard and the mouse of the window as a gamepad (#202). No
+    /// controller is followed.
+    VirtualPad,
 }
 
 impl DeviceChoice {
     /// The value of the input device setting that chooses keyboard and mouse.
     pub const KEYBOARD_MOUSE_NAME: &'static str = "keyboard and mouse";
+    /// The value of the input device setting that chooses the virtual pad.
+    pub const VIRTUAL_PAD_NAME: &'static str = "virtual pad";
 }
 
 /// Zero inside the dead zone, and the rest rescaled to the full range.

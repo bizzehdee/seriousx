@@ -394,7 +394,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                 OptSpec {
                     name: "input-device",
                     value: Some("NAME"),
-                    help: "The controller to follow, by its name as `controllers` prints it, or \"keyboard and mouse\" to send the window's keyboard and mouse. Replaces `input_device` of the configuration file. Without either, the first controller is followed.",
+                    help: "The controller to follow, by its name as `controllers` prints it, \"keyboard and mouse\" to send the window's keyboard and mouse, or \"virtual pad\" to send them as a controller. Replaces `input_device` of the configuration file. Without either, the first controller is followed.",
                     default: None,
                     values: &[],
                     required: false,
@@ -723,6 +723,7 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
             .map(|folder| folder.path().to_owned()),
         keys: config.keys.bindings(),
         button_maps: config.buttons.maps(),
+        virtual_pad: config.virtual_pad.map(),
         session_start: config.session.start.unwrap_or_default(),
         ..PlayOptions::default()
     }
@@ -1540,6 +1541,13 @@ mod tests {
                 &Config::default()
             ),
             DeviceChoice::Named("Keyboard and mouse".to_owned())
+        );
+        assert_eq!(
+            input_choice(
+                Some(InputDeviceName::new("virtual pad").unwrap()),
+                &Config::default()
+            ),
+            DeviceChoice::VirtualPad
         );
     }
 

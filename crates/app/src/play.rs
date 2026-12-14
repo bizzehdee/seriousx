@@ -28,7 +28,8 @@ use seriousx_core::{
     SLOW_PRESENT_STEP, ScalingFilter, TransportError,
 };
 use seriousx_input::{
-    ButtonMaps, DeviceChoice, GamepadChange, Gamepads, KeyboardMouseInput, Rumble,
+    ButtonMaps, DeviceChoice, GamepadChange, Gamepads, MouseButton as PadMouseButton, PadInput,
+    PadMap, Rumble, WindowInput,
 };
 use seriousx_pipeline::{
     DataRate, Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
@@ -59,8 +60,10 @@ use crate::{
     delay_overlay,
     folder_chooser::{FolderPick, next_pick, pick_folder},
     input_delay::InputDelayMeter,
-    key_bindings::{Binding, Capture, CaptureStep, ClientAction, KeyBindings, KeyUse, KeyWatch},
-    keyboard_mouse_window::WindowKeyboardMouse,
+    key_bindings::{
+        Binding, Capture, CaptureStep, ClientAction, KeyBindings, KeyUse, KeyWatch, pad_key_name,
+    },
+    keyboard_mouse_window::{Form, WindowKeyboardMouse},
     last_console,
     live_session::{
         self, Ending, FrameSink, GamepadChannel, LiveError, LiveOptions, Received, Stage, Wants,
@@ -145,6 +148,8 @@ pub struct PlayOptions {
     pub keys: KeyBindings,
     /// The controllers' button mappings, by controller name.
     pub button_maps: ButtonMaps,
+    /// The virtual pad's mapping, used when it is the input device (#202).
+    pub virtual_pad: PadMap,
     /// When the console picker starts a session by itself.
     pub session_start: SessionStart,
 }
@@ -264,9 +269,10 @@ enum ToWindow {
     Title(Option<String>),
     /// The window mode that the settings saved.
     SetMode(WindowMode),
-    /// Where the window's keyboard and mouse go, after the settings changed
-    /// the input device; none when they no longer go to the console.
-    KeyboardMouse(Option<mpsc::UnboundedSender<KeyboardMouseInput>>),
+    /// Where the window's keyboard and mouse go, and in what form, after
+    /// the settings changed the input device; none when they no longer go
+    /// to the console.
+    KeyboardMouse(Option<(mpsc::UnboundedSender<WindowInput>, Form)>),
     /// The client's own keys that the settings saved.
     SetKeys(KeyBindings),
     /// The first frame is presented: the window, hidden until then on
@@ -341,9 +347,9 @@ impl PlayWindow {
             to_draw,
         });
         let (stop, stopped) = oneshot::channel();
-        let keyboard_mouse = (options.input == DeviceChoice::KeyboardMouse).then(|| {
+        let keyboard_mouse = window_form(&options.input).map(|form| {
             let (sender, receiver) = mpsc::unbounded_channel();
-            self.keyboard_mouse = Some(WindowKeyboardMouse::new(sender));
+            self.keyboard_mouse = Some(WindowKeyboardMouse::new(sender, form));
             receiver
         });
         let worker = Stream {
@@ -456,17 +462,17 @@ impl ApplicationHandler<ToWindow> for PlayWindow {
                     self.state.set_mode(modes.mode(), modes.exclusive_offered());
                 }
             }
-            ToWindow::KeyboardMouse(sender) => match sender {
-                Some(sender) => self.keyboard_mouse = Some(WindowKeyboardMouse::new(sender)),
-                None => {
-                    if let (Some(mut input), Some(window)) =
-                        (self.keyboard_mouse.take(), &self.window)
-                    {
-                        input.release_all(window.as_ref());
-                    }
-                    self.state.pointer_held.store(false, Ordering::Relaxed);
+            ToWindow::KeyboardMouse(to) => {
+                // The old form's keys and pointer are let go first.
+                if let (Some(mut input), Some(window)) = (self.keyboard_mouse.take(), &self.window)
+                {
+                    input.release_all(window.as_ref());
                 }
-            },
+                self.state.pointer_held.store(false, Ordering::Relaxed);
+                if let Some((sender, form)) = to {
+                    self.keyboard_mouse = Some(WindowKeyboardMouse::new(sender, form));
+                }
+            }
             ToWindow::SetKeys(keys) => {
                 self.keys = keys;
                 self.watch.clear();
@@ -513,6 +519,9 @@ impl PlayWindow {
     /// sets one. True when the event was taken. The end, a binding or a
     /// cancel, goes to the draw thread with an input that wakes it.
     fn capture_key(&mut self, event: &WindowEvent) -> bool {
+        if self.state.capturing_pad.load(Ordering::Relaxed) {
+            return self.capture_pad_input(event);
+        }
         if !self.state.capturing.load(Ordering::Relaxed) {
             self.capture = None;
             return false;
@@ -536,6 +545,49 @@ impl PlayWindow {
         };
         self.capture = None;
         self.state.end_capture(binding);
+        if let (Some(egui), Some(window)) = (&mut self.egui, &self.window) {
+            // The draw thread has gone when the window is closing.
+            let _ = egui.to_draw.send(egui.state.take_egui_input(window));
+        }
+        // Losing focus is still the window's.
+        !matches!(event, WindowEvent::Focused(false))
+    }
+
+    /// Gives `event` to the wait for a key or mouse button for the virtual
+    /// pad (#202). True when the event was taken. Any key the pad takes
+    /// ends it, Escape among them, and so does a right, middle, back or
+    /// forward click; a left click stays the screen's, for its buttons.
+    fn capture_pad_input(&mut self, event: &WindowEvent) -> bool {
+        let input = match event {
+            WindowEvent::KeyboardInput { event, .. } => {
+                if event.state != ElementState::Pressed || event.repeat {
+                    return true;
+                }
+                match event.physical_key {
+                    PhysicalKey::Code(key) => match pad_key_name(key) {
+                        Some(name) => Some(PadInput::key(name)),
+                        None => return true,
+                    },
+                    PhysicalKey::Unidentified(_) => return true,
+                }
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button,
+                ..
+            } => match button {
+                winit::event::MouseButton::Right => Some(PadInput::Mouse(PadMouseButton::Right)),
+                winit::event::MouseButton::Middle => Some(PadInput::Mouse(PadMouseButton::Middle)),
+                winit::event::MouseButton::Back => Some(PadInput::Mouse(PadMouseButton::Back)),
+                winit::event::MouseButton::Forward => {
+                    Some(PadInput::Mouse(PadMouseButton::Forward))
+                }
+                _ => return false,
+            },
+            WindowEvent::Focused(false) => None,
+            _ => return false,
+        };
+        self.state.end_pad_capture(input);
         if let (Some(egui), Some(window)) = (&mut self.egui, &self.window) {
             // The draw thread has gone when the window is closing.
             let _ = egui.to_draw.send(egui.state.take_egui_input(window));
@@ -667,7 +719,7 @@ struct Stream {
     sign_in: SignIn,
     stopped: oneshot::Receiver<()>,
     /// The window's keyboard and mouse changes, when they are chosen.
-    keyboard_mouse: Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
+    keyboard_mouse: Option<mpsc::UnboundedReceiver<WindowInput>>,
     mode: Mode,
     /// The UI's context, shared with the window thread's `egui` input.
     context: egui::Context,
@@ -1254,6 +1306,9 @@ impl SessionBar {
             .set_capturing(open.is_some_and(SessionSettings::capturing));
         links
             .state
+            .set_capturing_pad(open.is_some_and(SessionSettings::capturing_pad));
+        links
+            .state
             .settings_open
             .store(open.is_some(), Ordering::Relaxed);
         links.controller_held.store(
@@ -1275,6 +1330,7 @@ impl SessionBar {
         // Before the window says whether it sets a binding, so that an end
         // already given is not started again.
         settings.take_arrivals(links.state.take_capture(), now);
+        settings.take_pad_arrival(links.state.take_pad_capture());
         let closed = settings
             .show(ui)
             .and_then(|action| settings.act(action, |folder| pick_folder(links.window, folder)))?;
@@ -1382,7 +1438,7 @@ async fn run_screens(
     options: &PlayOptions,
     screen: &mut Screen,
     stopped: oneshot::Receiver<()>,
-    mut keyboard_mouse: Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
+    mut keyboard_mouse: Option<mpsc::UnboundedReceiver<WindowInput>>,
 ) -> Result<(), PlayError> {
     let manager = signed_in.manager.as_ref();
     // The settings screen changes the options of the next session.
@@ -1478,6 +1534,7 @@ async fn run_screens(
                         // The settings window closes with the session.
                         screen.state.settings_open.store(false, Ordering::Relaxed);
                         screen.state.set_capturing(false);
+                        screen.state.set_capturing_pad(false);
                         screen.controller_held.store(false, Ordering::Relaxed);
                         if screen.picture_shown {
                             last_console::remember(&console.server_id);
@@ -1553,6 +1610,9 @@ async fn run_screens(
         if let Some(binding) = screen.state.take_capture() {
             shown = screens::after_capture(&shown, binding);
         }
+        if let Some(input) = screen.state.take_pad_capture() {
+            shown = screens::after_pad_capture(&shown, input);
+        }
         let mut action = screen
             .draw_screen(&mut shown, &manager.state())
             .map_err(StreamFault::from)?;
@@ -1596,6 +1656,9 @@ async fn run_screens(
                 .map_err(StreamFault::from)?;
         }
         screen.state.set_capturing(screens::is_capturing(&shown));
+        screen
+            .state
+            .set_capturing_pad(screens::is_capturing_pad(&shown));
         let wanted = screens::read_controller(&shown);
         if button_reader.as_ref().map(|reader| &reader.controller) != wanted.as_ref() {
             button_reader = wanted.map(read_buttons);
@@ -1694,29 +1757,41 @@ fn settings_draft(state: &WindowState) -> SettingsDraft {
     draft
 }
 
-/// Makes the window's keyboard and mouse follow the input device, when
-/// `wanted` (keyboard and mouse are the input device) differs from what
-/// `receiver` shows. Gives the window thread's handler: a sender whose
-/// input `receiver` then gets, or none to drop it; nothing when nothing
-/// changes. Called only between sessions, when no session holds
-/// `receiver`.
+/// The form in which the window's keyboard and mouse go to the session for
+/// `choice`; none when they do not go.
+fn window_form(choice: &DeviceChoice) -> Option<Form> {
+    match choice {
+        DeviceChoice::KeyboardMouse => Some(Form::KeyboardMouse),
+        DeviceChoice::VirtualPad => Some(Form::Pad),
+        DeviceChoice::FirstController | DeviceChoice::Named(_) => None,
+    }
+}
+
+/// Makes the window's keyboard and mouse follow the input device, when the
+/// form `wanted` differs from `in_use`, the form `receiver` gets. Gives the
+/// window thread's handler: a sender whose input `receiver` then gets, with
+/// its form, or none to drop it; nothing when nothing changes. Called only
+/// between sessions, when no session holds `receiver`.
 fn follow_keyboard_mouse(
-    receiver: &mut Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
-    wanted: bool,
-) -> Option<Option<mpsc::UnboundedSender<KeyboardMouseInput>>> {
-    match (wanted, receiver.is_some()) {
-        (true, false) => {
+    receiver: &mut Option<mpsc::UnboundedReceiver<WindowInput>>,
+    in_use: Option<Form>,
+    wanted: Option<Form>,
+) -> Option<Option<(mpsc::UnboundedSender<WindowInput>, Form)>> {
+    if in_use == wanted {
+        return None;
+    }
+    match wanted {
+        Some(form) => {
             let (sender, new_receiver) = mpsc::unbounded_channel();
             *receiver = Some(new_receiver);
-            tracing::info!("the window's keyboard and mouse go to the console");
-            Some(Some(sender))
+            tracing::info!(?form, "the window's keyboard and mouse go to the console");
+            Some(Some((sender, form)))
         }
-        (false, true) => {
+        None => {
             *receiver = None;
             tracing::info!("the window's keyboard and mouse no longer go to the console");
             Some(None)
         }
-        _ => None,
     }
 }
 
@@ -1738,13 +1813,14 @@ fn adopt_saved(
     saved: &Settings,
     options: &mut PlayOptions,
     running: &mut Settings,
-    keyboard_mouse: &mut Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
+    keyboard_mouse: &mut Option<mpsc::UnboundedReceiver<WindowInput>>,
     proxy: &EventLoopProxy<ToWindow>,
 ) -> SessionStart {
+    let in_use = window_form(&options.input);
     apply_settings(saved, options);
     *running = setting_effect::applied(running, saved);
-    let wanted = options.input == DeviceChoice::KeyboardMouse;
-    if let Some(sender) = follow_keyboard_mouse(keyboard_mouse, wanted) {
+    let wanted = window_form(&options.input);
+    if let Some(sender) = follow_keyboard_mouse(keyboard_mouse, in_use, wanted) {
         // The window thread has gone when the window is closing.
         let _ = proxy.send_event(ToWindow::KeyboardMouse(sender));
     }
@@ -1782,6 +1858,7 @@ fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.input = InputPick::of(settings.input_device.as_deref()).choice();
     options.recordings_folder = settings.recordings_folder.clone();
     options.button_maps = settings.button_maps.clone();
+    options.virtual_pad = settings.virtual_pad.clone();
     options.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
     options.audio_catch_up = settings.audio_catch_up.unwrap_or_default().into();
     options.receive_buffer = settings.receive_buffer.unwrap_or_default();
@@ -1916,7 +1993,7 @@ fn show_console(
     options: &PlayOptions,
     screen: &mut Screen,
     stopped: oneshot::Receiver<()>,
-    mut keyboard_mouse: Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
+    mut keyboard_mouse: Option<mpsc::UnboundedReceiver<WindowInput>>,
 ) -> Result<(), PlayError> {
     signed_in.runtime.block_on(async {
         with_loading(
@@ -1960,7 +2037,7 @@ async fn stream_console(
     ask: Option<AskConsole<'_>>,
     screen: &mut Screen,
     until: impl Future<Output = ()>,
-    keyboard_mouse: &mut Option<mpsc::UnboundedReceiver<KeyboardMouseInput>>,
+    keyboard_mouse: &mut Option<mpsc::UnboundedReceiver<WindowInput>>,
 ) -> Result<Received, PlayError> {
     let mut transport = WebRtcTransport::new(options.receive_buffer)
         .await
@@ -1989,6 +2066,8 @@ async fn stream_console(
             .ok();
     }
     gamepad.keyboard_mouse = keyboard_mouse.take();
+    gamepad.virtual_pad =
+        (options.input == DeviceChoice::VirtualPad).then(|| options.virtual_pad.clone());
     ready_renderer(
         screen.renderer.as_mut(),
         &mut screen.scaling_filter,
@@ -2143,6 +2222,12 @@ struct WindowState {
     /// How the setting of a binding ended, for the draw thread: the
     /// binding, or none when it was cancelled.
     captured: Mutex<Option<Option<Binding>>>,
+    /// Whether the settings screen waits for a key or mouse button for the
+    /// virtual pad (#202).
+    capturing_pad: AtomicBool,
+    /// The key or mouse button pressed for the virtual pad, for the draw
+    /// thread, or none when the wait was cancelled.
+    captured_pad: Mutex<Option<Option<PadInput>>>,
 }
 
 impl WindowState {
@@ -2165,6 +2250,33 @@ impl WindowState {
     /// How the setting of a binding ended, once.
     fn take_capture(&self) -> Option<Option<Binding>> {
         self.captured
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// Starts or stops the wait for a key or mouse button for the virtual
+    /// pad; a stop forgets any input not yet taken (#202).
+    fn set_capturing_pad(&self, capturing: bool) {
+        if !capturing {
+            self.take_pad_capture();
+        }
+        self.capturing_pad.store(capturing, Ordering::Relaxed);
+    }
+
+    /// Ends the wait for the virtual pad with `input`, or none when it was
+    /// cancelled.
+    fn end_pad_capture(&self, input: Option<PadInput>) {
+        *self
+            .captured_pad
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(input);
+        self.capturing_pad.store(false, Ordering::Relaxed);
+    }
+
+    /// How the wait for the virtual pad ended, once.
+    fn take_pad_capture(&self) -> Option<Option<PadInput>> {
+        self.captured_pad
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
@@ -2241,6 +2353,7 @@ fn gamepad_reader(
         changes: receiver,
         rumble,
         keyboard_mouse: None,
+        virtual_pad: None,
         input_delay: None,
     };
     match reader {
@@ -2454,23 +2567,45 @@ mod tests {
         assert!(lines.contains(&format!("StartupWMClass={APPLICATION_ID}").as_str()));
     }
 
-    fn key_a() -> KeyboardMouseInput {
-        KeyboardMouseInput::Key(seriousx_input::KeyChange {
-            code: 0x41,
-            pressed: true,
-        })
+    fn key_a() -> WindowInput {
+        WindowInput::KeyboardMouse(seriousx_input::KeyboardMouseInput::Key(
+            seriousx_input::KeyChange {
+                code: 0x41,
+                pressed: true,
+            },
+        ))
     }
 
     #[test]
     fn choosing_keyboard_and_mouse_gives_the_window_a_way_to_the_receiver() {
         let mut receiver = None;
 
-        let Some(Some(sender)) = follow_keyboard_mouse(&mut receiver, true) else {
+        let Some(Some((sender, form))) =
+            follow_keyboard_mouse(&mut receiver, None, Some(Form::KeyboardMouse))
+        else {
             panic!("the window was given no sender");
         };
         sender.send(key_a()).unwrap();
 
+        assert_eq!(form, Form::KeyboardMouse);
         assert_eq!(receiver.as_mut().unwrap().try_recv(), Ok(key_a()));
+    }
+
+    #[test]
+    fn choosing_the_virtual_pad_gives_the_window_a_new_way_in_the_pads_form() {
+        let (_sender, kept) = mpsc::unbounded_channel();
+        let mut receiver = Some(kept);
+
+        let Some(Some((_, form))) = follow_keyboard_mouse(
+            &mut receiver,
+            window_form(&DeviceChoice::KeyboardMouse),
+            window_form(&DeviceChoice::VirtualPad),
+        ) else {
+            panic!("the window was given no sender");
+        };
+
+        assert_eq!(form, Form::Pad);
+        assert!(receiver.is_some());
     }
 
     #[test]
@@ -2479,10 +2614,12 @@ mod tests {
         let mut receiver = Some(kept);
 
         assert!(matches!(
-            follow_keyboard_mouse(&mut receiver, false),
+            follow_keyboard_mouse(&mut receiver, Some(Form::Pad), None),
             Some(None)
         ));
         assert!(receiver.is_none());
+        assert_eq!(window_form(&DeviceChoice::FirstController), None);
+        assert_eq!(window_form(&DeviceChoice::Named("Pad".to_owned())), None);
     }
 
     #[test]
@@ -2490,12 +2627,19 @@ mod tests {
         let (sender, kept) = mpsc::unbounded_channel();
         let mut receiver = Some(kept);
 
-        assert!(follow_keyboard_mouse(&mut receiver, true).is_none());
+        assert!(
+            follow_keyboard_mouse(
+                &mut receiver,
+                Some(Form::KeyboardMouse),
+                Some(Form::KeyboardMouse)
+            )
+            .is_none()
+        );
         sender.send(key_a()).unwrap();
         assert_eq!(receiver.as_mut().unwrap().try_recv(), Ok(key_a()));
 
         let mut none = None;
-        assert!(follow_keyboard_mouse(&mut none, false).is_none());
+        assert!(follow_keyboard_mouse(&mut none, None, None).is_none());
         assert!(none.is_none());
     }
 }

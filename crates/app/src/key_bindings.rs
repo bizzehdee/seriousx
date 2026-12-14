@@ -141,6 +141,33 @@ fn key_named(name: &str) -> Option<KeyCode> {
         .map(|(key, _)| *key)
 }
 
+/// The keys the virtual pad takes besides the bindable ones (#202): Escape
+/// and the modifiers, which a binding cannot be alone.
+const PAD_ONLY: &[(KeyCode, &str)] = &[
+    (KeyCode::Escape, "Escape"),
+    (KeyCode::ShiftLeft, "ShiftLeft"),
+    (KeyCode::ShiftRight, "ShiftRight"),
+    (KeyCode::ControlLeft, "ControlLeft"),
+    (KeyCode::ControlRight, "ControlRight"),
+    (KeyCode::AltLeft, "AltLeft"),
+    (KeyCode::AltRight, "AltRight"),
+];
+
+/// The name of `key`, when the virtual pad can take it.
+pub(crate) fn pad_key_name(key: KeyCode) -> Option<&'static str> {
+    name_of(key).or_else(|| {
+        PAD_ONLY
+            .iter()
+            .find(|(pad, _)| *pad == key)
+            .map(|(_, name)| *name)
+    })
+}
+
+/// Whether the virtual pad can take the key named `name`.
+pub(crate) fn is_pad_key(name: &str) -> bool {
+    key_named(name).is_some() || PAD_ONLY.iter().any(|(_, pad)| *pad == name)
+}
+
 /// The modifiers of a binding, or those held; left and right are the same.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Modifiers {
@@ -356,6 +383,15 @@ impl KeyBindings {
         }
     }
 
+    /// Whether the key named `name`, pressed alone, does one of the
+    /// client's actions, so that the virtual pad would never get it (#202).
+    pub(crate) fn act_on_key_alone(&self, name: &str) -> bool {
+        ClientAction::ALL.into_iter().any(|action| {
+            let binding = self.of(action);
+            !binding.modifiers.any() && binding.key.and_then(name_of) == Some(name)
+        })
+    }
+
     /// Gives `action` `binding`.
     pub(crate) fn set(&mut self, action: ClientAction, binding: Binding) {
         match action {
@@ -537,6 +573,33 @@ mod tests {
 
     fn bound(modifiers: Modifiers, key: Option<KeyCode>) -> Binding {
         Binding::new(modifiers, key).unwrap()
+    }
+
+    #[test]
+    fn the_pad_takes_the_bindable_keys_escape_and_the_modifiers() {
+        assert_eq!(pad_key_name(KeyCode::KeyW), Some("KeyW"));
+        assert_eq!(pad_key_name(KeyCode::Escape), Some("Escape"));
+        assert_eq!(pad_key_name(KeyCode::ShiftLeft), Some("ShiftLeft"));
+        assert_eq!(pad_key_name(KeyCode::SuperLeft), None);
+
+        assert!(is_pad_key("Space"));
+        assert!(is_pad_key("ControlRight"));
+        assert!(!is_pad_key("SuperLeft"));
+        assert!(!is_pad_key("space"));
+    }
+
+    #[test]
+    fn only_a_key_bound_alone_acts_on_its_own() {
+        let mut keys = KeyBindings::default();
+        keys.set(
+            ClientAction::ShowOverlay,
+            bound(CTRL_ALT, Some(KeyCode::KeyO)),
+        );
+
+        assert!(keys.act_on_key_alone("F11"));
+        assert!(!keys.act_on_key_alone("F3"));
+        assert!(!keys.act_on_key_alone("KeyO"));
+        assert!(!keys.act_on_key_alone("ControlLeft"));
     }
 
     #[test]

@@ -10,9 +10,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use seriousx_input::{Button, ButtonMaps};
+use seriousx_input::{Button, ButtonMaps, PadInput, PadMap};
 use seriousx_transport::ReceiveBuffer;
-use toml_edit::{DocumentMut, Item, Table, value};
+use toml_edit::{Array, DocumentMut, Item, Table, value};
 
 use crate::{
     config::{
@@ -47,6 +47,8 @@ pub(crate) struct Settings {
     pub(crate) button_maps: ButtonMaps,
     /// When the picker starts a session by itself; `None` for the default.
     pub(crate) session_start: Option<SessionStart>,
+    /// The virtual pad's mapping (#202).
+    pub(crate) virtual_pad: PadMap,
 }
 
 impl Settings {
@@ -81,6 +83,7 @@ impl Settings {
             keys: config.keys.bindings(),
             button_maps: config.buttons.maps(),
             session_start: config.session.start,
+            virtual_pad: config.virtual_pad.map(),
         }
     }
 }
@@ -197,7 +200,37 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         settings.session_start.map(|start| start.name().to_owned()),
     );
     set_buttons(document, &settings.button_maps);
+    set_virtual_pad(document, &settings.virtual_pad);
     Some(())
+}
+
+/// Replaces the `[virtual_pad]` table with what differs from the default:
+/// the mouse's stick, the sensitivity, and in `[virtual_pad.keys]` each
+/// target whose inputs differ. It is removed when nothing differs. The
+/// table is the window's alone, so the comments in it do not stay.
+fn set_virtual_pad(document: &mut DocumentMut, map: &PadMap) {
+    let default = PadMap::default();
+    let mut pad = Table::new();
+    if map.mouse() != default.mouse() {
+        pad["mouse"] = value(map.mouse().name());
+    }
+    if map.sensitivity() != default.sensitivity() {
+        // In tenths, so that 1.3 is written as 1.3.
+        pad["sensitivity"] = value((f64::from(map.sensitivity()) * 10.0).round() / 10.0);
+    }
+    let mut keys = Table::new();
+    for (target, inputs) in map.changes() {
+        let names: Array = inputs.iter().map(PadInput::name).collect();
+        keys[&target.name()] = value(names);
+    }
+    if !keys.is_empty() {
+        pad.insert("keys", Item::Table(keys));
+    }
+    if pad.is_empty() {
+        document.remove("virtual_pad");
+    } else {
+        document.insert("virtual_pad", Item::Table(pad));
+    }
 }
 
 /// Replaces the `[buttons]` table with a table per controller whose
@@ -352,7 +385,19 @@ mod tests {
                 ButtonMaps::from([("Generic X-Box pad".to_owned(), map)])
             },
             session_start: Some(SessionStart::LastConsole),
+            virtual_pad: changed_pad(),
         }
+    }
+
+    fn changed_pad() -> PadMap {
+        let mut map = PadMap::default();
+        map.set_mouse(seriousx_input::Stick::Left);
+        map.set_sensitivity(1.3);
+        map.set(
+            PadInput::key("KeyR"),
+            seriousx_input::PadTarget::Button(Button::A),
+        );
+        map
     }
 
     const HAND_WRITTEN: &str = "# My settings\n\n[auth]\n# The app's ID\nclient_id = \"00000000-0000-0000-0000-000000000000\"\n\n[input]\ninput_device = \"Old pad\" # the old one\n";
@@ -389,6 +434,7 @@ mod tests {
         assert!(!text.contains("window_mode") && !text.contains("let_go_pointer"));
         assert!(!text.contains("show_overlay"));
         assert!(!text.contains("[buttons"));
+        assert!(!text.contains("[virtual_pad"));
         assert!(!text.contains("start ="));
         assert!(!text.contains("max_resolution"));
         assert!(!text.contains("scaling_filter"));
@@ -479,6 +525,22 @@ mod tests {
         assert!(
             text.contains(
                 "[buttons.\"Generic X-Box pad\"]\nx = \"y\"\ny = \"x\"\nguide = \"none\"\n"
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_virtual_pad_is_written_as_what_differs_from_its_default() {
+        let folder = NewFolder::new("virtual-pad");
+        let path = folder.file();
+
+        save(&path, &all()).unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains(
+                "[virtual_pad]\nmouse = \"left_stick\"\nsensitivity = 1.3\n\n[virtual_pad.keys]\na = [\"KeyR\", \"Space\"]\nx = []\n"
             ),
             "{text}"
         );

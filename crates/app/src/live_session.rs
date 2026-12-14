@@ -14,7 +14,7 @@ use seriousx_core::{
 use seriousx_signalling::{Keepalive, Session, SignallingClient, SignallingError};
 use seriousx_transport::{Handshake, keyframe_request};
 
-use seriousx_input::{GamepadChange, KeyboardMouseInput, Rumble};
+use seriousx_input::{GamepadChange, PadMap, Rumble, WindowInput};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::{
@@ -26,11 +26,14 @@ use crate::{
 
 /// The session's link to the gamepad reader: the gamepad's changes, to
 /// send to the console, and the console's rumble, to play. With keyboard and
-/// mouse chosen, it also carries the window's keyboard and mouse changes.
+/// mouse or the virtual pad chosen, it also carries the window's keyboard
+/// and mouse changes.
 pub struct GamepadChannel {
     pub changes: UnboundedReceiver<GamepadChange>,
     pub rumble: std::sync::mpsc::Sender<Rumble>,
-    pub keyboard_mouse: Option<UnboundedReceiver<KeyboardMouseInput>>,
+    pub keyboard_mouse: Option<UnboundedReceiver<WindowInput>>,
+    /// The virtual pad's mapping, when it is the input device (#202).
+    pub virtual_pad: Option<PadMap>,
     /// With `--measure-input-delay`: given each gamepad state sent (T151).
     pub input_delay: Option<InputDelayMeter>,
 }
@@ -393,15 +396,16 @@ async fn stream<T: Transport, S: FrameSink>(
     let rumble = gamepad.as_ref().map(|channel| channel.rumble.clone());
     // Borrowed field by field, so that both receivers stay in the channel
     // for the next session.
-    let (mut changes, mut keyboard_mouse, meter) = match gamepad {
+    let (mut changes, mut keyboard_mouse, meter, pad) = match gamepad {
         Some(channel) => (
             Some(&mut channel.changes),
             channel.keyboard_mouse.as_mut(),
             channel.input_delay.as_mut(),
+            channel.virtual_pad.clone(),
         ),
-        None => (None, None, None),
+        None => (None, None, None, None),
     };
-    let mut link = GamepadLink::new(started).measured_by(meter);
+    let mut link = GamepadLink::new(started).measured_by(meter).with_pad(pad);
     let mut stream = Stream {
         handshake: Handshake::new(started),
         console_messages: options.console_messages,
@@ -427,6 +431,7 @@ async fn stream<T: Transport, S: FrameSink>(
     let mut waiting = true;
 
     while !stream.closed {
+        let pad_deadline = link.pad_deadline();
         tokio::select! {
             event = transport.next_event() => stream.on_event(transport, event?)?,
             wants = stream.sink.decoded() => stream.on_wants(transport, wants)?,
@@ -450,7 +455,10 @@ async fn stream<T: Transport, S: FrameSink>(
                 }
             }
             Some(change) = next_change(&mut changes) => link.change(change),
-            Some(input) = next_keyboard_mouse(&mut keyboard_mouse) => link.keyboard_mouse(input),
+            Some(input) = next_keyboard_mouse(&mut keyboard_mouse) => {
+                link.window_input(input, Instant::now());
+            }
+            () = until_deadline(pad_deadline) => link.pad_tick(Instant::now()),
             _ = keyframe.tick(), if stream.handshake.is_complete() => {
                 stream.request_keyframe(transport, Instant::now())?;
             }
@@ -497,11 +505,19 @@ async fn next_change(
     }
 }
 
+/// Completes at `deadline`, or never when there is none.
+async fn until_deadline(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
+        None => std::future::pending().await,
+    }
+}
+
 /// The next change of the keyboard or the mouse, or never when they are not
 /// chosen or the window has gone.
 async fn next_keyboard_mouse(
-    changes: &mut Option<&mut UnboundedReceiver<KeyboardMouseInput>>,
-) -> Option<KeyboardMouseInput> {
+    changes: &mut Option<&mut UnboundedReceiver<WindowInput>>,
+) -> Option<WindowInput> {
     match changes {
         Some(changes) => match changes.recv().await {
             Some(input) => Some(input),

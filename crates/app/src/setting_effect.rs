@@ -33,6 +33,7 @@ pub(crate) enum Setting {
     Keys,
     ButtonMaps,
     SessionStart,
+    VirtualPad,
 }
 
 impl Setting {
@@ -41,7 +42,9 @@ impl Setting {
             Self::ScalingFilter | Self::AudioCatchUp | Self::RecordingsFolder | Self::Keys => {
                 Effect::AtOnce
             }
-            Self::InputDevice | Self::ReceiveBuffer | Self::ButtonMaps => Effect::NextSession,
+            Self::InputDevice | Self::ReceiveBuffer | Self::ButtonMaps | Self::VirtualPad => {
+                Effect::NextSession
+            }
             // The picker starts a session by itself only before the first.
             Self::Decoder
             | Self::Renderer
@@ -81,6 +84,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         keys,
         button_maps,
         session_start,
+        virtual_pad,
     } = draft;
     let Settings {
         input_device: running_input_device,
@@ -95,6 +99,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         keys: running_keys,
         button_maps: running_button_maps,
         session_start: running_session_start,
+        virtual_pad: running_virtual_pad,
     } = running;
     let present = |mode: &Option<_>| mode.map(PresentMode::from).unwrap_or_default();
     [
@@ -138,6 +143,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             Setting::SessionStart,
             session_start.unwrap_or_default() != running_session_start.unwrap_or_default(),
         ),
+        (Setting::VirtualPad, virtual_pad != running_virtual_pad),
     ]
     .into_iter()
     .filter_map(|(setting, differs)| differs.then_some(setting))
@@ -171,6 +177,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         keys,
         button_maps,
         session_start: _,
+        virtual_pad,
     } = saved.clone();
     Settings {
         input_device,
@@ -185,6 +192,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         keys,
         button_maps,
         session_start: running.session_start,
+        virtual_pad,
     }
 }
 
@@ -304,6 +312,17 @@ mod tests {
                 Setting::SessionStart,
                 Settings {
                     session_start: Some(SessionStart::LastConsole),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::VirtualPad,
+                Settings {
+                    virtual_pad: {
+                        let mut pad = seriousx_input::PadMap::default();
+                        pad.set_sensitivity(2.0);
+                        pad
+                    },
                     ..base
                 },
             ),
@@ -332,6 +351,7 @@ mod tests {
                 (Setting::Keys, Effect::AtOnce),
                 (Setting::ButtonMaps, Effect::NextSession),
                 (Setting::SessionStart, Effect::NextStart),
+                (Setting::VirtualPad, Effect::NextSession),
             ]
         );
     }

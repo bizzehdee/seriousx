@@ -7,6 +7,7 @@ use std::time::Instant;
 use seriousx_core::{Channel, Transport, TransportError};
 use seriousx_input::{
     GamepadChange, GamepadState, InputPacketWriter, KeyChange, KeyboardMouseInput, MouseChange,
+    PadMap, VirtualPad, WindowInput,
 };
 use seriousx_transport::gamepad_changed;
 
@@ -39,6 +40,9 @@ pub(crate) struct GamepadLink<'m> {
     moves: Vec<MouseChange>,
     /// Given each state sent, with `--measure-input-delay` (T151).
     meter: Option<&'m mut InputDelayMeter>,
+    /// The virtual pad, when it is the input device (#202): its states
+    /// are the gamepad's.
+    pad: Option<VirtualPad>,
 }
 
 impl<'m> GamepadLink<'m> {
@@ -54,6 +58,38 @@ impl<'m> GamepadLink<'m> {
             keys: Vec::new(),
             moves: Vec::new(),
             meter: None,
+            pad: None,
+        }
+    }
+
+    /// Makes the virtual pad of `map` the gamepad; none leaves it out.
+    pub(crate) fn with_pad(mut self, map: Option<PadMap>) -> Self {
+        self.pad = map.map(VirtualPad::new);
+        self
+    }
+
+    /// Takes the window's input at `now`: keyboard and mouse frames to
+    /// send, or the virtual pad's inputs, whose new state is the gamepad's.
+    pub(crate) fn window_input(&mut self, input: WindowInput, now: Instant) {
+        match input {
+            WindowInput::KeyboardMouse(input) => self.keyboard_mouse(input),
+            WindowInput::Pad(event) => {
+                if let Some(state) = self.pad.as_mut().and_then(|pad| pad.event(event, now)) {
+                    self.change(GamepadChange::State(state));
+                }
+            }
+        }
+    }
+
+    /// When the virtual pad next needs `pad_tick`; none when it does not.
+    pub(crate) fn pad_deadline(&self) -> Option<Instant> {
+        self.pad.as_ref().and_then(VirtualPad::next_deadline)
+    }
+
+    /// Lets the virtual pad's stick fall back as the mouse's movement ages.
+    pub(crate) fn pad_tick(&mut self, now: Instant) {
+        if let Some(state) = self.pad.as_mut().and_then(|pad| pad.tick(now)) {
+            self.change(GamepadChange::State(state));
         }
     }
 
@@ -252,5 +288,73 @@ mod tests {
             .map(|(_, packet)| packet[14])
             .collect();
         assert_eq!(counts, [255, 45]);
+    }
+
+    fn pad_key(name: &str, pressed: bool) -> WindowInput {
+        WindowInput::Pad(seriousx_input::PadEvent::Input(
+            seriousx_input::PadInput::key(name),
+            pressed,
+        ))
+    }
+
+    /// The gamepad index and buttons of each gamepad report sent.
+    fn gamepad_frames(transport: &Recording) -> Vec<(u8, u16)> {
+        transport
+            .sent
+            .iter()
+            .filter(|(channel, packet)| *channel == Channel::Input && packet[0] == 2)
+            .map(|(_, packet)| (packet[15], u16::from_le_bytes([packet[16], packet[17]])))
+            .collect()
+    }
+
+    #[test]
+    fn a_pad_key_sends_the_gamepad_at_index_0_with_its_button() {
+        let now = Instant::now();
+        let mut link = GamepadLink::new(now).with_pad(Some(PadMap::default()));
+        let mut transport = Recording::default();
+
+        link.window_input(pad_key("Space", true), now);
+        link.flush(&mut transport).unwrap();
+        link.window_input(pad_key("Space", false), now);
+        link.flush(&mut transport).unwrap();
+
+        assert_eq!(
+            transport.sent[0],
+            (Channel::Control, gamepad_changed(0, true))
+        );
+        let a = seriousx_input::Button::A as u16;
+        assert_eq!(gamepad_frames(&transport), [(0, a), (0, 0)]);
+    }
+
+    #[test]
+    fn the_pads_stick_falls_back_on_its_ticks() {
+        let now = Instant::now();
+        let mut link = GamepadLink::new(now).with_pad(Some(PadMap::default()));
+        let mut transport = Recording::default();
+        link.window_input(
+            WindowInput::Pad(seriousx_input::PadEvent::Motion(64.0, 0.0)),
+            now,
+        );
+        link.flush(&mut transport).unwrap();
+        assert!(link.pad_deadline().is_some());
+
+        link.pad_tick(now + std::time::Duration::from_millis(20));
+        link.flush(&mut transport).unwrap();
+
+        assert_eq!(gamepad_frames(&transport).len(), 2);
+        assert_eq!(link.pad_deadline(), None);
+    }
+
+    #[test]
+    fn without_a_pad_its_inputs_send_nothing() {
+        let now = Instant::now();
+        let mut link = GamepadLink::new(now);
+        let mut transport = Recording::default();
+
+        link.window_input(pad_key("Space", true), now);
+        link.flush(&mut transport).unwrap();
+
+        assert!(transport.sent.is_empty());
+        assert_eq!(link.pad_deadline(), None);
     }
 }

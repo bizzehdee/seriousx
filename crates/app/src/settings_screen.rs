@@ -8,7 +8,9 @@ use std::{
 
 use seriousx_input::DeviceChoice;
 
-use seriousx_input::{Button, ButtonMap, ButtonMaps};
+use seriousx_input::{
+    Button, ButtonMap, ButtonMaps, MouseButton, PadInput, PadMap, PadTarget, Stick,
+};
 use seriousx_transport::ReceiveBuffer;
 
 use crate::{
@@ -41,11 +43,19 @@ const RECEIVE_BUFFER_HELP: &str = "The network socket's receive buffer for the s
 const AT_NEXT_START: &str =
     "The decoder, the renderer and the present mode apply when SeriousX next starts.";
 
+/// The virtual pad's name in the input device list and the controller
+/// outline's list (#202).
+const VIRTUAL_PAD_LABEL: &str = "Virtual pad";
+
+const CLIENT_KEY_ON_PAD: &str =
+    "That key does one of SeriousX's own actions, so the pad would never get it.";
+
 /// Which input the client follows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum InputPick {
     FirstController,
     KeyboardMouse,
+    VirtualPad,
     /// A controller by its name.
     Named(String),
 }
@@ -56,6 +66,7 @@ impl InputPick {
         match name {
             None => Self::FirstController,
             Some(DeviceChoice::KEYBOARD_MOUSE_NAME) => Self::KeyboardMouse,
+            Some(DeviceChoice::VIRTUAL_PAD_NAME) => Self::VirtualPad,
             Some(name) => Self::Named(name.to_owned()),
         }
     }
@@ -65,6 +76,7 @@ impl InputPick {
         match self {
             Self::FirstController => None,
             Self::KeyboardMouse => Some(DeviceChoice::KEYBOARD_MOUSE_NAME.to_owned()),
+            Self::VirtualPad => Some(DeviceChoice::VIRTUAL_PAD_NAME.to_owned()),
             Self::Named(name) => Some(name.clone()),
         }
     }
@@ -74,6 +86,7 @@ impl InputPick {
         match self {
             Self::FirstController => DeviceChoice::FirstController,
             Self::KeyboardMouse => DeviceChoice::KeyboardMouse,
+            Self::VirtualPad => DeviceChoice::VirtualPad,
             Self::Named(name) => DeviceChoice::Named(name.clone()),
         }
     }
@@ -111,6 +124,8 @@ pub(crate) struct SettingsDraft {
     pub(crate) button_maps: ButtonMaps,
     /// The remapping of a controller's buttons, while it is shown.
     pub(crate) remap: Option<Remap>,
+    /// The virtual pad's mapping (#202).
+    pub(crate) virtual_pad: PadMap,
     /// Why the last save failed.
     pub(crate) failure: Option<&'static str>,
     /// The settings the client runs with, in a session; none from the
@@ -139,6 +154,11 @@ pub(crate) struct Remap {
     /// The controller button pressed last, and when, which the outline
     /// shows for a moment.
     pub(crate) last_press: Option<(Button, Instant)>,
+    /// Whether the virtual pad is shown in place of a controller (#202).
+    pub(crate) pad: bool,
+    /// The part of the virtual pad that the next key or mouse button
+    /// pressed is set to, while waiting.
+    pub(crate) pad_waiting: Option<PadTarget>,
 }
 
 /// What the user asked of the screen.
@@ -193,6 +213,7 @@ impl SettingsDraft {
             capturing: None,
             button_maps: settings.button_maps.clone(),
             remap: None,
+            virtual_pad: settings.virtual_pad.clone(),
             failure: None,
             session: None,
         }
@@ -239,6 +260,7 @@ impl SettingsDraft {
                 .map(|(name, map)| (name.clone(), *map))
                 .collect(),
             input_device: self.input.stored(),
+            virtual_pad: self.virtual_pad.clone(),
             decoder: self.decoder.clone(),
             renderer: self.renderer.clone(),
             present_mode: Some(self.present_mode),
@@ -290,7 +312,40 @@ impl SettingsDraft {
             controller,
             waiting: None,
             last_press: None,
+            pad: self.input == InputPick::VirtualPad,
+            pad_waiting: None,
         });
+    }
+
+    /// Whether a key or mouse button is waited for, to set a part of the
+    /// virtual pad.
+    pub(crate) fn capturing_pad(&self) -> bool {
+        self.remap
+            .as_ref()
+            .is_some_and(|remap| remap.pad && remap.pad_waiting.is_some())
+    }
+
+    /// Takes the key or mouse button pressed for the part of the virtual pad
+    /// waited for; none when the wait was cancelled. One of the client's
+    /// own keys is refused, as the pad would never get it.
+    pub(crate) fn take_pad_input(&mut self, input: Option<PadInput>) {
+        let Some(remap) = &mut self.remap else {
+            return;
+        };
+        let Some(target) = remap.pad_waiting.take() else {
+            return;
+        };
+        let Some(input) = input else {
+            return;
+        };
+        if let PadInput::Key(name) = &input
+            && self.keys.act_on_key_alone(name)
+        {
+            self.failure = Some(CLIENT_KEY_ON_PAD);
+            return;
+        }
+        self.virtual_pad.set(input, target);
+        self.failure = None;
     }
 
     /// The mapping of `controller`, the default when it has none.
@@ -304,7 +359,8 @@ impl SettingsDraft {
     /// The controller whose buttons are read: the one shown, while the
     /// remapping is.
     pub(crate) fn read_controller(&self) -> Option<&str> {
-        self.remap.as_ref()?.controller.as_deref()
+        let remap = self.remap.as_ref().filter(|remap| !remap.pad)?;
+        remap.controller.as_deref()
     }
 
     /// What a press is set to now, while one is waited for.
@@ -363,30 +419,40 @@ impl SettingsDraft {
         ui.add_space(12.0);
         let listed = self.remap_controllers();
         let remap = self.remap.clone()?;
-        let mut controller = remap.controller.clone();
-        if !listed.is_empty() {
-            egui::ComboBox::from_id_salt("remap controller")
-                .width(VALUE_WIDTH)
-                .selected_text(controller.clone().unwrap_or_default())
-                .show_ui(ui, |ui| {
-                    for name in &listed {
-                        let text = if self.controllers.contains(name) {
-                            name.clone()
-                        } else {
-                            format!("{name} (not connected)")
-                        };
-                        ui.selectable_value(&mut controller, Some(name.clone()), text);
-                    }
-                });
-            ui.add_space(8.0);
-        }
-        if controller != remap.controller
+        // None for the virtual pad.
+        let mut pick = (!remap.pad).then(|| remap.controller.clone());
+        egui::ComboBox::from_id_salt("remap controller")
+            .width(VALUE_WIDTH)
+            .selected_text(match &pick {
+                Some(controller) => controller.clone().unwrap_or_default(),
+                None => VIRTUAL_PAD_LABEL.to_owned(),
+            })
+            .show_ui(ui, |ui| {
+                for name in &listed {
+                    let text = if self.controllers.contains(name) {
+                        name.clone()
+                    } else {
+                        format!("{name} (not connected)")
+                    };
+                    ui.selectable_value(&mut pick, Some(Some(name.clone())), text);
+                }
+                ui.selectable_value(&mut pick, None, VIRTUAL_PAD_LABEL);
+            });
+        ui.add_space(8.0);
+        if pick != (!remap.pad).then(|| remap.controller.clone())
             && let Some(shown) = &mut self.remap
         {
-            shown.controller = controller.clone();
+            shown.pad = pick.is_none();
+            if let Some(controller) = &pick {
+                shown.controller = controller.clone();
+            }
             shown.waiting = None;
             shown.last_press = None;
+            shown.pad_waiting = None;
         }
+        let Some(controller) = pick else {
+            return self.show_pad_remap(ui);
+        };
         let waiting = self.remap.as_ref().and_then(|remap| remap.waiting);
         ui.label(remap_line(
             controller.as_deref(),
@@ -487,6 +553,116 @@ impl SettingsDraft {
                 self.button_maps.remove(name);
                 if let Some(remap) = &mut self.remap {
                     remap.waiting = None;
+                }
+            }
+            if ui.button("Back").clicked() {
+                self.remap = None;
+            }
+        });
+        action
+    }
+
+    /// The virtual pad's part of the remapping (#202): click a part, then
+    /// press a key or mouse button; a left click, which the screen takes
+    /// itself, is a button while waiting.
+    fn show_pad_remap(&mut self, ui: &mut egui::Ui) -> Option<SettingsAction> {
+        let waiting = self.remap.as_ref().and_then(|remap| remap.pad_waiting);
+        ui.label(pad_remap_line(waiting));
+        ui.add_space(8.0);
+        let mut set = None;
+        let mut nothing = false;
+        let clicked = ui
+            .horizontal(|ui| {
+                let clicked = controller_outline::show_pad(
+                    ui,
+                    &controller_outline::PadShown {
+                        map: &self.virtual_pad,
+                        waiting,
+                    },
+                );
+                ui.vertical(|ui| {
+                    if ui
+                        .add_enabled(waiting.is_some(), egui::Button::new("Left click"))
+                        .clicked()
+                    {
+                        set = Some(PadInput::Mouse(MouseButton::Left));
+                    }
+                    nothing = ui
+                        .add_enabled(waiting.is_some(), egui::Button::new("Nothing"))
+                        .clicked();
+                });
+                clicked
+            })
+            .inner;
+        if let (Some(target), Some(remap)) = (clicked, &mut self.remap) {
+            remap.pad_waiting = Some(target);
+        }
+        if set.is_some() {
+            self.take_pad_input(set);
+        }
+        if nothing
+            && let Some(target) = self
+                .remap
+                .as_mut()
+                .and_then(|remap| remap.pad_waiting.take())
+        {
+            self.virtual_pad.set_inputs(target, Vec::new());
+        }
+        let changes = self.virtual_pad.changes();
+        if !changes.is_empty() {
+            ui.add_space(8.0);
+            ui.label(pad_changes_line(&changes));
+        }
+        ui.add_space(8.0);
+        egui::Grid::new("virtual pad mouse")
+            .num_columns(2)
+            .spacing([24.0, 8.0])
+            .show(ui, |ui| {
+                ui.label("Mouse moves");
+                let mut stick = self.virtual_pad.mouse();
+                egui::ComboBox::from_id_salt("virtual pad stick")
+                    .width(VALUE_WIDTH)
+                    .selected_text(stick_text(stick))
+                    .show_ui(ui, |ui| {
+                        for choice in [Stick::Left, Stick::Right] {
+                            ui.selectable_value(&mut stick, choice, stick_text(choice));
+                        }
+                    });
+                self.virtual_pad.set_mouse(stick);
+                ui.end_row();
+                ui.label("Mouse sensitivity");
+                let mut sensitivity = self.virtual_pad.sensitivity();
+                ui.add(
+                    egui::Slider::new(
+                        &mut sensitivity,
+                        PadMap::MIN_SENSITIVITY..=PadMap::MAX_SENSITIVITY,
+                    )
+                    .step_by(0.1)
+                    .max_decimals(1),
+                );
+                self.virtual_pad.set_sensitivity(sensitivity);
+                ui.end_row();
+            });
+        if let Some(failure) = self.failure {
+            ui.add_space(8.0);
+            ui.label(failure);
+        }
+        ui.add_space(12.0);
+        let mut action = None;
+        ui.horizontal(|ui| {
+            if ui.button("Save").clicked() {
+                action = Some(self.save_action());
+            }
+            if waiting.is_some()
+                && ui.button("Cancel").clicked()
+                && let Some(remap) = &mut self.remap
+            {
+                remap.pad_waiting = None;
+            }
+            if ui.button("Default").clicked() {
+                self.virtual_pad.reset_layout();
+                if let Some(remap) = &mut self.remap {
+                    remap.pad_waiting = None;
                 }
             }
             if ui.button("Back").clicked() {
@@ -643,20 +819,7 @@ impl SettingsDraft {
 
     fn input_row(&mut self, ui: &mut egui::Ui) {
         ui.label("Input device");
-        let mut picks = vec![
-            (InputPick::FirstController, "First controller".to_owned()),
-            (InputPick::KeyboardMouse, "Keyboard and mouse".to_owned()),
-        ];
-        picks.extend(
-            self.controllers
-                .iter()
-                .map(|name| (InputPick::Named(name.clone()), name.clone())),
-        );
-        if let InputPick::Named(name) = &self.input
-            && !self.controllers.contains(name)
-        {
-            picks.push((self.input.clone(), format!("{name} (not connected)")));
-        }
+        let picks = self.input_picks();
         let shown = picks
             .iter()
             .find(|(pick, _)| *pick == self.input)
@@ -670,6 +833,26 @@ impl SettingsDraft {
                     ui.selectable_value(&mut self.input, pick, text);
                 }
             });
+    }
+
+    /// The input devices listed, with their names.
+    fn input_picks(&self) -> Vec<(InputPick, String)> {
+        let mut picks = vec![
+            (InputPick::FirstController, "First controller".to_owned()),
+            (InputPick::KeyboardMouse, "Keyboard and mouse".to_owned()),
+            (InputPick::VirtualPad, VIRTUAL_PAD_LABEL.to_owned()),
+        ];
+        picks.extend(
+            self.controllers
+                .iter()
+                .map(|name| (InputPick::Named(name.clone()), name.clone())),
+        );
+        if let InputPick::Named(name) = &self.input
+            && !self.controllers.contains(name)
+        {
+            picks.push((self.input.clone(), format!("{name} (not connected)")));
+        }
+        picks
     }
 
     fn window_mode_row(&mut self, ui: &mut egui::Ui) {
@@ -801,6 +984,43 @@ fn remap_line(controller: Option<&str>, waiting: Option<Target>, connected: bool
     }
 }
 
+/// The line above the virtual pad's outline.
+fn pad_remap_line(waiting: Option<PadTarget>) -> String {
+    match waiting {
+        Some(target) => format!(
+            "Press the key or mouse button for {}.",
+            controller_outline::pad_label(target)
+        ),
+        None => "Click a part of the pad, then press the key or mouse button for it.".to_owned(),
+    }
+}
+
+/// The parts of the virtual pad that differ from the default layout, with
+/// what drives them.
+fn pad_changes_line(changes: &[(PadTarget, Vec<PadInput>)]) -> String {
+    let parts: Vec<String> = changes
+        .iter()
+        .map(|(target, inputs)| {
+            let inputs: Vec<String> = inputs.iter().map(controller_outline::input_label).collect();
+            let driven = if inputs.is_empty() {
+                "nothing".to_owned()
+            } else {
+                inputs.join(" or ")
+            };
+            format!("{}: {driven}", controller_outline::pad_label(*target))
+        })
+        .collect();
+    format!("Changed: {}", parts.join(", "))
+}
+
+/// A stick as the virtual pad's settings name it.
+fn stick_text(stick: Stick) -> &'static str {
+    match stick {
+        Stick::Left => "Left stick",
+        Stick::Right => "Right stick",
+    }
+}
+
 /// A row that picks a backend by name, or "Automatic".
 fn backend_row(
     ui: &mut egui::Ui,
@@ -911,6 +1131,7 @@ mod tests {
             scaling_filter: Some(ScalingFilterSetting::Lanczos3),
             audio_catch_up: Some(CatchUpSetting::SpeedUp),
             receive_buffer: ReceiveBuffer::from_kib(512),
+            virtual_pad: PadMap::default(),
         }
     }
 
@@ -1077,6 +1298,11 @@ mod tests {
         for (stored, pick) in [
             (None, InputPick::FirstController),
             (Some("keyboard and mouse"), InputPick::KeyboardMouse),
+            (Some("virtual pad"), InputPick::VirtualPad),
+            (
+                Some("Virtual Pad"),
+                InputPick::Named("Virtual Pad".to_owned()),
+            ),
             (Some("Pad A"), InputPick::Named("Pad A".to_owned())),
         ] {
             assert_eq!(InputPick::of(stored), pick);
@@ -1086,6 +1312,7 @@ mod tests {
             InputPick::KeyboardMouse.choice(),
             DeviceChoice::KeyboardMouse
         );
+        assert_eq!(InputPick::VirtualPad.choice(), DeviceChoice::VirtualPad);
     }
 
     #[test]
@@ -1186,6 +1413,126 @@ mod tests {
         assert_eq!(
             draft.remap.as_ref().unwrap().controller.as_deref(),
             Some("Pad A")
+        );
+    }
+
+    /// A draft whose remapping shows the virtual pad, waiting for a key or
+    /// mouse button for `target`.
+    fn waiting_pad(target: PadTarget) -> SettingsDraft {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.input = InputPick::VirtualPad;
+        draft.open_remap();
+        draft.remap.as_mut().unwrap().pad_waiting = Some(target);
+        draft
+    }
+
+    #[test]
+    fn the_input_devices_list_the_virtual_pad_after_keyboard_and_mouse() {
+        let draft = SettingsDraft::new(&stored(), offered());
+
+        let names: Vec<String> = draft
+            .input_picks()
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+
+        assert_eq!(
+            names,
+            [
+                "First controller",
+                "Keyboard and mouse",
+                "Virtual pad",
+                "Pad A",
+                "Pad B (not connected)"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_remapping_opens_on_the_virtual_pad_when_it_is_the_input_device() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.input = InputPick::VirtualPad;
+
+        draft.open_remap();
+
+        assert!(draft.remap.as_ref().unwrap().pad);
+        assert_eq!(draft.read_controller(), None);
+        assert!(!draft.capturing_pad());
+        draft.remap.as_mut().unwrap().pad_waiting = Some(PadTarget::LeftTrigger);
+        assert!(draft.capturing_pad());
+    }
+
+    #[test]
+    fn a_key_pressed_for_a_part_of_the_pad_moves_there() {
+        let mut draft = waiting_pad(PadTarget::Button(Button::A));
+
+        draft.take_pad_input(Some(PadInput::key("KeyR")));
+
+        assert!(!draft.capturing_pad());
+        assert_eq!(
+            draft.virtual_pad.target_of(&PadInput::key("KeyR")),
+            Some(PadTarget::Button(Button::A))
+        );
+        assert_eq!(
+            draft.virtual_pad.inputs_of(PadTarget::Button(Button::X)),
+            []
+        );
+        let saved = draft.settings(|_| true).unwrap();
+        assert_eq!(saved.virtual_pad, draft.virtual_pad);
+    }
+
+    #[test]
+    fn a_client_key_is_refused_for_the_pad_and_a_cancel_changes_nothing() {
+        let mut draft = waiting_pad(PadTarget::Button(Button::A));
+
+        // F12 is "Next window mode" in the stored settings.
+        draft.take_pad_input(Some(PadInput::key("F12")));
+        assert_eq!(draft.failure, Some(CLIENT_KEY_ON_PAD));
+        assert_eq!(draft.virtual_pad, PadMap::default());
+
+        let mut draft = waiting_pad(PadTarget::Button(Button::A));
+        draft.take_pad_input(None);
+        assert!(!draft.capturing_pad());
+        assert_eq!(draft.virtual_pad, PadMap::default());
+    }
+
+    #[test]
+    fn the_pads_outline_names_its_parts_keys_and_mouse_settings() {
+        let mut draft = waiting_pad(PadTarget::LeftTrigger);
+
+        let texts = drawn_texts(&mut draft);
+
+        for text in [
+            "Virtual pad",
+            "Press the key or mouse button for LT.",
+            "LT",
+            "RMB",
+            "Space",
+            "W",
+            "Left click",
+            "Nothing",
+            "Mouse moves",
+            "Right stick",
+            "Mouse sensitivity",
+            "Cancel",
+            "Default",
+        ] {
+            assert!(texts.iter().any(|drawn| drawn == text), "{text}: {texts:?}");
+        }
+    }
+
+    #[test]
+    fn the_pads_changes_are_listed_by_part() {
+        let mut map = PadMap::default();
+        map.set(
+            PadInput::Mouse(MouseButton::Middle),
+            PadTarget::Button(Button::Nexus),
+        );
+        map.set_inputs(PadTarget::Button(Button::Menu), Vec::new());
+
+        assert_eq!(
+            pad_changes_line(&map.changes()),
+            "Changed: Menu: nothing, Guide: Middle click"
         );
     }
 

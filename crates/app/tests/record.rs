@@ -21,7 +21,8 @@ use seriousx_core::{
     TransportEvent,
 };
 use seriousx_input::{
-    Button, GamepadChange, GamepadState, KeyChange, KeyboardMouseInput, MouseChange,
+    Button, GamepadChange, GamepadState, KeyChange, KeyboardMouseInput, MouseChange, PadEvent,
+    PadInput, PadMap, WindowInput,
 };
 use seriousx_transport::keyframe_request;
 use support::{
@@ -918,15 +919,17 @@ async fn a_failure_of_a_decode_apart_ends_the_session() {
 /// Runs a session that feeds `changes` of a gamepad, until a short time
 /// has passed, and gives the transport back.
 async fn session_with_gamepad(changes: Vec<GamepadChange>) -> Scripted {
-    session_with_input(changes, None).await
+    session_with_input(changes, None, None).await
 }
 
 /// Runs a session that feeds `changes` of a gamepad and, when given,
-/// `keyboard_mouse` changes of the window, until a short time has passed,
-/// and gives the transport back.
+/// `keyboard_mouse` changes of the window, with `virtual_pad` when it is
+/// the input device, until a short time has passed, and gives the transport
+/// back.
 async fn session_with_input(
     changes: Vec<GamepadChange>,
-    keyboard_mouse: Option<Vec<KeyboardMouseInput>>,
+    keyboard_mouse: Option<Vec<WindowInput>>,
+    virtual_pad: Option<PadMap>,
 ) -> Scripted {
     let server = MockServer::start().await;
     mount_session(&server).await;
@@ -953,6 +956,7 @@ async fn session_with_input(
             }
             receiver
         }),
+        virtual_pad,
         input_delay: None,
     };
 
@@ -1001,16 +1005,17 @@ async fn keyboard_and_mouse_are_attached_at_index_1_and_their_changes_sent() {
     let transport = session_with_input(
         Vec::new(),
         Some(vec![
-            KeyboardMouseInput::Key(KeyChange {
+            WindowInput::KeyboardMouse(KeyboardMouseInput::Key(KeyChange {
                 code: 0x0D,
                 pressed: true,
-            }),
-            KeyboardMouseInput::Mouse(MouseChange {
+            })),
+            WindowInput::KeyboardMouse(KeyboardMouseInput::Mouse(MouseChange {
                 dx: 4,
                 dy: 0,
                 buttons: 0,
-            }),
+            })),
         ]),
+        None,
     )
     .await;
 
@@ -1024,6 +1029,32 @@ async fn keyboard_and_mouse_are_attached_at_index_1_and_their_changes_sent() {
     assert_eq!(keyboard[0][14..18], [1, 2, 1, 0x0D], "one press of Enter");
     assert_eq!(mouse.len(), 1);
     assert_eq!(mouse[0][15..19], 4i32.to_le_bytes());
+}
+
+#[tokio::test]
+async fn the_virtual_pads_keys_are_sent_as_the_gamepad_at_index_0() {
+    let transport = session_with_input(
+        Vec::new(),
+        Some(vec![WindowInput::Pad(PadEvent::Input(
+            PadInput::key("Space"),
+            true,
+        ))]),
+        Some(PadMap::default()),
+    )
+    .await;
+
+    let control = transport.sent_on(Channel::Control);
+    let announced = br#"{"message":"gamepadChanged","gamepadIndex":0,"wasAdded":true}"#;
+    assert_eq!(control.last().unwrap(), &announced.to_vec(), "{control:?}");
+    let input = transport.sent_on(Channel::Input);
+    let reports: Vec<_> = input.iter().filter(|p| p[0..2] == [2, 0]).collect();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0][15], 0, "index 0");
+    assert_eq!(reports[0][16..18], (Button::A as u16).to_le_bytes());
+    assert!(
+        !input.iter().any(|p| p[0..2] == [64, 0]),
+        "no keyboard frame"
+    );
 }
 
 #[tokio::test]
@@ -1066,6 +1097,7 @@ async fn the_consoles_rumble_reaches_the_gamepad_reader() {
         changes: changes_receiver,
         rumble,
         keyboard_mouse: None,
+        virtual_pad: None,
         input_delay: None,
     };
 

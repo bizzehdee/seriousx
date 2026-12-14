@@ -113,7 +113,7 @@ fn is_chosen(choice: &DeviceChoice, name: &str) -> bool {
     match choice {
         DeviceChoice::FirstController => true,
         DeviceChoice::Named(wanted) => wanted == name,
-        DeviceChoice::KeyboardMouse => false,
+        DeviceChoice::KeyboardMouse | DeviceChoice::VirtualPad => false,
     }
 }
 
@@ -359,5 +359,6 @@ mod tests {
         assert!(is_chosen(&DeviceChoice::Named("Pad".to_owned()), "Pad"));
         assert!(!is_chosen(&DeviceChoice::Named("Pad".to_owned()), "Other"));
         assert!(!is_chosen(&DeviceChoice::KeyboardMouse, "Pad"));
+        assert!(!is_chosen(&DeviceChoice::VirtualPad, "Pad"));
     }
 }

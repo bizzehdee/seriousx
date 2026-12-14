@@ -4,6 +4,7 @@
 
 use std::{path::PathBuf, time::Instant};
 
+use seriousx_input::PadInput;
 use tokio::sync::oneshot;
 
 use crate::{
@@ -164,6 +165,19 @@ impl SessionSettings {
     /// Whether a key's binding is being set by pressing it.
     pub(crate) fn capturing(&self) -> bool {
         self.draft.capturing.is_some()
+    }
+
+    /// Whether a key or mouse button is waited for, for the virtual pad.
+    pub(crate) fn capturing_pad(&self) -> bool {
+        self.draft.capturing_pad()
+    }
+
+    /// Takes the key or mouse button pressed for the virtual pad, when one
+    /// arrived: the input, or none when the wait was cancelled.
+    pub(crate) fn take_pad_arrival(&mut self, captured: Option<Option<PadInput>>) {
+        if let Some(input) = captured {
+            self.draft.take_pad_input(input);
+        }
     }
 
     /// Whether the remapping waits for a controller button, which holds the

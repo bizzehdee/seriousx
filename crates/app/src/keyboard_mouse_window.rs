@@ -4,8 +4,15 @@
 //! A click holds the pointer in the window and hides it; while it is held,
 //! the mouse's movement and buttons are sent. The key of letting go (Ctrl
 //! with Alt by default) lets it go. Keys are sent while the window has focus, held or not.
+//!
+//! With the virtual pad chosen (#202), the same keys, buttons and movement
+//! go to the session as the pad's inputs instead, for it to make a gamepad
+//! of them.
 
-use seriousx_input::{KeyChange, KeyState, KeyboardMouseInput, MouseChange};
+use seriousx_input::{
+    KeyChange, KeyState, KeyboardMouseInput, MouseButton as PadMouseButton, MouseChange, PadEvent,
+    PadInput, WindowInput,
+};
 use tokio::sync::mpsc::UnboundedSender;
 use winit::{
     event::{ElementState, MouseButton},
@@ -13,7 +20,7 @@ use winit::{
     window::{CursorGrabMode, Window},
 };
 
-use crate::virtual_keys::virtual_key;
+use crate::{key_bindings::pad_key_name, virtual_keys::virtual_key};
 
 /// The reference sends twice the pointer's movement.
 const MOVEMENT_SCALE: f64 = 2.0;
@@ -57,18 +64,29 @@ impl Pointer for Window {
     }
 }
 
+/// What the window sends the session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Form {
+    /// Keyboard and mouse frames.
+    KeyboardMouse,
+    /// The virtual pad's inputs (#202).
+    Pad,
+}
+
 /// The keyboard and mouse state of the window, and the way to the session.
 pub(crate) struct WindowKeyboardMouse {
-    to_session: UnboundedSender<KeyboardMouseInput>,
+    to_session: UnboundedSender<WindowInput>,
+    form: Form,
     keys: KeyState,
     buttons: u8,
     held: bool,
 }
 
 impl WindowKeyboardMouse {
-    pub(crate) fn new(to_session: UnboundedSender<KeyboardMouseInput>) -> Self {
+    pub(crate) fn new(to_session: UnboundedSender<WindowInput>, form: Form) -> Self {
         Self {
             to_session,
+            form,
             keys: KeyState::default(),
             buttons: 0,
             held: false,
@@ -81,11 +99,19 @@ impl WindowKeyboardMouse {
     }
 
     /// A key pressed or released in the window. A key without a virtual-key
-    /// code, F3 and F11 among them, is not sent.
+    /// code, F3 and F11 among them, is not sent; for the pad, a key it
+    /// cannot take.
     pub(crate) fn key(&mut self, key: PhysicalKey, state: ElementState) {
         let PhysicalKey::Code(key) = key else {
             return;
         };
+        if self.form == Form::Pad {
+            if let Some(name) = pad_key_name(key) {
+                let pressed = state == ElementState::Pressed;
+                self.send_pad(PadEvent::Input(PadInput::key(name), pressed));
+            }
+            return;
+        }
         let Some(code) = virtual_key(key) else {
             return;
         };
@@ -106,6 +132,19 @@ impl WindowKeyboardMouse {
             if state == ElementState::Pressed {
                 self.held = pointer.hold();
             }
+            return;
+        }
+        if self.form == Form::Pad {
+            let button = match button {
+                MouseButton::Left => PadMouseButton::Left,
+                MouseButton::Right => PadMouseButton::Right,
+                MouseButton::Middle => PadMouseButton::Middle,
+                MouseButton::Back => PadMouseButton::Back,
+                MouseButton::Forward => PadMouseButton::Forward,
+                MouseButton::Other(_) => return,
+            };
+            let pressed = state == ElementState::Pressed;
+            self.send_pad(PadEvent::Input(PadInput::Mouse(button), pressed));
             return;
         }
         let bit = match button {
@@ -130,6 +169,10 @@ impl WindowKeyboardMouse {
         if !self.held {
             return;
         }
+        if self.form == Form::Pad {
+            self.send_pad(PadEvent::Motion(dx, dy));
+            return;
+        }
         // `as` saturates a value past the range of i32.
         let (dx, dy) = (
             (dx * MOVEMENT_SCALE).round() as i32,
@@ -143,8 +186,13 @@ impl WindowKeyboardMouse {
     /// Every key and button is released, and the pointer let go: the
     /// window lost focus, or the key of letting go was pressed.
     pub(crate) fn release_all(&mut self, pointer: &impl Pointer) {
-        let released = self.keys.release_all();
-        self.send_keys(released);
+        match self.form {
+            Form::KeyboardMouse => {
+                let released = self.keys.release_all();
+                self.send_keys(released);
+            }
+            Form::Pad => self.send_pad(PadEvent::ReleaseAll),
+        }
         self.let_go(pointer);
     }
 
@@ -175,7 +223,11 @@ impl WindowKeyboardMouse {
 
     fn send(&self, input: KeyboardMouseInput) {
         // The session has ended when its end is gone; the window closes soon.
-        let _ = self.to_session.send(input);
+        let _ = self.to_session.send(WindowInput::KeyboardMouse(input));
+    }
+
+    fn send_pad(&self, event: PadEvent) {
+        let _ = self.to_session.send(WindowInput::Pad(event));
     }
 }
 
@@ -208,21 +260,96 @@ mod tests {
         }
     }
 
-    fn window() -> (WindowKeyboardMouse, UnboundedReceiver<KeyboardMouseInput>) {
+    fn window() -> (WindowKeyboardMouse, UnboundedReceiver<WindowInput>) {
         let (sender, receiver) = unbounded_channel();
-        (WindowKeyboardMouse::new(sender), receiver)
+        (
+            WindowKeyboardMouse::new(sender, Form::KeyboardMouse),
+            receiver,
+        )
     }
 
-    fn sent(receiver: &mut UnboundedReceiver<KeyboardMouseInput>) -> Vec<KeyboardMouseInput> {
+    fn pad_window() -> (WindowKeyboardMouse, UnboundedReceiver<WindowInput>) {
+        let (sender, receiver) = unbounded_channel();
+        (WindowKeyboardMouse::new(sender, Form::Pad), receiver)
+    }
+
+    fn sent(receiver: &mut UnboundedReceiver<WindowInput>) -> Vec<WindowInput> {
         std::iter::from_fn(|| receiver.try_recv().ok()).collect()
     }
 
-    fn key(code: u8, pressed: bool) -> KeyboardMouseInput {
-        KeyboardMouseInput::Key(KeyChange { code, pressed })
+    fn key(code: u8, pressed: bool) -> WindowInput {
+        WindowInput::KeyboardMouse(KeyboardMouseInput::Key(KeyChange { code, pressed }))
     }
 
-    fn mouse(dx: i32, dy: i32, buttons: u8) -> KeyboardMouseInput {
-        KeyboardMouseInput::Mouse(MouseChange { dx, dy, buttons })
+    fn mouse(dx: i32, dy: i32, buttons: u8) -> WindowInput {
+        WindowInput::KeyboardMouse(KeyboardMouseInput::Mouse(MouseChange { dx, dy, buttons }))
+    }
+
+    fn pad(event: PadEvent) -> WindowInput {
+        WindowInput::Pad(event)
+    }
+
+    fn pad_key(name: &str, pressed: bool) -> WindowInput {
+        pad(PadEvent::Input(PadInput::key(name), pressed))
+    }
+
+    #[test]
+    fn for_the_pad_keys_go_by_name_even_those_without_a_virtual_key() {
+        let (mut window, mut receiver) = pad_window();
+
+        window.key(PhysicalKey::Code(KeyCode::KeyW), ElementState::Pressed);
+        window.key(PhysicalKey::Code(KeyCode::Escape), ElementState::Pressed);
+        window.key(PhysicalKey::Code(KeyCode::SuperLeft), ElementState::Pressed);
+        window.key(PhysicalKey::Code(KeyCode::KeyW), ElementState::Released);
+
+        assert_eq!(
+            sent(&mut receiver),
+            [
+                pad_key("KeyW", true),
+                pad_key("Escape", true),
+                pad_key("KeyW", false)
+            ]
+        );
+    }
+
+    #[test]
+    fn for_the_pad_the_first_click_holds_then_buttons_and_raw_movement_go() {
+        let (mut window, mut receiver) = pad_window();
+        let pointer = FakePointer::default();
+
+        window.motion((5.0, 5.0));
+        window.button(&pointer, MouseButton::Left, ElementState::Pressed);
+        window.button(&pointer, MouseButton::Left, ElementState::Released);
+        window.motion((3.0, -1.5));
+        window.button(&pointer, MouseButton::Back, ElementState::Pressed);
+
+        assert_eq!(pointer.holds.get(), 1);
+        assert_eq!(
+            sent(&mut receiver),
+            [
+                pad(PadEvent::Input(
+                    PadInput::Mouse(PadMouseButton::Left),
+                    false
+                )),
+                pad(PadEvent::Motion(3.0, -1.5)),
+                pad(PadEvent::Input(PadInput::Mouse(PadMouseButton::Back), true)),
+            ]
+        );
+    }
+
+    #[test]
+    fn for_the_pad_letting_go_releases_everything_and_lets_the_pointer_go() {
+        let (mut window, mut receiver) = pad_window();
+        let pointer = FakePointer::default();
+        window.button(&pointer, MouseButton::Left, ElementState::Pressed);
+        window.key(PhysicalKey::Code(KeyCode::KeyW), ElementState::Pressed);
+        sent(&mut receiver);
+
+        window.release_all(&pointer);
+        window.motion((4.0, 4.0));
+
+        assert_eq!(pointer.let_gos.get(), 1);
+        assert_eq!(sent(&mut receiver), [pad(PadEvent::ReleaseAll)]);
     }
 
     #[test]

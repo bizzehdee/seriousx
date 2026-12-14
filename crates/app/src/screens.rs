@@ -1,7 +1,7 @@
 //! The screens that the window shows before a session, and the steps that
 //! lead from one to the next.
 
-use seriousx_input::Button;
+use seriousx_input::{Button, PadInput};
 
 use crate::key_bindings::Binding;
 use crate::settings_screen::{SettingsAction, SettingsDraft, Target};
@@ -399,6 +399,32 @@ pub(crate) fn shows_press(screen: &UiScreen, now: Instant) -> bool {
 /// Whether `screen` is setting a binding by pressing it.
 pub(crate) fn is_capturing(screen: &UiScreen) -> bool {
     matches!(screen, UiScreen::Settings { draft, .. } if draft.capturing.is_some())
+}
+
+/// Whether `screen` waits for a key or mouse button for the virtual pad.
+pub(crate) fn is_capturing_pad(screen: &UiScreen) -> bool {
+    matches!(screen, UiScreen::Settings { draft, .. } if draft.capturing_pad())
+}
+
+/// The screen after a key or mouse button was pressed for the virtual pad,
+/// or none when the wait was cancelled.
+pub(crate) fn after_pad_capture(screen: &UiScreen, input: Option<PadInput>) -> UiScreen {
+    match screen {
+        UiScreen::Settings {
+            draft,
+            ended,
+            stage,
+        } => {
+            let mut draft = draft.clone();
+            draft.take_pad_input(input);
+            UiScreen::Settings {
+                draft,
+                ended: ended.clone(),
+                stage: stage.clone(),
+            }
+        }
+        _ => screen.clone(),
+    }
 }
 
 /// The screen after the folder chooser gave `path` for the settings on
