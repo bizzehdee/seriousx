@@ -15,4 +15,9 @@ pub enum ScalingFilter {
     Fsr1Sharpened,
     /// Lanczos with three lobes.
     Lanczos3,
+    /// NVIDIA Image Scaling (NVScaler) at sharpness 0 when the picture is
+    /// drawn at its size or larger; Catmull-Rom when it is drawn smaller.
+    Nis,
+    /// As [`Self::Nis`], at sharpness 0.5.
+    NisSharpened,
 }

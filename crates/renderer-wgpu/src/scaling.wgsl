@@ -7,6 +7,9 @@
 // EASU and RCAS are ported from AMD's FidelityFX Super Resolution 1,
 // `ffx_fsr1.h` (MIT; see NOTICE). EASU runs on the luma plane only, with
 // the chroma plane sampled bilinearly.
+//
+// NIS is ported from NVIDIA Image Scaling's NVScaler, `NIS_Scaler.h` (MIT;
+// see NOTICE), and runs on the luma plane only, as its own NV12 mode does.
 
 struct Params {
     // The luma plane's size, in texels.
@@ -17,12 +20,18 @@ struct Params {
     output_size: vec2<f32>,
     // Its top left corner in the target, in pixels.
     output_origin: vec2<f32>,
+    // NIS's sharpening (nis.rs): the strength's minimum and scale, then the
+    // limit's minimum and scale.
+    nis: vec4<f32>,
 };
 
 @group(0) @binding(0) var luma: texture_2d<f32>;
 @group(0) @binding(1) var chroma: texture_2d<f32>;
 @group(0) @binding(2) var linear_sampler: sampler;
 @group(0) @binding(3) var<uniform> params: Params;
+// NIS's coefficients, one row per phase: the scaler's six taps in texels 0
+// and 1, the unsharp mask's in texels 2 and 3.
+@group(0) @binding(4) var nis_coefficients: texture_2d<f32>;
 
 struct VertexOut {
     @builtin(position) position: vec4<f32>,
@@ -40,8 +49,16 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOut {
     return out;
 }
 
+// Luma code values as levels, 0 for black and 1 for white.
+fn luma_levels(codes: vec4<f32>) -> vec4<f32> {
+    return (codes * 255.0 - 16.0) / 219.0;
+}
+
 fn to_rgb(y_code: f32, c_code: vec2<f32>) -> vec4<f32> {
-    let y = (y_code * 255.0 - 16.0) / 219.0;
+    return level_to_rgb(luma_levels(vec4<f32>(y_code)).x, c_code);
+}
+
+fn level_to_rgb(y: f32, c_code: vec2<f32>) -> vec4<f32> {
     let c = (c_code * 255.0 - vec2<f32>(128.0)) / 224.0;
     let rgb = vec3<f32>(
         y + 1.5748 * c.y,
@@ -301,4 +318,237 @@ fn fs_catmull_rom_9(in: VertexOut) -> @location(0) vec4<f32> {
     let y = catmull_rom_9(luma, in.uv, params.luma_size).r;
     let c = catmull_rom_9(chroma, in.uv, params.chroma_size).rg;
     return to_rgb(y, c);
+}
+
+// ---- NIS (NVScaler), on the luma plane. ----
+// Each pixel reads its own 6x6 luma support and works out its four edge
+// map entries, where NVIDIA's compute shader shares both across a tile.
+// The luma is taken as levels clamped to 0..1, because NIS's thresholds
+// and its sharpening ramp are for display-referred values in that range.
+// The arrays are indexed by constants where it matters: with loops that
+// index them at run time, NIS took four to five times as long on the NVIDIA GPU
+// (#199), though not on the Intel one.
+
+alias NisSupport = array<array<f32, 6>, 6>;
+
+const NIS_PHASES: f32 = 64.0;
+// NVScalerUpdateConfig's values for SDR that do not depend on sharpness.
+const NIS_DETECT_RATIO: f32 = 2.0 * 1127.0 / 1024.0;
+const NIS_DETECT_THRES: f32 = 64.0 / 1024.0;
+const NIS_MIN_CONTRAST_RATIO: f32 = 2.0;
+const NIS_RATIO_NORM: f32 = 1.0 / (10.0 - 2.0);
+const NIS_EPS: f32 = 1.0 / 255.0;
+const NIS_SHARP_START_Y: f32 = 0.45;
+const NIS_SHARP_SCALE_Y: f32 = 1.0 / (0.9 - 0.45);
+
+// The luma levels of 2x2 texels of the support, gathered: those of rows
+// `2r` and `2r + 1` and columns `2c` and `2c + 1`.
+fn nis_quad(base: vec2<f32>, r: i32, c: i32) -> vec4<f32> {
+    let corner = base + vec2<f32>(f32(2 * c - 1), f32(2 * r - 1));
+    let codes = textureGather(0, luma, linear_sampler, corner / params.luma_size);
+    return clamp(luma_levels(codes), vec4<f32>(0.0), vec4<f32>(1.0));
+}
+
+// The luma levels of the 6x6 texels from two above and left of `base` to
+// three below and right of it, by row then column, in 9 gathers.
+fn nis_support(p: ptr<function, NisSupport>, base: vec2<f32>) {
+    let q00 = nis_quad(base, 0, 0);
+    let q01 = nis_quad(base, 0, 1);
+    let q02 = nis_quad(base, 0, 2);
+    let q10 = nis_quad(base, 1, 0);
+    let q11 = nis_quad(base, 1, 1);
+    let q12 = nis_quad(base, 1, 2);
+    let q20 = nis_quad(base, 2, 0);
+    let q21 = nis_quad(base, 2, 1);
+    let q22 = nis_quad(base, 2, 2);
+    *p = NisSupport(
+        array<f32, 6>(q00.w, q00.z, q01.w, q01.z, q02.w, q02.z),
+        array<f32, 6>(q00.x, q00.y, q01.x, q01.y, q02.x, q02.y),
+        array<f32, 6>(q10.w, q10.z, q11.w, q11.z, q12.w, q12.z),
+        array<f32, 6>(q10.x, q10.y, q11.x, q11.y, q12.x, q12.y),
+        array<f32, 6>(q20.w, q20.z, q21.w, q21.z, q22.w, q22.z),
+        array<f32, 6>(q20.x, q20.y, q21.x, q21.y, q22.x, q22.y),
+    );
+}
+
+// GetEdgeMap: the weights of the 0, 90, 45 and 135 degree filters, from
+// the 3x3 texels of `p` from row `i` and column `j`.
+fn nis_edge_map(p: ptr<function, NisSupport>, i: i32, j: i32) -> vec4<f32> {
+    let g_0 = abs((*p)[i][j] + (*p)[i][j + 1] + (*p)[i][j + 2]
+        - (*p)[i + 2][j] - (*p)[i + 2][j + 1] - (*p)[i + 2][j + 2]);
+    let g_45 = abs((*p)[i + 1][j] + (*p)[i][j] + (*p)[i][j + 1]
+        - (*p)[i + 2][j + 1] - (*p)[i + 2][j + 2] - (*p)[i + 1][j + 2]);
+    let g_90 = abs((*p)[i][j] + (*p)[i + 1][j] + (*p)[i + 2][j]
+        - (*p)[i][j + 2] - (*p)[i + 1][j + 2] - (*p)[i + 2][j + 2]);
+    let g_135 = abs((*p)[i + 1][j] + (*p)[i + 2][j] + (*p)[i + 2][j + 1]
+        - (*p)[i][j + 1] - (*p)[i][j + 2] - (*p)[i + 1][j + 2]);
+    let g_0_90_max = max(g_0, g_90);
+    let g_0_90_min = min(g_0, g_90);
+    let g_45_135_max = max(g_45, g_135);
+    let g_45_135_min = min(g_45, g_135);
+    if g_0_90_max + g_45_135_max == 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let e_0_90 = min(g_0_90_max / (g_0_90_max + g_45_135_max), 1.0);
+    let e_45_135 = 1.0 - e_0_90;
+    let c_0_90 = g_0_90_max > g_0_90_min * NIS_DETECT_RATIO
+        && g_0_90_max > NIS_DETECT_THRES && g_0_90_max > g_45_135_min;
+    let c_45_135 = g_45_135_max > g_45_135_min * NIS_DETECT_RATIO
+        && g_45_135_max > NIS_DETECT_THRES && g_45_135_max > g_0_90_min;
+    let c_g_0_90 = g_0_90_max == g_0;
+    let c_g_45_135 = g_45_135_max == g_45;
+    let both = c_0_90 && c_45_135;
+    let f_e_0_90 = select(1.0, e_0_90, both);
+    let f_e_45_135 = select(1.0, e_45_135, both);
+    return vec4<f32>(
+        select(0.0, f_e_0_90, c_0_90 && c_g_0_90),
+        select(0.0, f_e_0_90, c_0_90 && !c_g_0_90),
+        select(0.0, f_e_45_135, c_45_135 && c_g_45_135),
+        select(0.0, f_e_45_135, c_45_135 && !c_g_45_135),
+    );
+}
+
+// The six taps of `phase`: the scaler's when `table` is 0, the unsharp
+// mask's when it is 1.
+fn nis_taps(table: i32, phase: i32) -> array<f32, 6> {
+    let a = textureLoad(nis_coefficients, vec2<i32>(table * 2, phase), 0);
+    let b = textureLoad(nis_coefficients, vec2<i32>(table * 2 + 1, phase), 0);
+    return array<f32, 6>(a.x, a.y, a.z, a.w, b.x, b.y);
+}
+
+fn nis_dot6(a: array<f32, 6>, b: array<f32, 6>) -> f32 {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] + a[4] * b[4] + a[5] * b[5];
+}
+
+// CalcLTI: less sharpening where one side of the sample has much more
+// contrast than the other, which would ring.
+fn nis_lti(p: array<f32, 6>, phase: i32) -> f32 {
+    let near_first = phase <= 32;
+    let a_min = min(min(p[1], p[2]), select(p[3], p[0], near_first));
+    let a_max = max(max(p[1], p[2]), select(p[3], p[0], near_first));
+    let b_min = min(min(p[3], p[4]), select(p[5], p[2], near_first));
+    let b_max = max(max(p[3], p[4]), select(p[5], p[2], near_first));
+    let a_cont = a_max - a_min;
+    let b_cont = b_max - b_min;
+    let cont_ratio = max(a_cont, b_cont) / (min(a_cont, b_cont) + NIS_EPS);
+    return 1.0 - saturate((cont_ratio - NIS_MIN_CONTRAST_RATIO) * NIS_RATIO_NORM);
+}
+
+// EvalPoly6: six texels along one direction, scaled and sharpened.
+fn nis_poly6(p: array<f32, 6>, phase: i32) -> f32 {
+    let y = nis_dot6(nis_taps(0, phase), p);
+    var y_usm = nis_dot6(nis_taps(1, phase), p);
+    let y_scale = 1.0 - saturate((y - NIS_SHARP_START_Y) * NIS_SHARP_SCALE_Y);
+    y_usm *= y_scale * params.nis.y + params.nis.x;
+    let limit = (y_scale * params.nis.w + params.nis.z) * y;
+    y_usm = min(limit, max(-limit, y_usm));
+    y_usm *= nis_lti(p, phase);
+    return y + y_usm;
+}
+
+// FilterNormal: the 6x6 texels scaled with the scaler's taps on each axis,
+// each row along x first and then the rows along y, which is the same sum.
+fn nis_normal(p: ptr<function, NisSupport>, phase: vec2<i32>) -> f32 {
+    let taps_x = nis_taps(0, phase.x);
+    let rows = array<f32, 6>(
+        nis_dot6(taps_x, (*p)[0]),
+        nis_dot6(taps_x, (*p)[1]),
+        nis_dot6(taps_x, (*p)[2]),
+        nis_dot6(taps_x, (*p)[3]),
+        nis_dot6(taps_x, (*p)[4]),
+        nis_dot6(taps_x, (*p)[5]),
+    );
+    return nis_dot6(nis_taps(0, phase.y), rows);
+}
+
+// AddDirFilters: the directional filters, each by its weight in `w`.
+fn nis_directional(p: ptr<function, NisSupport>, frac: vec2<f32>, phase: vec2<i32>, w: vec4<f32>) -> f32 {
+    var f = 0.0;
+    if w.x > 0.0 {
+        let line = array<f32, 6>(
+            mix((*p)[0][2], (*p)[0][3], frac.x),
+            mix((*p)[1][2], (*p)[1][3], frac.x),
+            mix((*p)[2][2], (*p)[2][3], frac.x),
+            mix((*p)[3][2], (*p)[3][3], frac.x),
+            mix((*p)[4][2], (*p)[4][3], frac.x),
+            mix((*p)[5][2], (*p)[5][3], frac.x),
+        );
+        f += nis_poly6(line, phase.y) * w.x;
+    }
+    if w.y > 0.0 {
+        let line = array<f32, 6>(
+            mix((*p)[2][0], (*p)[3][0], frac.y),
+            mix((*p)[2][1], (*p)[3][1], frac.y),
+            mix((*p)[2][2], (*p)[3][2], frac.y),
+            mix((*p)[2][3], (*p)[3][3], frac.y),
+            mix((*p)[2][4], (*p)[3][4], frac.y),
+            mix((*p)[2][5], (*p)[3][5], frac.y),
+        );
+        f += nis_poly6(line, phase.x) * w.y;
+    }
+    if w.z > 0.0 {
+        var across = 0.5 + 0.5 * (frac.x - frac.y);
+        var steps: array<f32, 7>;
+        steps[1] = mix((*p)[2][1], (*p)[1][2], across);
+        steps[3] = mix((*p)[3][2], (*p)[2][3], across);
+        steps[5] = mix((*p)[4][3], (*p)[3][4], across);
+        across -= 0.5;
+        let up = across >= 0.0;
+        steps[0] = mix((*p)[1][1], select((*p)[2][0], (*p)[0][2], up), abs(across));
+        steps[2] = mix((*p)[2][2], select((*p)[3][1], (*p)[1][3], up), abs(across));
+        steps[4] = mix((*p)[3][3], select((*p)[4][2], (*p)[2][4], up), abs(across));
+        steps[6] = mix((*p)[4][4], select((*p)[5][3], (*p)[3][5], up), abs(across));
+        var along = frac.x + frac.y;
+        let shift = select(0, 1, along >= 1.0);
+        along -= f32(shift);
+        var line: array<f32, 6>;
+        for (var i = 0; i < 6; i++) {
+            line[i] = steps[i + shift];
+        }
+        f += nis_poly6(line, i32(along * NIS_PHASES)) * w.z;
+    }
+    if w.w > 0.0 {
+        var across = 0.5 * (frac.x + frac.y);
+        var steps: array<f32, 7>;
+        steps[1] = mix((*p)[3][1], (*p)[4][2], across);
+        steps[3] = mix((*p)[2][2], (*p)[3][3], across);
+        steps[5] = mix((*p)[1][3], (*p)[2][4], across);
+        across -= 0.5;
+        let up = across >= 0.0;
+        steps[0] = mix((*p)[4][1], select((*p)[3][0], (*p)[5][2], up), abs(across));
+        steps[2] = mix((*p)[3][2], select((*p)[2][1], (*p)[4][3], up), abs(across));
+        steps[4] = mix((*p)[2][3], select((*p)[1][2], (*p)[3][4], up), abs(across));
+        steps[6] = mix((*p)[1][4], select((*p)[0][3], (*p)[2][5], up), abs(across));
+        var along = 1.0 + frac.x - frac.y;
+        let shift = select(0, 1, along >= 1.0);
+        along -= f32(shift);
+        var line: array<f32, 6>;
+        for (var i = 0; i < 6; i++) {
+            line[i] = steps[i + shift];
+        }
+        f += nis_poly6(line, i32(along * NIS_PHASES)) * w.w;
+    }
+    return f;
+}
+
+@fragment
+fn fs_nis(in: VertexOut) -> @location(0) vec4<f32> {
+    let scale = params.luma_size / params.output_size;
+    let position = (floor(in.position.xy - params.output_origin) + 0.5) * scale - 0.5;
+    let base = floor(position);
+    let frac = position - base;
+    let phase = vec2<i32>(frac * NIS_PHASES);
+    var p: NisSupport;
+    nis_support(&p, base);
+    // The edge maps of the 2x2 texels around the sample, blended by its
+    // position between them.
+    let w = mix(
+        mix(nis_edge_map(&p, 1, 1), nis_edge_map(&p, 1, 2), frac.x),
+        mix(nis_edge_map(&p, 2, 1), nis_edge_map(&p, 2, 2), frac.x),
+        frac.y,
+    );
+    let y = nis_normal(&p, phase) * (1.0 - w.x - w.y - w.z - w.w)
+        + nis_directional(&p, frac, phase, w);
+    let c = textureSampleLevel(chroma, linear_sampler, in.uv, 0.0).rg;
+    return level_to_rgb(y, c);
 }

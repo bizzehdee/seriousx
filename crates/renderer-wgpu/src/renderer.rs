@@ -79,7 +79,7 @@ impl WgpuRenderer {
             device: gfx.device.clone(),
             queue: gfx.queue.clone(),
             surface,
-            painter: Nv12Painter::new(&gfx.device, target_format, scaling),
+            painter: Nv12Painter::new(&gfx.device, &gfx.queue, target_format, scaling),
             config,
             configured: false,
             measure: None,
@@ -275,7 +275,7 @@ impl Renderer for WgpuRenderer {
     }
 
     fn set_scaling_filter(&mut self, filter: ScalingFilter) {
-        self.painter = Nv12Painter::new(&self.device, self.target_format(), filter);
+        self.painter = Nv12Painter::new(&self.device, &self.queue, self.target_format(), filter);
         tracing::info!(scaling_filter = ?filter, "the scaling filter changed");
     }
 
@@ -350,6 +350,7 @@ mod tests {
         let gfx = graphics_without_gpu().await;
         let mut painter = Nv12Painter::new(
             &gfx.device,
+            &gfx.queue,
             wgpu::TextureFormat::Rgba8Unorm,
             ScalingFilter::default(),
         );

@@ -1,6 +1,9 @@
 use seriousx_core::{GpuTexture, Nv12Planes, ScalingFilter};
 
-use crate::fit::{Viewport, fit};
+use crate::{
+    fit::{Viewport, fit},
+    nis,
+};
 
 /// FSR 1's default sharpness for RCAS: 0.2 stops below the sharpest
 /// (`ffx_fsr1.h`).
@@ -21,6 +24,10 @@ pub struct Nv12Painter {
     sampler: wgpu::Sampler,
     /// The shader's `Params`, written before each draw.
     params: wgpu::Buffer,
+    /// NIS's sharpening, written into `Params`; zeros for other filters.
+    nis_sharpening: [f32; 4],
+    /// NIS's coefficient texture, for the NIS filters only.
+    nis_coefficients: Option<wgpu::TextureView>,
     /// RCAS, for "FSR 1 (sharpened)".
     sharpen: Option<Sharpen>,
     planes: Option<PlaneTextures>,
@@ -49,8 +56,8 @@ struct Scaled {
 }
 
 /// The fragment entry points of `filter`'s pipelines: for a picture drawn
-/// at its size or larger, and for one drawn smaller. EASU and the 9-tap
-/// Catmull-Rom only enlarge, so a smaller picture takes the full
+/// at its size or larger, and for one drawn smaller. EASU, NIS and the
+/// 9-tap Catmull-Rom only enlarge, so a smaller picture takes the full
 /// Catmull-Rom.
 fn entry_points(filter: ScalingFilter) -> (&'static str, &'static str) {
     match filter {
@@ -58,6 +65,7 @@ fn entry_points(filter: ScalingFilter) -> (&'static str, &'static str) {
         ScalingFilter::CatmullRom => ("fs_catmull_rom_9", "fs_catmull_rom"),
         ScalingFilter::Fsr1 | ScalingFilter::Fsr1Sharpened => ("fs_easu", "fs_catmull_rom"),
         ScalingFilter::Lanczos3 => ("fs_lanczos3", "fs_lanczos3"),
+        ScalingFilter::Nis | ScalingFilter::NisSharpened => ("fs_nis", "fs_catmull_rom"),
     }
 }
 
@@ -81,38 +89,60 @@ fn floats_to_bytes(floats: &[f32]) -> Vec<u8> {
         .collect()
 }
 
+/// The bytes of `scaling.wgsl`'s `Params`.
+fn scaling_params(
+    picture: (f32, f32),
+    chroma: (f32, f32),
+    output: [f32; 4],
+    nis_sharpening: [f32; 4],
+) -> Vec<u8> {
+    let mut floats = vec![picture.0, picture.1, chroma.0, chroma.1];
+    floats.extend(output);
+    floats.extend(nis_sharpening);
+    floats_to_bytes(&floats)
+}
+
 impl Nv12Painter {
     /// `target_format` must be a format without sRGB encoding: the shader's
     /// output is gamma-encoded already.
     pub fn new(
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         target_format: wgpu::TextureFormat,
         filter: ScalingFilter,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("scaling.wgsl"));
-        let plane_entry = |binding| wgpu::BindGroupLayoutEntry {
+        let texture_entry = |binding, filterable| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                sample_type: wgpu::TextureSampleType::Float { filterable },
                 view_dimension: wgpu::TextureViewDimension::D2,
                 multisampled: false,
             },
             count: None,
         };
+        let nis_sharpness = nis::sharpness(filter);
+        let nis_coefficients = nis_sharpness.map(|_| nis::coefficients(device, queue));
+        let mut entries = vec![
+            texture_entry(0, true),
+            texture_entry(1, true),
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            uniform_entry(3),
+        ];
+        if nis_coefficients.is_some() {
+            // Floats of 32 bits are not filterable without a device feature,
+            // and the coefficients are only loaded.
+            entries.push(texture_entry(4, false));
+        }
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("nv12 planes"),
-            entries: &[
-                plane_entry(0),
-                plane_entry(1),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                uniform_entry(3),
-            ],
+            entries: &entries,
         });
         let (larger, smaller) = entry_points(filter);
         let larger = render_pipeline(device, &shader, &layout, larger, target_format);
@@ -131,7 +161,9 @@ impl Nv12Painter {
             smaller,
             layout,
             sampler,
-            params: uniform_buffer(device, "scaling", 32),
+            params: uniform_buffer(device, "scaling", 48),
+            nis_sharpening: nis_sharpness.map(nis::sharpening).unwrap_or_default(),
+            nis_coefficients,
             sharpen,
             planes: None,
         }
@@ -231,16 +263,12 @@ impl Nv12Painter {
                 queue.write_buffer(
                     &self.params,
                     0,
-                    &floats_to_bytes(&[
-                        picture.0,
-                        picture.1,
-                        chroma.0,
-                        chroma.1,
-                        scaled_size.0 as f32,
-                        scaled_size.1 as f32,
-                        0.0,
-                        0.0,
-                    ]),
+                    &scaling_params(
+                        picture,
+                        chroma,
+                        [scaled_size.0 as f32, scaled_size.1 as f32, 0.0, 0.0],
+                        self.nis_sharpening,
+                    ),
                 );
                 queue.write_buffer(
                     &sharpen.params,
@@ -260,16 +288,12 @@ impl Nv12Painter {
                 queue.write_buffer(
                     &self.params,
                     0,
-                    &floats_to_bytes(&[
-                        picture.0,
-                        picture.1,
-                        chroma.0,
-                        chroma.1,
-                        viewport.width,
-                        viewport.height,
-                        viewport.x,
-                        viewport.y,
-                    ]),
+                    &scaling_params(
+                        picture,
+                        chroma,
+                        [viewport.width, viewport.height, viewport.x, viewport.y],
+                        self.nis_sharpening,
+                    ),
                 );
                 let pipeline = if larger { &self.larger } else { &self.smaller };
                 picture_pass(encoder, target, pipeline, planes, viewport);
@@ -283,27 +307,34 @@ impl Nv12Painter {
         y: &wgpu::TextureView,
         uv: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(y),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(uv),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(&self.sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: self.params.as_entire_binding(),
+            },
+        ];
+        if let Some(coefficients) = &self.nis_coefficients {
+            entries.push(wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(coefficients),
+            });
+        }
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("nv12 planes"),
             layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(y),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(uv),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.params.as_entire_binding(),
-                },
-            ],
+            entries: &entries,
         })
     }
 
@@ -591,12 +622,14 @@ mod tests {
         Nv12Planes::new(size, vec![y; luma], uv).unwrap()
     }
 
-    const FILTERS: [ScalingFilter; 5] = [
+    const FILTERS: [ScalingFilter; 7] = [
         ScalingFilter::Bilinear,
         ScalingFilter::CatmullRom,
         ScalingFilter::Fsr1,
         ScalingFilter::Fsr1Sharpened,
         ScalingFilter::Lanczos3,
+        ScalingFilter::Nis,
+        ScalingFilter::NisSharpened,
     ];
 
     /// Uploads each picture and draws it into a target of `target_size`
@@ -608,7 +641,7 @@ mod tests {
         filter: ScalingFilter,
     ) -> (wgpu::Texture, Option<wgpu::Error>) {
         let scope = gfx.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let mut painter = Nv12Painter::new(&gfx.device, TARGET_FORMAT, filter);
+        let mut painter = Nv12Painter::new(&gfx.device, &gfx.queue, TARGET_FORMAT, filter);
         let target = target(&gfx.device, target_size);
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         if pictures.is_empty() {
@@ -666,7 +699,7 @@ mod tests {
             uv: uv.create_view(&wgpu::TextureViewDescriptor::default()),
             device: gfx.device.clone(),
         };
-        let mut painter = Nv12Painter::new(&gfx.device, TARGET_FORMAT, filter);
+        let mut painter = Nv12Painter::new(&gfx.device, &gfx.queue, TARGET_FORMAT, filter);
         let target = target(&gfx.device, target_size);
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = gfx
@@ -701,6 +734,9 @@ mod tests {
             entry_points(ScalingFilter::Lanczos3),
             ("fs_lanczos3", "fs_lanczos3")
         );
+        for nis in [ScalingFilter::Nis, ScalingFilter::NisSharpened] {
+            assert_eq!(entry_points(nis), ("fs_nis", "fs_catmull_rom"));
+        }
     }
 
     #[test]
@@ -768,6 +804,7 @@ mod tests {
         let scope = gfx.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let mut painter = Nv12Painter::new(
             &gfx.device,
+            &gfx.queue,
             wgpu::TextureFormat::Bgra8Unorm,
             ScalingFilter::Bilinear,
         );

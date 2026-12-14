@@ -66,3 +66,12 @@ and where they are used.
    Used for:     the controller mappings, as data
    Source files: gamecontrollerdb.txt
    Used in:      crates/controllers-native/data/gamecontrollerdb.txt
+
+7. NVIDIA Image Scaling
+   (https://github.com/NVIDIAGameWorks/NVIDIAImageScaling), commit
+   35e13ba316c98eeecf16f37eae70ce88019911f6
+   Licence:      MIT, Copyright (c) 2022 NVIDIA CORPORATION & AFFILIATES
+   Used for:     directional scaling and sharpening (NVScaler), its
+                 configuration for SDR, and its filter coefficients
+   Source files: NIS/NIS_Scaler.h, NIS/NIS_Config.h
+   Used in:      crates/renderer-wgpu/src/scaling.wgsl, nis.rs
