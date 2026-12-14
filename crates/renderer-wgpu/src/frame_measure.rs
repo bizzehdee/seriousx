@@ -232,6 +232,14 @@ mod tests {
             .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .expect("a device");
+        // On the NVIDIA GPU under Vulkan, work submitted just after the
+        // device is made finishes only once the driver is ready, 16 to 71 ms
+        // later (#200). The client draws its window long before a session's
+        // frames, so the test waits for a ready device too.
+        queue.submit([device.create_command_encoder(&Default::default()).finish()]);
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("the first submission finishes");
         let mut measure = FrameMeasure::new(&device, &queue);
         let steps = PresentSteps {
             acquire: Duration::ZERO,
