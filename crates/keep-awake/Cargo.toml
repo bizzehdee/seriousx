@@ -1,0 +1,33 @@
+[package]
+name = "seriousx-keep-awake"
+description = "Keeps the screen on and the computer from sleeping when idle, while SeriousX streams."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# A fake portal and screen saver service on a private connection, so that
+# the tests need no session bus.
+zbus = { workspace = true, features = ["p2p"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_Power",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+] }
+
+# Empty on purpose: a backend crate does not inherit the workspace lint that
+# forbids unsafe code (docs/architecture.md, dependency rule 5). This crate
+# calls Windows' power requests.
+[lints]

@@ -3782,6 +3782,7 @@ dependencies = [
  "seriousx-auth",
  "seriousx-core",
  "seriousx-input",
+ "seriousx-keep-awake",
  "seriousx-pipeline",
  "seriousx-process-figures",
  "seriousx-signalling",
@@ -3878,6 +3879,16 @@ dependencies = [
  "seriousx-controllers-native",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "seriousx-keep-awake"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "tracing",
+ "windows",
+ "zbus",
 ]
 
 [[package]]

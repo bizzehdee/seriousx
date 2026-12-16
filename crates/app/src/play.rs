@@ -110,6 +110,8 @@ const PROGRAM_NAME: &str = "seriousx";
 const WINDOW_SIZE: LogicalSize<f64> = LogicalSize::new(1280.0, 720.0);
 /// The rate at which the test pattern is fed: 60 frames per second.
 const TEST_FRAME_INTERVAL: Duration = Duration::from_nanos(16_666_667);
+/// Why the screen is kept awake, as the system may show it to the user.
+const KEEP_AWAKE_REASON: &str = "Playing on an Xbox console";
 
 /// What `play` shows and how.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -2042,6 +2044,9 @@ async fn stream_console(
     let mut transport = WebRtcTransport::new(options.receive_buffer)
         .await
         .map_err(PlayError::Transport)?;
+    // A controller's input is not the user's activity to the system, so
+    // without this the screen turns off mid-game (#203). Held until return.
+    let _awake = keep_awake();
     let live = LiveOptions {
         console,
         ask_console: ask,
@@ -2125,6 +2130,17 @@ async fn stream_console(
     // The window thread has gone when the window is closing.
     let _ = screen.proxy.send_event(ToWindow::Title(None));
     Ok(received?)
+}
+
+/// Asks the system to keep the screen on and not to sleep when idle while
+/// the returned hold lives. The session goes on without it when refused.
+fn keep_awake() -> Option<seriousx_keep_awake::Hold> {
+    seriousx_keep_awake::hold(KEEP_AWAKE_REASON)
+        .inspect(|hold| tracing::info!(by = hold.method(), "the screen is kept awake"))
+        .inspect_err(|error| {
+            tracing::warn!(%error, "the screen may turn off during the session");
+        })
+        .ok()
 }
 
 /// Starts the task that names the console's titles in the window's title

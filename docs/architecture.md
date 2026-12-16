@@ -17,6 +17,7 @@ crates/
   input/                    gamepad state, input packets, rumble
   controllers-native/       the own controller input on each system's interfaces
   process-figures/          each thread's processor time and the memory, from the system
+  keep-awake/               keeps the screen on and idle sleep off during a session
   audio/                    Opus decode, audio output
   pipeline/                 backend selection, fallback, keyframe recovery
   decoder-gpu-video/        first decoder backend
@@ -37,6 +38,7 @@ Each package is named `seriousx-<directory>`, for example `seriousx-core`. The `
 5. Unsafe code is allowed only inside backend crates.
 6. `input` is the only crate that knows the controller backend, `controllers-native`, a backend crate that depends on no project crate and gives plain readings (T146; `gilrs`, the other backend, was removed in #193).
 7. `process-figures` is a backend crate that depends on no project crate. It reads the process's own threads and memory from the system, for `app`'s measuring (T153).
+8. `keep-awake` is a backend crate that depends on no project crate. It asks the system to keep the screen on and the computer from sleeping when idle, while `app` runs a session ([#203](https://github.com/bizzehdee/seriousx/issues/203)).
 
 A future backend is one new crate plus one new entry in the candidate list in `pipeline`.
 
@@ -190,6 +192,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-15 | Added | Workspace layout and dependency rule 8: the `keep-awake` backend crate ([#203](https://github.com/bizzehdee/seriousx/issues/203)). |
 | 2026-12-12 | Changed | Data path during a stream: the `ffmpeg` decoder runs on a thread of its own ([T155](https://github.com/bizzehdee/seriousx/issues/155)). |
 | 2026-12-12 | Changed | Core interfaces: `Renderer::measure`, `take_measures` and `gpu_memory` replace `measure_gpu` and `take_gpu_times` (T155). |
 | 2026-12-12 | Added | Core interfaces: `Renderer::measure_gpu` and `take_gpu_times`, for each frame's GPU time when measuring (T153). |

@@ -43,6 +43,9 @@ windows-native-keyring-store = "=1.1.0"
 windows = { version = "=0.62.2", default-features = false }
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
 zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-rust"] }
+# The version the keyring store already brings, with its features, so that
+# the build gains no package and no feature (#203).
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 
 seriousx-audio = { path = "crates/audio" }
 seriousx-auth = { path = "crates/auth" }
@@ -52,6 +55,7 @@ seriousx-controllers-native = { path = "crates/controllers-native" }
 seriousx-decoder-gpu-video = { path = "crates/decoder-gpu-video" }
 seriousx-decoder-test-pattern = { path = "crates/decoder-test-pattern" }
 seriousx-input = { path = "crates/input" }
+seriousx-keep-awake = { path = "crates/keep-awake" }
 seriousx-pipeline = { path = "crates/pipeline" }
 seriousx-process-figures = { path = "crates/process-figures" }
 seriousx-signalling = { path = "crates/signalling" }

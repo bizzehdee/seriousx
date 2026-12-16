@@ -27,6 +27,7 @@ The client is written in Rust. One crate is selected per layer. Versions were co
 | Audio | `opus-pure` 0.2.6, `cpal` 0.18.2 | Opus decode in Rust, without a C library, and audio output on all platforms. `cpal` needs `pkg-config` and the ALSA development files to build on Linux. See the [audio desk check](decisions/m5-audio-desk-check.md). |
 | Gamepad | The project's own, `seriousx-controllers-native` | Controllers and rumble on Windows (Windows.Gaming.Input and XInput, through `windows`) and Linux (evdev and hidraw, through `libc`), with SDL's controller database read as data ([record](decisions/m9-controller-layer.md)). `gilrs` 0.11.2 read the controllers until #193 removed it, as the owner decided; SDL3 was the first choice before it, and needs a native library that neither development machine has ([gamepad desk check](decisions/m6-gamepad-desk-check.md)). |
 | Native controller input | Windows.Gaming.Input and XInput through `windows` 0.62.2 on Windows; the kernel's evdev through `libc` 0.2.191 on Linux; SDL's controller database as data | The "Native" input system (phase 11): the guide button and the trigger motors, polled every 1 ms on Windows. Both crates were already in the build; the owner approved them as direct dependencies. |
+| Screen kept awake | The project's own, `seriousx-keep-awake` | The desktop portal's `org.freedesktop.portal.Inhibit`, else `org.freedesktop.ScreenSaver`, through `zbus` 5.19.0 on Linux; power requests through `windows` 0.62.2 on Windows. Both crates were already in the build, `zbus` through the keyring store, with the features it already had; the owner approved the crate on 2026-12-15 ([#203](https://github.com/bizzehdee/seriousx/issues/203)). |
 
 ## Notes
 
@@ -48,6 +49,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-15 | Added | Screen kept awake: the project's own crate, on `zbus` and `windows` ([#203](https://github.com/bizzehdee/seriousx/issues/203)). |
 | 2026-12-12 | Changed | Gamepad: the project's own controller input in place of `gilrs`, as the owner decided (#193). |
 | 2026-12-11 | Added | Native controller input (T146 to T149). |
 | 2026-12-10 | Changed | UI: `egui-winit`'s `links` feature and `arboard` 3.7.0 without its default features, as the owner chose for T124. |
