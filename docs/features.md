@@ -127,6 +127,8 @@ When the account has more than one console and `--console` is absent, `session`,
 Every subcommand takes `--verbose`. It writes the progress messages of the client to standard error. Without it, only warnings of the client are written. Messages of the libraries are never written, because they can hold network addresses and session descriptions.
 
 On a Linux system with no credential store, the subcommands use a file that only the user can open, and `sign-in` says so.
+
+On Windows, `seriousx.exe` is a GUI program, so started from the Start menu or Explorer it opens no terminal ([#204](https://github.com/bizzehdee/seriousx/issues/204)). Started from a terminal, it writes standard output and standard error to that terminal, except where the terminal gave it a file or a pipe for them. It never reads keys from the terminal: standard input is read only when it is a file or a pipe, so the console picker does not ask there. cmd and PowerShell do not wait for a GUI program, so the output can come after their prompt, and they do not see the exit code. Unverified on Windows until the owner's check.
 Status: planned (M1 to M3).
 
 ### Packages
@@ -142,6 +144,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | Changed | Command-line tool: on Windows the binary is a GUI program that writes to the terminal it is started from and reads no keys from it ([#204](https://github.com/bizzehdee/seriousx/issues/204)). |
 | 2026-12-15 | Added | Screen kept awake in a session, as the owner asked ([#203](https://github.com/bizzehdee/seriousx/issues/203)). |
 | 2026-12-14 | Added | Virtual pad: the keyboard and mouse as a controller, with its layout in the settings window ([#202](https://github.com/bizzehdee/seriousx/issues/202)). |
 | 2026-12-14 | Changed | Audio: the catch-up applies at once when saved in a session, as since T163 ([#201](https://github.com/bizzehdee/seriousx/issues/201)). |

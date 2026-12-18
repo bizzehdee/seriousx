@@ -1,0 +1,8 @@
+# The Windows binary is a GUI program, and keeps standard input off the terminal
+
+Established: 2026-12-18, from #204: Microsoft's pages ([extract](../research/extracts/windows-terminal-attach.md)) and rustc's link arguments. Not yet run on Windows; the owner's check is to come.
+
+- **Why a terminal opened.** Without `#![windows_subsystem = "windows"]`, rustc passes no subsystem to the linker, and a program with `main` is a CONSOLE program, which Windows gives a terminal of its own when started from Explorer or the Start menu. `crates/app/tests/windows_subsystem.rs` reads the subsystem from the built `seriousx.exe`'s PE header (2 is GUI, 3 is console) and runs only on Windows, in CI's `windows-2025` job.
+- **A GUI program starts with no terminal handles.** Output from a subcommand reaches a terminal only after `AttachConsole(ATTACH_PARENT_PROCESS)`. `seriousx-terminal-attach` does that first in `main`, then sets all three standard handles itself, because Microsoft does not say which ones attaching fills or whether it replaces a handle already set.
+- **Standard input must not be the terminal.** cmd and PowerShell do not wait for a GUI program and go on reading the terminal, so a read from it would race them for keys. Input is set to null unless the parent gave a file or a pipe; `console_prompt::ask_in_terminal` then sees no terminal and does not ask (#205 is about the message it ends with).
+- **Checking from Linux.** `cargo check` and `cargo clippy -p seriousx-terminal-attach --target x86_64-pc-windows-gnu` work on the development machine; the binary itself cannot be linked for Windows there (no MinGW linker).
