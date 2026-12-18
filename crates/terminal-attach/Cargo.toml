@@ -1,0 +1,21 @@
+[package]
+name = "seriousx-terminal-attach"
+description = "Lets the Windows GUI build of SeriousX write to the terminal it was started from."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+] }
+
+# Empty on purpose: a backend crate does not inherit the workspace lint that
+# forbids unsafe code (docs/architecture.md, dependency rule 5). This crate
+# calls Windows' console and standard handle functions.
+[lints]

@@ -3940,6 +3940,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "seriousx-terminal-attach"
+version = "0.1.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "seriousx-transport"
 version = "0.1.0"
 dependencies = [
