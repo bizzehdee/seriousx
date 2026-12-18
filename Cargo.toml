@@ -59,6 +59,7 @@ seriousx-keep-awake = { path = "crates/keep-awake" }
 seriousx-pipeline = { path = "crates/pipeline" }
 seriousx-process-figures = { path = "crates/process-figures" }
 seriousx-signalling = { path = "crates/signalling" }
+seriousx-terminal-attach = { path = "crates/terminal-attach" }
 seriousx-renderer-wgpu = { path = "crates/renderer-wgpu" }
 seriousx-transport = { path = "crates/transport" }
 

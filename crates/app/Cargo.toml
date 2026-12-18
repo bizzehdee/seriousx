@@ -24,6 +24,7 @@ seriousx-keep-awake.workspace = true
 seriousx-pipeline.workspace = true
 seriousx-process-figures.workspace = true
 seriousx-signalling.workspace = true
+seriousx-terminal-attach.workspace = true
 seriousx-transport.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }

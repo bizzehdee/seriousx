@@ -3786,6 +3786,7 @@ dependencies = [
  "seriousx-pipeline",
  "seriousx-process-figures",
  "seriousx-signalling",
+ "seriousx-terminal-attach",
  "seriousx-transport",
  "thiserror 2.0.21",
  "tokio",
