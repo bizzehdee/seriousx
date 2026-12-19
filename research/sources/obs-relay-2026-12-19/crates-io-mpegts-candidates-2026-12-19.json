@@ -1,0 +1,512 @@
+{
+ "retrieved": "2026-12-19",
+ "source": "https://crates.io/api/v1/crates/<name>",
+ "crates": {
+  "mpeg-ts": {
+   "created_at": "2026-06-28T00:24:46.596357Z",
+   "updated_at": "2026-12-19T13:41:09.413357Z",
+   "repository": "https://github.com/fishloa/rust-broadcast",
+   "description": "MPEG-2 Transport Stream framing (ITU-T H.222.0 / ISO/IEC 13818-1): TS packet, adaptation field, PCR, PSI section reassembly + packetisation, resync. no_std.",
+   "downloads": 57055,
+   "recent_downloads": 50872,
+   "versions": [
+    {
+     "num": "0.12.2",
+     "created_at": "2026-12-19T13:41:09.413357Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.12.1",
+     "created_at": "2026-12-17T10:16:16.182859Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.12.0",
+     "created_at": "2026-12-08T12:27:58.246948Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.11.1",
+     "created_at": "2026-12-05T12:21:09.014206Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.11.0",
+     "created_at": "2026-12-04T11:59:47.604108Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.10.0",
+     "created_at": "2026-11-23T13:56:43.291787Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.9.0",
+     "created_at": "2026-11-15T12:26:52.334153Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.8.0",
+     "created_at": "2026-11-13T22:47:36.2094Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.7.0",
+     "created_at": "2026-11-07T23:34:23.433642Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.6.2",
+     "created_at": "2026-10-18T14:41:57.824093Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.6.1",
+     "created_at": "2026-10-17T05:31:04.688929Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.6.0",
+     "created_at": "2026-10-17T03:38:25.414784Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.5.0",
+     "created_at": "2026-10-05T13:09:59.711285Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.4.0",
+     "created_at": "2026-08-11T04:32:38.236838Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.3.1",
+     "created_at": "2026-07-29T09:45:02.491432Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.3.0",
+     "created_at": "2026-07-21T04:15:34.474595Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.2.0",
+     "created_at": "2026-07-03T11:48:34.086391Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.1.2",
+     "created_at": "2026-07-01T09:57:55.913795Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.1.1",
+     "created_at": "2026-06-29T11:32:29.219768Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.1.0",
+     "created_at": "2026-06-28T00:24:46.596357Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    }
+   ]
+  },
+  "libmpegts": {
+   "created_at": "2026-02-11T16:14:59.184332Z",
+   "updated_at": "2026-11-09T21:52:53.951745Z",
+   "repository": "https://github.com/cesbo/libmpegts",
+   "description": "MPEG-TS Library",
+   "downloads": 7121,
+   "recent_downloads": 2402,
+   "versions": [
+    {
+     "num": "0.8.2",
+     "created_at": "2026-11-09T21:52:53.951745Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.8.1",
+     "created_at": "2026-10-22T01:23:03.078135Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.8.0",
+     "created_at": "2026-10-21T17:26:26.567571Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.7.8",
+     "created_at": "2026-10-21T08:41:57.749251Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.7.7",
+     "created_at": "2026-10-15T21:28:04.436347Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.7.6",
+     "created_at": "2026-10-15T09:44:33.820135Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.7.5",
+     "created_at": "2026-10-15T05:56:50.034835Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.7.4",
+     "created_at": "2026-10-07T14:44:16.476922Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.7.3",
+     "created_at": "2026-09-06T18:01:30.108434Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.7.2",
+     "created_at": "2026-09-04T14:05:50.92309Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.7.1",
+     "created_at": "2026-09-04T13:03:17.411097Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.7.0",
+     "created_at": "2026-08-30T18:14:47.53806Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.6.1",
+     "created_at": "2026-08-30T07:41:00.878465Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.6.0",
+     "created_at": "2026-08-29T18:37:03.708125Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.5.2",
+     "created_at": "2026-08-27T11:01:34.354455Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.5.1",
+     "created_at": "2026-08-23T22:58:44.608497Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.5.0",
+     "created_at": "2026-08-23T17:32:56.720947Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.4.0",
+     "created_at": "2026-08-21T18:49:39.438617Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.3.8",
+     "created_at": "2026-07-02T09:15:47.08044Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.3.7",
+     "created_at": "2026-07-02T08:47:59.919286Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.3.6",
+     "created_at": "2026-06-24T19:15:58.160045Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.3.5",
+     "created_at": "2026-06-17T09:41:34.775889Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.3.4",
+     "created_at": "2026-06-17T08:38:45.257617Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.3.3",
+     "created_at": "2026-04-22T16:52:19.485057Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.3.2",
+     "created_at": "2026-03-13T15:48:08.963519Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.3.1",
+     "created_at": "2026-03-13T06:21:03.784594Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.2.2",
+     "created_at": "2026-03-10T20:49:20.836096Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.2.1",
+     "created_at": "2026-02-12T14:25:13.776826Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.2.0",
+     "created_at": "2026-02-11T16:14:59.184332Z",
+     "license": "MIT",
+     "yanked": false
+    }
+   ]
+  },
+  "xmpegts": {
+   "created_at": "2021-08-17T10:08:37.728721Z",
+   "updated_at": "2026-12-15T04:26:58.00574Z",
+   "repository": "https://github.com/harlanc/xiu",
+   "description": "mpegts library.",
+   "downloads": 20884,
+   "recent_downloads": 1133,
+   "versions": [
+    {
+     "num": "0.3.2",
+     "created_at": "2026-12-15T04:26:58.00574Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.3.1",
+     "created_at": "2026-12-15T04:19:57.093477Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.3.0",
+     "created_at": "2026-12-06T12:14:10.113357Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.2.6",
+     "created_at": "2026-12-01T15:17:56.614655Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.2.5",
+     "created_at": "2026-10-16T15:03:20.107023Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.2.4",
+     "created_at": "2024-08-11T00:41:47.058738Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.2.3",
+     "created_at": "2024-05-17T23:17:55.684077Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.2.2",
+     "created_at": "2024-03-15T16:26:28.950522Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.2.1",
+     "created_at": "2024-02-02T12:55:23.962948Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.2.0",
+     "created_at": "2023-07-28T21:40:29.413195Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.1.1",
+     "created_at": "2023-03-12T01:36:49.363086Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.1.0",
+     "created_at": "2023-02-05T15:52:18.638775Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "1.0.0",
+     "created_at": "2023-01-21T00:09:12.214288Z",
+     "license": "MIT",
+     "yanked": true
+    },
+    {
+     "num": "0.0.3",
+     "created_at": "2021-09-04T23:46:22.85354Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.0.2",
+     "created_at": "2021-08-18T23:31:58.8925Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.0.1",
+     "created_at": "2021-08-17T10:08:37.728721Z",
+     "license": "MIT",
+     "yanked": false
+    }
+   ]
+  },
+  "tst-core": {
+   "created_at": "2026-08-01T05:00:19.840535Z",
+   "updated_at": "2026-11-12T16:08:50.148477Z",
+   "repository": "https://github.com/aklofas/ts-transformer",
+   "description": "TS Transformer core: pure MPEG-TS mux/demux, KLV (MISB ST 0601), codec parameter-set parsers, and transport trait definitions.",
+   "downloads": 2360,
+   "recent_downloads": 1799,
+   "versions": [
+    {
+     "num": "0.10.0",
+     "created_at": "2026-11-12T16:08:50.148477Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.9.0",
+     "created_at": "2026-10-28T06:49:19.075863Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.8.0",
+     "created_at": "2026-10-14T20:36:36.100306Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.7.0",
+     "created_at": "2026-10-05T21:47:48.73093Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.6.0",
+     "created_at": "2026-09-02T06:31:58.393877Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.5.1",
+     "created_at": "2026-08-18T16:34:22.458801Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.5.0",
+     "created_at": "2026-08-09T22:16:08.370929Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    },
+    {
+     "num": "0.4.0",
+     "created_at": "2026-08-01T05:00:19.840535Z",
+     "license": "MIT OR Apache-2.0",
+     "yanked": false
+    }
+   ]
+  },
+  "mpegts": {
+   "created_at": "2017-06-27T14:57:05.872246Z",
+   "updated_at": "2018-10-27T12:58:18.524799Z",
+   "repository": "https://github.com/media-io/rs_mpegts",
+   "description": "Library to read/write following ITU-T Rec. H.222.0 (MpegTS) standard.\n",
+   "downloads": 5099,
+   "recent_downloads": 15,
+   "versions": [
+    {
+     "num": "0.1.2",
+     "created_at": "2018-10-27T12:58:18.524799Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.1.1",
+     "created_at": "2018-10-27T12:54:03.415442Z",
+     "license": "MIT",
+     "yanked": false
+    },
+    {
+     "num": "0.1.0",
+     "created_at": "2017-06-27T14:57:05.872246Z",
+     "license": "MIT",
+     "yanked": false
+    }
+   ]
+  }
+ }
+}
