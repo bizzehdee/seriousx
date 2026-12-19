@@ -11,91 +11,15 @@ use std::{
     time::{Instant, SystemTime},
 };
 
-use crate::{recording_badge, user_dirs, utc_time};
+use crate::{
+    h264_units::{ParameterSets, START_CODE, contents},
+    recording_badge, user_dirs, utc_time,
+};
 
 /// A recording file can hold what the console shows, so on Unix only its
 /// user can read it, as with the message captures.
 #[cfg(unix)]
 const FILE_MODE: u32 = 0o600;
-
-/// The H.264 NAL unit types that the recorder needs.
-const NAL_IDR: u8 = 5;
-const NAL_SPS: u8 = 7;
-const NAL_PPS: u8 = 8;
-
-/// The four-byte start code written before a parameter set.
-const START_CODE: [u8; 4] = [0, 0, 0, 1];
-
-/// The NAL units of an Annex B frame, each without its start code.
-fn nal_units(data: &[u8]) -> impl Iterator<Item = &[u8]> {
-    let starts: Vec<usize> = (0..data.len().saturating_sub(2))
-        .filter(|&i| data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1)
-        .map(|i| i + 3)
-        .collect();
-    let ends: Vec<usize> = starts
-        .iter()
-        .skip(1)
-        .map(|&next| {
-            // The zero before a four-byte start code is not the unit's.
-            let end = next - 3;
-            if end > 0 && data[end - 1] == 0 {
-                end - 1
-            } else {
-                end
-            }
-        })
-        .chain(std::iter::once(data.len()))
-        .collect();
-    starts
-        .into_iter()
-        .zip(ends)
-        .filter(|(start, end)| start < end)
-        .map(move |(start, end)| &data[start..end])
-}
-
-fn nal_type(unit: &[u8]) -> u8 {
-    unit[0] & 0x1f
-}
-
-/// The last sequence and picture parameter sets of the stream.
-#[derive(Debug, Default)]
-pub(crate) struct ParameterSets {
-    sps: Option<Vec<u8>>,
-    pps: Option<Vec<u8>>,
-}
-
-impl ParameterSets {
-    /// Keeps the parameter sets that `frame` holds.
-    pub(crate) fn see(&mut self, frame: &[u8]) {
-        for unit in nal_units(frame) {
-            match nal_type(unit) {
-                NAL_SPS => self.sps = Some(unit.to_vec()),
-                NAL_PPS => self.pps = Some(unit.to_vec()),
-                _ => {}
-            }
-        }
-    }
-}
-
-/// What a frame holds that decides where a recording can start.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Contents {
-    idr: bool,
-    sps: bool,
-    pps: bool,
-}
-
-fn contents(frame: &[u8]) -> Contents {
-    nal_units(frame).fold(Contents::default(), |mut found, unit| {
-        match nal_type(unit) {
-            NAL_IDR => found.idr = true,
-            NAL_SPS => found.sps = true,
-            NAL_PPS => found.pps = true,
-            _ => {}
-        }
-        found
-    })
-}
 
 /// Why a recording file could not be created, as the stream bar says it.
 pub(crate) fn create_failure(error: &io::Error) -> &'static str {
@@ -338,23 +262,6 @@ mod tests {
         let mut sets = ParameterSets::default();
         sets.see(&frame(&[&SPS, &PPS]));
         sets
-    }
-
-    #[test]
-    fn a_frame_is_split_at_three_and_four_byte_start_codes() {
-        let data = [
-            0, 0, 0, 1, 0x67, 0x42, 0, 0, 1, 0x68, 0xce, 0, 0, 0, 1, 0x65, 0x88,
-        ];
-
-        let units: Vec<&[u8]> = nal_units(&data).collect();
-
-        assert_eq!(units, [&[0x67, 0x42][..], &[0x68, 0xce], &[0x65, 0x88]]);
-    }
-
-    #[test]
-    fn a_frame_with_an_idr_slice_is_a_keyframe() {
-        assert!(contents(&frame(&[&SPS, &PPS, &IDR])).idr);
-        assert!(!contents(&frame(&[&SLICE])).idr);
     }
 
     #[test]

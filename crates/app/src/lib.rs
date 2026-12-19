@@ -16,6 +16,7 @@ mod decode_thread;
 mod delay_overlay;
 mod folder_chooser;
 mod gamepad_link;
+mod h264_units;
 pub mod input_delay;
 mod key_bindings;
 mod keyboard_mouse_window;
