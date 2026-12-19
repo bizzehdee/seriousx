@@ -548,7 +548,7 @@ mod tests {
         let mut muxer = TsMuxer::default();
         let mut sets = ParameterSets::default();
         let mut out = Vec::new();
-        let frames = crate::relay::fixture::frames();
+        let frames = super::super::fixture::frames();
         assert_eq!(frames.len(), 10);
         for (i, data) in frames.iter().enumerate() {
             let i = i as u64;
