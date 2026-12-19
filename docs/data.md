@@ -16,6 +16,7 @@ The client has no database. It holds these items.
 | Scaling filter | The key `scaling_filter` in the `[video]` table of `seriousx.toml`, optional: `bilinear` (the default), `catmull-rom`, `fsr1`, `fsr1-sharpened`, `lanczos3`, `nis` or `nis-sharpened`. `--scaling-filter` of `play` replaces it. | Used only by the renderer; never sent. |
 | Audio catch-up | The key `catch_up` in the `[audio]` table of `seriousx.toml`, optional: `drop` (the default) or `speed-up`. `--audio-catch-up` of `play` replaces it. | Used only by the sound's output; never sent. |
 | Network receive buffer | The key `receive_buffer_kib` in the `[network]` table of `seriousx.toml`, optional: a whole number of KiB from 256 to 16384; without it, 2048. `--receive-buffer` of `play` replaces it. (#194) | Used only by the client's own socket; never sent. |
+| Relay to OBS | The keys `enabled` (`true` or `false`, the default) and `port` (a whole number from 1024 to 65535; without it, 23550) in the `[relay]` table of `seriousx.toml`, optional. `--relay` of `play` replaces both for one run. (#206) | The port is used only to send the stream to `127.0.0.1`; never sent elsewhere. The stream itself is not stored. |
 | Start of a session, and the last console | The key `start` in the `[session]` table of `seriousx.toml`, optional: `only-console` (the default), `last-console` or `never`. The server ID of the last console whose session showed a picture, in `session.toml` in the client's state folder (`$XDG_STATE_HOME/seriousx`, else `~/.local/state/seriousx`; `%LOCALAPPDATA%\seriousx` on Windows), next to `window.toml`. | The server ID is never logged. The state folder is the user's alone on Unix (0700). |
 | Recorded API responses | Test fixtures in the repository. | All tokens removed before the response is saved. |
 
@@ -29,6 +30,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-19 | Added | The relay to OBS: the `[relay]` table ([#206](https://github.com/bizzehdee/seriousx/issues/206)). |
 | 2026-12-14 | Added | The virtual pad: `virtual pad` for the input device, and the `[virtual_pad]` table ([#202](https://github.com/bizzehdee/seriousx/issues/202)). |
 | 2026-12-14 | Changed | The scaling filter setting takes `nis` and `nis-sharpened` ([#199](https://github.com/bizzehdee/seriousx/issues/199)). |
 | 2026-12-12 | Added | The network receive buffer setting ([#194](https://github.com/bizzehdee/seriousx/issues/194)). |
