@@ -15,7 +15,8 @@ use seriousx_transport::ReceiveBuffer;
 
 use crate::{
     config::{
-        CatchUpSetting, PresentModeSetting, ResolutionSetting, ScalingFilterSetting, SessionStart,
+        CatchUpSetting, PresentModeSetting, RelayPort, ResolutionSetting, ScalingFilterSetting,
+        SessionStart,
     },
     config_edit::Settings,
     controller_outline,
@@ -38,6 +39,7 @@ const CAPTURING: &str = "Press a key or a combination; Escape cancels";
 
 /// The line beside the options that apply only at the next start.
 /// The receive buffer row's help (#194).
+const RELAY_HELP: &str = "Sends the game's picture and sound to OBS Studio's Media Source on this computer, as they arrive. Any program on this computer can read it while it is on. Applies from the next session.";
 const RECEIVE_BUFFER_HELP: &str = "The network socket's receive buffer for the stream, from 256 to 16384 KiB; 2048 by default. A larger one loses fewer packets when SeriousX stalls. The system may give less: Linux caps it at net.core.rmem_max. Applies from the next session.";
 
 const AT_NEXT_START: &str =
@@ -111,6 +113,10 @@ pub(crate) struct SettingsDraft {
     pub(crate) audio_catch_up: CatchUpSetting,
     /// The socket's receive buffer, in KiB (#194).
     pub(crate) receive_buffer_kib: u32,
+    /// Whether each session relays the stream to OBS, and to which port
+    /// (#206).
+    pub(crate) relay: bool,
+    pub(crate) relay_port: u16,
     /// The highest stream resolution.
     pub(crate) max_resolution: ResolutionSetting,
     /// When the picker starts a session by itself.
@@ -204,6 +210,8 @@ impl SettingsDraft {
             scaling_filter: settings.scaling_filter.unwrap_or_default(),
             audio_catch_up: settings.audio_catch_up.unwrap_or_default(),
             receive_buffer_kib: settings.receive_buffer.unwrap_or_default().kib(),
+            relay: settings.relay,
+            relay_port: settings.relay_port.unwrap_or_default().number(),
             folder: settings
                 .recordings_folder
                 .as_ref()
@@ -273,6 +281,9 @@ impl SettingsDraft {
                 .then_some(self.audio_catch_up),
             receive_buffer: ReceiveBuffer::from_kib(self.receive_buffer_kib)
                 .filter(|size| *size != ReceiveBuffer::default()),
+            relay: self.relay,
+            relay_port: RelayPort::new(self.relay_port)
+                .filter(|port| *port != RelayPort::default()),
             // The default is stored as no key.
             session_start: (self.session_start != SessionStart::default())
                 .then_some(self.session_start),
@@ -746,6 +757,8 @@ impl SettingsDraft {
                 end_row(ui, Some(Setting::AudioCatchUp));
                 self.receive_buffer_row(ui);
                 end_row(ui, Some(Setting::ReceiveBuffer));
+                self.relay_row(ui);
+                end_row(ui, Some(Setting::Relay));
                 self.resolution_row(ui);
                 end_row(ui, Some(Setting::MaxResolution));
                 self.session_start_row(ui);
@@ -922,6 +935,25 @@ impl SettingsDraft {
         .on_hover_text(RECEIVE_BUFFER_HELP);
     }
 
+    /// The relay to OBS: on or off, its port, and the address that OBS's
+    /// Media Source takes (#206).
+    fn relay_row(&mut self, ui: &mut egui::Ui) {
+        ui.label("Relay to OBS").on_hover_text(RELAY_HELP);
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.relay, "On").on_hover_text(RELAY_HELP);
+            ui.add(
+                egui::DragValue::new(&mut self.relay_port)
+                    .range(RelayPort::LIMITS)
+                    .prefix("Port "),
+            )
+            .on_hover_text(RELAY_HELP);
+            ui.add(egui::Label::new(relay_address(self.relay_port)).selectable(true))
+                .on_hover_text(
+                    "Paste this into the Input field of OBS's Media Source, with Local File off.",
+                );
+        });
+    }
+
     fn resolution_row(&mut self, ui: &mut egui::Ui) {
         ui.label("Resolution");
         egui::ComboBox::from_id_salt("highest resolution")
@@ -1092,6 +1124,11 @@ fn present_mode_text(mode: PresentModeSetting) -> &'static str {
     }
 }
 
+/// The address for OBS's Media Source: the relay's port on this computer.
+fn relay_address(port: u16) -> String {
+    format!("udp://127.0.0.1:{port}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1132,6 +1169,8 @@ mod tests {
             audio_catch_up: Some(CatchUpSetting::SpeedUp),
             receive_buffer: ReceiveBuffer::from_kib(512),
             virtual_pad: PadMap::default(),
+            relay: true,
+            relay_port: RelayPort::new(40_000),
         }
     }
 
@@ -1232,6 +1271,30 @@ mod tests {
     }
 
     #[test]
+    fn the_relay_row_shows_the_address_for_obs() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+
+        let texts = drawn_texts(&mut draft);
+
+        assert!(texts.iter().any(|text| text == "Relay to OBS"), "{texts:?}");
+        assert!(
+            texts.iter().any(|text| text == "udp://127.0.0.1:40000"),
+            "{texts:?}"
+        );
+    }
+
+    #[test]
+    fn the_relay_at_its_default_port_stores_no_port() {
+        let mut draft = SettingsDraft::new(&Settings::default(), offered());
+        draft.relay = true;
+
+        let saved = draft.settings(|_| true).unwrap();
+
+        assert!(saved.relay);
+        assert_eq!(saved.relay_port, None);
+    }
+
+    #[test]
     fn the_software_renderer_is_refused_with_the_gpu_decoder() {
         let mut draft = SettingsDraft::new(&Settings::default(), offered());
         draft.renderer = Some("software".to_owned());
@@ -1253,6 +1316,8 @@ mod tests {
         assert_eq!(draft.input, InputPick::FirstController);
         assert_eq!(draft.present_mode, PresentModeSetting::NoTearing);
         assert_eq!(draft.receive_buffer_kib, 2048);
+        assert!(!draft.relay);
+        assert_eq!(draft.relay_port, 23_550);
         assert_eq!(draft.session_start, SessionStart::OnlyConsole);
         assert_eq!(draft.scaling_filter, ScalingFilterSetting::Bilinear);
         assert_eq!(draft.audio_catch_up, CatchUpSetting::Drop);

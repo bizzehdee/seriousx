@@ -1,5 +1,7 @@
 /target/
 # Recordings of the console screen (`seriousx record`). They are private.
 *.h264
+# Except the relay's fixture: FFmpeg's synthetic test picture (#206).
+!/crates/app/tests/fixtures/relay/*.h264
 # Raw replies of the console (`seriousx record --capture`). They are private.
 /captures/

@@ -72,6 +72,9 @@ pub struct Config {
     /// The `[network]` table (#194).
     #[serde(default)]
     pub network: NetworkSection,
+    /// The `[relay]` table (#206).
+    #[serde(default)]
+    pub relay: RelaySection,
 }
 
 /// The `[network]` table of the configuration file (#194).
@@ -99,6 +102,66 @@ where
                 "receive_buffer_kib must be a whole number from {} to {}, not {kib}",
                 ReceiveBuffer::LIMITS.start(),
                 ReceiveBuffer::LIMITS.end()
+            ))
+        })
+}
+
+/// The `[relay]` table of the configuration file (#206).
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RelaySection {
+    /// Whether each session relays the stream to OBS. Off by default.
+    #[serde(default)]
+    pub enabled: bool,
+    /// The UDP port the relay sends to. Without it, [`RelayPort::DEFAULT`].
+    #[serde(default, deserialize_with = "relay_port")]
+    pub port: Option<RelayPort>,
+}
+
+/// A UDP port on this computer for the relay to OBS, within
+/// [`RelayPort::LIMITS`] (#206).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RelayPort(u16);
+
+impl RelayPort {
+    /// The ports that need no administrator to bind.
+    pub const LIMITS: std::ops::RangeInclusive<u16> = 1024..=65535;
+    /// Below the systems' ephemeral port ranges, and not in
+    /// `/etc/services` on the development machine
+    /// ([record](../../../docs/decisions/obs-relay.md#result)).
+    pub const DEFAULT: Self = Self(23550);
+
+    /// The port `number`; none outside [`Self::LIMITS`].
+    pub fn new(number: u16) -> Option<Self> {
+        Self::LIMITS.contains(&number).then_some(Self(number))
+    }
+
+    pub fn number(self) -> u16 {
+        self.0
+    }
+}
+
+impl Default for RelayPort {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// `port` of `[relay]`: a whole number within [`RelayPort::LIMITS`].
+fn relay_port<'de, D>(deserializer: D) -> Result<Option<RelayPort>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let number = <i64 as Deserialize>::deserialize(deserializer)?;
+    u16::try_from(number)
+        .ok()
+        .and_then(RelayPort::new)
+        .map(Some)
+        .ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "the relay's port must be a whole number from {} to {}, not {number}",
+                RelayPort::LIMITS.start(),
+                RelayPort::LIMITS.end()
             ))
         })
 }
@@ -1087,6 +1150,26 @@ mod tests {
                 assert!(error.to_string().contains("from 256 to 16384"), "{error}");
             }
         }
+    }
+
+    #[test]
+    fn the_relay_table_is_read_and_a_port_outside_the_limits_refused() {
+        assert_eq!(Config::default().relay, RelaySection::default());
+        assert!(!Config::default().relay.enabled);
+        let read = |text: &str| toml_edit::de::from_str::<Config>(text);
+
+        let relay = read("[relay]\nenabled = true\nport = 40000\n")
+            .unwrap()
+            .relay;
+        assert!(relay.enabled);
+        assert_eq!(relay.port, RelayPort::new(40_000));
+        assert_eq!(RelayPort::default().number(), 23_550);
+        for refused in ["1023", "65536", "0", "-1"] {
+            let error = read(&format!("[relay]\nport = {refused}\n")).unwrap_err();
+            assert!(error.to_string().contains("from 1024 to 65535"), "{error}");
+        }
+        assert!(read("[relay]\nport = \"23550\"\n").is_err());
+        assert!(read("[relay]\naddress = \"0.0.0.0\"\n").is_err());
     }
 
     #[test]

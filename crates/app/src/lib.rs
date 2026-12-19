@@ -34,6 +34,7 @@ mod reconnect;
 pub mod record;
 mod recording;
 mod recording_badge;
+mod relay;
 mod screens;
 pub mod session;
 mod session_end;

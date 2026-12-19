@@ -16,7 +16,7 @@ use toml_edit::{Array, DocumentMut, Item, Table, value};
 
 use crate::{
     config::{
-        CatchUpSetting, Config, PresentModeSetting, ResolutionSetting, SENDS_NOTHING,
+        CatchUpSetting, Config, PresentModeSetting, RelayPort, ResolutionSetting, SENDS_NOTHING,
         ScalingFilterSetting, SessionStart,
     },
     key_bindings::{ClientAction, KeyBindings},
@@ -49,6 +49,10 @@ pub(crate) struct Settings {
     pub(crate) session_start: Option<SessionStart>,
     /// The virtual pad's mapping (#202).
     pub(crate) virtual_pad: PadMap,
+    /// Whether each session relays the stream to OBS (#206).
+    pub(crate) relay: bool,
+    /// The relay's port; `None` for the default.
+    pub(crate) relay_port: Option<RelayPort>,
 }
 
 impl Settings {
@@ -84,6 +88,8 @@ impl Settings {
             button_maps: config.buttons.maps(),
             session_start: config.session.start,
             virtual_pad: config.virtual_pad.map(),
+            relay: config.relay.enabled,
+            relay_port: config.relay.port,
         }
     }
 }
@@ -184,6 +190,13 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         settings.receive_buffer.map(|size| i64::from(size.kib())),
     );
     set(document, "recording", "folder", folder);
+    set(document, "relay", "enabled", settings.relay.then_some(true));
+    set(
+        document,
+        "relay",
+        "port",
+        settings.relay_port.map(|port| i64::from(port.number())),
+    );
     for action in ClientAction::ALL {
         let binding = settings.keys.of(action);
         set(
@@ -386,6 +399,8 @@ mod tests {
             },
             session_start: Some(SessionStart::LastConsole),
             virtual_pad: changed_pad(),
+            relay: true,
+            relay_port: RelayPort::new(40_000),
         }
     }
 
@@ -440,6 +455,7 @@ mod tests {
         assert!(!text.contains("scaling_filter"));
         assert!(!text.contains("catch_up"));
         assert!(!text.contains("receive_buffer_kib"));
+        assert!(!text.contains("enabled =") && !text.contains("port ="));
         assert!(!text.contains("system ="));
         assert!(text.contains("client_id"));
     }

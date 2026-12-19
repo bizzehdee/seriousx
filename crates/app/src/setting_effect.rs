@@ -34,6 +34,8 @@ pub(crate) enum Setting {
     ButtonMaps,
     SessionStart,
     VirtualPad,
+    /// The relay to OBS and its port (#206).
+    Relay,
 }
 
 impl Setting {
@@ -42,9 +44,11 @@ impl Setting {
             Self::ScalingFilter | Self::AudioCatchUp | Self::RecordingsFolder | Self::Keys => {
                 Effect::AtOnce
             }
-            Self::InputDevice | Self::ReceiveBuffer | Self::ButtonMaps | Self::VirtualPad => {
-                Effect::NextSession
-            }
+            Self::InputDevice
+            | Self::ReceiveBuffer
+            | Self::ButtonMaps
+            | Self::VirtualPad
+            | Self::Relay => Effect::NextSession,
             // The picker starts a session by itself only before the first.
             Self::Decoder
             | Self::Renderer
@@ -85,6 +89,8 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         button_maps,
         session_start,
         virtual_pad,
+        relay,
+        relay_port,
     } = draft;
     let Settings {
         input_device: running_input_device,
@@ -100,6 +106,8 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         button_maps: running_button_maps,
         session_start: running_session_start,
         virtual_pad: running_virtual_pad,
+        relay: running_relay,
+        relay_port: running_relay_port,
     } = running;
     let present = |mode: &Option<_>| mode.map(PresentMode::from).unwrap_or_default();
     [
@@ -144,6 +152,11 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             session_start.unwrap_or_default() != running_session_start.unwrap_or_default(),
         ),
         (Setting::VirtualPad, virtual_pad != running_virtual_pad),
+        (
+            Setting::Relay,
+            relay != running_relay
+                || relay_port.unwrap_or_default() != running_relay_port.unwrap_or_default(),
+        ),
     ]
     .into_iter()
     .filter_map(|(setting, differs)| differs.then_some(setting))
@@ -178,6 +191,8 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         button_maps,
         session_start: _,
         virtual_pad,
+        relay,
+        relay_port,
     } = saved.clone();
     Settings {
         input_device,
@@ -193,6 +208,8 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         button_maps,
         session_start: running.session_start,
         virtual_pad,
+        relay,
+        relay_port,
     }
 }
 
@@ -214,7 +231,7 @@ mod tests {
     use super::*;
     use crate::{
         config::{
-            CatchUpSetting, PresentModeSetting, ResolutionSetting, ScalingFilterSetting,
+            CatchUpSetting, PresentModeSetting, RelayPort, ResolutionSetting, ScalingFilterSetting,
             SessionStart,
         },
         key_bindings::{Binding, ClientAction},
@@ -323,6 +340,13 @@ mod tests {
                         pad.set_sensitivity(2.0);
                         pad
                     },
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::Relay,
+                Settings {
+                    relay: true,
                     ..base
                 },
             ),
@@ -352,6 +376,7 @@ mod tests {
                 (Setting::ButtonMaps, Effect::NextSession),
                 (Setting::SessionStart, Effect::NextStart),
                 (Setting::VirtualPad, Effect::NextSession),
+                (Setting::Relay, Effect::NextSession),
             ]
         );
     }
@@ -380,6 +405,7 @@ mod tests {
             receive_buffer: Some(ReceiveBuffer::default()),
             session_start: Some(SessionStart::default()),
             button_maps: [("Pad".to_owned(), ButtonMap::default())].into(),
+            relay_port: Some(RelayPort::default()),
             ..Settings::default()
         };
 

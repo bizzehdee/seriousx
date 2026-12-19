@@ -24,7 +24,7 @@ use crate::{
     args::{self, ArgsError, CommandSpec, ErrorKind, Matches, OptSpec, ProgramSpec},
     capture::Capture,
     config::{
-        self, CatchUpSetting, Config, ConfigError, InputDeviceName, ResolutionSetting,
+        self, CatchUpSetting, Config, ConfigError, InputDeviceName, RelayPort, ResolutionSetting,
         ScalingFilterSetting,
     },
     console_prompt,
@@ -96,6 +96,7 @@ pub enum Command {
         scaling_filter: Option<ScalingFilterSetting>,
         audio_catch_up: Option<CatchUpSetting>,
         receive_buffer: Option<ReceiveBuffer>,
+        relay: Option<RelayPort>,
         force_decoder_error: Option<u64>,
         measure_input_delay: bool,
         measure: bool,
@@ -217,6 +218,17 @@ const RECEIVE_BUFFER: OptSpec = OptSpec {
     name: "receive-buffer",
     value: Some("KIB"),
     help: "The network socket's receive buffer for the stream, in KiB, from 256 to 16384. Replaces `receive_buffer_kib` of the `[network]` table of the configuration file. Without either, 2048. The system may give less: Linux caps it at net.core.rmem_max.",
+    default: None,
+    values: &[],
+    required: false,
+    hidden: false,
+};
+
+/// `--relay` of `play` (#206).
+const RELAY: OptSpec = OptSpec {
+    name: "relay",
+    value: Some("PORT"),
+    help: "Send the game's picture and sound, as they arrive, to udp://127.0.0.1:PORT for OBS Studio's Media Source, from 1024 to 65535. Any program on this computer can read it. Turns on the relay of the `[relay]` table of the configuration file for this run, with this port.",
     default: None,
     values: &[],
     required: false,
@@ -388,6 +400,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                 SCALING_FILTER,
                 AUDIO_CATCH_UP,
                 RECEIVE_BUFFER,
+                RELAY,
                 FORCE_DECODER_ERROR,
                 MEASURE_INPUT_DELAY,
                 MEASURE,
@@ -482,6 +495,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
             scaling_filter: values.scaling_filter()?,
             audio_catch_up: values.audio_catch_up()?,
             receive_buffer: values.receive_buffer()?,
+            relay: values.relay()?,
             force_decoder_error: values.force_decoder_error()?,
             measure_input_delay: values.matches.has("measure-input-delay"),
             measure: values.matches.has("measure"),
@@ -588,6 +602,24 @@ impl Values<'_> {
         }
     }
 
+    fn relay(&self) -> Result<Option<RelayPort>, ArgsError> {
+        let Some(text) = self.text("relay")? else {
+            return Ok(None);
+        };
+        text.parse::<u16>()
+            .ok()
+            .and_then(RelayPort::new)
+            .map(Some)
+            .ok_or_else(|| {
+                self.invalid(
+                    ErrorKind::ValueValidation,
+                    "relay",
+                    &text,
+                    "give a port from 1024 to 65535",
+                )
+            })
+    }
+
     fn receive_buffer(&self) -> Result<Option<ReceiveBuffer>, ArgsError> {
         let Some(text) = self.text("receive-buffer")? else {
             return Ok(None);
@@ -683,6 +715,15 @@ struct Overrides {
     scaling_filter: Option<ScalingFilterSetting>,
     audio_catch_up: Option<CatchUpSetting>,
     receive_buffer: Option<ReceiveBuffer>,
+    relay: Option<RelayPort>,
+}
+
+/// The relay's port when the configuration turns the relay on (#206).
+fn relay_of(config: &Config) -> Option<RelayPort> {
+    config
+        .relay
+        .enabled
+        .then(|| config.relay.port.unwrap_or_default())
 }
 
 /// The decoder, the renderer, the present mode and the recordings folder:
@@ -716,6 +757,7 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
             .receive_buffer
             .or(config.network.receive_buffer_kib)
             .unwrap_or_default(),
+        relay: overrides.relay.or_else(|| relay_of(config)),
         recordings_folder: config
             .recording
             .folder
@@ -865,6 +907,7 @@ pub fn run(cli: Cli) -> ExitCode {
             scaling_filter,
             audio_catch_up,
             receive_buffer,
+            relay,
             force_decoder_error,
             measure_input_delay,
             measure,
@@ -891,6 +934,7 @@ pub fn run(cli: Cli) -> ExitCode {
                             scaling_filter,
                             audio_catch_up,
                             receive_buffer,
+                            relay,
                         },
                         &config,
                     )
@@ -1316,6 +1360,7 @@ mod tests {
                 max_resolution: None,
                 scaling_filter: Some(ScalingFilterSetting::Fsr1Sharpened),
                 audio_catch_up: Some(CatchUpSetting::SpeedUp),
+                relay: None,
                 force_decoder_error: None,
                 measure_input_delay: false,
                 measure: false,
@@ -1351,6 +1396,7 @@ mod tests {
                 max_resolution: None,
                 scaling_filter: None,
                 audio_catch_up: None,
+                relay: None,
                 force_decoder_error: None,
                 measure_input_delay: false,
                 measure: false,
@@ -1376,6 +1422,7 @@ mod tests {
                 max_resolution: None,
                 scaling_filter: None,
                 audio_catch_up: None,
+                relay: None,
                 force_decoder_error: None,
                 measure_input_delay: false,
                 measure: false,
@@ -1431,6 +1478,48 @@ mod tests {
     }
 
     #[test]
+    fn play_takes_a_relay_port_within_its_limits() {
+        let cli = Cli::try_parse_from(["seriousx", "play", "--relay", "40000"]).unwrap();
+        let Some(Command::Play { relay, .. }) = cli.command else {
+            panic!("not play");
+        };
+        assert_eq!(relay, RelayPort::new(40_000));
+
+        for refused in ["1023", "65536", "0", "port", "-1"] {
+            let error = Cli::try_parse_from(["seriousx", "play", "--relay", refused]).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::ValueValidation, "{refused}");
+        }
+    }
+
+    #[test]
+    fn the_relay_comes_from_the_command_line_else_the_file_when_on() {
+        let none = || Overrides {
+            decoder: None,
+            renderer: None,
+            present_mode: None,
+            scaling_filter: None,
+            audio_catch_up: None,
+            receive_buffer: None,
+            relay: None,
+        };
+        let on = config_from("[relay]\nenabled = true\nport = 30000\n");
+        let off = config_from("[relay]\nenabled = false\nport = 30000\n");
+
+        assert_eq!(video_options(none(), &config_from("")).relay, None);
+        assert_eq!(video_options(none(), &off).relay, None);
+        assert_eq!(video_options(none(), &on).relay, RelayPort::new(30_000));
+        assert_eq!(
+            video_options(none(), &config_from("[relay]\nenabled = true\n")).relay,
+            Some(RelayPort::default())
+        );
+        let given = Overrides {
+            relay: RelayPort::new(40_000),
+            ..none()
+        };
+        assert_eq!(video_options(given, &off).relay, RelayPort::new(40_000));
+    }
+
+    #[test]
     fn the_receive_buffer_comes_from_the_command_line_else_the_file_else_two_mebibytes() {
         let none = || Overrides {
             decoder: None,
@@ -1439,6 +1528,7 @@ mod tests {
             scaling_filter: None,
             audio_catch_up: None,
             receive_buffer: None,
+            relay: None,
         };
         let file = config_from("[network]\nreceive_buffer_kib = 512\n");
 
@@ -1924,6 +2014,7 @@ mod tests {
                 scaling_filter: Some(ScalingFilterSetting::Lanczos3),
                 audio_catch_up: Some(CatchUpSetting::SpeedUp),
                 receive_buffer: ReceiveBuffer::from_kib(8192),
+                relay: None,
             },
             &config,
         );

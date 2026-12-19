@@ -53,7 +53,7 @@ use winit::{
 use crate::{
     app_icon,
     button_reader::{self, ButtonReader, next_press, read_buttons},
-    config::{self, SessionStart},
+    config::{self, RelayPort, SessionStart},
     config_edit::{self, SaveError, Settings},
     controller_hold::ControllerHold,
     decode_thread::{DecodeThread, Outcome},
@@ -76,6 +76,7 @@ use crate::{
     reconnect::{self, Reconnect},
     recording::{self, Recorder},
     recording_badge,
+    relay::Relay,
     screens::{self, Action, ConsoleEntry, Ended, Job, SignInStage, UiScreen},
     session::AskConsole,
     session_end,
@@ -127,6 +128,9 @@ pub struct PlayOptions {
     pub audio_catch_up: CatchUp,
     /// The socket's receive buffer that the transport asks for (#194).
     pub receive_buffer: ReceiveBuffer,
+    /// The port of the relay to OBS, when each session relays the stream
+    /// (#206).
+    pub relay: Option<RelayPort>,
     /// Measures the delay from each press of A to its input packet, and
     /// reports it when each session ends (T151).
     pub measure_input_delay: bool,
@@ -830,6 +834,8 @@ struct Screen {
     sound: Option<Sound>,
     /// The bar over the video, in a session started from the UI.
     bar: Option<SessionBar>,
+    /// The relay to OBS, in a session with it on (#206).
+    relay: Option<Relay>,
     /// The line beneath "Loading" while a session starts.
     loading_detail: Option<String>,
     /// Whether the session has shown a picture, which ends the loading
@@ -914,6 +920,7 @@ impl Screen {
             cursor: egui::CursorIcon::Default,
             sound: None,
             bar: None,
+            relay: None,
             loading_detail: None,
             picture_shown: false,
             picture_at: None,
@@ -1158,6 +1165,9 @@ impl FrameSink for Screen {
 
     fn take(&mut self, frame: EncodedVideoFrame) -> Result<Wants, StreamFault> {
         // Before the decoder, which can drop frames until a keyframe.
+        if let Some(relay) = &mut self.relay {
+            relay.video(&frame);
+        }
         let recording_waits = self
             .bar
             .as_mut()
@@ -1175,6 +1185,9 @@ impl FrameSink for Screen {
     }
 
     fn take_audio(&mut self, packet: EncodedAudioPacket) -> Result<(), StreamFault> {
+        if let Some(relay) = &mut self.relay {
+            relay.audio(&packet);
+        }
         if let Some(sound) = &mut self.sound {
             let started = Instant::now();
             let decoding = sound.play(&packet);
@@ -1864,6 +1877,9 @@ fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
     options.audio_catch_up = settings.audio_catch_up.unwrap_or_default().into();
     options.receive_buffer = settings.receive_buffer.unwrap_or_default();
+    options.relay = settings
+        .relay
+        .then(|| settings.relay_port.unwrap_or_default());
 }
 
 /// The screen and the job after `step`, with the device code that a wait
@@ -2047,6 +2063,7 @@ async fn stream_console(
     // A controller's input is not the user's activity to the system, so
     // without this the screen turns off mid-game (#203). Held until return.
     let _awake = keep_awake();
+    screen.relay = options.relay.and_then(start_relay);
     let live = LiveOptions {
         console,
         ask_console: ask,
@@ -2122,6 +2139,8 @@ async fn stream_console(
         );
     }
     screen.sound = None;
+    // Ends the relay's thread, and logs what it sent.
+    screen.relay = None;
     screen.loading_detail = None;
     screen.titles = None;
     if let Some(naming) = naming {
@@ -2139,6 +2158,17 @@ fn keep_awake() -> Option<seriousx_keep_awake::Hold> {
         .inspect(|hold| tracing::info!(by = hold.method(), "the screen is kept awake"))
         .inspect_err(|error| {
             tracing::warn!(%error, "the screen may turn off during the session");
+        })
+        .ok()
+}
+
+/// Starts the relay to OBS on `port` for one session. The session goes on
+/// without it when it cannot start.
+fn start_relay(port: RelayPort) -> Option<Relay> {
+    Relay::start(port.number())
+        .inspect(|_| tracing::info!(port = port.number(), "the relay to OBS started"))
+        .inspect_err(|error| {
+            tracing::warn!(kind = ?error.kind(), "the relay to OBS could not start");
         })
         .ok()
 }
