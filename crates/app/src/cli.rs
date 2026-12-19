@@ -24,8 +24,8 @@ use crate::{
     args::{self, ArgsError, CommandSpec, ErrorKind, Matches, OptSpec, ProgramSpec},
     capture::Capture,
     config::{
-        self, CatchUpSetting, Config, ConfigError, InputDeviceName, RelayPort, ResolutionSetting,
-        ScalingFilterSetting,
+        self, CatchUpSetting, Config, ConfigError, InputDeviceName, RelayPort, ReplaySeconds,
+        ResolutionSetting, ScalingFilterSetting,
     },
     console_prompt,
     consoles::{self, ConsolesError},
@@ -97,6 +97,7 @@ pub enum Command {
         audio_catch_up: Option<CatchUpSetting>,
         receive_buffer: Option<ReceiveBuffer>,
         relay: Option<RelayPort>,
+        replay: Option<ReplaySeconds>,
         force_decoder_error: Option<u64>,
         measure_input_delay: bool,
         measure: bool,
@@ -229,6 +230,17 @@ const RELAY: OptSpec = OptSpec {
     name: "relay",
     value: Some("PORT"),
     help: "Send the game's picture and sound, as they arrive, to udp://127.0.0.1:PORT for OBS Studio's Media Source, from 1024 to 65535. Any program on this computer can read it. Turns on the relay of the `[relay]` table of the configuration file for this run, with this port.",
+    default: None,
+    values: &[],
+    required: false,
+    hidden: false,
+};
+
+/// `--replay` of `play` (#207).
+const REPLAY: OptSpec = OptSpec {
+    name: "replay",
+    value: Some("SECONDS"),
+    help: "Keep the last SECONDS of the game's picture and sound, from 10 to 300, and save them to the recordings folder with the key of saving a replay, F9 by default. Turns on the instant replay of the `[replay]` table of the configuration file for this run, with this length.",
     default: None,
     values: &[],
     required: false,
@@ -401,6 +413,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                 AUDIO_CATCH_UP,
                 RECEIVE_BUFFER,
                 RELAY,
+                REPLAY,
                 FORCE_DECODER_ERROR,
                 MEASURE_INPUT_DELAY,
                 MEASURE,
@@ -496,6 +509,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
             audio_catch_up: values.audio_catch_up()?,
             receive_buffer: values.receive_buffer()?,
             relay: values.relay()?,
+            replay: values.replay()?,
             force_decoder_error: values.force_decoder_error()?,
             measure_input_delay: values.matches.has("measure-input-delay"),
             measure: values.matches.has("measure"),
@@ -620,6 +634,24 @@ impl Values<'_> {
             })
     }
 
+    fn replay(&self) -> Result<Option<ReplaySeconds>, ArgsError> {
+        let Some(text) = self.text("replay")? else {
+            return Ok(None);
+        };
+        text.parse::<u16>()
+            .ok()
+            .and_then(ReplaySeconds::new)
+            .map(Some)
+            .ok_or_else(|| {
+                self.invalid(
+                    ErrorKind::ValueValidation,
+                    "replay",
+                    &text,
+                    "give a whole number of seconds from 10 to 300",
+                )
+            })
+    }
+
     fn receive_buffer(&self) -> Result<Option<ReceiveBuffer>, ArgsError> {
         let Some(text) = self.text("receive-buffer")? else {
             return Ok(None);
@@ -716,6 +748,15 @@ struct Overrides {
     audio_catch_up: Option<CatchUpSetting>,
     receive_buffer: Option<ReceiveBuffer>,
     relay: Option<RelayPort>,
+    replay: Option<ReplaySeconds>,
+}
+
+/// The replay's length when the configuration turns the replay on (#207).
+fn replay_of(config: &Config) -> Option<ReplaySeconds> {
+    config
+        .replay
+        .enabled
+        .then(|| config.replay.seconds.unwrap_or_default())
 }
 
 /// The relay's port when the configuration turns the relay on (#206).
@@ -758,6 +799,7 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
             .or(config.network.receive_buffer_kib)
             .unwrap_or_default(),
         relay: overrides.relay.or_else(|| relay_of(config)),
+        replay: overrides.replay.or_else(|| replay_of(config)),
         recordings_folder: config
             .recording
             .folder
@@ -908,6 +950,7 @@ pub fn run(cli: Cli) -> ExitCode {
             audio_catch_up,
             receive_buffer,
             relay,
+            replay,
             force_decoder_error,
             measure_input_delay,
             measure,
@@ -935,6 +978,7 @@ pub fn run(cli: Cli) -> ExitCode {
                             audio_catch_up,
                             receive_buffer,
                             relay,
+                            replay,
                         },
                         &config,
                     )
@@ -1361,6 +1405,7 @@ mod tests {
                 scaling_filter: Some(ScalingFilterSetting::Fsr1Sharpened),
                 audio_catch_up: Some(CatchUpSetting::SpeedUp),
                 relay: None,
+                replay: None,
                 force_decoder_error: None,
                 measure_input_delay: false,
                 measure: false,
@@ -1397,6 +1442,7 @@ mod tests {
                 scaling_filter: None,
                 audio_catch_up: None,
                 relay: None,
+                replay: None,
                 force_decoder_error: None,
                 measure_input_delay: false,
                 measure: false,
@@ -1423,6 +1469,7 @@ mod tests {
                 scaling_filter: None,
                 audio_catch_up: None,
                 relay: None,
+                replay: None,
                 force_decoder_error: None,
                 measure_input_delay: false,
                 measure: false,
@@ -1501,6 +1548,7 @@ mod tests {
             audio_catch_up: None,
             receive_buffer: None,
             relay: None,
+            replay: None,
         };
         let on = config_from("[relay]\nenabled = true\nport = 30000\n");
         let off = config_from("[relay]\nenabled = false\nport = 30000\n");
@@ -1520,6 +1568,40 @@ mod tests {
     }
 
     #[test]
+    fn play_takes_a_replay_length_within_its_limits() {
+        let cli = Cli::try_parse_from(["seriousx", "play", "--replay", "60"]).unwrap();
+        let Some(Command::Play { replay, .. }) = cli.command else {
+            panic!("not play");
+        };
+        assert_eq!(replay, ReplaySeconds::new(60));
+
+        for refused in ["9", "301", "0", "long", "-1"] {
+            let error = Cli::try_parse_from(["seriousx", "play", "--replay", refused]).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::ValueValidation, "{refused}");
+        }
+    }
+
+    #[test]
+    fn the_replay_comes_from_the_command_line_else_the_file_when_on() {
+        let none = Overrides::default;
+        let on = config_from("[replay]\nenabled = true\nseconds = 120\n");
+        let off = config_from("[replay]\nenabled = false\nseconds = 120\n");
+
+        assert_eq!(video_options(none(), &config_from("")).replay, None);
+        assert_eq!(video_options(none(), &off).replay, None);
+        assert_eq!(video_options(none(), &on).replay, ReplaySeconds::new(120));
+        assert_eq!(
+            video_options(none(), &config_from("[replay]\nenabled = true\n")).replay,
+            Some(ReplaySeconds::default())
+        );
+        let given = Overrides {
+            replay: ReplaySeconds::new(45),
+            ..none()
+        };
+        assert_eq!(video_options(given, &off).replay, ReplaySeconds::new(45));
+    }
+
+    #[test]
     fn the_receive_buffer_comes_from_the_command_line_else_the_file_else_two_mebibytes() {
         let none = || Overrides {
             decoder: None,
@@ -1529,6 +1611,7 @@ mod tests {
             audio_catch_up: None,
             receive_buffer: None,
             relay: None,
+            replay: None,
         };
         let file = config_from("[network]\nreceive_buffer_kib = 512\n");
 
@@ -2015,6 +2098,7 @@ mod tests {
                 audio_catch_up: Some(CatchUpSetting::SpeedUp),
                 receive_buffer: ReceiveBuffer::from_kib(8192),
                 relay: None,
+                replay: None,
             },
             &config,
         );

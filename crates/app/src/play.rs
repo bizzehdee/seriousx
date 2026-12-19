@@ -53,7 +53,7 @@ use winit::{
 use crate::{
     app_icon,
     button_reader::{self, ButtonReader, next_press, read_buttons},
-    config::{self, RelayPort, SessionStart},
+    config::{self, RelayPort, ReplaySeconds, SessionStart},
     config_edit::{self, SaveError, Settings},
     controller_hold::ControllerHold,
     decode_thread::{DecodeThread, Outcome},
@@ -77,6 +77,8 @@ use crate::{
     recording::{self, Recorder},
     recording_badge,
     relay::Relay,
+    replay::Replay,
+    replay_notice::{self, ReplayNotice},
     screens::{self, Action, ConsoleEntry, Ended, Job, SignInStage, UiScreen},
     session::AskConsole,
     session_end,
@@ -131,6 +133,9 @@ pub struct PlayOptions {
     /// The port of the relay to OBS, when each session relays the stream
     /// (#206).
     pub relay: Option<RelayPort>,
+    /// The length of the instant replay, when each session keeps one
+    /// (#207).
+    pub replay: Option<ReplaySeconds>,
     /// Measures the delay from each press of A to its input packet, and
     /// reports it when each session ends (T151).
     pub measure_input_delay: bool,
@@ -518,6 +523,9 @@ impl PlayWindow {
             ClientAction::ShowOverlay => {
                 self.state.overlay_shown.fetch_xor(true, Ordering::Relaxed);
             }
+            ClientAction::SaveReplay => {
+                self.state.save_replay.store(true, Ordering::Relaxed);
+            }
         }
     }
 
@@ -836,6 +844,13 @@ struct Screen {
     bar: Option<SessionBar>,
     /// The relay to OBS, in a session with it on (#206).
     relay: Option<Relay>,
+    /// The instant replay, in a session with it on (#207).
+    replay: Option<Replay>,
+    /// The recordings folder of `seriousx play`, which has no session bar,
+    /// for the replay; none for the Videos folder.
+    replay_folder: Option<PathBuf>,
+    /// What became of the last request to save the replay.
+    replay_notice: ReplayNotice,
     /// The line beneath "Loading" while a session starts.
     loading_detail: Option<String>,
     /// Whether the session has shown a picture, which ends the loading
@@ -921,6 +936,9 @@ impl Screen {
             sound: None,
             bar: None,
             relay: None,
+            replay: None,
+            replay_folder: None,
+            replay_notice: ReplayNotice::default(),
             loading_detail: None,
             picture_shown: false,
             picture_at: None,
@@ -977,6 +995,9 @@ impl Screen {
                 let picture_size = picture.size();
                 let held = self.state.pointer_held.load(Ordering::Relaxed);
                 let mut bar = self.bar.take();
+                if let Some(bar) = &mut bar {
+                    bar.replay_on = self.replay.is_some();
+                }
                 let (state, window, controller_held) = (
                     Arc::clone(&self.state),
                     Arc::clone(&self.window),
@@ -1001,6 +1022,7 @@ impl Screen {
                 if let Some((settings, mode)) = saved {
                     self.apply_at_once(&settings, mode);
                 }
+                self.follow_replay();
                 let started = Instant::now();
                 self.window.pre_present_notify();
                 let notify = started.elapsed();
@@ -1082,6 +1104,31 @@ impl Screen {
         unpack(size)
     }
 
+    /// Saves the instant replay when its key or the stream bar asked for
+    /// it, and shows what became of a save (#207).
+    fn follow_replay(&mut self) {
+        let now = Instant::now();
+        let by_bar = self
+            .bar
+            .as_mut()
+            .is_some_and(|bar| std::mem::take(&mut bar.save_requested));
+        if self.state.save_replay.swap(false, Ordering::Relaxed) || by_bar {
+            match &self.replay {
+                Some(replay) => {
+                    let folder = match &self.bar {
+                        Some(bar) => bar.folder.clone(),
+                        None => self.replay_folder.clone(),
+                    };
+                    replay.save(folder);
+                }
+                None => self.replay_notice.set(replay_notice::OFF.to_owned(), now),
+            }
+        }
+        if let Some(outcome) = self.replay.as_ref().and_then(Replay::outcome) {
+            self.replay_notice.set(replay_notice::text(&outcome), now);
+        }
+    }
+
     /// Runs the UI with the input that has arrived, for a frame of `size`.
     /// `draw` gets the delay lines, or none while the overlay is hidden.
     fn run_ui(&mut self, size: (u32, u32), mut draw: impl FnMut(&mut egui::Ui, &[String])) {
@@ -1096,9 +1143,11 @@ impl Screen {
         let now = Instant::now();
         self.mode_notice.update(self.state.mode(), now);
         let notice = &self.mode_notice;
+        let replay_notice = &self.replay_notice;
         let output = self.ui.run(size, self.state.scale(), |ui| {
             draw(ui, lines);
             notice.show(ui, now);
+            replay_notice.show(ui, now);
         });
         // Most frames ask nothing of the window; only a command or a new
         // pointer shape is sent.
@@ -1168,6 +1217,9 @@ impl FrameSink for Screen {
         if let Some(relay) = &mut self.relay {
             relay.video(&frame);
         }
+        if let Some(replay) = &mut self.replay {
+            replay.video(&frame);
+        }
         let recording_waits = self
             .bar
             .as_mut()
@@ -1187,6 +1239,9 @@ impl FrameSink for Screen {
     fn take_audio(&mut self, packet: EncodedAudioPacket) -> Result<(), StreamFault> {
         if let Some(relay) = &mut self.relay {
             relay.audio(&packet);
+        }
+        if let Some(replay) = &mut self.replay {
+            replay.audio(&packet);
         }
         if let Some(sound) = &mut self.sound {
             let started = Instant::now();
@@ -1250,6 +1305,11 @@ struct SessionBar {
     /// The settings last saved in this session, which apply in full after
     /// it.
     saved: Option<Settings>,
+    /// Whether the session keeps an instant replay, which shows the bar's
+    /// button for it (#207).
+    replay_on: bool,
+    /// Whether the bar's button asked for the replay to be saved.
+    save_requested: bool,
 }
 
 /// What the session bar reads and sets beside the UI.
@@ -1270,6 +1330,8 @@ impl SessionBar {
             running,
             settings: None,
             saved: None,
+            replay_on: false,
+            save_requested: false,
         }
     }
 
@@ -1293,6 +1355,7 @@ impl SessionBar {
             held,
             recording: self.recorder.is_recording(),
             settings_open: self.settings.is_some(),
+            replay: self.replay_on,
         };
         match self.bar.show(ui, now, state, default_name) {
             Some(BarAction::EndSession) => {
@@ -1306,6 +1369,7 @@ impl SessionBar {
                 Err(failure) => self.bar.refused(failure),
             },
             Some(BarAction::StopRecording) => self.recorder.stop(),
+            Some(BarAction::SaveReplay) => self.save_requested = true,
             Some(BarAction::OpenSettings) => {
                 tracing::info!("the settings opened in a session");
                 let mut draft = settings_draft(links.state);
@@ -1880,6 +1944,9 @@ fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.relay = settings
         .relay
         .then(|| settings.relay_port.unwrap_or_default());
+    options.replay = settings
+        .replay
+        .then(|| settings.replay_seconds.unwrap_or_default());
 }
 
 /// The screen and the job after `step`, with the device code that a wait
@@ -2064,6 +2131,10 @@ async fn stream_console(
     // without this the screen turns off mid-game (#203). Held until return.
     let _awake = keep_awake();
     screen.relay = options.relay.and_then(start_relay);
+    // A press before this session saves nothing in it.
+    screen.state.save_replay.store(false, Ordering::Relaxed);
+    screen.replay = options.replay.and_then(start_replay);
+    screen.replay_folder = options.recordings_folder.clone();
     let live = LiveOptions {
         console,
         ask_console: ask,
@@ -2141,6 +2212,9 @@ async fn stream_console(
     screen.sound = None;
     // Ends the relay's thread, and logs what it sent.
     screen.relay = None;
+    // Ends the replay's thread after a save that still runs, and logs
+    // what it kept.
+    screen.replay = None;
     screen.loading_detail = None;
     screen.titles = None;
     if let Some(naming) = naming {
@@ -2169,6 +2243,17 @@ fn start_relay(port: RelayPort) -> Option<Relay> {
         .inspect(|_| tracing::info!(port = port.number(), "the relay to OBS started"))
         .inspect_err(|error| {
             tracing::warn!(kind = ?error.kind(), "the relay to OBS could not start");
+        })
+        .ok()
+}
+
+/// Starts the instant replay of `length` for one session. The session goes
+/// on without it when it cannot start.
+fn start_replay(length: ReplaySeconds) -> Option<Replay> {
+    Replay::start(length.duration())
+        .inspect(|_| tracing::info!(seconds = length.seconds(), "the instant replay started"))
+        .inspect_err(|error| {
+            tracing::warn!(kind = ?error.kind(), "the instant replay could not start");
         })
         .ok()
 }
@@ -2254,6 +2339,9 @@ struct WindowState {
     /// The window's scale, as the bits of an `f32`.
     scale: AtomicU32,
     overlay_shown: AtomicBool,
+    /// Whether the key of saving the instant replay was pressed since the
+    /// stream thread last looked (#207).
+    save_replay: AtomicBool,
     /// Whether keyboard and mouse hold the pointer for the console.
     pointer_held: AtomicBool,
     /// The window's mode, as `WindowMode::index` gives it.

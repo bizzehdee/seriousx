@@ -1,5 +1,6 @@
 //! The bar over the video of a session started from the UI, with the
-//! controls that end the session and record its video. It shows when the
+//! controls that end the session, record its video and save its instant
+//! replay. It shows when the
 //! pointer moves over the window, and hides a few seconds after it stops,
 //! but never while keyboard and mouse hold the pointer for the console. It
 //! stays while the field for a recording's name or the settings window is
@@ -30,6 +31,8 @@ pub(crate) enum BarAction {
     StopRecording,
     /// Open the settings window over the video (#163).
     OpenSettings,
+    /// Save the instant replay (#207).
+    SaveReplay,
 }
 
 /// What the bar shows, and whether it shows.
@@ -41,6 +44,8 @@ pub(crate) struct BarState {
     pub(crate) recording: bool,
     /// Whether the settings window is open over the video.
     pub(crate) settings_open: bool,
+    /// Whether the session keeps an instant replay (#207).
+    pub(crate) replay: bool,
 }
 
 /// The field for a recording's name, while it is open.
@@ -85,6 +90,7 @@ impl StreamBar {
             held,
             recording,
             settings_open,
+            replay,
         } = state;
         if ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO) {
             self.moved = Some(now);
@@ -117,6 +123,9 @@ impl StreamBar {
                                     failure: None,
                                     focus: true,
                                 });
+                            }
+                            if replay && ui.button("Save replay").clicked() {
+                                action = Some(BarAction::SaveReplay);
                             }
                             if ui
                                 .add_enabled(!settings_open, egui::Button::new("Settings"))
@@ -306,6 +315,40 @@ mod tests {
         );
 
         assert_eq!(action, Some(BarAction::OpenSettings));
+    }
+
+    #[test]
+    fn the_replay_button_shows_only_with_the_replay_and_asks_for_a_save() {
+        let context = egui::Context::default();
+        let mut bar = StreamBar::default();
+        let now = Instant::now();
+        let without = BarState {
+            settings_open: true,
+            ..BarState::default()
+        };
+        let with = BarState {
+            replay: true,
+            ..without
+        };
+        // A new area is drawn from its second frame, once its size is known.
+        frame(&context, &mut bar, Vec::new(), now, without);
+        let (_, texts) = frame(&context, &mut bar, Vec::new(), now, without);
+        assert!(place(&texts, "Save replay").is_none(), "{texts:?}");
+        frame(&context, &mut bar, Vec::new(), now, with);
+        let (_, texts) = frame(&context, &mut bar, Vec::new(), now, with);
+        let save = place(&texts, "Save replay").expect("the bar shows its replay button")
+            + egui::vec2(4.0, 4.0);
+
+        frame(
+            &context,
+            &mut bar,
+            vec![moved(save), button(save, true)],
+            now,
+            with,
+        );
+        let (action, _) = frame(&context, &mut bar, vec![button(save, false)], now, with);
+
+        assert_eq!(action, Some(BarAction::SaveReplay));
     }
 
     #[test]

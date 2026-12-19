@@ -35,6 +35,8 @@ pub mod record;
 mod recording;
 mod recording_badge;
 mod relay;
+mod replay;
+mod replay_notice;
 mod screens;
 pub mod session;
 mod session_end;

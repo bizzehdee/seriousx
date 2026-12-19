@@ -75,6 +75,9 @@ pub struct Config {
     /// The `[relay]` table (#206).
     #[serde(default)]
     pub relay: RelaySection,
+    /// The `[replay]` table (#207).
+    #[serde(default)]
+    pub replay: ReplaySection,
 }
 
 /// The `[network]` table of the configuration file (#194).
@@ -162,6 +165,69 @@ where
                 "the relay's port must be a whole number from {} to {}, not {number}",
                 RelayPort::LIMITS.start(),
                 RelayPort::LIMITS.end()
+            ))
+        })
+}
+
+/// The `[replay]` table of the configuration file (#207).
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ReplaySection {
+    /// Whether each session keeps an instant replay. Off by default.
+    #[serde(default)]
+    pub enabled: bool,
+    /// The replay's length. Without it, [`ReplaySeconds::DEFAULT`].
+    #[serde(default, deserialize_with = "replay_seconds")]
+    pub seconds: Option<ReplaySeconds>,
+}
+
+/// The length of the instant replay in seconds, within
+/// [`ReplaySeconds::LIMITS`] (#207).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReplaySeconds(u16);
+
+impl ReplaySeconds {
+    /// The owner's limits: up to 5 minutes, which holds about 750 MB at
+    /// 20 Mbit/s.
+    pub const LIMITS: std::ops::RangeInclusive<u16> = 10..=300;
+    /// The owner's default.
+    pub const DEFAULT: Self = Self(30);
+
+    /// The length `seconds`; none outside [`Self::LIMITS`].
+    pub fn new(seconds: u16) -> Option<Self> {
+        Self::LIMITS.contains(&seconds).then_some(Self(seconds))
+    }
+
+    pub fn seconds(self) -> u16 {
+        self.0
+    }
+
+    pub fn duration(self) -> std::time::Duration {
+        std::time::Duration::from_secs(u64::from(self.0))
+    }
+}
+
+impl Default for ReplaySeconds {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// `seconds` of `[replay]`: a whole number within [`ReplaySeconds::LIMITS`].
+fn replay_seconds<'de, D>(deserializer: D) -> Result<Option<ReplaySeconds>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let number = <i64 as Deserialize>::deserialize(deserializer)?;
+    u16::try_from(number)
+        .ok()
+        .and_then(ReplaySeconds::new)
+        .map(Some)
+        .ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "the replay's length must be a whole number of seconds from {} to {}, not {number}",
+                ReplaySeconds::LIMITS.start(),
+                ReplaySeconds::LIMITS.end()
             ))
         })
 }
@@ -336,6 +402,8 @@ struct KeysTable {
     let_go_pointer: Option<Binding>,
     #[serde(default)]
     show_overlay: Option<Binding>,
+    #[serde(default)]
+    save_replay: Option<Binding>,
 }
 
 impl TryFrom<KeysTable> for KeysSection {
@@ -343,11 +411,15 @@ impl TryFrom<KeysTable> for KeysSection {
 
     fn try_from(table: KeysTable) -> Result<Self, Self::Error> {
         let defaults = KeyBindings::default();
-        let bindings = KeyBindings {
+        let mut bindings = KeyBindings {
             window_mode: table.window_mode.unwrap_or(defaults.window_mode),
             let_go_pointer: table.let_go_pointer.unwrap_or(defaults.let_go_pointer),
             show_overlay: table.show_overlay.unwrap_or(defaults.show_overlay),
+            save_replay: defaults.save_replay,
         };
+        bindings.save_replay = table
+            .save_replay
+            .unwrap_or_else(|| bindings.free_replay_binding());
         bindings.check()?;
         Ok(Self { bindings })
     }
@@ -1153,6 +1225,26 @@ mod tests {
     }
 
     #[test]
+    fn the_replay_table_is_read_and_a_length_outside_the_limits_refused() {
+        assert_eq!(Config::default().replay, ReplaySection::default());
+        assert!(!Config::default().replay.enabled);
+        let read = |text: &str| toml_edit::de::from_str::<Config>(text);
+
+        let replay = read("[replay]\nenabled = true\nseconds = 120\n")
+            .unwrap()
+            .replay;
+        assert!(replay.enabled);
+        assert_eq!(replay.seconds, ReplaySeconds::new(120));
+        assert_eq!(ReplaySeconds::default().seconds(), 30);
+        for refused in ["9", "301", "0", "-1"] {
+            let error = read(&format!("[replay]\nseconds = {refused}\n")).unwrap_err();
+            assert!(error.to_string().contains("from 10 to 300"), "{error}");
+        }
+        assert!(read("[replay]\nseconds = \"30\"\n").is_err());
+        assert!(read("[replay]\nlength = 30\n").is_err());
+    }
+
+    #[test]
     fn the_relay_table_is_read_and_a_port_outside_the_limits_refused() {
         assert_eq!(Config::default().relay, RelaySection::default());
         assert!(!Config::default().relay.enabled);
@@ -1264,6 +1356,8 @@ mod tests {
         assert_eq!(keys.window_mode.to_string(), "Ctrl+KeyM");
         assert_eq!(keys.let_go_pointer.to_string(), "Ctrl+Alt");
         assert_eq!(keys.show_overlay.to_string(), "F9");
+        // F9 was the overlay's before the replay had a key (#207).
+        assert_eq!(keys.save_replay.to_string(), "F8");
     }
 
     #[test]
@@ -1273,6 +1367,7 @@ mod tests {
             "[keys]\nwindow_mode = \"Ctrl+Alt\"\n",
             "[keys]\nlet_go_pointer = \"F3\"\n",
             "[keys]\nshow_overlay = \"F11\"\n",
+            "[keys]\nsave_replay = \"F3\"\n",
             "[keys]\nnext = \"F12\"\n",
         ] {
             let file = TempDir::new("t112-bad-keys");

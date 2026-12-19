@@ -36,6 +36,8 @@ pub(crate) enum Setting {
     VirtualPad,
     /// The relay to OBS and its port (#206).
     Relay,
+    /// The instant replay and its length (#207).
+    Replay,
 }
 
 impl Setting {
@@ -48,7 +50,8 @@ impl Setting {
             | Self::ReceiveBuffer
             | Self::ButtonMaps
             | Self::VirtualPad
-            | Self::Relay => Effect::NextSession,
+            | Self::Relay
+            | Self::Replay => Effect::NextSession,
             // The picker starts a session by itself only before the first.
             Self::Decoder
             | Self::Renderer
@@ -91,6 +94,8 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         virtual_pad,
         relay,
         relay_port,
+        replay,
+        replay_seconds,
     } = draft;
     let Settings {
         input_device: running_input_device,
@@ -108,6 +113,8 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         virtual_pad: running_virtual_pad,
         relay: running_relay,
         relay_port: running_relay_port,
+        replay: running_replay,
+        replay_seconds: running_replay_seconds,
     } = running;
     let present = |mode: &Option<_>| mode.map(PresentMode::from).unwrap_or_default();
     [
@@ -157,6 +164,11 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             relay != running_relay
                 || relay_port.unwrap_or_default() != running_relay_port.unwrap_or_default(),
         ),
+        (
+            Setting::Replay,
+            replay != running_replay
+                || replay_seconds.unwrap_or_default() != running_replay_seconds.unwrap_or_default(),
+        ),
     ]
     .into_iter()
     .filter_map(|(setting, differs)| differs.then_some(setting))
@@ -193,6 +205,8 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         virtual_pad,
         relay,
         relay_port,
+        replay,
+        replay_seconds,
     } = saved.clone();
     Settings {
         input_device,
@@ -210,6 +224,8 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         virtual_pad,
         relay,
         relay_port,
+        replay,
+        replay_seconds,
     }
 }
 
@@ -231,8 +247,8 @@ mod tests {
     use super::*;
     use crate::{
         config::{
-            CatchUpSetting, PresentModeSetting, RelayPort, ResolutionSetting, ScalingFilterSetting,
-            SessionStart,
+            CatchUpSetting, PresentModeSetting, RelayPort, ReplaySeconds, ResolutionSetting,
+            ScalingFilterSetting, SessionStart,
         },
         key_bindings::{Binding, ClientAction},
     };
@@ -347,6 +363,13 @@ mod tests {
                 Setting::Relay,
                 Settings {
                     relay: true,
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::Replay,
+                Settings {
+                    replay_seconds: ReplaySeconds::new(60),
                     ..base
                 },
             ),
@@ -377,6 +400,7 @@ mod tests {
                 (Setting::SessionStart, Effect::NextStart),
                 (Setting::VirtualPad, Effect::NextSession),
                 (Setting::Relay, Effect::NextSession),
+                (Setting::Replay, Effect::NextSession),
             ]
         );
     }
@@ -406,6 +430,7 @@ mod tests {
             session_start: Some(SessionStart::default()),
             button_maps: [("Pad".to_owned(), ButtonMap::default())].into(),
             relay_port: Some(RelayPort::default()),
+            replay_seconds: Some(ReplaySeconds::default()),
             ..Settings::default()
         };
 

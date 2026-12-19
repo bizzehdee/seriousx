@@ -285,11 +285,18 @@ pub(crate) enum ClientAction {
     NextWindowMode,
     LetGoPointer,
     ShowOverlay,
+    /// Saves the instant replay (#207).
+    SaveReplay,
 }
 
 impl ClientAction {
     /// Every action, in the order the settings show them.
-    pub(crate) const ALL: [Self; 3] = [Self::NextWindowMode, Self::LetGoPointer, Self::ShowOverlay];
+    pub(crate) const ALL: [Self; 4] = [
+        Self::NextWindowMode,
+        Self::LetGoPointer,
+        Self::ShowOverlay,
+        Self::SaveReplay,
+    ];
 
     /// The action as the settings name it.
     pub(crate) fn name(self) -> &'static str {
@@ -297,6 +304,7 @@ impl ClientAction {
             Self::NextWindowMode => "Next window mode",
             Self::LetGoPointer => "Let go of the pointer",
             Self::ShowOverlay => "Show or hide the delay overlay",
+            Self::SaveReplay => "Save an instant replay",
         }
     }
 
@@ -319,9 +327,29 @@ impl ClientAction {
                 modifiers: Modifiers::default(),
                 key: Some(KeyCode::F3),
             },
+            Self::SaveReplay => Binding {
+                modifiers: Modifiers::default(),
+                key: Some(KeyCode::F9),
+            },
         }
     }
 }
+
+/// The keys the replay takes, in order, when the configuration file names
+/// none and another action already has F9 (#207): the first that no other
+/// action has.
+const REPLAY_KEYS: [KeyCode; 10] = [
+    KeyCode::F9,
+    KeyCode::F8,
+    KeyCode::F7,
+    KeyCode::F6,
+    KeyCode::F5,
+    KeyCode::F4,
+    KeyCode::F3,
+    KeyCode::F2,
+    KeyCode::F1,
+    KeyCode::F12,
+];
 
 /// The binding of each action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -329,6 +357,7 @@ pub struct KeyBindings {
     pub(crate) window_mode: Binding,
     pub(crate) let_go_pointer: Binding,
     pub(crate) show_overlay: Binding,
+    pub(crate) save_replay: Binding,
 }
 
 impl Default for KeyBindings {
@@ -337,6 +366,7 @@ impl Default for KeyBindings {
             window_mode: ClientAction::NextWindowMode.default_binding(),
             let_go_pointer: ClientAction::LetGoPointer.default_binding(),
             show_overlay: ClientAction::ShowOverlay.default_binding(),
+            save_replay: ClientAction::SaveReplay.default_binding(),
         }
     }
 }
@@ -348,7 +378,7 @@ pub(crate) struct KeysError(ClientAction, ClientAction);
 impl KeysError {
     /// The line that the settings screen shows.
     pub(crate) fn line(self) -> &'static str {
-        use ClientAction::{LetGoPointer, NextWindowMode, ShowOverlay};
+        use ClientAction::{LetGoPointer, NextWindowMode, SaveReplay, ShowOverlay};
         match (self.0, self.1) {
             (NextWindowMode, LetGoPointer) | (LetGoPointer, NextWindowMode) => {
                 "Next window mode and Let go of the pointer have the same key."
@@ -358,6 +388,15 @@ impl KeysError {
             }
             (LetGoPointer, ShowOverlay) | (ShowOverlay, LetGoPointer) => {
                 "Let go of the pointer and Show or hide the delay overlay have the same key."
+            }
+            (NextWindowMode, SaveReplay) | (SaveReplay, NextWindowMode) => {
+                "Next window mode and Save an instant replay have the same key."
+            }
+            (LetGoPointer, SaveReplay) | (SaveReplay, LetGoPointer) => {
+                "Let go of the pointer and Save an instant replay have the same key."
+            }
+            (ShowOverlay, SaveReplay) | (SaveReplay, ShowOverlay) => {
+                "Show or hide the delay overlay and Save an instant replay have the same key."
             }
             // `check` never pairs an action with itself.
             _ => "Two actions have the same key.",
@@ -380,7 +419,25 @@ impl KeyBindings {
             ClientAction::NextWindowMode => self.window_mode,
             ClientAction::LetGoPointer => self.let_go_pointer,
             ClientAction::ShowOverlay => self.show_overlay,
+            ClientAction::SaveReplay => self.save_replay,
         }
+    }
+
+    /// The replay's key when the configuration file names none: F9, or
+    /// the first of [`REPLAY_KEYS`] that no other action has, so that a
+    /// file that gave F9 to another action before the replay existed still
+    /// loads (#207).
+    pub(crate) fn free_replay_binding(&self) -> Binding {
+        let taken = [self.window_mode, self.let_go_pointer, self.show_overlay];
+        REPLAY_KEYS
+            .into_iter()
+            .map(|key| Binding {
+                modifiers: Modifiers::default(),
+                key: Some(key),
+            })
+            .find(|binding| !taken.contains(binding))
+            // Three other actions cannot take all ten keys.
+            .unwrap_or_else(|| ClientAction::SaveReplay.default_binding())
     }
 
     /// Whether the key named `name`, pressed alone, does one of the
@@ -398,6 +455,7 @@ impl KeyBindings {
             ClientAction::NextWindowMode => self.window_mode = binding,
             ClientAction::LetGoPointer => self.let_go_pointer = binding,
             ClientAction::ShowOverlay => self.show_overlay = binding,
+            ClientAction::SaveReplay => self.save_replay = binding,
         }
     }
 
@@ -667,11 +725,45 @@ mod tests {
                 ClientAction::ShowOverlay,
                 "Let go of the pointer and Show or hide the delay overlay have the same key.",
             ),
+            (
+                ClientAction::NextWindowMode,
+                ClientAction::SaveReplay,
+                "Next window mode and Save an instant replay have the same key.",
+            ),
+            (
+                ClientAction::LetGoPointer,
+                ClientAction::SaveReplay,
+                "Let go of the pointer and Save an instant replay have the same key.",
+            ),
+            (
+                ClientAction::ShowOverlay,
+                ClientAction::SaveReplay,
+                "Show or hide the delay overlay and Save an instant replay have the same key.",
+            ),
         ] {
             let mut keys = KeyBindings::default();
             keys.set(second, keys.of(first));
             assert_eq!(keys.check().unwrap_err().to_string(), line);
         }
+    }
+
+    #[test]
+    fn the_replay_takes_f9_else_the_next_free_function_key() {
+        assert_eq!(KeyBindings::default().save_replay.to_string(), "F9");
+        assert_eq!(
+            KeyBindings::default().free_replay_binding().to_string(),
+            "F9"
+        );
+        let mut keys = KeyBindings {
+            show_overlay: "F9".parse().unwrap(),
+            ..KeyBindings::default()
+        };
+        assert_eq!(keys.free_replay_binding().to_string(), "F8");
+        keys.window_mode = "F8".parse().unwrap();
+        assert_eq!(keys.free_replay_binding().to_string(), "F7");
+        // A binding with a modifier leaves the key alone free.
+        keys.let_go_pointer = "Ctrl+F7".parse().unwrap();
+        assert_eq!(keys.free_replay_binding().to_string(), "F7");
     }
 
     #[test]

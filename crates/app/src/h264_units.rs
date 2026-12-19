@@ -41,7 +41,7 @@ pub(crate) fn nal_type(unit: &[u8]) -> u8 {
 }
 
 /// The last sequence and picture parameter sets of the stream.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct ParameterSets {
     pub(crate) sps: Option<Vec<u8>>,
     pub(crate) pps: Option<Vec<u8>>,
@@ -62,7 +62,7 @@ impl ParameterSets {
 
 /// What a frame holds that decides where a recording, or a relayed
 /// stream, can start.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Contents {
     pub(crate) idr: bool,
     pub(crate) sps: bool,

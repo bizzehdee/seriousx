@@ -16,8 +16,8 @@ use toml_edit::{Array, DocumentMut, Item, Table, value};
 
 use crate::{
     config::{
-        CatchUpSetting, Config, PresentModeSetting, RelayPort, ResolutionSetting, SENDS_NOTHING,
-        ScalingFilterSetting, SessionStart,
+        CatchUpSetting, Config, PresentModeSetting, RelayPort, ReplaySeconds, ResolutionSetting,
+        SENDS_NOTHING, ScalingFilterSetting, SessionStart,
     },
     key_bindings::{ClientAction, KeyBindings},
 };
@@ -53,6 +53,10 @@ pub(crate) struct Settings {
     pub(crate) relay: bool,
     /// The relay's port; `None` for the default.
     pub(crate) relay_port: Option<RelayPort>,
+    /// Whether each session keeps an instant replay (#207).
+    pub(crate) replay: bool,
+    /// The replay's length; `None` for the default.
+    pub(crate) replay_seconds: Option<ReplaySeconds>,
 }
 
 impl Settings {
@@ -90,6 +94,8 @@ impl Settings {
             virtual_pad: config.virtual_pad.map(),
             relay: config.relay.enabled,
             relay_port: config.relay.port,
+            replay: config.replay.enabled,
+            replay_seconds: config.replay.seconds,
         }
     }
 }
@@ -197,6 +203,20 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         "port",
         settings.relay_port.map(|port| i64::from(port.number())),
     );
+    set(
+        document,
+        "replay",
+        "enabled",
+        settings.replay.then_some(true),
+    );
+    set(
+        document,
+        "replay",
+        "seconds",
+        settings
+            .replay_seconds
+            .map(|seconds| i64::from(seconds.seconds())),
+    );
     for action in ClientAction::ALL {
         let binding = settings.keys.of(action);
         set(
@@ -272,6 +292,7 @@ fn key_name(action: ClientAction) -> &'static str {
         ClientAction::NextWindowMode => "window_mode",
         ClientAction::LetGoPointer => "let_go_pointer",
         ClientAction::ShowOverlay => "show_overlay",
+        ClientAction::SaveReplay => "save_replay",
     }
 }
 
@@ -389,6 +410,7 @@ mod tests {
                 window_mode: "Ctrl+KeyM".parse().unwrap(),
                 let_go_pointer: "Pause".parse().unwrap(),
                 show_overlay: "Ctrl+F3".parse().unwrap(),
+                save_replay: "Ctrl+KeyR".parse().unwrap(),
             },
             button_maps: {
                 let mut map = seriousx_input::ButtonMap::default();
@@ -401,6 +423,8 @@ mod tests {
             virtual_pad: changed_pad(),
             relay: true,
             relay_port: RelayPort::new(40_000),
+            replay: true,
+            replay_seconds: ReplaySeconds::new(120),
         }
     }
 
@@ -447,7 +471,7 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert!(!text.contains("input_device") && !text.contains("decoder"));
         assert!(!text.contains("window_mode") && !text.contains("let_go_pointer"));
-        assert!(!text.contains("show_overlay"));
+        assert!(!text.contains("show_overlay") && !text.contains("save_replay"));
         assert!(!text.contains("[buttons"));
         assert!(!text.contains("[virtual_pad"));
         assert!(!text.contains("start ="));
@@ -456,6 +480,7 @@ mod tests {
         assert!(!text.contains("catch_up"));
         assert!(!text.contains("receive_buffer_kib"));
         assert!(!text.contains("enabled =") && !text.contains("port ="));
+        assert!(!text.contains("seconds ="));
         assert!(!text.contains("system ="));
         assert!(text.contains("client_id"));
     }

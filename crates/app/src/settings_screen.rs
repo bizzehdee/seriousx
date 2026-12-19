@@ -15,8 +15,8 @@ use seriousx_transport::ReceiveBuffer;
 
 use crate::{
     config::{
-        CatchUpSetting, PresentModeSetting, RelayPort, ResolutionSetting, ScalingFilterSetting,
-        SessionStart,
+        CatchUpSetting, PresentModeSetting, RelayPort, ReplaySeconds, ResolutionSetting,
+        ScalingFilterSetting, SessionStart,
     },
     config_edit::Settings,
     controller_outline,
@@ -37,11 +37,14 @@ const KEY_WIDTH: f32 = 200.0;
 /// A binding's button while it is being set.
 const CAPTURING: &str = "Press a key or a combination; Escape cancels";
 
-/// The line beside the options that apply only at the next start.
-/// The receive buffer row's help (#194).
+/// The relay row's help (#206).
 const RELAY_HELP: &str = "Sends the game's picture and sound to OBS Studio's Media Source on this computer, as they arrive. Any program on this computer can read it while it is on. Applies from the next session.";
+/// The instant replay row's help (#207).
+const REPLAY_HELP: &str = "Keeps the last stretch of the game's picture and sound, from 10 to 300 seconds, and saves it to the recordings folder when you press its key or \"Save replay\". It holds about 2.5 MB of memory a second at 20 Mbit/s. Applies from the next session.";
+/// The receive buffer row's help (#194).
 const RECEIVE_BUFFER_HELP: &str = "The network socket's receive buffer for the stream, from 256 to 16384 KiB; 2048 by default. A larger one loses fewer packets when SeriousX stalls. The system may give less: Linux caps it at net.core.rmem_max. Applies from the next session.";
 
+/// The line beside the options that apply only at the next start.
 const AT_NEXT_START: &str =
     "The decoder, the renderer and the present mode apply when SeriousX next starts.";
 
@@ -117,6 +120,10 @@ pub(crate) struct SettingsDraft {
     /// (#206).
     pub(crate) relay: bool,
     pub(crate) relay_port: u16,
+    /// Whether each session keeps an instant replay, and its length in
+    /// seconds (#207).
+    pub(crate) replay: bool,
+    pub(crate) replay_seconds: u16,
     /// The highest stream resolution.
     pub(crate) max_resolution: ResolutionSetting,
     /// When the picker starts a session by itself.
@@ -212,6 +219,8 @@ impl SettingsDraft {
             receive_buffer_kib: settings.receive_buffer.unwrap_or_default().kib(),
             relay: settings.relay,
             relay_port: settings.relay_port.unwrap_or_default().number(),
+            replay: settings.replay,
+            replay_seconds: settings.replay_seconds.unwrap_or_default().seconds(),
             folder: settings
                 .recordings_folder
                 .as_ref()
@@ -284,6 +293,9 @@ impl SettingsDraft {
             relay: self.relay,
             relay_port: RelayPort::new(self.relay_port)
                 .filter(|port| *port != RelayPort::default()),
+            replay: self.replay,
+            replay_seconds: ReplaySeconds::new(self.replay_seconds)
+                .filter(|seconds| *seconds != ReplaySeconds::default()),
             // The default is stored as no key.
             session_start: (self.session_start != SessionStart::default())
                 .then_some(self.session_start),
@@ -759,6 +771,8 @@ impl SettingsDraft {
                 end_row(ui, Some(Setting::ReceiveBuffer));
                 self.relay_row(ui);
                 end_row(ui, Some(Setting::Relay));
+                self.replay_row(ui);
+                end_row(ui, Some(Setting::Replay));
                 self.resolution_row(ui);
                 end_row(ui, Some(Setting::MaxResolution));
                 self.session_start_row(ui);
@@ -951,6 +965,21 @@ impl SettingsDraft {
                 .on_hover_text(
                     "Paste this into the Input field of OBS's Media Source, with Local File off.",
                 );
+        });
+    }
+
+    /// The instant replay: on or off, and its length (#207).
+    fn replay_row(&mut self, ui: &mut egui::Ui) {
+        ui.label("Instant Replay").on_hover_text(REPLAY_HELP);
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.replay, "On")
+                .on_hover_text(REPLAY_HELP);
+            ui.add(
+                egui::DragValue::new(&mut self.replay_seconds)
+                    .range(ReplaySeconds::LIMITS)
+                    .suffix(" s"),
+            )
+            .on_hover_text(REPLAY_HELP);
         });
     }
 
@@ -1161,6 +1190,7 @@ mod tests {
                 window_mode: "F12".parse().unwrap(),
                 let_go_pointer: "Ctrl+Alt".parse().unwrap(),
                 show_overlay: "F3".parse().unwrap(),
+                save_replay: "F9".parse().unwrap(),
             },
             button_maps: ButtonMaps::new(),
             session_start: Some(SessionStart::Never),
@@ -1171,6 +1201,8 @@ mod tests {
             virtual_pad: PadMap::default(),
             relay: true,
             relay_port: RelayPort::new(40_000),
+            replay: true,
+            replay_seconds: ReplaySeconds::new(90),
         }
     }
 
@@ -1295,6 +1327,31 @@ mod tests {
     }
 
     #[test]
+    fn the_replay_row_shows_its_length() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+
+        let texts = drawn_texts(&mut draft);
+
+        assert!(
+            texts.iter().any(|text| text == "Instant Replay"),
+            "{texts:?}"
+        );
+        // The value and its suffix are drawn as two texts.
+        assert!(texts.iter().any(|text| text == "90"), "{texts:?}");
+    }
+
+    #[test]
+    fn the_replay_at_its_default_length_stores_no_length() {
+        let mut draft = SettingsDraft::new(&Settings::default(), offered());
+        draft.replay = true;
+
+        let saved = draft.settings(|_| true).unwrap();
+
+        assert!(saved.replay);
+        assert_eq!(saved.replay_seconds, None);
+    }
+
+    #[test]
     fn the_software_renderer_is_refused_with_the_gpu_decoder() {
         let mut draft = SettingsDraft::new(&Settings::default(), offered());
         draft.renderer = Some("software".to_owned());
@@ -1318,6 +1375,8 @@ mod tests {
         assert_eq!(draft.receive_buffer_kib, 2048);
         assert!(!draft.relay);
         assert_eq!(draft.relay_port, 23_550);
+        assert!(!draft.replay);
+        assert_eq!(draft.replay_seconds, 30);
         assert_eq!(draft.session_start, SessionStart::OnlyConsole);
         assert_eq!(draft.scaling_filter, ScalingFilterSetting::Bilinear);
         assert_eq!(draft.audio_catch_up, CatchUpSetting::Drop);
