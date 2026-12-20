@@ -60,7 +60,10 @@ impl TitleHub {
 
     /// Sends every request to `base_url`, for a test's local server.
     #[cfg(test)]
-    fn with_base_url(mut self, base_url: &str) -> Result<Self, seriousx_auth::InvalidEndpoint> {
+    pub(crate) fn with_base_url(
+        mut self,
+        base_url: &str,
+    ) -> Result<Self, seriousx_auth::InvalidEndpoint> {
         self.endpoints = self.endpoints.with_base_url(SERVICE, base_url)?;
         Ok(self)
     }
@@ -88,19 +91,27 @@ impl TitleHub {
         self.ask(token, request, Lookup::ByPackage).await
     }
 
+    fn with_headers(
+        &self,
+        token: &XboxToken,
+        request: reqwest::RequestBuilder,
+    ) -> reqwest::RequestBuilder {
+        request
+            .header(CONTRACT_HEADER, CONTRACT_VERSION)
+            .header(ACCEPT_LANGUAGE, &self.language)
+            .header(
+                AUTHORIZATION,
+                format!("XBL3.0 x={};{}", token.user_hash, token.token.expose()),
+            )
+    }
+
     async fn ask(
         &self,
         token: &XboxToken,
         request: reqwest::RequestBuilder,
         lookup: Lookup,
     ) -> Option<String> {
-        let request = request
-            .header(CONTRACT_HEADER, CONTRACT_VERSION)
-            .header(ACCEPT_LANGUAGE, &self.language)
-            .header(
-                AUTHORIZATION,
-                format!("XBL3.0 x={};{}", token.user_hash, token.token.expose()),
-            );
+        let request = self.with_headers(token, request);
         match self.http.send(SERVICE, request).await {
             Ok(reply) if reply.status.is_success() => {
                 let name = name_of(&reply);
@@ -122,6 +133,107 @@ impl TitleHub {
                 None
             }
         }
+    }
+}
+
+/// The art of titles (#212).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the command line uses it from #212's unit 5")
+)]
+mod art {
+    use std::collections::HashMap;
+
+    use serde::Deserialize;
+    use serde_json::json;
+    use seriousx_auth::XboxToken;
+
+    use super::{SERVICE, TitleHub};
+
+    /// The fields of a title for its art.
+    const IMAGE_FIELDS: &str = "image";
+    /// The most package family names in one request (#212).
+    const MAX_BATCH: usize = 100;
+    /// The kinds of image taken for a game's art, best first (#212).
+    const ART_KINDS: [&str; 3] = ["BoxArt", "Poster", "Tile"];
+
+    /// An answer with the `image` decoration.
+    #[derive(Deserialize)]
+    struct ImageAnswer {
+        titles: Vec<ImageTitle>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ImageTitle {
+        pfn: Option<String>,
+        display_image: Option<String>,
+        #[serde(default)]
+        images: Vec<Image>,
+    }
+
+    #[derive(Deserialize)]
+    struct Image {
+        url: Option<String>,
+        #[serde(rename = "type")]
+        kind: Option<String>,
+    }
+
+    impl TitleHub {
+        /// The art's URL for each of `packages`, package family names, by
+        /// package (#212): the first box art, else poster, else tile, else
+        /// the display image. A package without one is left out, and so is
+        /// every package of a batch that was not answered.
+        pub(crate) async fn images(
+            &self,
+            token: &XboxToken,
+            packages: &[String],
+        ) -> HashMap<String, String> {
+            let mut found = HashMap::new();
+            for batch in packages.chunks(MAX_BATCH) {
+                let path = format!("/titles/batch/decoration/{IMAGE_FIELDS}");
+                let request = self
+                    .http
+                    .post(self.endpoints.url(SERVICE, &path))
+                    .json(&json!({ "pfns": batch, "windowsPhoneProductIds": [] }));
+                let request = self.with_headers(token, request);
+                let answer = match self.http.send(SERVICE, request).await {
+                    Ok(reply) if reply.status.is_success() => reply.json::<ImageAnswer>().ok(),
+                    Ok(reply) => {
+                        tracing::info!(
+                            status = reply.status.as_u16(),
+                            "the title service gave no images"
+                        );
+                        None
+                    }
+                    Err(error) => {
+                        tracing::info!(%error, "the title service could not be asked for images");
+                        None
+                    }
+                };
+                for title in answer.map(|answer| answer.titles).unwrap_or_default() {
+                    if let (Some(pfn), Some(url)) = (title.pfn.clone(), art_url(title)) {
+                        found.insert(pfn, url);
+                    }
+                }
+            }
+            found
+        }
+    }
+
+    /// The URL of `title`'s art: the first image of the best kind, else its
+    /// display image.
+    fn art_url(title: ImageTitle) -> Option<String> {
+        ART_KINDS
+            .iter()
+            .find_map(|kind| {
+                title
+                    .images
+                    .iter()
+                    .find(|image| image.kind.as_deref() == Some(kind))
+                    .and_then(|image| image.url.clone())
+            })
+            .or(title.display_image)
     }
 }
 
@@ -362,5 +474,83 @@ mod tests {
         assert_eq!(accept_language(env(&[("LANG", "C")])), "en-US");
         assert_eq!(accept_language(env(&[("LANG", "de")])), "de");
         assert_eq!(accept_language(env(&[])), "en-US");
+    }
+
+    fn packages(count: usize) -> Vec<String> {
+        (0..count)
+            .map(|n| format!("Contoso.Game{n}_8wekyb3d8bbwe"))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn art_is_asked_in_batches_and_the_best_kind_is_taken() {
+        let server = MockServer::start().await;
+        let all = packages(101);
+        Mock::given(method("POST"))
+            .and(path("/titles/batch/decoration/image"))
+            .and(header(CONTRACT_HEADER, "2"))
+            .and(header("authorization", "XBL3.0 x=1234567890;web-token"))
+            .and(body_json(json!({ "pfns": all[..100], "windowsPhoneProductIds": [] })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "titles": [
+                {
+                    "pfn": all[0],
+                    "displayImage": "https://store-images.s-microsoft.com/image/display0",
+                    "images": [
+                        { "url": "https://store-images.s-microsoft.com/image/logo0", "type": "Logo" },
+                        { "url": "https://store-images.s-microsoft.com/image/tile0", "type": "Tile" },
+                        { "url": "https://store-images.s-microsoft.com/image/box0", "type": "BoxArt" },
+                    ]
+                },
+                {
+                    "pfn": all[1],
+                    "displayImage": "https://store-images.s-microsoft.com/image/display1",
+                    "images": [{ "url": "https://store-images.s-microsoft.com/image/logo1", "type": "Logo" }]
+                },
+                { "pfn": all[2], "images": [] },
+            ]})))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/titles/batch/decoration/image"))
+            .and(body_json(json!({ "pfns": [all[100]], "windowsPhoneProductIds": [] })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "titles": [
+                {
+                    "pfn": all[100],
+                    "images": [{ "url": "https://store-images.s-microsoft.com/image/poster100", "type": "Poster" }]
+                },
+            ]})))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let images = hub(&server).await.images(&token(None), &all).await;
+
+        assert_eq!(images.len(), 3);
+        assert_eq!(
+            images[&all[0]],
+            "https://store-images.s-microsoft.com/image/box0"
+        );
+        assert_eq!(
+            images[&all[1]],
+            "https://store-images.s-microsoft.com/image/display1"
+        );
+        assert_eq!(
+            images[&all[100]],
+            "https://store-images.s-microsoft.com/image/poster100"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_batch_that_is_not_answered_gives_no_art() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&server)
+            .await;
+
+        let images = hub(&server).await.images(&token(None), &packages(2)).await;
+
+        assert!(images.is_empty());
     }
 }

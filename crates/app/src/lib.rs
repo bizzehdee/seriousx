@@ -25,6 +25,11 @@ pub mod controllers;
 mod decode_thread;
 mod delay_overlay;
 mod folder_chooser;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the command line uses it from #212's unit 5")
+)]
+mod game_art;
 mod gamepad_link;
 mod h264_units;
 pub mod input_delay;

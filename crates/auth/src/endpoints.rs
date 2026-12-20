@@ -13,6 +13,7 @@ const XBOX_XSTS: &str = "https://xsts.auth.xboxlive.com";
 const XHOME_STREAMING: &str = "https://xhome.gssv-play-prod.xboxlive.com";
 const XBOX_TITLE_HUB: &str = "https://titlehub.xboxlive.com";
 const XBOX_CONSOLE_COMMANDS: &str = "https://xccs.xboxlive.com";
+const XBOX_STORE_IMAGES: &str = "https://store-images.s-microsoft.com";
 
 /// The base URL of each sign-in service.
 ///
@@ -27,6 +28,7 @@ pub struct Endpoints {
     xhome_streaming: Url,
     xbox_title_hub: Url,
     xbox_console_commands: Url,
+    xbox_store_images: Url,
 }
 
 /// A replacement base URL was rejected.
@@ -47,6 +49,7 @@ impl Endpoints {
             xhome_streaming: parse(XHOME_STREAMING),
             xbox_title_hub: parse(XBOX_TITLE_HUB),
             xbox_console_commands: parse(XBOX_CONSOLE_COMMANDS),
+            xbox_store_images: parse(XBOX_STORE_IMAGES),
         }
     }
 
@@ -70,6 +73,7 @@ impl Endpoints {
             Service::XhomeStreaming => &self.xhome_streaming,
             Service::XboxTitleHub => &self.xbox_title_hub,
             Service::XboxConsoleCommands => &self.xbox_console_commands,
+            Service::XboxStoreImages => &self.xbox_store_images,
         }
         .clone();
         url.set_path(path);
@@ -85,6 +89,7 @@ impl Endpoints {
             Service::XhomeStreaming => &mut self.xhome_streaming,
             Service::XboxTitleHub => &mut self.xbox_title_hub,
             Service::XboxConsoleCommands => &mut self.xbox_console_commands,
+            Service::XboxStoreImages => &mut self.xbox_store_images,
         }
     }
 }
