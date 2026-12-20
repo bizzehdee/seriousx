@@ -26,6 +26,7 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 
 - Xbox Cloud Gaming (xCloud).
 - macOS. It comes later, when the owner has a Mac to test with.
+- Android. It comes after version 1, as an APK to install by hand and an Android App Bundle for Google Play, as the owner asked. Research comes first (#220). See [Future backends](docs/future-backends.md#android).
 - Fallback decoders and fallback renderers other than the software decoder and the software renderer. They are planned, not built. See [Future backends](docs/future-backends.md).
 - Touch controls, voice chat, friends list.
 
@@ -57,6 +58,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-20 | Added | Android is planned after version 1, as an APK and an Android App Bundle, as the owner asked (#220). |
 | 2026-12-12 | Changed | The client's own controller input system replaces `gilrs`, as the owner decided (#193). |
 | 2026-12-11 | Changed | Links to tasks, bugs, specs and summaries point at their GitHub issues and milestones, where they moved. |
 | 2026-12-11 | Added | An optimisation pass is in scope, as the owner asked. |
