@@ -56,6 +56,7 @@ use crate::{
     combo_watch::{self, ComboEvent, ComboWatch, ControllerMode},
     config::{self, EndCombination, RelayPort, ReplaySeconds, SessionStart},
     config_edit::{self, SaveError, Settings},
+    console_power::{ConsolePower, PowerError},
     controller_hold::ControllerHold,
     decode_thread::{DecodeThread, Outcome},
     delay_overlay,
@@ -164,6 +165,9 @@ pub struct PlayOptions {
     /// The controller combination that opens the stream bar for the
     /// controller and then ends a session started from the UI (#210).
     pub end_combination: EndCombination,
+    /// Whether a console is turned off after a session that the user ended
+    /// (#211).
+    pub turn_off_after: bool,
     /// The client's own keys.
     pub keys: KeyBindings,
     /// The controllers' button mappings, by controller name.
@@ -1618,6 +1622,8 @@ enum Step {
     Waited(Result<(), AuthError>),
     Listed(Result<Vec<ConsoleEntry>, SignallingError>),
     SignedOut(Result<(), AuthError>),
+    /// A console was asked to turn off (#211).
+    TurnedOff(Result<(), PowerError>),
 }
 
 /// A running job of the screens.
@@ -1669,6 +1675,9 @@ async fn run_screens(
                     drop(ui_pad.take());
                     let mut reconnect = Reconnect::default();
                     let mut attempt = None;
+                    // Whether the user ended the session (#211). A session
+                    // the user ends is never tried again.
+                    let mut ended_by_user = false;
                     let ended = loop {
                         if let Some(number) = attempt {
                             tracing::info!(number, of = reconnect::TRIES, "reconnecting");
@@ -1693,7 +1702,7 @@ async fn run_screens(
                             // Beneath "Loading" until the first picture.
                             screen.loading_detail = Some(console.name.clone());
                         }
-                        let (end, ended_by_user) = oneshot::channel();
+                        let (end, ended_by_bar) = oneshot::channel();
                         screen.bar = Some(SessionBar::new(
                             end,
                             options.recordings_folder.clone(),
@@ -1710,8 +1719,8 @@ async fn run_screens(
                                 tokio::select! {
                                     // A closed window, or a window thread that has gone.
                                     _ = &mut stopped => closed = true,
-                                    // "End session".
-                                    _ = ended_by_user => {}
+                                    // "End session", or the controller combination.
+                                    _ = ended_by_bar => ended_by_user = true,
                                 }
                             },
                             &mut keyboard_mouse,
@@ -1797,7 +1806,12 @@ async fn run_screens(
                             reconnect::Next::End => break ended,
                         }
                     };
-                    (shown, next_job) = screens::after_session(ended);
+                    (shown, next_job) = screens::after_session_on(
+                        &console,
+                        ended,
+                        ended_by_user,
+                        options.turn_off_after,
+                    );
                     ui_pad = Some(UiPad::start());
                     continue;
                 }
@@ -2068,6 +2082,7 @@ fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.recordings_folder = settings.recordings_folder.clone();
     options.screenshots_folder = settings.screenshots_folder.clone();
     options.end_combination = settings.end_combination.unwrap_or_default();
+    options.turn_off_after = settings.turn_off_after;
     options.button_maps = settings.button_maps.clone();
     options.virtual_pad = settings.virtual_pad.clone();
     options.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
@@ -2131,6 +2146,10 @@ fn after_step(
             let (next, job) = screens::after_list(ended, &result, start, last.as_deref());
             (next, job, None)
         }
+        Step::TurnedOff(result) => {
+            let (next, job) = screens::after_turn_off(result);
+            (next, job, None)
+        }
         Step::SignedOut(result) => {
             match &result {
                 Ok(()) => tracing::info!("signed out"),
@@ -2158,6 +2177,9 @@ fn start_job(signed_in: &SignedIn, job: Job, code: Option<DeviceCode>) -> Work<'
             })
         }),
         Job::SignOut => Box::pin(async { Step::SignedOut(manager.sign_out().await) }),
+        Job::TurnOff(console) => {
+            Box::pin(async move { Step::TurnedOff(turn_off(manager, &console.server_id).await) })
+        }
         // `run_screens` runs a session itself and never passes one here;
         // were it passed, the consoles are listed again.
         Job::ListConsoles | Job::StartSession(_) => Box::pin(async {
@@ -2170,6 +2192,19 @@ fn start_job(signed_in: &SignedIn, job: Job, code: Option<DeviceCode>) -> Work<'
             )
         }),
     }
+}
+
+/// Asks the console `server_id` to turn off with the web token (#211).
+async fn turn_off(manager: &TokenManager, server_id: &str) -> Result<(), PowerError> {
+    let token = manager.web_token().await.map_err(|error| {
+        tracing::warn!(%error, "no token to turn the console off");
+        PowerError::NoToken
+    })?;
+    let power = ConsolePower::new().map_err(|error| {
+        tracing::warn!(%error, "the console command service cannot be asked");
+        PowerError::Unreachable
+    })?;
+    power.turn_off(&token, server_id).await
 }
 
 /// The end of the running job, or never when none runs.

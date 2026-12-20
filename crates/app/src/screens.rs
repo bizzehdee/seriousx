@@ -11,8 +11,16 @@ use seriousx_auth::{AuthError, AuthState};
 use seriousx_signalling::ConsoleList;
 
 use crate::{
-    config::SessionStart, loading, platform_output::is_openable, stored_sign_in::StoredSignInError,
+    config::SessionStart,
+    console_power::{self, PowerError},
+    loading,
+    platform_output::is_openable,
+    stored_sign_in::StoredSignInError,
 };
+
+/// The power state the streaming service gives a console that is on, the
+/// only state in which the picker offers to turn it off (#211).
+const POWERED_ON: &str = "On";
 
 /// How large the sign-in code is drawn, in points: readable from across a
 /// room.
@@ -57,6 +65,10 @@ pub(crate) enum Ended {
         /// The stage that a failed start had reached, and how long it ran.
         stage: Option<String>,
     },
+    /// Not a session's end: what became of the request to turn a console
+    /// off, in one sentence (#211). Like an end, it keeps the picker from
+    /// starting a session by itself.
+    Told(&'static str),
 }
 
 /// The console picker at `stage`, after a session that ended as `ended`.
@@ -93,6 +105,8 @@ pub(crate) enum PickerStage {
     Choosing(Vec<ConsoleEntry>),
     /// A session is starting, or running, on this console.
     Starting(ConsoleEntry),
+    /// This console is being asked to turn off (#211).
+    TurningOff(ConsoleEntry),
     /// The consoles could not be listed, for this reason.
     Failed(&'static str),
 }
@@ -122,6 +136,8 @@ pub(crate) enum Job {
     StartSession(ConsoleEntry),
     /// Drop every token and delete the stored sign-in.
     SignOut,
+    /// Ask this console to turn off (#211).
+    TurnOff(ConsoleEntry),
 }
 
 /// What the user did on a screen.
@@ -131,6 +147,8 @@ pub(crate) enum Action {
     NewCode,
     /// Chose the console at this place in the list.
     Choose(usize),
+    /// Confirmed that the console at this place turns off (#211).
+    TurnOff(usize),
     /// Asked for the consoles again.
     TryAgain,
     /// Confirmed that the user signs out.
@@ -204,6 +222,41 @@ pub(crate) fn after_session(ended: Ended) -> (UiScreen, Option<Job>) {
     listing(Some(ended))
 }
 
+/// The screen and the job after a session on `console` ended as `ended`.
+/// When the user ended it, with "End session" or the controller
+/// combination, and the setting `turn_off` is on, the console is asked to
+/// turn off first (#211).
+pub(crate) fn after_session_on(
+    console: &ConsoleEntry,
+    ended: Ended,
+    ended_by_user: bool,
+    turn_off: bool,
+) -> (UiScreen, Option<Job>) {
+    if ended_by_user && turn_off {
+        turning_off(console)
+    } else {
+        after_session(ended)
+    }
+}
+
+/// The picker asking `entry` to turn off (#211).
+pub(crate) fn turning_off(entry: &ConsoleEntry) -> (UiScreen, Option<Job>) {
+    (
+        picker(None, PickerStage::TurningOff(entry.clone())),
+        Some(Job::TurnOff(entry.clone())),
+    )
+}
+
+/// The picker, about to list the consoles again, with the line that says
+/// what became of the request to turn a console off (#211).
+pub(crate) fn after_turn_off(result: Result<(), PowerError>) -> (UiScreen, Option<Job>) {
+    let line = match result {
+        Ok(()) => console_power::ASKED,
+        Err(error) => error.line(),
+    };
+    listing(Some(Ended::Told(line)))
+}
+
 fn starting(entry: &ConsoleEntry) -> (UiScreen, Option<Job>) {
     (
         picker(None, PickerStage::Starting(entry.clone())),
@@ -275,13 +328,23 @@ pub(crate) fn after_action(screen: &UiScreen, action: Action) -> (UiScreen, Opti
         },
         (
             UiScreen::Consoles {
+                stage: PickerStage::Choosing(entries),
+                ..
+            },
+            Action::TurnOff(index),
+        ) => match entries.get(index) {
+            Some(entry) => turning_off(entry),
+            None => (screen.clone(), None),
+        },
+        (
+            UiScreen::Consoles {
                 ended,
                 stage: PickerStage::Failed(_),
             },
             Action::TryAgain,
         ) => listing(ended.clone()),
         (UiScreen::Consoles { stage, .. }, Action::SignOut)
-            if !matches!(stage, PickerStage::Starting(_)) =>
+            if !matches!(stage, PickerStage::Starting(_) | PickerStage::TurningOff(_)) =>
         {
             (UiScreen::SigningOut, Some(Job::SignOut))
         }
@@ -321,7 +384,9 @@ pub(crate) fn after_action(screen: &UiScreen, action: Action) -> (UiScreen, Opti
 /// any other screen stays.
 pub(crate) fn open_settings(screen: &UiScreen, draft: SettingsDraft) -> UiScreen {
     match screen {
-        UiScreen::Consoles { ended, stage } if !matches!(stage, PickerStage::Starting(_)) => {
+        UiScreen::Consoles { ended, stage }
+            if !matches!(stage, PickerStage::Starting(_) | PickerStage::TurningOff(_)) =>
+        {
             UiScreen::Settings {
                 draft: Box::new(draft),
                 ended: ended.clone(),
@@ -550,12 +615,19 @@ pub(crate) fn show(ui: &mut egui::Ui, screen: &mut UiScreen, auth: &AuthState) -
                 });
             });
             ui.add_space(12.0);
-            if let Some(Ended::WithReason { reason, stage }) = ended {
-                ui.label(match stage {
-                    Some(stage) => format!("{reason} ({stage})"),
-                    None => (*reason).to_owned(),
-                });
-                ui.add_space(8.0);
+            match ended {
+                Some(Ended::WithReason { reason, stage }) => {
+                    ui.label(match stage {
+                        Some(stage) => format!("{reason} ({stage})"),
+                        None => (*reason).to_owned(),
+                    });
+                    ui.add_space(8.0);
+                }
+                Some(Ended::Told(line)) => {
+                    ui.label(*line);
+                    ui.add_space(8.0);
+                }
+                Some(Ended::ByUser) | None => {}
             }
             action = show_picker(ui, stage).or(action.take());
         }
@@ -611,18 +683,47 @@ fn show_picker(ui: &mut egui::Ui, stage: &PickerStage) -> Option<Action> {
                         chosen = Some(Action::Choose(index));
                     }
                     ui.label(&entry.power_state);
+                    if entry.power_state == POWERED_ON && turn_off_control(ui, entry) {
+                        chosen = Some(Action::TurnOff(index));
+                    }
                 });
             }
             chosen
         }
         // Drawn as the loading screen by `show`.
         PickerStage::Starting(_) => None,
+        PickerStage::TurningOff(entry) => {
+            ui.label(format!("Asking {} to turn off", entry.name));
+            None
+        }
         PickerStage::Failed(reason) => {
             ui.label(*reason);
             ui.add_space(12.0);
             ui.button("Try again").clicked().then_some(Action::TryAgain)
         }
     }
+}
+
+/// A "Turn off" button in the row of `entry` that asks first, in the row
+/// (#211). True when the user confirms. Escape, or B on a controller,
+/// cancels. One question shows at a time.
+fn turn_off_control(ui: &mut egui::Ui, entry: &ConsoleEntry) -> bool {
+    let id = egui::Id::unique("turn-off asked");
+    let asked = ui.data(|data| data.get_temp::<String>(id)).as_deref() == Some(&entry.server_id);
+    if !asked {
+        if ui.button("Turn off").clicked() {
+            ui.data_mut(|data| data.insert_temp(id, entry.server_id.clone()));
+        }
+        return false;
+    }
+    let escaped = settings_screen::back_pressed(ui);
+    ui.label(format!("Turn off {}?", entry.name));
+    let confirmed = ui.button("Turn off").clicked() && !escaped;
+    let cancelled = ui.button("Cancel").clicked() || escaped;
+    if confirmed || cancelled {
+        ui.data_mut(|data| data.remove::<String>(id));
+    }
+    confirmed
 }
 
 fn show_sign_in(ui: &mut egui::Ui, stage: SignInStage, auth: &AuthState) -> Option<Action> {
@@ -702,6 +803,144 @@ mod tests {
             .data(|data| data.get_temp::<bool>(id))
             .unwrap_or(false);
         (action, still)
+    }
+
+    /// Runs a frame of the picker choosing among `entries` with `events`.
+    /// Gives its action and the texts drawn.
+    fn picker_frame(
+        context: &egui::Context,
+        entries: &[ConsoleEntry],
+        events: Vec<egui::Event>,
+    ) -> (Option<Action>, Vec<String>) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 720.0),
+            )),
+            events,
+            ..egui::RawInput::default()
+        };
+        let stage = PickerStage::Choosing(entries.to_vec());
+        let mut action = None;
+        let mut output = context.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| action = show_picker(ui, &stage));
+        });
+        output.textures_delta.clear();
+        let mut shapes: Vec<egui::Shape> = output.shapes.into_iter().map(|c| c.shape).collect();
+        let mut texts = Vec::new();
+        while let Some(shape) = shapes.pop() {
+            match shape {
+                egui::Shape::Vec(inner) => shapes.extend(inner),
+                egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
+                _ => {}
+            }
+        }
+        (action, texts)
+    }
+
+    fn powered(name: &str, power_state: &str) -> ConsoleEntry {
+        ConsoleEntry {
+            power_state: power_state.to_owned(),
+            ..entry(name)
+        }
+    }
+
+    #[test]
+    fn only_a_console_that_is_on_offers_to_turn_off() {
+        let context = egui::Context::default();
+        let entries = [powered("Den", "On"), powered("Loft", "ConnectedStandby")];
+
+        let (_, texts) = picker_frame(&context, &entries, Vec::new());
+
+        let buttons = texts.iter().filter(|text| *text == "Turn off").count();
+        assert_eq!(buttons, 1, "{texts:?}");
+    }
+
+    #[test]
+    fn the_question_asks_in_the_row_and_escape_cancels_it() {
+        let context = egui::Context::default();
+        let entries = [powered("Den", "On")];
+        let asked = egui::Id::unique("turn-off asked");
+        context.data_mut(|data| data.insert_temp(asked, entries[0].server_id.clone()));
+
+        let (action, texts) = picker_frame(&context, &entries, Vec::new());
+        assert_eq!(action, None);
+        assert!(texts.contains(&"Turn off Den?".to_owned()), "{texts:?}");
+        let (action, _) = picker_frame(
+            &context,
+            &entries,
+            crate::ui_pad::events_for_key(egui::Key::Escape),
+        );
+
+        assert_eq!(action, None);
+        assert_eq!(context.data(|data| data.get_temp::<String>(asked)), None);
+    }
+
+    #[test]
+    fn confirming_asks_the_console_to_turn_off() {
+        let entries = vec![entry("Den"), entry("Loft")];
+        let choosing = picker(Some(Ended::ByUser), PickerStage::Choosing(entries));
+
+        assert_eq!(
+            after_action(&choosing, Action::TurnOff(1)),
+            (
+                picker(None, PickerStage::TurningOff(entry("Loft"))),
+                Some(Job::TurnOff(entry("Loft")))
+            )
+        );
+        let turning = picker(None, PickerStage::TurningOff(entry("Loft")));
+        assert_eq!(
+            after_action(&turning, Action::SignOut),
+            (turning.clone(), None)
+        );
+        assert_eq!(open_settings(&turning, draft()), turning);
+    }
+
+    #[test]
+    fn each_outcome_lists_the_consoles_again_with_its_line_and_starts_nothing() {
+        for (result, line) in [
+            (Ok(()), "The console was asked to turn off."),
+            (
+                Err(PowerError::RemoteOff),
+                "The console did not turn off: its remote features are off. Turn them on in its settings, under Devices & connections, Remote features.",
+            ),
+            (
+                Err(PowerError::Unreachable),
+                "The console did not turn off: Xbox Live could not be reached.",
+            ),
+        ] {
+            let told = Some(Ended::Told(line));
+            assert_eq!(
+                after_turn_off(result),
+                (
+                    picker(told.clone(), PickerStage::Listing),
+                    Some(Job::ListConsoles)
+                )
+            );
+            let listed: Result<Vec<ConsoleEntry>, ()> = Ok(vec![entry("Den")]);
+            assert_eq!(
+                after_list(told.clone(), &listed, SessionStart::OnlyConsole, None).1,
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn a_session_the_user_ended_turns_the_console_off_when_the_setting_is_on() {
+        let den = entry("Den");
+
+        assert_eq!(
+            after_session_on(&den, Ended::ByUser, true, true),
+            turning_off(&den)
+        );
+        assert_eq!(
+            after_session_on(&den, Ended::ByUser, true, false),
+            after_session(Ended::ByUser)
+        );
+        assert_eq!(
+            after_session_on(&den, LOST, false, true),
+            after_session(LOST)
+        );
     }
 
     #[test]

@@ -61,6 +61,9 @@ pub(crate) struct Settings {
     pub(crate) screenshots_folder: Option<PathBuf>,
     /// The end-session combination; `None` for the default (#210).
     pub(crate) end_combination: Option<EndCombination>,
+    /// Whether the console is turned off after a session the user ended
+    /// (#211).
+    pub(crate) turn_off_after: bool,
 }
 
 impl Settings {
@@ -106,6 +109,7 @@ impl Settings {
                 .as_ref()
                 .map(|folder| folder.path().to_owned()),
             end_combination: config.controller.end_session,
+            turn_off_after: config.session.turn_off_after,
         }
     }
 }
@@ -261,6 +265,12 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         "session",
         "start",
         settings.session_start.map(|start| start.name().to_owned()),
+    );
+    set(
+        document,
+        "session",
+        "turn_off_after",
+        settings.turn_off_after.then_some(true),
     );
     set_buttons(document, &settings.button_maps);
     set_virtual_pad(document, &settings.virtual_pad);
@@ -464,6 +474,7 @@ mod tests {
             replay_seconds: ReplaySeconds::new(120),
             screenshots_folder: Some(PathBuf::from(SHOTS)),
             end_combination: EndCombination::new(&[Button::Menu, Button::A]).ok(),
+            turn_off_after: true,
         }
     }
 
@@ -512,7 +523,7 @@ mod tests {
         assert!(!text.contains("window_mode") && !text.contains("let_go_pointer"));
         assert!(!text.contains("show_overlay") && !text.contains("save_replay"));
         assert!(!text.contains("save_screenshot") && !text.contains(SHOTS));
-        assert!(!text.contains("end_session"));
+        assert!(!text.contains("end_session") && !text.contains("turn_off_after"));
         assert!(!text.contains("[buttons"));
         assert!(!text.contains("[virtual_pad"));
         assert!(!text.contains("start ="));

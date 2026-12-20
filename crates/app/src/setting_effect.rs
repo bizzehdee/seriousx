@@ -42,6 +42,8 @@ pub(crate) enum Setting {
     ScreenshotsFolder,
     /// The end-session combination (#210).
     EndCombination,
+    /// Turning the console off after a session the user ended (#211).
+    TurnOffAfter,
 }
 
 impl Setting {
@@ -51,7 +53,9 @@ impl Setting {
             | Self::AudioCatchUp
             | Self::RecordingsFolder
             | Self::Keys
-            | Self::ScreenshotsFolder => Effect::AtOnce,
+            | Self::ScreenshotsFolder
+            // Read when a session ends, after a save in it has applied.
+            | Self::TurnOffAfter => Effect::AtOnce,
             Self::InputDevice
             | Self::ReceiveBuffer
             | Self::ButtonMaps
@@ -105,6 +109,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         replay_seconds,
         screenshots_folder,
         end_combination,
+        turn_off_after,
     } = draft;
     let Settings {
         input_device: running_input_device,
@@ -126,6 +131,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         replay_seconds: running_replay_seconds,
         screenshots_folder: running_screenshots_folder,
         end_combination: running_end_combination,
+        turn_off_after: running_turn_off_after,
     } = running;
     let present = |mode: &Option<_>| mode.map(PresentMode::from).unwrap_or_default();
     [
@@ -188,6 +194,10 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             Setting::EndCombination,
             end_combination.unwrap_or_default() != running_end_combination.unwrap_or_default(),
         ),
+        (
+            Setting::TurnOffAfter,
+            turn_off_after != running_turn_off_after,
+        ),
     ]
     .into_iter()
     .filter_map(|(setting, differs)| differs.then_some(setting))
@@ -228,6 +238,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         replay_seconds,
         screenshots_folder,
         end_combination,
+        turn_off_after,
     } = saved.clone();
     Settings {
         input_device,
@@ -249,6 +260,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         replay_seconds,
         screenshots_folder,
         end_combination,
+        turn_off_after,
     }
 }
 
@@ -407,6 +419,13 @@ mod tests {
                 Setting::EndCombination,
                 Settings {
                     end_combination: EndCombination::new(&[Button::A, Button::B]).ok(),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::TurnOffAfter,
+                Settings {
+                    turn_off_after: true,
                     ..base
                 },
             ),
@@ -440,6 +459,7 @@ mod tests {
                 (Setting::Replay, Effect::NextSession),
                 (Setting::ScreenshotsFolder, Effect::AtOnce),
                 (Setting::EndCombination, Effect::NextSession),
+                (Setting::TurnOffAfter, Effect::AtOnce),
             ]
         );
     }

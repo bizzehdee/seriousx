@@ -42,6 +42,9 @@ const RELAY_HELP: &str = "Sends the game's picture and sound to OBS Studio's Med
 /// The instant replay row's help (#207).
 const REPLAY_HELP: &str = "Keeps the last stretch of the game's picture and sound, from 10 to 300 seconds, and saves it to the recordings folder when you press its key or \"Save replay\". It holds about 2.5 MB of memory a second at 20 Mbit/s. Applies from the next session.";
 
+/// The help beside turning the console off after a session (#211).
+const TURN_OFF_HELP: &str = "When you end a session with \"End session\" or the controller combination, asks the console to turn off. What it does then follows its own power mode. Not after a lost connection.";
+
 /// The help beside the end-session combination (#210).
 const END_COMBINATION_HELP: &str = "In a session, hold these controller buttons together for 1 second to open the stream bar for the controller, and on to 3 seconds to end the session. Until 1 second the buttons still reach the game. Applies from the next session.";
 /// The receive buffer row's help (#194).
@@ -141,6 +144,9 @@ pub(crate) struct SettingsDraft {
     /// The buttons of the end-session combination as toggled, as bits of
     /// `Button`, checked on Save (#210).
     pub(crate) end_buttons: u16,
+    /// Whether the console is turned off after a session the user ended
+    /// (#211).
+    pub(crate) turn_off_after: bool,
     pub(crate) keys: KeyBindings,
     /// The action whose binding is being set by pressing it.
     pub(crate) capturing: Option<ClientAction>,
@@ -255,6 +261,7 @@ impl SettingsDraft {
                 .unwrap_or_default(),
             picking: FolderField::default(),
             end_buttons: settings.end_combination.unwrap_or_default().bits(),
+            turn_off_after: settings.turn_off_after,
             keys: settings.keys,
             capturing: None,
             button_maps: settings.button_maps.clone(),
@@ -319,6 +326,7 @@ impl SettingsDraft {
             end_combination: EndCombination::new(&buttons_of(self.end_buttons))
                 .ok()
                 .filter(|combination| *combination != EndCombination::default()),
+            turn_off_after: self.turn_off_after,
             max_resolution: (self.max_resolution != ResolutionSetting::default())
                 .then_some(self.max_resolution),
             scaling_filter: (self.scaling_filter != ScalingFilterSetting::default())
@@ -838,6 +846,10 @@ impl SettingsDraft {
                 end_row(ui, Some(Setting::MaxResolution));
                 self.session_start_row(ui);
                 end_row(ui, Some(Setting::SessionStart));
+                ui.label("After a session").on_hover_text(TURN_OFF_HELP);
+                ui.checkbox(&mut self.turn_off_after, "Turn the console off")
+                    .on_hover_text(TURN_OFF_HELP);
+                end_row(ui, Some(Setting::TurnOffAfter));
                 ui.label("Recordings folder");
                 ui.horizontal(|ui| {
                     ui.add(
@@ -1329,6 +1341,7 @@ mod tests {
             replay_seconds: ReplaySeconds::new(90),
             screenshots_folder: Some(PathBuf::from(SHOTS)),
             end_combination: EndCombination::new(&[Button::Menu, Button::A]).ok(),
+            turn_off_after: true,
         }
     }
 
@@ -1729,6 +1742,10 @@ mod tests {
 
         assert!(
             texts.iter().any(|text| text == "End session combination"),
+            "{texts:?}"
+        );
+        assert!(
+            texts.iter().any(|text| text == "Turn the console off"),
             "{texts:?}"
         );
         for button in ALL_BUTTONS {

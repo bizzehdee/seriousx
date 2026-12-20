@@ -584,6 +584,10 @@ pub struct SessionSection {
     /// on the only console.
     #[serde(default)]
     pub start: Option<SessionStart>,
+    /// Whether the console is turned off after a session that the user
+    /// ended (#211). Off by default.
+    #[serde(default)]
+    pub turn_off_after: bool,
 }
 
 /// When the console picker starts a session without the user, before the
@@ -1299,6 +1303,17 @@ mod tests {
         assert_eq!(config.video.renderer.unwrap().as_str(), "wgpu");
         assert_eq!(config.video.present_mode, Some(PresentModeSetting::Mailbox));
         assert_eq!(config.recording.folder.unwrap().path(), Path::new(CLIPS));
+    }
+
+    #[test]
+    fn turning_the_console_off_after_a_session_is_off_unless_the_file_says_so() {
+        assert!(!Config::default().session.turn_off_after);
+        let config: Config = toml_edit::de::from_str("[session]\nturn_off_after = true\n").unwrap();
+
+        assert!(config.session.turn_off_after);
+        assert!(
+            toml_edit::de::from_str::<Config>("[session]\nturn_off_after = \"yes\"\n").is_err()
+        );
     }
 
     #[test]

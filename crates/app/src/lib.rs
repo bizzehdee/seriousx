@@ -8,6 +8,7 @@ pub mod cli;
 mod combo_watch;
 pub mod config;
 mod config_edit;
+mod console_power;
 pub mod console_prompt;
 pub mod consoles;
 mod controller_hold;

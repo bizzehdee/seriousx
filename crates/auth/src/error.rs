@@ -21,6 +21,9 @@ pub enum Service {
     XhomeStreaming,
     /// Xbox Live's title service, which names titles.
     XboxTitleHub,
+    /// Xbox Live's console command service, which turns a console off
+    /// (#211).
+    XboxConsoleCommands,
 }
 
 impl fmt::Display for Service {
@@ -32,6 +35,7 @@ impl fmt::Display for Service {
             Service::XboxXsts => "the Xbox XSTS service",
             Service::XhomeStreaming => "the Xbox streaming service",
             Service::XboxTitleHub => "the Xbox title service",
+            Service::XboxConsoleCommands => "the Xbox console command service",
         })
     }
 }
