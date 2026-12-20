@@ -595,6 +595,8 @@ fn write_plane(
 mod tests {
     use seriousx_core::{GraphicsContext, graphics_without_gpu};
 
+    use crate::test_gpu::{graphics_with_gpu, uniform_picture};
+
     use super::*;
 
     const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -614,12 +616,6 @@ mod tests {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         })
-    }
-
-    fn uniform_picture(size: (u32, u32), (y, cb, cr): (u8, u8, u8)) -> Nv12Planes {
-        let (luma, chroma) = Nv12Planes::plane_lengths(size).unwrap();
-        let uv = [cb, cr].repeat(chroma / 2);
-        Nv12Planes::new(size, vec![y; luma], uv).unwrap()
     }
 
     const FILTERS: [ScalingFilter; 7] = [
@@ -823,25 +819,6 @@ mod tests {
         gfx.queue.submit([encoder.finish()]);
 
         assert!(scope.pop().await.is_some());
-    }
-
-    async fn graphics_with_gpu() -> GraphicsContext {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions::default())
-            .await
-            .expect("this test needs a GPU");
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default())
-            .await
-            .expect("the GPU gives a device");
-        GraphicsContext {
-            instance,
-            adapter,
-            device,
-            queue,
-            surface: None,
-        }
     }
 
     /// Reads the RGBA bytes of a target of `Rgba8Unorm` texels.

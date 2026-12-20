@@ -78,8 +78,9 @@ use crate::{
     recording_badge,
     relay::Relay,
     replay::Replay,
-    replay_notice::{self, ReplayNotice},
+    save_notice::{self, SaveNotice},
     screens::{self, Action, ConsoleEntry, Ended, Job, SignInStage, UiScreen},
+    screenshot::Screenshots,
     session::AskConsole,
     session_end,
     session_progress::Progress,
@@ -155,6 +156,9 @@ pub struct PlayOptions {
     /// The folder of a recording's default name. Without it, the Videos
     /// folder.
     pub recordings_folder: Option<PathBuf>,
+    /// The folder screenshots go to. Without it, the Pictures folder
+    /// (#208).
+    pub screenshots_folder: Option<PathBuf>,
     /// The client's own keys.
     pub keys: KeyBindings,
     /// The controllers' button mappings, by controller name.
@@ -526,6 +530,9 @@ impl PlayWindow {
             ClientAction::SaveReplay => {
                 self.state.save_replay.store(true, Ordering::Relaxed);
             }
+            ClientAction::SaveScreenshot => {
+                self.state.save_screenshot.store(true, Ordering::Relaxed);
+            }
         }
     }
 
@@ -849,8 +856,13 @@ struct Screen {
     /// The recordings folder of `seriousx play`, which has no session bar,
     /// for the replay; none for the Videos folder.
     replay_folder: Option<PathBuf>,
-    /// What became of the last request to save the replay.
-    replay_notice: ReplayNotice,
+    /// What became of the last request to save the replay or a
+    /// screenshot.
+    save_notice: SaveNotice,
+    /// The screenshots of the window's sessions (#208).
+    screenshots: Screenshots,
+    /// The folder screenshots go to; none for the Pictures folder.
+    screenshots_folder: Option<PathBuf>,
     /// The line beneath "Loading" while a session starts.
     loading_detail: Option<String>,
     /// Whether the session has shown a picture, which ends the loading
@@ -938,7 +950,9 @@ impl Screen {
             relay: None,
             replay: None,
             replay_folder: None,
-            replay_notice: ReplayNotice::default(),
+            save_notice: SaveNotice::default(),
+            screenshots: Screenshots::default(),
+            screenshots_folder: None,
             loading_detail: None,
             picture_shown: false,
             picture_at: None,
@@ -1023,6 +1037,7 @@ impl Screen {
                     self.apply_at_once(&settings, mode);
                 }
                 self.follow_replay();
+                self.follow_screenshot();
                 let started = Instant::now();
                 self.window.pre_present_notify();
                 let notify = started.elapsed();
@@ -1076,9 +1091,11 @@ impl Screen {
 
 impl Screen {
     /// Applies the settings saved in a session that take effect at once
-    /// (#163): the window mode, the client's keys, the scaling filter and
-    /// the sound's catch-up. The session bar keeps the recordings folder.
+    /// (#163): the window mode, the client's keys, the scaling filter,
+    /// the sound's catch-up and the screenshots folder. The session bar
+    /// keeps the recordings folder.
     fn apply_at_once(&mut self, settings: &Settings, mode: WindowMode) {
+        self.screenshots_folder = settings.screenshots_folder.clone();
         // The window thread has gone when the window is closing.
         let _ = self.proxy.send_event(ToWindow::SetMode(mode));
         let _ = self.proxy.send_event(ToWindow::SetKeys(settings.keys));
@@ -1121,11 +1138,45 @@ impl Screen {
                     };
                     replay.save(folder);
                 }
-                None => self.replay_notice.set(replay_notice::OFF.to_owned(), now),
+                None => self
+                    .save_notice
+                    .set(save_notice::REPLAY_OFF.to_owned(), now),
             }
         }
         if let Some(outcome) = self.replay.as_ref().and_then(Replay::outcome) {
-            self.replay_notice.set(replay_notice::text(&outcome), now);
+            self.save_notice
+                .set(save_notice::replay_text(&outcome), now);
+        }
+    }
+
+    /// Asks the renderer for a snapshot when the screenshot's key or the
+    /// stream bar asked for one, hands a snapshot that has come to be
+    /// saved, and shows what became of a screenshot (#208). The snapshot
+    /// is of the next picture presented, and comes a frame or more later.
+    fn follow_screenshot(&mut self) {
+        let now = Instant::now();
+        let by_bar = self
+            .bar
+            .as_mut()
+            .is_some_and(|bar| std::mem::take(&mut bar.screenshot_requested));
+        if self.state.save_screenshot.swap(false, Ordering::Relaxed) || by_bar {
+            match self.screenshots.ask() {
+                Ok(()) if !self.renderer.snapshot_next() => self.screenshots.cannot_take(),
+                Ok(()) => {}
+                Err(outcome) => self
+                    .save_notice
+                    .set(save_notice::screenshot_text(&outcome), now),
+            }
+        }
+        if self.screenshots.waiting()
+            && let Some(snapshot) = self.renderer.take_snapshot()
+        {
+            self.screenshots
+                .take(snapshot, self.screenshots_folder.clone());
+        }
+        if let Some(outcome) = self.screenshots.outcome() {
+            self.save_notice
+                .set(save_notice::screenshot_text(&outcome), now);
         }
     }
 
@@ -1143,11 +1194,11 @@ impl Screen {
         let now = Instant::now();
         self.mode_notice.update(self.state.mode(), now);
         let notice = &self.mode_notice;
-        let replay_notice = &self.replay_notice;
+        let save_notice = &self.save_notice;
         let output = self.ui.run(size, self.state.scale(), |ui| {
             draw(ui, lines);
             notice.show(ui, now);
-            replay_notice.show(ui, now);
+            save_notice.show(ui, now);
         });
         // Most frames ask nothing of the window; only a command or a new
         // pointer shape is sent.
@@ -1310,6 +1361,8 @@ struct SessionBar {
     replay_on: bool,
     /// Whether the bar's button asked for the replay to be saved.
     save_requested: bool,
+    /// Whether the bar's button asked for a screenshot (#208).
+    screenshot_requested: bool,
 }
 
 /// What the session bar reads and sets beside the UI.
@@ -1332,6 +1385,7 @@ impl SessionBar {
             saved: None,
             replay_on: false,
             save_requested: false,
+            screenshot_requested: false,
         }
     }
 
@@ -1370,6 +1424,7 @@ impl SessionBar {
             },
             Some(BarAction::StopRecording) => self.recorder.stop(),
             Some(BarAction::SaveReplay) => self.save_requested = true,
+            Some(BarAction::SaveScreenshot) => self.screenshot_requested = true,
             Some(BarAction::OpenSettings) => {
                 tracing::info!("the settings opened in a session");
                 let mut draft = settings_draft(links.state);
@@ -1418,8 +1473,8 @@ impl SessionBar {
             Closed::Cancelled => None,
             Closed::Saved(saved, mode) => {
                 self.folder = saved.recordings_folder.clone();
-                self.saved = Some(saved.clone());
-                Some((saved, mode))
+                self.saved = Some((*saved).clone());
+                Some((*saved, mode))
             }
         }
     }
@@ -1936,6 +1991,7 @@ fn follow_scaling_filter(
 fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.input = InputPick::of(settings.input_device.as_deref()).choice();
     options.recordings_folder = settings.recordings_folder.clone();
+    options.screenshots_folder = settings.screenshots_folder.clone();
     options.button_maps = settings.button_maps.clone();
     options.virtual_pad = settings.virtual_pad.clone();
     options.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
@@ -2135,6 +2191,8 @@ async fn stream_console(
     screen.state.save_replay.store(false, Ordering::Relaxed);
     screen.replay = options.replay.and_then(start_replay);
     screen.replay_folder = options.recordings_folder.clone();
+    screen.state.save_screenshot.store(false, Ordering::Relaxed);
+    screen.screenshots_folder = options.screenshots_folder.clone();
     let live = LiveOptions {
         console,
         ask_console: ask,
@@ -2342,6 +2400,9 @@ struct WindowState {
     /// Whether the key of saving the instant replay was pressed since the
     /// stream thread last looked (#207).
     save_replay: AtomicBool,
+    /// Whether the screenshot's key was pressed since the draw thread last
+    /// looked (#208).
+    save_screenshot: AtomicBool,
     /// Whether keyboard and mouse hold the pointer for the console.
     pointer_held: AtomicBool,
     /// The window's mode, as `WindowMode::index` gives it.

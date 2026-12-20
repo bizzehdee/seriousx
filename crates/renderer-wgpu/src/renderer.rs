@@ -5,10 +5,14 @@ use std::{
 
 use seriousx_core::{
     FrameData, GraphicsContext, OverPainter, PaintTarget, PresentMode, PresentSteps, RenderError,
-    Renderer, RendererMeasures, SLOW_PRESENT_STEP, ScalingFilter, Unsupported, VideoFrame,
+    Renderer, RendererMeasures, SLOW_PRESENT_STEP, ScalingFilter, Snapshot, Unsupported,
+    VideoFrame,
 };
 
-use crate::{Nv12Painter, frame_measure::FrameMeasure, gpu_timer::GpuTimer, present_mode_choice};
+use crate::{
+    Nv12Painter, frame_measure::FrameMeasure, gpu_timer::GpuTimer, present_mode_choice,
+    snapshot::Snapshots,
+};
 
 /// Presents frames in system memory on the window's surface.
 ///
@@ -27,6 +31,8 @@ pub struct WgpuRenderer {
     /// The picture being presented, while measuring: its last packet's
     /// arrival and its upload's time.
     presenting: Option<(Instant, Option<Duration>)>,
+    /// The snapshot asked for, for a screenshot (#208).
+    snapshots: Snapshots,
 }
 
 impl WgpuRenderer {
@@ -84,6 +90,7 @@ impl WgpuRenderer {
             configured: false,
             measure: None,
             presenting: None,
+            snapshots: Snapshots::default(),
         })
     }
 
@@ -238,6 +245,7 @@ impl Renderer for WgpuRenderer {
         over: &mut dyn OverPainter,
     ) -> Result<(), RenderError> {
         check_device(&self.device, &frame.data)?;
+        self.snapshots.draw(&self.device, &self.queue, &frame.data);
         if !self.configured {
             tracing::debug!("frame dropped: the window has no area");
             return Ok(());
@@ -296,6 +304,14 @@ impl Renderer for WgpuRenderer {
         self.device
             .generate_allocator_report()
             .map(|report| report.total_reserved_bytes)
+    }
+    fn snapshot_next(&mut self) -> bool {
+        self.snapshots.ask();
+        true
+    }
+
+    fn take_snapshot(&mut self) -> Option<Result<Snapshot, RenderError>> {
+        self.snapshots.take(&self.device)
     }
 }
 

@@ -57,6 +57,8 @@ pub(crate) struct Settings {
     pub(crate) replay: bool,
     /// The replay's length; `None` for the default.
     pub(crate) replay_seconds: Option<ReplaySeconds>,
+    /// The folder screenshots go to; `None` for the Pictures folder (#208).
+    pub(crate) screenshots_folder: Option<PathBuf>,
 }
 
 impl Settings {
@@ -96,6 +98,11 @@ impl Settings {
             relay_port: config.relay.port,
             replay: config.replay.enabled,
             replay_seconds: config.replay.seconds,
+            screenshots_folder: config
+                .screenshot
+                .folder
+                .as_ref()
+                .map(|folder| folder.path().to_owned()),
         }
     }
 }
@@ -151,6 +158,10 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         Some(folder) => Some(folder.to_str()?.to_owned()),
         None => None,
     };
+    let screenshots_folder = match &settings.screenshots_folder {
+        Some(folder) => Some(folder.to_str()?.to_owned()),
+        None => None,
+    };
     set(
         document,
         "input",
@@ -196,6 +207,7 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         settings.receive_buffer.map(|size| i64::from(size.kib())),
     );
     set(document, "recording", "folder", folder);
+    set(document, "screenshot", "folder", screenshots_folder);
     set(document, "relay", "enabled", settings.relay.then_some(true));
     set(
         document,
@@ -293,6 +305,7 @@ fn key_name(action: ClientAction) -> &'static str {
         ClientAction::LetGoPointer => "let_go_pointer",
         ClientAction::ShowOverlay => "show_overlay",
         ClientAction::SaveReplay => "save_replay",
+        ClientAction::SaveScreenshot => "save_screenshot",
     }
 }
 
@@ -362,6 +375,11 @@ mod tests {
     } else {
         "/data/clips"
     };
+    const SHOTS: &str = if cfg!(windows) {
+        "C:/data/shots"
+    } else {
+        "/data/shots"
+    };
 
     /// A folder in the temporary folder of the system that does not exist,
     /// removed when this is dropped.
@@ -411,6 +429,7 @@ mod tests {
                 let_go_pointer: "Pause".parse().unwrap(),
                 show_overlay: "Ctrl+F3".parse().unwrap(),
                 save_replay: "Ctrl+KeyR".parse().unwrap(),
+                save_screenshot: "Ctrl+KeyP".parse().unwrap(),
             },
             button_maps: {
                 let mut map = seriousx_input::ButtonMap::default();
@@ -425,6 +444,7 @@ mod tests {
             relay_port: RelayPort::new(40_000),
             replay: true,
             replay_seconds: ReplaySeconds::new(120),
+            screenshots_folder: Some(PathBuf::from(SHOTS)),
         }
     }
 
@@ -472,6 +492,7 @@ mod tests {
         assert!(!text.contains("input_device") && !text.contains("decoder"));
         assert!(!text.contains("window_mode") && !text.contains("let_go_pointer"));
         assert!(!text.contains("show_overlay") && !text.contains("save_replay"));
+        assert!(!text.contains("save_screenshot") && !text.contains(SHOTS));
         assert!(!text.contains("[buttons"));
         assert!(!text.contains("[virtual_pad"));
         assert!(!text.contains("start ="));

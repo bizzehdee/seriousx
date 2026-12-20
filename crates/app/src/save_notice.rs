@@ -1,9 +1,9 @@
-//! The notice that reports a request to save the instant replay (#207):
-//! where it was saved, or why not.
+//! The notice that reports a request to save the instant replay (#207) or
+//! a screenshot (#208): where it was saved, or why not.
 
 use std::time::{Duration, Instant};
 
-use crate::replay::SaveOutcome;
+use crate::{replay::SaveOutcome, screenshot::ScreenshotOutcome};
 
 /// How long the notice shows.
 pub(crate) const SHOWN_FOR: Duration = Duration::from_secs(3);
@@ -16,10 +16,10 @@ const MARGIN: f32 = 44.0;
 const PANEL_ALPHA: u8 = 200;
 
 /// The notice of the replay's key while the session keeps no replay.
-pub(crate) const OFF: &str = "Instant replay is off. Turn it on in Settings.";
+pub(crate) const REPLAY_OFF: &str = "Instant replay is off. Turn it on in Settings.";
 
-/// The notice's text for `outcome`.
-pub(crate) fn text(outcome: &SaveOutcome) -> String {
+/// The notice's text for the replay's `outcome`.
+pub(crate) fn replay_text(outcome: &SaveOutcome) -> String {
     match outcome {
         SaveOutcome::Saved(name) => format!("Replay saved as {name}"),
         SaveOutcome::Empty => {
@@ -30,28 +30,43 @@ pub(crate) fn text(outcome: &SaveOutcome) -> String {
             "The replay was not saved: set the recordings folder in Settings.".to_owned()
         }
         SaveOutcome::Failed(reason) => {
-            // The reasons are the recording's sentences: they follow a colon.
-            let mut letters = reason.chars();
-            let first = letters
-                .next()
-                .map(|first| first.to_lowercase().collect::<String>());
-            format!(
-                "The replay was not saved: {}{}",
-                first.unwrap_or_default(),
-                letters.as_str()
-            )
+            format!("The replay was not saved: {}", after_colon(reason))
         }
     }
 }
 
+/// The notice's text for a screenshot's `outcome`.
+pub(crate) fn screenshot_text(outcome: &ScreenshotOutcome) -> String {
+    match outcome {
+        ScreenshotOutcome::Saved(name) => format!("Screenshot saved as {name}"),
+        ScreenshotOutcome::Busy => "A screenshot is still being saved.".to_owned(),
+        ScreenshotOutcome::NoFolder => {
+            "The screenshot was not saved: set the screenshots folder in Settings.".to_owned()
+        }
+        ScreenshotOutcome::Failed(reason) => {
+            format!("The screenshot was not saved: {}", after_colon(reason))
+        }
+    }
+}
+
+/// `reason`, a sentence, as it reads after a colon: its first letter in
+/// lower case.
+fn after_colon(reason: &str) -> String {
+    let mut letters = reason.chars();
+    let first = letters
+        .next()
+        .map(|first| first.to_lowercase().collect::<String>());
+    format!("{}{}", first.unwrap_or_default(), letters.as_str())
+}
+
 /// The text last given, and since when it shows.
 #[derive(Debug, Default)]
-pub(crate) struct ReplayNotice {
+pub(crate) struct SaveNotice {
     text: Option<String>,
     since: Option<Instant>,
 }
 
-impl ReplayNotice {
+impl SaveNotice {
     /// Shows `text` from `now`.
     pub(crate) fn set(&mut self, text: String, now: Instant) {
         self.text = Some(text);
@@ -74,7 +89,7 @@ impl ReplayNotice {
         let Some((text, left)) = self.current(now) else {
             return;
         };
-        egui::Area::new(egui::Id::unique("replay notice"))
+        egui::Area::new(egui::Id::unique("save notice"))
             .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, MARGIN))
             .interactable(false)
             .show(ui.ctx(), |ui| {
@@ -105,38 +120,63 @@ mod tests {
     #[test]
     fn each_outcome_has_its_text() {
         assert_eq!(
-            text(&SaveOutcome::Saved(
+            replay_text(&SaveOutcome::Saved(
                 "seriousx-replay-20261219-120000.ts".to_owned()
             )),
             "Replay saved as seriousx-replay-20261219-120000.ts"
         );
         assert_eq!(
-            text(&SaveOutcome::Empty),
+            replay_text(&SaveOutcome::Empty),
             "Nothing to save yet: the replay starts at the next keyframe."
         );
-        assert_eq!(text(&SaveOutcome::Busy), "A replay is still being saved.");
         assert_eq!(
-            text(&SaveOutcome::NoFolder),
+            replay_text(&SaveOutcome::Busy),
+            "A replay is still being saved."
+        );
+        assert_eq!(
+            replay_text(&SaveOutcome::NoFolder),
             "The replay was not saved: set the recordings folder in Settings."
         );
         assert_eq!(
-            text(&SaveOutcome::Failed("That folder does not exist.")),
+            replay_text(&SaveOutcome::Failed("That folder does not exist.")),
             "The replay was not saved: that folder does not exist."
+        );
+    }
+
+    #[test]
+    fn each_screenshot_outcome_has_its_text() {
+        assert_eq!(
+            screenshot_text(&ScreenshotOutcome::Saved(
+                "seriousx-screenshot-20261220-102030.png".to_owned()
+            )),
+            "Screenshot saved as seriousx-screenshot-20261220-102030.png"
+        );
+        assert_eq!(
+            screenshot_text(&ScreenshotOutcome::Busy),
+            "A screenshot is still being saved."
+        );
+        assert_eq!(
+            screenshot_text(&ScreenshotOutcome::NoFolder),
+            "The screenshot was not saved: set the screenshots folder in Settings."
+        );
+        assert_eq!(
+            screenshot_text(&ScreenshotOutcome::Failed(crate::screenshot::CANNOT_TAKE)),
+            "The screenshot was not saved: the renderer cannot take one."
         );
     }
 
     #[test]
     fn the_notice_shows_for_three_seconds() {
         let start = Instant::now();
-        let mut notice = ReplayNotice::default();
+        let mut notice = SaveNotice::default();
         assert_eq!(notice.current(start), None);
 
-        notice.set(OFF.to_owned(), start);
+        notice.set(REPLAY_OFF.to_owned(), start);
 
-        assert_eq!(notice.current(start), Some((OFF, SHOWN_FOR)));
+        assert_eq!(notice.current(start), Some((REPLAY_OFF, SHOWN_FOR)));
         assert_eq!(
             notice.current(start + Duration::from_secs(2)),
-            Some((OFF, Duration::from_secs(1)))
+            Some((REPLAY_OFF, Duration::from_secs(1)))
         );
         assert_eq!(notice.current(start + SHOWN_FOR), None);
     }
@@ -144,11 +184,11 @@ mod tests {
     #[test]
     fn a_new_text_replaces_the_last_and_shows_from_its_time() {
         let start = Instant::now();
-        let mut notice = ReplayNotice::default();
-        notice.set(OFF.to_owned(), start);
+        let mut notice = SaveNotice::default();
+        notice.set(REPLAY_OFF.to_owned(), start);
 
         let later = start + Duration::from_secs(2);
-        notice.set(text(&SaveOutcome::Busy), later);
+        notice.set(replay_text(&SaveOutcome::Busy), later);
 
         assert_eq!(
             notice.current(later + Duration::from_secs(2)),

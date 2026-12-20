@@ -287,15 +287,18 @@ pub(crate) enum ClientAction {
     ShowOverlay,
     /// Saves the instant replay (#207).
     SaveReplay,
+    /// Saves a screenshot (#208).
+    SaveScreenshot,
 }
 
 impl ClientAction {
     /// Every action, in the order the settings show them.
-    pub(crate) const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::NextWindowMode,
         Self::LetGoPointer,
         Self::ShowOverlay,
         Self::SaveReplay,
+        Self::SaveScreenshot,
     ];
 
     /// The action as the settings name it.
@@ -305,6 +308,7 @@ impl ClientAction {
             Self::LetGoPointer => "Let go of the pointer",
             Self::ShowOverlay => "Show or hide the delay overlay",
             Self::SaveReplay => "Save an instant replay",
+            Self::SaveScreenshot => "Save a screenshot",
         }
     }
 
@@ -331,6 +335,21 @@ impl ClientAction {
                 modifiers: Modifiers::default(),
                 key: Some(KeyCode::F9),
             },
+            Self::SaveScreenshot => Binding {
+                modifiers: Modifiers::default(),
+                key: Some(KeyCode::F12),
+            },
+        }
+    }
+
+    /// The keys the action takes, in order, when the configuration file
+    /// names none: the first that no other action has. Only the actions
+    /// added after files with other keys existed have them (#207, #208).
+    fn fallback_keys(self) -> &'static [KeyCode] {
+        match self {
+            Self::SaveReplay => &REPLAY_KEYS,
+            Self::SaveScreenshot => &SCREENSHOT_KEYS,
+            Self::NextWindowMode | Self::LetGoPointer | Self::ShowOverlay => &[],
         }
     }
 }
@@ -351,6 +370,23 @@ const REPLAY_KEYS: [KeyCode; 10] = [
     KeyCode::F12,
 ];
 
+/// The keys the screenshot takes, in order, when the configuration file
+/// names none and another action already has F12 (#208).
+const SCREENSHOT_KEYS: [KeyCode; 12] = [
+    KeyCode::F12,
+    KeyCode::F11,
+    KeyCode::F10,
+    KeyCode::F9,
+    KeyCode::F8,
+    KeyCode::F7,
+    KeyCode::F6,
+    KeyCode::F5,
+    KeyCode::F4,
+    KeyCode::F3,
+    KeyCode::F2,
+    KeyCode::F1,
+];
+
 /// The binding of each action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyBindings {
@@ -358,6 +394,7 @@ pub struct KeyBindings {
     pub(crate) let_go_pointer: Binding,
     pub(crate) show_overlay: Binding,
     pub(crate) save_replay: Binding,
+    pub(crate) save_screenshot: Binding,
 }
 
 impl Default for KeyBindings {
@@ -367,6 +404,7 @@ impl Default for KeyBindings {
             let_go_pointer: ClientAction::LetGoPointer.default_binding(),
             show_overlay: ClientAction::ShowOverlay.default_binding(),
             save_replay: ClientAction::SaveReplay.default_binding(),
+            save_screenshot: ClientAction::SaveScreenshot.default_binding(),
         }
     }
 }
@@ -378,7 +416,7 @@ pub(crate) struct KeysError(ClientAction, ClientAction);
 impl KeysError {
     /// The line that the settings screen shows.
     pub(crate) fn line(self) -> &'static str {
-        use ClientAction::{LetGoPointer, NextWindowMode, SaveReplay, ShowOverlay};
+        use ClientAction::{LetGoPointer, NextWindowMode, SaveReplay, SaveScreenshot, ShowOverlay};
         match (self.0, self.1) {
             (NextWindowMode, LetGoPointer) | (LetGoPointer, NextWindowMode) => {
                 "Next window mode and Let go of the pointer have the same key."
@@ -397,6 +435,18 @@ impl KeysError {
             }
             (ShowOverlay, SaveReplay) | (SaveReplay, ShowOverlay) => {
                 "Show or hide the delay overlay and Save an instant replay have the same key."
+            }
+            (NextWindowMode, SaveScreenshot) | (SaveScreenshot, NextWindowMode) => {
+                "Next window mode and Save a screenshot have the same key."
+            }
+            (LetGoPointer, SaveScreenshot) | (SaveScreenshot, LetGoPointer) => {
+                "Let go of the pointer and Save a screenshot have the same key."
+            }
+            (ShowOverlay, SaveScreenshot) | (SaveScreenshot, ShowOverlay) => {
+                "Show or hide the delay overlay and Save a screenshot have the same key."
+            }
+            (SaveReplay, SaveScreenshot) | (SaveScreenshot, SaveReplay) => {
+                "Save an instant replay and Save a screenshot have the same key."
             }
             // `check` never pairs an action with itself.
             _ => "Two actions have the same key.",
@@ -420,24 +470,30 @@ impl KeyBindings {
             ClientAction::LetGoPointer => self.let_go_pointer,
             ClientAction::ShowOverlay => self.show_overlay,
             ClientAction::SaveReplay => self.save_replay,
+            ClientAction::SaveScreenshot => self.save_screenshot,
         }
     }
 
-    /// The replay's key when the configuration file names none: F9, or
-    /// the first of [`REPLAY_KEYS`] that no other action has, so that a
-    /// file that gave F9 to another action before the replay existed still
-    /// loads (#207).
-    pub(crate) fn free_replay_binding(&self) -> Binding {
-        let taken = [self.window_mode, self.let_go_pointer, self.show_overlay];
-        REPLAY_KEYS
+    /// The key of `action` when the configuration file names none: the
+    /// first of its fallback keys that no other action has, so that a file
+    /// that gave that key to another action before `action` existed still
+    /// loads (#207, #208). Its default when it has no such keys.
+    pub(crate) fn free_binding(&self, action: ClientAction) -> Binding {
+        let taken: Vec<Binding> = ClientAction::ALL
             .into_iter()
-            .map(|key| Binding {
+            .filter(|&other| other != action)
+            .map(|other| self.of(other))
+            .collect();
+        action
+            .fallback_keys()
+            .iter()
+            .map(|&key| Binding {
                 modifiers: Modifiers::default(),
                 key: Some(key),
             })
             .find(|binding| !taken.contains(binding))
-            // Three other actions cannot take all ten keys.
-            .unwrap_or_else(|| ClientAction::SaveReplay.default_binding())
+            // Four other actions cannot take all ten keys.
+            .unwrap_or_else(|| action.default_binding())
     }
 
     /// Whether the key named `name`, pressed alone, does one of the
@@ -456,6 +512,7 @@ impl KeyBindings {
             ClientAction::LetGoPointer => self.let_go_pointer = binding,
             ClientAction::ShowOverlay => self.show_overlay = binding,
             ClientAction::SaveReplay => self.save_replay = binding,
+            ClientAction::SaveScreenshot => self.save_screenshot = binding,
         }
     }
 
@@ -748,22 +805,72 @@ mod tests {
     }
 
     #[test]
+    fn every_pair_of_actions_has_a_line_that_names_both() {
+        for (index, &first) in ClientAction::ALL.iter().enumerate() {
+            for &second in &ClientAction::ALL[index + 1..] {
+                let line = KeysError(first, second).line();
+
+                assert_eq!(
+                    line,
+                    format!("{} and {} have the same key.", first.name(), second.name()),
+                );
+                assert_eq!(KeysError(second, first).line(), line);
+            }
+        }
+    }
+
+    #[test]
     fn the_replay_takes_f9_else_the_next_free_function_key() {
+        let replay = ClientAction::SaveReplay;
         assert_eq!(KeyBindings::default().save_replay.to_string(), "F9");
         assert_eq!(
-            KeyBindings::default().free_replay_binding().to_string(),
+            KeyBindings::default().free_binding(replay).to_string(),
             "F9"
         );
         let mut keys = KeyBindings {
             show_overlay: "F9".parse().unwrap(),
             ..KeyBindings::default()
         };
-        assert_eq!(keys.free_replay_binding().to_string(), "F8");
+        assert_eq!(keys.free_binding(replay).to_string(), "F8");
         keys.window_mode = "F8".parse().unwrap();
-        assert_eq!(keys.free_replay_binding().to_string(), "F7");
+        assert_eq!(keys.free_binding(replay).to_string(), "F7");
         // A binding with a modifier leaves the key alone free.
         keys.let_go_pointer = "Ctrl+F7".parse().unwrap();
-        assert_eq!(keys.free_replay_binding().to_string(), "F7");
+        assert_eq!(keys.free_binding(replay).to_string(), "F7");
+        // Nor does the replay take the screenshot's key.
+        keys.save_screenshot = "F7".parse().unwrap();
+        assert_eq!(keys.free_binding(replay).to_string(), "F6");
+    }
+
+    #[test]
+    fn the_screenshot_takes_f12_else_the_next_free_function_key() {
+        let screenshot = ClientAction::SaveScreenshot;
+        assert_eq!(KeyBindings::default().save_screenshot.to_string(), "F12");
+        assert_eq!(
+            KeyBindings::default().free_binding(screenshot).to_string(),
+            "F12"
+        );
+        let mut keys = KeyBindings {
+            show_overlay: "F12".parse().unwrap(),
+            ..KeyBindings::default()
+        };
+        // F11 is the window mode's by default.
+        assert_eq!(keys.free_binding(screenshot).to_string(), "F10");
+        keys.save_replay = "F10".parse().unwrap();
+        assert_eq!(keys.free_binding(screenshot).to_string(), "F9");
+    }
+
+    #[test]
+    fn the_first_actions_have_no_fallback_keys() {
+        let keys = KeyBindings {
+            show_overlay: "F11".parse().unwrap(),
+            ..KeyBindings::default()
+        };
+
+        assert_eq!(
+            keys.free_binding(ClientAction::NextWindowMode).to_string(),
+            "F11"
+        );
     }
 
     #[test]

@@ -62,26 +62,71 @@ pub fn user_videos_dir(
     read: impl Fn(&Path) -> Option<String>,
     is_dir: impl Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
+    user_media_dir(Media::Videos, get_env, read, is_dir)
+}
+
+/// Returns the folder for the user's pictures, as [`user_videos_dir`] does
+/// for videos: `XDG_PICTURES_DIR` or `$HOME/Pictures` on Unix,
+/// `%USERPROFILE%\Pictures` on Windows, else home (#208).
+pub fn user_pictures_dir(
+    get_env: impl Fn(&str) -> Option<OsString>,
+    read: impl Fn(&Path) -> Option<String>,
+    is_dir: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    user_media_dir(Media::Pictures, get_env, read, is_dir)
+}
+
+/// A folder of the user's media that `user-dirs.dirs` names.
+#[derive(Debug, Clone, Copy)]
+enum Media {
+    Videos,
+    Pictures,
+}
+
+impl Media {
+    /// Its key in `user-dirs.dirs`, with the `=`.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Videos => "XDG_VIDEOS_DIR=",
+            Self::Pictures => "XDG_PICTURES_DIR=",
+        }
+    }
+
+    /// Its name in the home folder when `user-dirs.dirs` names none.
+    fn folder(self) -> &'static str {
+        match self {
+            Self::Videos => "Videos",
+            Self::Pictures => "Pictures",
+        }
+    }
+}
+
+fn user_media_dir(
+    media: Media,
+    get_env: impl Fn(&str) -> Option<OsString>,
+    read: impl Fn(&Path) -> Option<String>,
+    is_dir: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
     let home = absolute_path(&get_env, if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
     let named = if cfg!(windows) {
         None
     } else {
         user_config_dir(&get_env)
             .and_then(|config| read(&config.join("user-dirs.dirs")))
-            .and_then(|text| xdg_videos_dir(&text, &home))
+            .and_then(|text| xdg_media_dir(&text, media, &home))
     };
-    let videos = named.unwrap_or_else(|| home.join("Videos"));
-    Some(if is_dir(&videos) { videos } else { home })
+    let folder = named.unwrap_or_else(|| home.join(media.folder()));
+    Some(if is_dir(&folder) { folder } else { home })
 }
 
-/// The `XDG_VIDEOS_DIR` of a `user-dirs.dirs` file, whose values have the
+/// The folder of `media` in a `user-dirs.dirs` file, whose values have the
 /// form `"$HOME/<path>"` or `"/<path>"`, as `xdg-user-dirs` writes them.
-fn xdg_videos_dir(text: &str, home: &Path) -> Option<PathBuf> {
+fn xdg_media_dir(text: &str, media: Media, home: &Path) -> Option<PathBuf> {
     let value = text
         .lines()
         .map(str::trim)
         .filter(|line| !line.starts_with('#'))
-        .find_map(|line| line.strip_prefix("XDG_VIDEOS_DIR="))?;
+        .find_map(|line| line.strip_prefix(media.key()))?;
     let value = value.strip_prefix('"')?.strip_suffix('"')?;
     if let Some(rest) = value.strip_prefix("$HOME") {
         let rest = rest.trim_start_matches('/');
@@ -264,6 +309,48 @@ mod tests {
         #[test]
         fn no_home_gives_no_folder() {
             assert_eq!(user_videos_dir(env(&[]), |_| None, |_| true), None);
+        }
+    }
+
+    #[cfg(unix)]
+    mod pictures {
+        use super::*;
+
+        const HOME: &str = "/home/test";
+
+        fn pictures(dirs: Option<&str>, existing: &[&str]) -> Option<PathBuf> {
+            user_pictures_dir(
+                env(&[("HOME", HOME)]),
+                |path| {
+                    (path == Path::new("/home/test/.config/user-dirs.dirs"))
+                        .then(|| dirs.map(str::to_owned))
+                        .flatten()
+                },
+                |path| existing.iter().any(|dir| path == Path::new(dir)),
+            )
+        }
+
+        #[test]
+        fn the_pictures_folder_named_in_user_dirs_is_used_not_the_videos() {
+            let dirs = "XDG_VIDEOS_DIR=\"$HOME/Films\"\nXDG_PICTURES_DIR=\"$HOME/Photos\"\n";
+
+            assert_eq!(
+                pictures(Some(dirs), &["/home/test/Films", "/home/test/Photos"]),
+                Some(PathBuf::from("/home/test/Photos"))
+            );
+        }
+
+        #[test]
+        fn without_user_dirs_the_pictures_folder_of_home_is_used() {
+            assert_eq!(
+                pictures(None, &["/home/test/Pictures"]),
+                Some(PathBuf::from("/home/test/Pictures"))
+            );
+        }
+
+        #[test]
+        fn a_pictures_folder_that_does_not_exist_gives_home() {
+            assert_eq!(pictures(None, &[]), Some(PathBuf::from(HOME)));
         }
     }
 }

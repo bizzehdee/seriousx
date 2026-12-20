@@ -38,14 +38,18 @@ pub(crate) enum Setting {
     Relay,
     /// The instant replay and its length (#207).
     Replay,
+    /// The folder screenshots go to (#208).
+    ScreenshotsFolder,
 }
 
 impl Setting {
     pub(crate) fn effect(self) -> Effect {
         match self {
-            Self::ScalingFilter | Self::AudioCatchUp | Self::RecordingsFolder | Self::Keys => {
-                Effect::AtOnce
-            }
+            Self::ScalingFilter
+            | Self::AudioCatchUp
+            | Self::RecordingsFolder
+            | Self::Keys
+            | Self::ScreenshotsFolder => Effect::AtOnce,
             Self::InputDevice
             | Self::ReceiveBuffer
             | Self::ButtonMaps
@@ -96,6 +100,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         relay_port,
         replay,
         replay_seconds,
+        screenshots_folder,
     } = draft;
     let Settings {
         input_device: running_input_device,
@@ -115,6 +120,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         relay_port: running_relay_port,
         replay: running_replay,
         replay_seconds: running_replay_seconds,
+        screenshots_folder: running_screenshots_folder,
     } = running;
     let present = |mode: &Option<_>| mode.map(PresentMode::from).unwrap_or_default();
     [
@@ -169,6 +175,10 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             replay != running_replay
                 || replay_seconds.unwrap_or_default() != running_replay_seconds.unwrap_or_default(),
         ),
+        (
+            Setting::ScreenshotsFolder,
+            screenshots_folder != running_screenshots_folder,
+        ),
     ]
     .into_iter()
     .filter_map(|(setting, differs)| differs.then_some(setting))
@@ -207,6 +217,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         relay_port,
         replay,
         replay_seconds,
+        screenshots_folder,
     } = saved.clone();
     Settings {
         input_device,
@@ -226,6 +237,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         relay_port,
         replay,
         replay_seconds,
+        screenshots_folder,
     }
 }
 
@@ -370,6 +382,13 @@ mod tests {
                 Setting::Replay,
                 Settings {
                     replay_seconds: ReplaySeconds::new(60),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::ScreenshotsFolder,
+                Settings {
+                    screenshots_folder: Some(PathBuf::from("/pictures")),
                     ..base
                 },
             ),
@@ -401,6 +420,7 @@ mod tests {
                 (Setting::VirtualPad, Effect::NextSession),
                 (Setting::Relay, Effect::NextSession),
                 (Setting::Replay, Effect::NextSession),
+                (Setting::ScreenshotsFolder, Effect::AtOnce),
             ]
         );
     }

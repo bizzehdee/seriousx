@@ -1,6 +1,6 @@
 //! The bar over the video of a session started from the UI, with the
-//! controls that end the session, record its video and save its instant
-//! replay. It shows when the
+//! controls that end the session, record its video, save its instant
+//! replay and take a screenshot. It shows when the
 //! pointer moves over the window, and hides a few seconds after it stops,
 //! but never while keyboard and mouse hold the pointer for the console. It
 //! stays while the field for a recording's name or the settings window is
@@ -33,6 +33,8 @@ pub(crate) enum BarAction {
     OpenSettings,
     /// Save the instant replay (#207).
     SaveReplay,
+    /// Save a screenshot (#208).
+    SaveScreenshot,
 }
 
 /// What the bar shows, and whether it shows.
@@ -126,6 +128,9 @@ impl StreamBar {
                             }
                             if replay && ui.button("Save replay").clicked() {
                                 action = Some(BarAction::SaveReplay);
+                            }
+                            if ui.button("Screenshot").clicked() {
+                                action = Some(BarAction::SaveScreenshot);
                             }
                             if ui
                                 .add_enabled(!settings_open, egui::Button::new("Settings"))
@@ -349,6 +354,33 @@ mod tests {
         let (action, _) = frame(&context, &mut bar, vec![button(save, false)], now, with);
 
         assert_eq!(action, Some(BarAction::SaveReplay));
+    }
+
+    #[test]
+    fn the_screenshot_button_asks_for_a_screenshot() {
+        let context = egui::Context::default();
+        let mut bar = StreamBar::default();
+        let now = Instant::now();
+        let state = BarState {
+            settings_open: true,
+            ..BarState::default()
+        };
+        // A new area is drawn from its second frame, once its size is known.
+        frame(&context, &mut bar, Vec::new(), now, state);
+        let (_, texts) = frame(&context, &mut bar, Vec::new(), now, state);
+        let shot = place(&texts, "Screenshot").expect("the bar shows its screenshot button")
+            + egui::vec2(4.0, 4.0);
+
+        frame(
+            &context,
+            &mut bar,
+            vec![moved(shot), button(shot, true)],
+            now,
+            state,
+        );
+        let (action, _) = frame(&context, &mut bar, vec![button(shot, false)], now, state);
+
+        assert_eq!(action, Some(BarAction::SaveScreenshot));
     }
 
     #[test]

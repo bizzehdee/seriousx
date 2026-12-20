@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::{RenderError, ScalingFilter, VideoFrame};
+use crate::{RenderError, ScalingFilter, Snapshot, VideoFrame};
 
 /// A step of presenting a frame that takes longer than this is logged as
 /// slow (bug B21): one frame at 60 frames per second.
@@ -49,6 +49,20 @@ pub trait Renderer {
     /// The GPU memory the renderer's device holds, in bytes, where the
     /// backend reports it (T155).
     fn gpu_memory(&self) -> Option<u64> {
+        None
+    }
+
+    /// Asks for a [`Snapshot`] of the next picture that
+    /// [`Renderer::present`] draws, for a screenshot (#208). False when the
+    /// renderer cannot take one.
+    fn snapshot_next(&mut self) -> bool {
+        false
+    }
+
+    /// The snapshot asked for, once the GPU has finished it, which can be a
+    /// frame or more after the picture was presented; or why it failed.
+    /// Never waits.
+    fn take_snapshot(&mut self) -> Option<Result<Snapshot, RenderError>> {
         None
     }
 }

@@ -11,6 +11,9 @@ mod nis;
 mod nv12_painter;
 mod present_mode_choice;
 mod renderer;
+mod snapshot;
+#[cfg(test)]
+mod test_gpu;
 
 pub use backend::{SoftwareRendererBackend, WgpuRendererBackend};
 pub use fit::{Viewport, fit};

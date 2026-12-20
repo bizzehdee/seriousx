@@ -130,6 +130,11 @@ pub(crate) struct SettingsDraft {
     pub(crate) session_start: SessionStart,
     /// The recordings folder as typed; empty for the Videos folder.
     pub(crate) folder: String,
+    /// The screenshots folder as typed; empty for the Pictures folder
+    /// (#208).
+    pub(crate) screenshots_folder: String,
+    /// The field the folder chooser fills when it answers.
+    pub(crate) picking: FolderField,
     pub(crate) keys: KeyBindings,
     /// The action whose binding is being set by pressing it.
     pub(crate) capturing: Option<ClientAction>,
@@ -145,6 +150,15 @@ pub(crate) struct SettingsDraft {
     /// picker. A setting that waits for the next session or start is
     /// marked once the draft differs from them (#163).
     pub(crate) session: Option<Settings>,
+}
+
+/// A field of the screen that the folder chooser can fill.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum FolderField {
+    #[default]
+    Recordings,
+    /// The screenshots folder (#208).
+    Screenshots,
 }
 
 /// What a click on the outline waits to give a controller button.
@@ -178,10 +192,12 @@ pub(crate) struct Remap {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SettingsAction {
     /// Save these options and this window mode.
-    Save(Settings, WindowMode),
+    /// Boxed, as the settings are large beside the other actions.
+    Save(Box<Settings>, WindowMode),
     /// Why the options cannot be saved as they are.
     Refused(&'static str),
-    /// Choose the recordings folder in the system's folder chooser.
+    /// Choose a folder in the system's folder chooser, for the field
+    /// [`SettingsDraft::picking`] names.
     PickFolder,
     /// Set the binding of this action by pressing it.
     CaptureKey(ClientAction),
@@ -226,6 +242,12 @@ impl SettingsDraft {
                 .as_ref()
                 .map(|folder| folder.display().to_string())
                 .unwrap_or_default(),
+            screenshots_folder: settings
+                .screenshots_folder
+                .as_ref()
+                .map(|folder| folder.display().to_string())
+                .unwrap_or_default(),
+            picking: FolderField::default(),
             keys: settings.keys,
             capturing: None,
             button_maps: settings.button_maps.clone(),
@@ -242,12 +264,20 @@ impl SettingsDraft {
         &self,
         is_dir: impl Fn(&Path) -> bool,
     ) -> Result<Settings, &'static str> {
-        if let Some(path) = self.typed_folder() {
+        if let Some(path) = typed(&self.folder) {
             if !path.is_absolute() {
                 return Err("Name the recordings folder with its whole path.");
             }
             if !is_dir(&path) {
                 return Err("The recordings folder does not exist.");
+            }
+        }
+        if let Some(path) = typed(&self.screenshots_folder) {
+            if !path.is_absolute() {
+                return Err("Name the screenshots folder with its whole path.");
+            }
+            if !is_dir(&path) {
+                return Err("The screenshots folder does not exist.");
             }
         }
         self.keys.check().map_err(KeysError::line)?;
@@ -258,12 +288,6 @@ impl SettingsDraft {
             return Err(SOFTWARE_NEEDS_MEMORY_PICTURES);
         }
         Ok(self.values())
-    }
-
-    /// The recordings folder as typed; none when the field is empty.
-    fn typed_folder(&self) -> Option<PathBuf> {
-        let folder = self.folder.trim();
-        (!folder.is_empty()).then(|| PathBuf::from(folder))
     }
 
     /// The settings that the screen shows, unchecked.
@@ -281,7 +305,8 @@ impl SettingsDraft {
             decoder: self.decoder.clone(),
             renderer: self.renderer.clone(),
             present_mode: Some(self.present_mode),
-            recordings_folder: self.typed_folder(),
+            recordings_folder: typed(&self.folder),
+            screenshots_folder: typed(&self.screenshots_folder),
             max_resolution: (self.max_resolution != ResolutionSetting::default())
                 .then_some(self.max_resolution),
             scaling_filter: (self.scaling_filter != ScalingFilterSetting::default())
@@ -698,7 +723,7 @@ impl SettingsDraft {
     /// Save's action: the options to save, or why not.
     fn save_action(&self) -> SettingsAction {
         match self.settings(Path::is_dir) {
-            Ok(settings) => SettingsAction::Save(settings, self.window_mode),
+            Ok(settings) => SettingsAction::Save(Box::new(settings), self.window_mode),
             Err(failure) => SettingsAction::Refused(failure),
         }
     }
@@ -712,22 +737,37 @@ impl SettingsDraft {
         self.capturing = None;
     }
 
-    /// Takes `path`, chosen in the folder chooser, as the recordings
-    /// folder; a name that is not text is refused, as the file needs text.
+    /// Takes `path`, chosen in the folder chooser, as the folder of the
+    /// field being picked; a name that is not text is refused, as the file
+    /// needs text.
     pub(crate) fn take_folder(&mut self, path: &Path) {
+        let (field, refused) = match self.picking {
+            FolderField::Recordings => (
+                &mut self.folder,
+                "The recordings folder's name cannot be stored.",
+            ),
+            FolderField::Screenshots => (
+                &mut self.screenshots_folder,
+                "The screenshots folder's name cannot be stored.",
+            ),
+        };
         match path.to_str() {
             Some(text) => {
-                self.folder = text.to_owned();
+                *field = text.to_owned();
                 self.failure = None;
             }
-            None => self.failure = Some("The recordings folder's name cannot be stored."),
+            None => self.failure = Some(refused),
         }
     }
 
-    /// Where the folder chooser opens: the typed folder when it is a whole
-    /// path, else none.
+    /// Where the folder chooser opens: the folder typed in the field being
+    /// picked when it is a whole path, else none.
     pub(crate) fn folder_to_open(&self) -> Option<PathBuf> {
-        let path = PathBuf::from(self.folder.trim());
+        let typed = match self.picking {
+            FolderField::Recordings => &self.folder,
+            FolderField::Screenshots => &self.screenshots_folder,
+        };
+        let path = PathBuf::from(typed.trim());
         path.is_absolute().then_some(path)
     }
 
@@ -785,10 +825,24 @@ impl SettingsDraft {
                             .desired_width(VALUE_WIDTH),
                     );
                     if ui.button("Select folder").clicked() {
+                        self.picking = FolderField::Recordings;
                         picked = true;
                     }
                 });
                 end_row(ui, Some(Setting::RecordingsFolder));
+                ui.label("Screenshots folder");
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.screenshots_folder)
+                            .hint_text("The Pictures folder")
+                            .desired_width(VALUE_WIDTH),
+                    );
+                    if ui.button("Select folder").clicked() {
+                        self.picking = FolderField::Screenshots;
+                        picked = true;
+                    }
+                });
+                end_row(ui, Some(Setting::ScreenshotsFolder));
                 ui.label("Controller buttons");
                 if ui.button("Change").clicked() {
                     self.open_remap();
@@ -1158,6 +1212,12 @@ fn relay_address(port: u16) -> String {
     format!("udp://127.0.0.1:{port}")
 }
 
+/// A folder as typed in a field; none when the field is empty.
+fn typed(folder: &str) -> Option<PathBuf> {
+    let folder = folder.trim();
+    (!folder.is_empty()).then(|| PathBuf::from(folder))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1167,6 +1227,11 @@ mod tests {
         "C:/data/clips"
     } else {
         "/data/clips"
+    };
+    const SHOTS: &str = if cfg!(windows) {
+        "C:/data/shots"
+    } else {
+        "/data/shots"
     };
 
     fn offered() -> Offered {
@@ -1191,6 +1256,7 @@ mod tests {
                 let_go_pointer: "Ctrl+Alt".parse().unwrap(),
                 show_overlay: "F3".parse().unwrap(),
                 save_replay: "F9".parse().unwrap(),
+                save_screenshot: "F11".parse().unwrap(),
             },
             button_maps: ButtonMaps::new(),
             session_start: Some(SessionStart::Never),
@@ -1203,6 +1269,7 @@ mod tests {
             relay_port: RelayPort::new(40_000),
             replay: true,
             replay_seconds: ReplaySeconds::new(90),
+            screenshots_folder: Some(PathBuf::from(SHOTS)),
         }
     }
 
@@ -1469,6 +1536,58 @@ mod tests {
         assert_eq!(draft.folder, CLIPS);
         assert_eq!(draft.failure, None);
         assert_eq!(draft.folder_to_open(), Some(PathBuf::from(CLIPS)));
+    }
+
+    #[test]
+    fn the_screenshots_folder_is_checked_like_the_recordings_folder() {
+        let mut draft = SettingsDraft::new(&Settings::default(), offered());
+
+        draft.screenshots_folder = "shots".to_owned();
+        assert_eq!(
+            draft.settings(|_| true),
+            Err("Name the screenshots folder with its whole path.")
+        );
+        draft.screenshots_folder = format!("{SHOTS}/no-such-folder");
+        assert_eq!(
+            draft.settings(|_| false),
+            Err("The screenshots folder does not exist.")
+        );
+        draft.screenshots_folder = SHOTS.to_owned();
+        assert_eq!(
+            draft.settings(|_| true).unwrap().screenshots_folder,
+            Some(PathBuf::from(SHOTS))
+        );
+        draft.screenshots_folder = String::new();
+        assert_eq!(draft.settings(|_| false).unwrap().screenshots_folder, None);
+    }
+
+    #[test]
+    fn the_chooser_fills_the_field_it_was_opened_for() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+
+        draft.picking = FolderField::Screenshots;
+        assert_eq!(draft.folder_to_open(), Some(PathBuf::from(SHOTS)));
+        draft.take_folder(Path::new(CLIPS));
+
+        assert_eq!(draft.screenshots_folder, CLIPS);
+        assert_eq!(draft.folder, CLIPS);
+        draft.picking = FolderField::Recordings;
+        draft.take_folder(Path::new(SHOTS));
+        assert_eq!(draft.folder, SHOTS);
+        assert_eq!(draft.screenshots_folder, CLIPS);
+    }
+
+    #[test]
+    fn the_screenshots_folder_row_shows_its_folder() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+
+        let texts = drawn_texts(&mut draft);
+
+        assert!(
+            texts.iter().any(|text| text == "Screenshots folder"),
+            "{texts:?}"
+        );
+        assert!(texts.iter().any(|text| text == SHOTS), "{texts:?}");
     }
 
     #[cfg(unix)]

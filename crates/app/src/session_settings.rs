@@ -31,7 +31,8 @@ const PANEL_MARGIN: i8 = 16;
 pub(crate) enum Closed {
     Cancelled,
     /// The settings and the window mode were saved, and are to be applied.
-    Saved(Settings, WindowMode),
+    /// Boxed, as the settings are large beside the other ending.
+    Saved(Box<Settings>, WindowMode),
 }
 
 /// The settings window while it is open over the video.
@@ -246,13 +247,13 @@ mod tests {
         };
 
         let closed = window.act(
-            SettingsAction::Save(settings.clone(), WindowMode::FillScreen),
+            SettingsAction::Save(Box::new(settings.clone()), WindowMode::FillScreen),
             no_chooser,
         );
 
         assert_eq!(
             closed,
-            Some(Closed::Saved(settings, WindowMode::FillScreen))
+            Some(Closed::Saved(Box::new(settings), WindowMode::FillScreen))
         );
         let text = fs::read_to_string(&file.0).unwrap();
         assert!(text.contains("scaling_filter = \"lanczos3\""), "{text}");
@@ -263,7 +264,7 @@ mod tests {
         let mut window = SessionSettings::new(draft(), None);
 
         let closed = window.act(
-            SettingsAction::Save(Settings::default(), WindowMode::Windowed),
+            SettingsAction::Save(Box::default(), WindowMode::Windowed),
             no_chooser,
         );
 

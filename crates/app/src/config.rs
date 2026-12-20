@@ -18,7 +18,7 @@ use seriousx_signalling::StreamResolution;
 use seriousx_transport::ReceiveBuffer;
 
 use crate::{
-    key_bindings::{Binding, KeyBindings, KeysError, is_pad_key},
+    key_bindings::{Binding, ClientAction, KeyBindings, KeysError, is_pad_key},
     user_dirs::user_config_dir,
 };
 
@@ -78,6 +78,9 @@ pub struct Config {
     /// The `[replay]` table (#207).
     #[serde(default)]
     pub replay: ReplaySection,
+    /// The `[screenshot]` table (#208).
+    #[serde(default)]
+    pub screenshot: ScreenshotSection,
 }
 
 /// The `[network]` table of the configuration file (#194).
@@ -404,6 +407,8 @@ struct KeysTable {
     show_overlay: Option<Binding>,
     #[serde(default)]
     save_replay: Option<Binding>,
+    #[serde(default)]
+    save_screenshot: Option<Binding>,
 }
 
 impl TryFrom<KeysTable> for KeysSection {
@@ -415,11 +420,18 @@ impl TryFrom<KeysTable> for KeysSection {
             window_mode: table.window_mode.unwrap_or(defaults.window_mode),
             let_go_pointer: table.let_go_pointer.unwrap_or(defaults.let_go_pointer),
             show_overlay: table.show_overlay.unwrap_or(defaults.show_overlay),
-            save_replay: defaults.save_replay,
+            save_replay: table.save_replay.unwrap_or(defaults.save_replay),
+            save_screenshot: table.save_screenshot.unwrap_or(defaults.save_screenshot),
         };
-        bindings.save_replay = table
-            .save_replay
-            .unwrap_or_else(|| bindings.free_replay_binding());
+        // An action the file names none for takes the first free key of its
+        // own list, so that a key the file gives another action is never
+        // taken (#207, #208): the replay first, then the screenshot.
+        if table.save_replay.is_none() {
+            bindings.save_replay = bindings.free_binding(ClientAction::SaveReplay);
+        }
+        if table.save_screenshot.is_none() {
+            bindings.save_screenshot = bindings.free_binding(ClientAction::SaveScreenshot);
+        }
         bindings.check()?;
         Ok(Self { bindings })
     }
@@ -742,6 +754,49 @@ impl RecordingFolder {
 
 impl TryFrom<String> for RecordingFolder {
     type Error = RecordingFolderError;
+
+    fn try_from(path: String) -> Result<Self, Self::Error> {
+        Self::new(path)
+    }
+}
+
+/// The `[screenshot]` table of the configuration file (#208).
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenshotSection {
+    /// The folder screenshots are saved in. Without it, the Pictures
+    /// folder.
+    #[serde(default)]
+    pub folder: Option<ScreenshotFolder>,
+}
+
+/// A folder for screenshots: a whole path.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "String")]
+pub struct ScreenshotFolder(PathBuf);
+
+/// Why a screenshots folder was refused.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[error("the screenshots folder must be a whole path")]
+pub struct ScreenshotFolderError;
+
+impl ScreenshotFolder {
+    pub fn new(path: impl Into<PathBuf>) -> Result<Self, ScreenshotFolderError> {
+        let path = path.into();
+        if path.is_absolute() {
+            Ok(Self(path))
+        } else {
+            Err(ScreenshotFolderError)
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for ScreenshotFolder {
+    type Error = ScreenshotFolderError;
 
     fn try_from(path: String) -> Result<Self, Self::Error> {
         Self::new(path)
@@ -1144,6 +1199,23 @@ mod tests {
     }
 
     #[test]
+    fn loads_the_screenshot_table_and_refuses_a_relative_folder() {
+        let text = format!("[screenshot]\nfolder = \"{CLIPS}\"\n");
+        let config: Config = toml_edit::de::from_str(&text).unwrap();
+
+        assert_eq!(config.screenshot.folder.unwrap().path(), Path::new(CLIPS));
+        assert_eq!(Config::default().screenshot, ScreenshotSection::default());
+        let error = toml_edit::de::from_str::<Config>("[screenshot]\nfolder = \"shots\"\n")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("the screenshots folder must be a whole path"),
+            "{error}"
+        );
+        assert!(toml_edit::de::from_str::<Config>("[screenshot]\nformat = \"png\"\n").is_err());
+    }
+
+    #[test]
     fn a_file_without_the_new_tables_gives_no_values() {
         let config = load(&TempDir::new("t111-no-video").file_with("")).unwrap();
 
@@ -1358,6 +1430,36 @@ mod tests {
         assert_eq!(keys.show_overlay.to_string(), "F9");
         // F9 was the overlay's before the replay had a key (#207).
         assert_eq!(keys.save_replay.to_string(), "F8");
+        assert_eq!(keys.save_screenshot.to_string(), "F12");
+    }
+
+    #[test]
+    fn the_new_keys_fall_back_in_turn_and_never_take_a_named_key() {
+        let keys = |text: &str| {
+            toml_edit::de::from_str::<Config>(text)
+                .unwrap()
+                .keys
+                .bindings()
+        };
+
+        // F12 was another action's before the screenshot had a key (#208).
+        let taken = keys("[keys]\nshow_overlay = \"F12\"\n");
+        assert_eq!(taken.save_screenshot.to_string(), "F10");
+        assert_eq!(taken.save_replay.to_string(), "F9");
+        // The replay leaves a key the file gives the screenshot.
+        let named = keys("[keys]\nshow_overlay = \"F9\"\nsave_screenshot = \"F8\"\n");
+        assert_eq!(named.save_replay.to_string(), "F7");
+        assert_eq!(named.save_screenshot.to_string(), "F8");
+        // And the screenshot a key the replay took first.
+        let both = keys("[keys]\nshow_overlay = \"F12\"\nwindow_mode = \"F9\"\n");
+        assert_eq!(both.save_replay.to_string(), "F8");
+        assert_eq!(both.save_screenshot.to_string(), "F11");
+        assert!(
+            toml_edit::de::from_str::<Config>(
+                "[keys]\nsave_screenshot = \"F9\"\nsave_replay = \"F9\"\n"
+            )
+            .is_err()
+        );
     }
 
     #[test]

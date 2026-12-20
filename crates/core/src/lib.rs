@@ -17,6 +17,7 @@ mod render_error;
 mod renderer;
 mod renderer_backend;
 mod scaling_filter;
+mod snapshot;
 mod spread;
 mod transport;
 mod transport_error;
@@ -44,6 +45,7 @@ pub use renderer::{
 };
 pub use renderer_backend::RendererBackend;
 pub use scaling_filter::ScalingFilter;
+pub use snapshot::Snapshot;
 pub use spread::{Spread, SpreadFigures};
 pub use transport::{Transport, TransportEvent};
 pub use transport_error::TransportError;
