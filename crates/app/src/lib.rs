@@ -49,6 +49,7 @@ mod setting_effect;
 mod settings_screen;
 pub mod sign_in;
 pub mod sign_out;
+mod sound_level;
 mod stall_watch;
 mod startup_error;
 pub mod store;

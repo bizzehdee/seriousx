@@ -17,7 +17,7 @@ use toml_edit::{Array, DocumentMut, Item, Table, value};
 use crate::{
     config::{
         CatchUpSetting, Config, EndCombination, PresentModeSetting, RelayPort, ReplaySeconds,
-        ResolutionSetting, SENDS_NOTHING, ScalingFilterSetting, SessionStart,
+        ResolutionSetting, SENDS_NOTHING, ScalingFilterSetting, SessionStart, Volume,
     },
     key_bindings::{ClientAction, KeyBindings},
 };
@@ -64,6 +64,10 @@ pub(crate) struct Settings {
     /// Whether the console is turned off after a session the user ended
     /// (#211).
     pub(crate) turn_off_after: bool,
+    /// The volume; `None` for the default (#215).
+    pub(crate) volume: Option<Volume>,
+    /// Whether the sound is muted while the window is not focused (#215).
+    pub(crate) mute_unfocused: bool,
 }
 
 impl Settings {
@@ -110,6 +114,8 @@ impl Settings {
                 .map(|folder| folder.path().to_owned()),
             end_combination: config.controller.end_session,
             turn_off_after: config.session.turn_off_after,
+            volume: config.audio.volume,
+            mute_unfocused: config.audio.mute_unfocused,
         }
     }
 }
@@ -140,6 +146,21 @@ impl SaveError {
 /// when missing. The file is written beside and renamed over the old one,
 /// whose permissions it keeps.
 pub(crate) fn save(path: &Path, settings: &Settings) -> Result<(), SaveError> {
+    edit(path, |document| apply(document, settings))
+}
+
+/// Stores `volume` in the file at `path`, as [`save`] does, changing only
+/// `[audio] volume` (#215): the stream bar's slider sets it.
+pub(crate) fn save_volume(path: &Path, volume: Volume) -> Result<(), SaveError> {
+    edit(path, |document| {
+        set_volume(document, volume);
+        Some(())
+    })
+}
+
+/// Reads the file at `path`, or an empty one when it is missing, changes it
+/// with `change`, and writes it back when the client would still load it.
+fn edit(path: &Path, change: impl FnOnce(&mut DocumentMut) -> Option<()>) -> Result<(), SaveError> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
@@ -149,7 +170,7 @@ pub(crate) fn save(path: &Path, settings: &Settings) -> Result<(), SaveError> {
         }
     };
     let mut document: DocumentMut = text.parse().map_err(|_| SaveError::Unreadable)?;
-    apply(&mut document, settings).ok_or(SaveError::Invalid)?;
+    change(&mut document).ok_or(SaveError::Invalid)?;
     let text = document.to_string();
     // Never write a file that the next start would refuse.
     toml_edit::de::from_str::<Config>(&text).map_err(|_| SaveError::Invalid)?;
@@ -206,6 +227,13 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         settings
             .audio_catch_up
             .map(|catch_up| catch_up.name().to_owned()),
+    );
+    set_volume(document, settings.volume.unwrap_or_default());
+    set(
+        document,
+        "audio",
+        "mute_unfocused",
+        settings.mute_unfocused.then_some(true),
     );
     set(
         document,
@@ -277,6 +305,16 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
     Some(())
 }
 
+/// Sets `[audio] volume`, or removes it at the default.
+fn set_volume(document: &mut DocumentMut, volume: Volume) {
+    set(
+        document,
+        "audio",
+        "volume",
+        (volume != Volume::default()).then(|| i64::from(volume.percent())),
+    );
+}
+
 /// Replaces the `[virtual_pad]` table with what differs from the default:
 /// the mouse's stick, the sensitivity, and in `[virtual_pad.keys]` each
 /// target whose inputs differ. It is removed when nothing differs. The
@@ -334,6 +372,7 @@ fn key_name(action: ClientAction) -> &'static str {
         ClientAction::ShowOverlay => "show_overlay",
         ClientAction::SaveReplay => "save_replay",
         ClientAction::SaveScreenshot => "save_screenshot",
+        ClientAction::Mute => "mute",
     }
 }
 
@@ -458,6 +497,7 @@ mod tests {
                 show_overlay: "Ctrl+F3".parse().unwrap(),
                 save_replay: "Ctrl+KeyR".parse().unwrap(),
                 save_screenshot: "Ctrl+KeyP".parse().unwrap(),
+                mute: "Ctrl+KeyU".parse().unwrap(),
             },
             button_maps: {
                 let mut map = seriousx_input::ButtonMap::default();
@@ -475,6 +515,8 @@ mod tests {
             screenshots_folder: Some(PathBuf::from(SHOTS)),
             end_combination: EndCombination::new(&[Button::Menu, Button::A]).ok(),
             turn_off_after: true,
+            volume: Volume::new(40),
+            mute_unfocused: true,
         }
     }
 
@@ -530,11 +572,27 @@ mod tests {
         assert!(!text.contains("max_resolution"));
         assert!(!text.contains("scaling_filter"));
         assert!(!text.contains("catch_up"));
+        assert!(!text.contains("volume") && !text.contains("mute"));
         assert!(!text.contains("receive_buffer_kib"));
         assert!(!text.contains("enabled =") && !text.contains("port ="));
         assert!(!text.contains("seconds ="));
         assert!(!text.contains("system ="));
         assert!(text.contains("client_id"));
+    }
+
+    #[test]
+    fn the_bars_volume_changes_only_its_key() {
+        let folder = NewFolder::new("volume");
+        let path = folder.with(HAND_WRITTEN);
+
+        save_volume(&path, Volume::new(35).unwrap()).unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with(HAND_WRITTEN), "{text}");
+        assert!(text.ends_with("\n[audio]\nvolume = 35\n"), "{text}");
+        save_volume(&path, Volume::FULL).unwrap();
+        let config = crate::config::load(&path).unwrap();
+        assert_eq!(config.audio.volume, None);
     }
 
     #[test]

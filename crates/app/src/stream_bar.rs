@@ -1,6 +1,6 @@
 //! The bar over the video of a session started from the UI, with the
 //! controls that end the session, record its video, save its instant
-//! replay and take a screenshot. It shows when the
+//! replay, take a screenshot, and set the sound's mute and volume. It shows when the
 //! pointer moves over the window, and hides a few seconds after it stops,
 //! but never while keyboard and mouse hold the pointer for the console. It
 //! stays while the field for a recording's name or the settings window is
@@ -20,6 +20,9 @@ const PANEL_ALPHA: u8 = 200;
 /// The width of the field for a recording's name, in points.
 const NAME_WIDTH: f32 = 420.0;
 
+/// The width of the volume's slider, in points.
+const VOLUME_WIDTH: f32 = 100.0;
+
 /// What the user asked of the bar.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum BarAction {
@@ -35,6 +38,11 @@ pub(crate) enum BarAction {
     SaveReplay,
     /// Save a screenshot (#208).
     SaveScreenshot,
+    /// Switch the sound's mute (#215).
+    ToggleMute,
+    /// Play the sound at `percent` from now on (#215), and store it when
+    /// `store`: the slider was let go, or moved by a key or the controller.
+    Volume { percent: u8, store: bool },
 }
 
 /// What the bar shows, and whether it shows.
@@ -50,6 +58,9 @@ pub(crate) struct BarState {
     pub(crate) replay: bool,
     /// Whether the controller drives the bar, which then stays (#210).
     pub(crate) controller: bool,
+    /// The volume in percent, and whether the sound is muted (#215).
+    pub(crate) volume: u8,
+    pub(crate) muted: bool,
 }
 
 /// The field for a recording's name, while it is open.
@@ -96,6 +107,8 @@ impl StreamBar {
             settings_open,
             replay,
             controller,
+            volume,
+            muted,
         } = state;
         if ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO) {
             self.moved = Some(now);
@@ -137,6 +150,12 @@ impl StreamBar {
                             if ui.button("Screenshot").clicked() {
                                 action = Some(BarAction::SaveScreenshot);
                             }
+                            if ui.button(if muted { "Unmute" } else { "Mute" }).clicked() {
+                                action = Some(BarAction::ToggleMute);
+                            }
+                            if let Some(volume) = volume_slider(ui, volume) {
+                                action = Some(volume);
+                            }
                             if ui
                                 .add_enabled(!settings_open, egui::Button::new("Settings"))
                                 .clicked()
@@ -172,6 +191,17 @@ impl StreamBar {
     pub(crate) fn started(&mut self) {
         self.field = None;
     }
+}
+
+/// Draws the volume's slider at `percent`. Gives the volume the user set,
+/// if any.
+fn volume_slider(ui: &mut egui::Ui, mut percent: u8) -> Option<BarAction> {
+    ui.spacing_mut().slider_width = VOLUME_WIDTH;
+    let slider = ui
+        .add(egui::Slider::new(&mut percent, 0..=100).suffix(" %"))
+        .on_hover_text("Volume");
+    let store = slider.drag_stopped() || (slider.changed() && !slider.dragged());
+    (slider.changed() || store).then_some(BarAction::Volume { percent, store })
 }
 
 /// What the user did in the name field.
@@ -386,6 +416,82 @@ mod tests {
         let (action, _) = frame(&context, &mut bar, vec![button(shot, false)], now, state);
 
         assert_eq!(action, Some(BarAction::SaveScreenshot));
+    }
+
+    #[test]
+    fn the_mute_button_switches_the_mute_and_reads_unmute_while_muted() {
+        let context = egui::Context::default();
+        let mut bar = StreamBar::default();
+        let now = Instant::now();
+        let state = BarState {
+            settings_open: true,
+            volume: 100,
+            ..BarState::default()
+        };
+        frame(&context, &mut bar, Vec::new(), now, state);
+        let (_, texts) = frame(&context, &mut bar, Vec::new(), now, state);
+        let mute =
+            place(&texts, "Mute").expect("the bar shows its mute button") + egui::vec2(4.0, 4.0);
+        assert!(place(&texts, "Unmute").is_none());
+
+        frame(
+            &context,
+            &mut bar,
+            vec![moved(mute), button(mute, true)],
+            now,
+            state,
+        );
+        let (action, _) = frame(&context, &mut bar, vec![button(mute, false)], now, state);
+        assert_eq!(action, Some(BarAction::ToggleMute));
+
+        let muted = BarState {
+            muted: true,
+            ..state
+        };
+        let (_, texts) = frame(&context, &mut bar, Vec::new(), now, muted);
+        assert!(place(&texts, "Unmute").is_some(), "{texts:?}");
+    }
+
+    #[test]
+    fn the_volume_slider_sets_the_volume_and_stores_it_when_let_go() {
+        let context = egui::Context::default();
+        let mut bar = StreamBar::default();
+        let now = Instant::now();
+        let state = BarState {
+            settings_open: true,
+            volume: 100,
+            ..BarState::default()
+        };
+        frame(&context, &mut bar, Vec::new(), now, state);
+        let (_, texts) = frame(&context, &mut bar, Vec::new(), now, state);
+        let value = place(&texts, "100").expect("the bar shows the volume");
+        // Near the left end of the slider, which is left of its value.
+        let low = value + egui::vec2(-VOLUME_WIDTH, 6.0);
+
+        let (pressed, _) = frame(
+            &context,
+            &mut bar,
+            vec![moved(low), button(low, true)],
+            now,
+            state,
+        );
+        let Some(BarAction::Volume { percent, store }) = pressed else {
+            panic!("no volume while pressed: {pressed:?}");
+        };
+        assert!(percent < 50, "{percent}");
+        assert!(!store, "not stored while held");
+        let lowered = BarState {
+            volume: percent,
+            ..state
+        };
+        // The bar, centred, moves as the value's text narrows, so the
+        // pointer's place on the slider moves too on the release.
+        let (released, _) = frame(&context, &mut bar, vec![button(low, false)], now, lowered);
+        let Some(BarAction::Volume { percent, store }) = released else {
+            panic!("no volume on the release: {released:?}");
+        };
+        assert!(percent < 50, "{percent}");
+        assert!(store, "stored when let go");
     }
 
     #[test]

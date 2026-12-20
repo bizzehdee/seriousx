@@ -44,6 +44,10 @@ pub(crate) enum Setting {
     EndCombination,
     /// Turning the console off after a session the user ended (#211).
     TurnOffAfter,
+    /// The volume (#215).
+    Volume,
+    /// Muting while the window is not focused (#215).
+    MuteUnfocused,
 }
 
 impl Setting {
@@ -54,6 +58,8 @@ impl Setting {
             | Self::RecordingsFolder
             | Self::Keys
             | Self::ScreenshotsFolder
+            | Self::Volume
+            | Self::MuteUnfocused
             // Read when a session ends, after a save in it has applied.
             | Self::TurnOffAfter => Effect::AtOnce,
             Self::InputDevice
@@ -110,6 +116,8 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         screenshots_folder,
         end_combination,
         turn_off_after,
+        volume,
+        mute_unfocused,
     } = draft;
     let Settings {
         input_device: running_input_device,
@@ -132,6 +140,8 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         screenshots_folder: running_screenshots_folder,
         end_combination: running_end_combination,
         turn_off_after: running_turn_off_after,
+        volume: running_volume,
+        mute_unfocused: running_mute_unfocused,
     } = running;
     let present = |mode: &Option<_>| mode.map(PresentMode::from).unwrap_or_default();
     [
@@ -198,6 +208,14 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             Setting::TurnOffAfter,
             turn_off_after != running_turn_off_after,
         ),
+        (
+            Setting::Volume,
+            volume.unwrap_or_default() != running_volume.unwrap_or_default(),
+        ),
+        (
+            Setting::MuteUnfocused,
+            mute_unfocused != running_mute_unfocused,
+        ),
     ]
     .into_iter()
     .filter_map(|(setting, differs)| differs.then_some(setting))
@@ -239,6 +257,8 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         screenshots_folder,
         end_combination,
         turn_off_after,
+        volume,
+        mute_unfocused,
     } = saved.clone();
     Settings {
         input_device,
@@ -261,6 +281,8 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         screenshots_folder,
         end_combination,
         turn_off_after,
+        volume,
+        mute_unfocused,
     }
 }
 
@@ -283,7 +305,7 @@ mod tests {
     use crate::{
         config::{
             CatchUpSetting, EndCombination, PresentModeSetting, RelayPort, ReplaySeconds,
-            ResolutionSetting, ScalingFilterSetting, SessionStart,
+            ResolutionSetting, ScalingFilterSetting, SessionStart, Volume,
         },
         key_bindings::{Binding, ClientAction},
     };
@@ -426,6 +448,20 @@ mod tests {
                 Setting::TurnOffAfter,
                 Settings {
                     turn_off_after: true,
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::Volume,
+                Settings {
+                    volume: Volume::new(30),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::MuteUnfocused,
+                Settings {
+                    mute_unfocused: true,
                     ..base
                 },
             ),
@@ -460,6 +496,8 @@ mod tests {
                 (Setting::ScreenshotsFolder, Effect::AtOnce),
                 (Setting::EndCombination, Effect::NextSession),
                 (Setting::TurnOffAfter, Effect::AtOnce),
+                (Setting::Volume, Effect::AtOnce),
+                (Setting::MuteUnfocused, Effect::AtOnce),
             ]
         );
     }

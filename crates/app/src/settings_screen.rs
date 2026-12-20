@@ -16,7 +16,7 @@ use seriousx_transport::ReceiveBuffer;
 use crate::{
     config::{
         CatchUpSetting, EndCombination, EndCombinationError, PresentModeSetting, RelayPort,
-        ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart,
+        ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart, Volume,
     },
     config_edit::Settings,
     controller_outline,
@@ -120,6 +120,10 @@ pub(crate) struct SettingsDraft {
     pub(crate) scaling_filter: ScalingFilterSetting,
     /// How the sound catches up when it is late.
     pub(crate) audio_catch_up: CatchUpSetting,
+    /// The volume in percent, and whether the sound is muted while the
+    /// window is not focused (#215).
+    pub(crate) volume: u8,
+    pub(crate) mute_unfocused: bool,
     /// The socket's receive buffer, in KiB (#194).
     pub(crate) receive_buffer_kib: u32,
     /// Whether each session relays the stream to OBS, and to which port
@@ -244,6 +248,8 @@ impl SettingsDraft {
             max_resolution: settings.max_resolution.unwrap_or_default(),
             scaling_filter: settings.scaling_filter.unwrap_or_default(),
             audio_catch_up: settings.audio_catch_up.unwrap_or_default(),
+            volume: settings.volume.unwrap_or_default().percent(),
+            mute_unfocused: settings.mute_unfocused,
             receive_buffer_kib: settings.receive_buffer.unwrap_or_default().kib(),
             relay: settings.relay,
             relay_port: settings.relay_port.unwrap_or_default().number(),
@@ -333,6 +339,9 @@ impl SettingsDraft {
                 .then_some(self.scaling_filter),
             audio_catch_up: (self.audio_catch_up != CatchUpSetting::default())
                 .then_some(self.audio_catch_up),
+            // The default is stored as no key.
+            volume: Volume::new(self.volume).filter(|volume| *volume != Volume::default()),
+            mute_unfocused: self.mute_unfocused,
             receive_buffer: ReceiveBuffer::from_kib(self.receive_buffer_kib)
                 .filter(|size| *size != ReceiveBuffer::default()),
             relay: self.relay,
@@ -836,6 +845,8 @@ impl SettingsDraft {
                 end_row(ui, Some(Setting::ScalingFilter));
                 self.audio_catch_up_row(ui);
                 end_row(ui, Some(Setting::AudioCatchUp));
+                self.volume_row(ui);
+                end_row(ui, None);
                 self.receive_buffer_row(ui);
                 end_row(ui, Some(Setting::ReceiveBuffer));
                 self.relay_row(ui);
@@ -1026,6 +1037,19 @@ impl SettingsDraft {
                     );
                 }
             });
+    }
+
+    /// The volume and the mute while the window is not focused (#215), both
+    /// applied at once.
+    fn volume_row(&mut self, ui: &mut egui::Ui) {
+        ui.label("Volume");
+        ui.horizontal(|ui| {
+            ui.add(egui::Slider::new(&mut self.volume, 0..=Volume::FULL.percent()).suffix(" %"));
+            ui.checkbox(
+                &mut self.mute_unfocused,
+                "Mute when the window is not focused",
+            );
+        });
     }
 
     /// The socket's receive buffer, in KiB, held within its limits (#194).
@@ -1327,6 +1351,7 @@ mod tests {
                 show_overlay: "F3".parse().unwrap(),
                 save_replay: "F9".parse().unwrap(),
                 save_screenshot: "F11".parse().unwrap(),
+                mute: "F7".parse().unwrap(),
             },
             button_maps: ButtonMaps::new(),
             session_start: Some(SessionStart::Never),
@@ -1342,6 +1367,8 @@ mod tests {
             screenshots_folder: Some(PathBuf::from(SHOTS)),
             end_combination: EndCombination::new(&[Button::Menu, Button::A]).ok(),
             turn_off_after: true,
+            volume: Volume::new(60),
+            mute_unfocused: true,
         }
     }
 
@@ -1515,6 +1542,33 @@ mod tests {
             texts.iter().any(|text| text == "udp://127.0.0.1:40000"),
             "{texts:?}"
         );
+    }
+
+    #[test]
+    fn the_volume_row_shows_the_volume_and_the_mute_while_not_focused() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+
+        let texts = drawn_texts(&mut draft);
+
+        assert!(texts.iter().any(|text| text == "Volume"), "{texts:?}");
+        assert!(texts.iter().any(|text| text.starts_with("60")), "{texts:?}");
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "Mute when the window is not focused"),
+            "{texts:?}"
+        );
+    }
+
+    #[test]
+    fn the_full_volume_stores_no_volume() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.volume = 100;
+
+        let saved = draft.settings(|_| true).unwrap();
+
+        assert_eq!(saved.volume, None);
+        assert!(saved.mute_unfocused);
     }
 
     #[test]

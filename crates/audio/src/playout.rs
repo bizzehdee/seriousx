@@ -26,6 +26,9 @@ const CATCH_UP_RATE: f64 = 1.05;
 /// The time over which the level is smoothed, so that the gaps between
 /// packets do not move the rate: one second of samples.
 const SMOOTHING: f64 = SAMPLE_RATE as f64;
+/// The most the gain moves in one frame, so that a change of the volume or
+/// the mute takes 10 ms and does not click (#215).
+const GAIN_STEP: f32 = 1.0 / (SAMPLE_RATE as f32 / 100.0);
 
 /// How the playout catches up when the sound is late (T144).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -75,6 +78,10 @@ pub struct Playout {
     /// Whether "Speed Up Audio" is playing fast.
     speeding: bool,
     catch_ups: u64,
+    /// The gain each sample is played at, from 0 to 1 (#215).
+    gain: f32,
+    /// The gain that `gain` moves to, by [`GAIN_STEP`] a frame.
+    target_gain: f32,
 }
 
 impl Default for Playout {
@@ -114,7 +121,19 @@ impl Playout {
             catch_up,
             speeding: false,
             catch_ups: 0,
+            gain: 1.0,
+            target_gain: 1.0,
         }
+    }
+
+    /// Plays at `gain` from now on, held from 0 to 1, reached over 10 ms
+    /// (#215).
+    pub fn set_gain(&mut self, gain: f32) {
+        self.target_gain = if gain.is_nan() {
+            0.0
+        } else {
+            gain.clamp(0.0, 1.0)
+        };
     }
 
     /// Catches up as `catch_up` says from now on, as the settings changed
@@ -158,9 +177,10 @@ impl Playout {
         }
         for frame in output.chunks_mut(device_channels) {
             let pair = self.next_pair();
+            self.gain += (self.target_gain - self.gain).clamp(-GAIN_STEP, GAIN_STEP);
             for (channel, sample) in frame.iter_mut().enumerate() {
                 *sample = match channel {
-                    0 | 1 => pair[channel].clamp(-1.0, 1.0),
+                    0 | 1 => (pair[channel] * self.gain).clamp(-1.0, 1.0),
                     _ => 0.0,
                 };
             }
@@ -542,5 +562,62 @@ mod tests {
         playout.fill(&mut output, 2);
 
         assert_eq!(output, [1.0, -1.0]);
+    }
+
+    /// A playout that plays a steady 0.5 on both channels.
+    fn steady() -> Playout {
+        let mut playout = Playout::default();
+        playout.push(&[0.5; 2].repeat(START_LEVEL * 4));
+        playout
+    }
+
+    /// The left samples of the next `frames` frames.
+    fn left(playout: &mut Playout, frames: usize) -> Vec<f32> {
+        let mut output = vec![0.0; frames * 2];
+        playout.fill(&mut output, 2);
+        output.iter().step_by(2).copied().collect()
+    }
+
+    #[test]
+    fn a_steady_signal_plays_at_the_gain_once_the_ramp_has_ended() {
+        let mut playout = steady();
+        playout.set_gain(0.25);
+
+        let played = left(&mut playout, 600);
+
+        assert!((played[599] - 0.125).abs() < 1e-6, "{}", played[599]);
+    }
+
+    #[test]
+    fn a_change_of_gain_takes_480_frames_in_small_steps() {
+        let mut playout = steady();
+        playout.set_gain(0.0);
+
+        let played = left(&mut playout, 600);
+
+        let steps: Vec<f32> = played.windows(2).map(|pair| pair[0] - pair[1]).collect();
+        assert!(steps.iter().all(|step| *step <= 0.5 * GAIN_STEP + 1e-6));
+        assert!(played[478] > 0.0, "still moving before 480 frames");
+        assert_eq!(played[479], 0.0, "silent from the 480th frame");
+    }
+
+    #[test]
+    fn a_gain_of_zero_plays_silence() {
+        let mut playout = steady();
+        playout.set_gain(0.0);
+        left(&mut playout, 480);
+
+        assert!(left(&mut playout, 100).iter().all(|sample| *sample == 0.0));
+    }
+
+    #[test]
+    fn a_gain_outside_zero_to_one_is_held_within_it() {
+        let mut playout = steady();
+        playout.set_gain(3.0);
+        assert_eq!(left(&mut playout, 10)[9], 0.5);
+
+        playout.set_gain(-1.0);
+        left(&mut playout, 480);
+        assert_eq!(left(&mut playout, 1)[0], 0.0);
     }
 }

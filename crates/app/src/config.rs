@@ -412,6 +412,8 @@ struct KeysTable {
     save_replay: Option<Binding>,
     #[serde(default)]
     save_screenshot: Option<Binding>,
+    #[serde(default)]
+    mute: Option<Binding>,
 }
 
 impl TryFrom<KeysTable> for KeysSection {
@@ -425,15 +427,22 @@ impl TryFrom<KeysTable> for KeysSection {
             show_overlay: table.show_overlay.unwrap_or(defaults.show_overlay),
             save_replay: table.save_replay.unwrap_or(defaults.save_replay),
             save_screenshot: table.save_screenshot.unwrap_or(defaults.save_screenshot),
+            // Unbound while the fallbacks before it run, so that the keys
+            // they take in existing files do not change (#215).
+            mute: table.mute.unwrap_or(Binding::NONE),
         };
         // An action the file names none for takes the first free key of its
         // own list, so that a key the file gives another action is never
-        // taken (#207, #208): the replay first, then the screenshot.
+        // taken (#207, #208, #215): the replay first, then the screenshot,
+        // then the mute.
         if table.save_replay.is_none() {
             bindings.save_replay = bindings.free_binding(ClientAction::SaveReplay);
         }
         if table.save_screenshot.is_none() {
             bindings.save_screenshot = bindings.free_binding(ClientAction::SaveScreenshot);
+        }
+        if table.mute.is_none() {
+            bindings.mute = bindings.free_binding(ClientAction::Mute);
         }
         bindings.check()?;
         Ok(Self { bindings })
@@ -537,6 +546,63 @@ pub struct AudioSection {
     /// How the sound catches up when it is late. Without it, drop.
     #[serde(default)]
     pub catch_up: Option<CatchUpSetting>,
+    /// The volume the client plays the sound at (#215). Without it, 100 %.
+    #[serde(default, deserialize_with = "volume")]
+    pub volume: Option<Volume>,
+    /// Whether the sound is muted while the window does not have the focus
+    /// (#215). Off by default.
+    #[serde(default)]
+    pub mute_unfocused: bool,
+}
+
+/// The volume the client plays the sound at, in percent, from 0 to 100
+/// (#215).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Volume(u8);
+
+impl Volume {
+    /// The highest volume, and the default: the sound as it comes.
+    pub const FULL: Self = Self(100);
+
+    /// The volume `percent`; none above 100.
+    pub fn new(percent: u8) -> Option<Self> {
+        (percent <= Self::FULL.0).then_some(Self(percent))
+    }
+
+    pub fn percent(self) -> u8 {
+        self.0
+    }
+
+    /// The amplitude the sound is played at: the square of the fraction,
+    /// so that equal steps of the slider sound like roughly equal steps of
+    /// loudness.
+    pub fn gain(self) -> f32 {
+        let fraction = f32::from(self.0) / f32::from(Self::FULL.0);
+        fraction * fraction
+    }
+}
+
+impl Default for Volume {
+    fn default() -> Self {
+        Self::FULL
+    }
+}
+
+/// `volume` of `[audio]`: a whole number from 0 to 100.
+fn volume<'de, D>(deserializer: D) -> Result<Option<Volume>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let number = <i64 as Deserialize>::deserialize(deserializer)?;
+    u8::try_from(number)
+        .ok()
+        .and_then(Volume::new)
+        .map(Some)
+        .ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "the volume must be a whole number from 0 to 100, not {number}"
+            ))
+        })
 }
 
 /// How the sound catches up when it is late, as the file and the command
@@ -1577,6 +1643,64 @@ mod tests {
         // F9 was the overlay's before the replay had a key (#207).
         assert_eq!(keys.save_replay.to_string(), "F8");
         assert_eq!(keys.save_screenshot.to_string(), "F12");
+        // The mute falls back after them, past the replay's F8 (#215).
+        assert_eq!(keys.mute.to_string(), "F7");
+    }
+
+    #[test]
+    fn the_mute_takes_f8_else_the_next_free_key_and_leaves_named_keys() {
+        let keys = |text: &str| {
+            toml_edit::de::from_str::<Config>(text)
+                .unwrap()
+                .keys
+                .bindings()
+        };
+
+        assert_eq!(keys("").mute.to_string(), "F8");
+        assert_eq!(
+            keys("[keys]\nwindow_mode = \"F8\"\n").mute.to_string(),
+            "F7"
+        );
+        // The replay keeps the key it took in files written before the mute.
+        let old = keys("[keys]\nwindow_mode = \"F9\"\n");
+        assert_eq!(old.save_replay.to_string(), "F8");
+        assert_eq!(old.mute.to_string(), "F7");
+        let named = keys("[keys]\nmute = \"Ctrl+KeyM\"\n");
+        assert_eq!(named.mute.to_string(), "Ctrl+KeyM");
+        assert!(
+            toml_edit::de::from_str::<Config>("[keys]\nmute = \"F3\"\n").is_err(),
+            "the overlay has F3"
+        );
+    }
+
+    #[test]
+    fn loads_the_volume_and_the_mute_while_not_focused() {
+        let audio = |text: &str| toml_edit::de::from_str::<Config>(text).map(|config| config.audio);
+
+        let default = audio("").unwrap();
+        assert_eq!(default.volume, None);
+        assert!(!default.mute_unfocused);
+        let set = audio("[audio]\nvolume = 40\nmute_unfocused = true\n").unwrap();
+        assert_eq!(set.volume, Volume::new(40));
+        assert!(set.mute_unfocused);
+        assert_eq!(
+            audio("[audio]\nvolume = 0\n").unwrap().volume,
+            Volume::new(0)
+        );
+        for refused in ["101", "-1", "50.5", "\"loud\""] {
+            assert!(
+                audio(&format!("[audio]\nvolume = {refused}\n")).is_err(),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_volume_is_played_at_the_square_of_its_fraction() {
+        assert_eq!(Volume::FULL.gain(), 1.0);
+        assert_eq!(Volume::new(50).unwrap().gain(), 0.25);
+        assert_eq!(Volume::new(0).unwrap().gain(), 0.0);
+        assert_eq!(Volume::new(101), None);
     }
 
     #[test]

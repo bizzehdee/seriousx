@@ -165,6 +165,11 @@ impl AudioOutput {
         self.lock().playout.set_catch_up(catch_up);
     }
 
+    /// Plays at `gain`, from 0 to 1, from now on (#215).
+    pub fn set_gain(&self, gain: f32) {
+        self.lock().playout.set_gain(gain);
+    }
+
     /// What the playout buffer is doing.
     pub fn stats(&self) -> PlayoutStats {
         self.lock().playout.stats()

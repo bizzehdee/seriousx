@@ -200,6 +200,17 @@ pub(crate) struct Binding {
 }
 
 impl Binding {
+    /// No key and no modifier, which no press matches: the mute's while the
+    /// key fallbacks before it run (#215).
+    pub(crate) const NONE: Self = Self {
+        modifiers: Modifiers {
+            ctrl: false,
+            alt: false,
+            shift: false,
+        },
+        key: None,
+    };
+
     /// `modifiers` with `key`, or alone. None when `key` cannot be bound,
     /// or when there is neither a key nor a modifier.
     pub(crate) fn new(modifiers: Modifiers, key: Option<KeyCode>) -> Option<Self> {
@@ -289,16 +300,19 @@ pub(crate) enum ClientAction {
     SaveReplay,
     /// Saves a screenshot (#208).
     SaveScreenshot,
+    /// Mutes or unmutes the sound (#215).
+    Mute,
 }
 
 impl ClientAction {
     /// Every action, in the order the settings show them.
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::NextWindowMode,
         Self::LetGoPointer,
         Self::ShowOverlay,
         Self::SaveReplay,
         Self::SaveScreenshot,
+        Self::Mute,
     ];
 
     /// The action as the settings name it.
@@ -309,6 +323,7 @@ impl ClientAction {
             Self::ShowOverlay => "Show or hide the delay overlay",
             Self::SaveReplay => "Save an instant replay",
             Self::SaveScreenshot => "Save a screenshot",
+            Self::Mute => "Mute the sound",
         }
     }
 
@@ -339,16 +354,22 @@ impl ClientAction {
                 modifiers: Modifiers::default(),
                 key: Some(KeyCode::F12),
             },
+            Self::Mute => Binding {
+                modifiers: Modifiers::default(),
+                key: Some(KeyCode::F8),
+            },
         }
     }
 
     /// The keys the action takes, in order, when the configuration file
     /// names none: the first that no other action has. Only the actions
-    /// added after files with other keys existed have them (#207, #208).
+    /// added after files with other keys existed have them (#207, #208,
+    /// #215).
     fn fallback_keys(self) -> &'static [KeyCode] {
         match self {
             Self::SaveReplay => &REPLAY_KEYS,
             Self::SaveScreenshot => &SCREENSHOT_KEYS,
+            Self::Mute => &MUTE_KEYS,
             Self::NextWindowMode | Self::LetGoPointer | Self::ShowOverlay => &[],
         }
     }
@@ -387,6 +408,23 @@ const SCREENSHOT_KEYS: [KeyCode; 12] = [
     KeyCode::F1,
 ];
 
+/// The keys the mute takes, in order, when the configuration file names
+/// none and another action already has F8 (#215).
+const MUTE_KEYS: [KeyCode; 12] = [
+    KeyCode::F8,
+    KeyCode::F7,
+    KeyCode::F6,
+    KeyCode::F5,
+    KeyCode::F4,
+    KeyCode::F3,
+    KeyCode::F2,
+    KeyCode::F1,
+    KeyCode::F10,
+    KeyCode::F9,
+    KeyCode::F11,
+    KeyCode::F12,
+];
+
 /// The binding of each action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyBindings {
@@ -395,6 +433,7 @@ pub struct KeyBindings {
     pub(crate) show_overlay: Binding,
     pub(crate) save_replay: Binding,
     pub(crate) save_screenshot: Binding,
+    pub(crate) mute: Binding,
 }
 
 impl Default for KeyBindings {
@@ -405,6 +444,7 @@ impl Default for KeyBindings {
             show_overlay: ClientAction::ShowOverlay.default_binding(),
             save_replay: ClientAction::SaveReplay.default_binding(),
             save_screenshot: ClientAction::SaveScreenshot.default_binding(),
+            mute: ClientAction::Mute.default_binding(),
         }
     }
 }
@@ -416,7 +456,9 @@ pub(crate) struct KeysError(ClientAction, ClientAction);
 impl KeysError {
     /// The line that the settings screen shows.
     pub(crate) fn line(self) -> &'static str {
-        use ClientAction::{LetGoPointer, NextWindowMode, SaveReplay, SaveScreenshot, ShowOverlay};
+        use ClientAction::{
+            LetGoPointer, Mute, NextWindowMode, SaveReplay, SaveScreenshot, ShowOverlay,
+        };
         match (self.0, self.1) {
             (NextWindowMode, LetGoPointer) | (LetGoPointer, NextWindowMode) => {
                 "Next window mode and Let go of the pointer have the same key."
@@ -448,6 +490,21 @@ impl KeysError {
             (SaveReplay, SaveScreenshot) | (SaveScreenshot, SaveReplay) => {
                 "Save an instant replay and Save a screenshot have the same key."
             }
+            (NextWindowMode, Mute) | (Mute, NextWindowMode) => {
+                "Next window mode and Mute the sound have the same key."
+            }
+            (LetGoPointer, Mute) | (Mute, LetGoPointer) => {
+                "Let go of the pointer and Mute the sound have the same key."
+            }
+            (ShowOverlay, Mute) | (Mute, ShowOverlay) => {
+                "Show or hide the delay overlay and Mute the sound have the same key."
+            }
+            (SaveReplay, Mute) | (Mute, SaveReplay) => {
+                "Save an instant replay and Mute the sound have the same key."
+            }
+            (SaveScreenshot, Mute) | (Mute, SaveScreenshot) => {
+                "Save a screenshot and Mute the sound have the same key."
+            }
             // `check` never pairs an action with itself.
             _ => "Two actions have the same key.",
         }
@@ -471,6 +528,7 @@ impl KeyBindings {
             ClientAction::ShowOverlay => self.show_overlay,
             ClientAction::SaveReplay => self.save_replay,
             ClientAction::SaveScreenshot => self.save_screenshot,
+            ClientAction::Mute => self.mute,
         }
     }
 
@@ -492,7 +550,7 @@ impl KeyBindings {
                 key: Some(key),
             })
             .find(|binding| !taken.contains(binding))
-            // Four other actions cannot take all ten keys.
+            // Five other actions cannot take all ten keys.
             .unwrap_or_else(|| action.default_binding())
     }
 
@@ -513,6 +571,7 @@ impl KeyBindings {
             ClientAction::ShowOverlay => self.show_overlay = binding,
             ClientAction::SaveReplay => self.save_replay = binding,
             ClientAction::SaveScreenshot => self.save_screenshot = binding,
+            ClientAction::Mute => self.mute = binding,
         }
     }
 
@@ -827,8 +886,10 @@ mod tests {
             KeyBindings::default().free_binding(replay).to_string(),
             "F9"
         );
+        // Without the mute's key, as when the configuration loads (#215).
         let mut keys = KeyBindings {
             show_overlay: "F9".parse().unwrap(),
+            mute: Binding::NONE,
             ..KeyBindings::default()
         };
         assert_eq!(keys.free_binding(replay).to_string(), "F8");

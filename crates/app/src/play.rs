@@ -54,7 +54,7 @@ use crate::{
     app_icon,
     button_reader::{self, ButtonReader, next_press, read_buttons},
     combo_watch::{self, ComboEvent, ComboWatch, ControllerMode},
-    config::{self, EndCombination, RelayPort, ReplaySeconds, SessionStart},
+    config::{self, EndCombination, RelayPort, ReplaySeconds, SessionStart, Volume},
     config_edit::{self, SaveError, Settings},
     console_power::{ConsolePower, PowerError},
     controller_hold::ControllerHold,
@@ -89,6 +89,7 @@ use crate::{
     session_settings::{Closed, SessionSettings},
     setting_effect,
     settings_screen::{InputPick, Offered, SettingsAction, SettingsDraft},
+    sound_level::SoundLevel,
     stall_watch::StallWatch,
     stored_sign_in::{self, StoredSignInError},
     stream_bar::{BarAction, BarState, StreamBar},
@@ -168,6 +169,10 @@ pub struct PlayOptions {
     /// Whether a console is turned off after a session that the user ended
     /// (#211).
     pub turn_off_after: bool,
+    /// The volume the sound is played at (#215).
+    pub volume: Volume,
+    /// Whether the sound is muted while the window is not focused (#215).
+    pub mute_unfocused: bool,
     /// The client's own keys.
     pub keys: KeyBindings,
     /// The controllers' button mappings, by controller name.
@@ -542,6 +547,10 @@ impl PlayWindow {
             ClientAction::SaveScreenshot => {
                 self.state.save_screenshot.store(true, Ordering::Relaxed);
             }
+            ClientAction::Mute => {
+                tracing::info!("the mute's key was pressed");
+                self.state.muted.fetch_xor(true, Ordering::Relaxed);
+            }
         }
     }
 
@@ -671,10 +680,14 @@ impl PlayWindow {
                     input.button(window.as_ref(), button, state);
                 }
             }
-            WindowEvent::Focused(false) => {
-                self.watch.clear();
-                if let (Some(input), Some(window)) = (&mut self.keyboard_mouse, &self.window) {
-                    input.release_all(window.as_ref());
+            WindowEvent::Focused(focused) => {
+                // For the mute while the window is not focused (#215).
+                self.state.unfocused.store(!focused, Ordering::Relaxed);
+                if !focused {
+                    self.watch.clear();
+                    if let (Some(input), Some(window)) = (&mut self.keyboard_mouse, &self.window) {
+                        input.release_all(window.as_ref());
+                    }
                 }
             }
             _ => {}
@@ -872,6 +885,8 @@ struct Screen {
     screenshots: Screenshots,
     /// The folder screenshots go to; none for the Pictures folder.
     screenshots_folder: Option<PathBuf>,
+    /// The level the session's sound plays at (#215).
+    sound_level: SoundLevel,
     /// The controller mode of a session started from the UI, which its
     /// combination starts (#210).
     controller_mode: Arc<ControllerMode>,
@@ -968,6 +983,7 @@ impl Screen {
             save_notice: SaveNotice::default(),
             screenshots: Screenshots::default(),
             screenshots_folder: None,
+            sound_level: SoundLevel::default(),
             controller_mode: Arc::default(),
             controller_steps: None,
             loading_detail: None,
@@ -1028,6 +1044,8 @@ impl Screen {
                 let mut bar = self.bar.take();
                 if let Some(bar) = &mut bar {
                     bar.replay_on = self.replay.is_some();
+                    bar.volume = self.sound_level.volume;
+                    bar.muted = self.state.muted.load(Ordering::Relaxed);
                     self.follow_controller_mode(bar);
                 }
                 let (state, window, controller_held) = (
@@ -1056,6 +1074,7 @@ impl Screen {
                 }
                 self.follow_replay();
                 self.follow_screenshot();
+                self.follow_sound_level();
                 let started = Instant::now();
                 self.window.pre_present_notify();
                 let notify = started.elapsed();
@@ -1110,10 +1129,13 @@ impl Screen {
 impl Screen {
     /// Applies the settings saved in a session that take effect at once
     /// (#163): the window mode, the client's keys, the scaling filter,
-    /// the sound's catch-up and the screenshots folder. The session bar
+    /// the sound's catch-up, the screenshots folder, the volume and the
+    /// mute while the window is not focused. The session bar
     /// keeps the recordings folder.
     fn apply_at_once(&mut self, settings: &Settings, mode: WindowMode) {
         self.screenshots_folder = settings.screenshots_folder.clone();
+        self.sound_level.volume = settings.volume.unwrap_or_default();
+        self.sound_level.mute_unfocused = settings.mute_unfocused;
         // The window thread has gone when the window is closing.
         let _ = self.proxy.send_event(ToWindow::SetMode(mode));
         let _ = self.proxy.send_event(ToWindow::SetKeys(settings.keys));
@@ -1193,6 +1215,30 @@ impl Screen {
             }
         }
         bar.controller_mode = self.controller_mode.is_on();
+    }
+
+    /// Takes a volume set on the stream bar, storing it when the bar says
+    /// so, and gives the output the gain that the volume, the mute and the
+    /// window's focus make, with a notice when the mute changed (#215).
+    fn follow_sound_level(&mut self) {
+        if let Some(bar) = &mut self.bar
+            && let Some((volume, store)) = bar.volume_set.take()
+        {
+            self.sound_level.volume = volume;
+            if store {
+                bar.store_volume(volume);
+            }
+        }
+        let change = self.sound_level.follow(
+            self.state.muted.load(Ordering::Relaxed),
+            self.state.unfocused.load(Ordering::Relaxed),
+        );
+        if let (Some(gain), Some(sound)) = (change.gain, &self.sound) {
+            sound.output.set_gain(gain);
+        }
+        if let Some(notice) = change.notice {
+            self.save_notice.set(notice.to_owned(), Instant::now());
+        }
     }
 
     /// Asks the renderer for a snapshot when the screenshot's key or the
@@ -1422,6 +1468,13 @@ struct SessionBar {
     screenshot_requested: bool,
     /// Whether the controller drives the bar, which then stays (#210).
     controller_mode: bool,
+    /// The volume, and whether the sound is muted, that the bar shows
+    /// (#215).
+    volume: Volume,
+    muted: bool,
+    /// A volume set on the bar since the draw thread last looked, and
+    /// whether to store it.
+    volume_set: Option<(Volume, bool)>,
 }
 
 /// What the session bar reads and sets beside the UI.
@@ -1454,7 +1507,33 @@ impl SessionBar {
             save_requested: false,
             screenshot_requested: false,
             controller_mode: false,
+            volume: Volume::default(),
+            muted: false,
+            volume_set: None,
         }
+    }
+
+    /// Stores `volume`, set on the bar, in the configuration file, and in
+    /// the settings saved in the session, so that the next session plays
+    /// at it too (#215). A failure is logged: the volume still applies to
+    /// this session.
+    fn store_volume(&mut self, volume: Volume) {
+        let stored = (volume != Volume::default()).then_some(volume);
+        match config::default_path() {
+            Ok(path) => match config_edit::save_volume(&path, volume) {
+                Ok(()) => tracing::info!("the volume set on the stream bar was stored"),
+                Err(error) => {
+                    tracing::warn!(?error, "the volume set on the stream bar was not stored");
+                }
+            },
+            Err(error) => {
+                tracing::warn!(%error, "the volume set on the stream bar was not stored");
+            }
+        }
+        self.running.volume = stored;
+        let mut saved = self.saved.take().unwrap_or_else(|| self.running.clone());
+        saved.volume = stored;
+        self.saved = Some(saved);
     }
 
     /// Draws the bar, the recording's badge and the settings window at
@@ -1479,6 +1558,8 @@ impl SessionBar {
             settings_open: self.settings.is_some(),
             replay: self.replay_on,
             controller: self.controller_mode,
+            volume: self.volume.percent(),
+            muted: self.muted,
         };
         match self.bar.show(ui, now, state, default_name) {
             Some(BarAction::EndSession) => self.end_session(),
@@ -1489,6 +1570,16 @@ impl SessionBar {
             Some(BarAction::StopRecording) => self.recorder.stop(),
             Some(BarAction::SaveReplay) => self.save_requested = true,
             Some(BarAction::SaveScreenshot) => self.screenshot_requested = true,
+            Some(BarAction::ToggleMute) => {
+                tracing::info!("the stream bar's mute was pressed");
+                links.state.muted.fetch_xor(true, Ordering::Relaxed);
+            }
+            Some(BarAction::Volume { percent, store }) => {
+                if let Some(volume) = Volume::new(percent) {
+                    self.volume = volume;
+                    self.volume_set = Some((volume, store));
+                }
+            }
             Some(BarAction::OpenSettings) => {
                 tracing::info!("the settings opened in a session");
                 let mut draft = settings_draft(links.state);
@@ -2083,6 +2174,8 @@ fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.screenshots_folder = settings.screenshots_folder.clone();
     options.end_combination = settings.end_combination.unwrap_or_default();
     options.turn_off_after = settings.turn_off_after;
+    options.volume = settings.volume.unwrap_or_default();
+    options.mute_unfocused = settings.mute_unfocused;
     options.button_maps = settings.button_maps.clone();
     options.virtual_pad = settings.virtual_pad.clone();
     options.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
@@ -2314,6 +2407,11 @@ async fn stream_console(
         connected_note: "Connected. Close the window to end the session.",
     };
     screen.sound = Sound::open(options.audio_catch_up, options.measure);
+    // Each session starts with the sound on (#215).
+    screen.state.muted.store(false, Ordering::Relaxed);
+    screen.sound_level.start();
+    screen.sound_level.volume = options.volume;
+    screen.sound_level.mute_unfocused = options.mute_unfocused;
     screen.picture_shown = false;
     screen.picture_at = None;
     screen.progress = Progress::default();
@@ -2526,6 +2624,11 @@ struct WindowState {
     /// Whether the screenshot's key was pressed since the draw thread last
     /// looked (#208).
     save_screenshot: AtomicBool,
+    /// Whether the sound is muted, by the mute's key or the stream bar
+    /// (#215).
+    muted: AtomicBool,
+    /// Whether the window does not have the focus (#215).
+    unfocused: AtomicBool,
     /// Whether keyboard and mouse hold the pointer for the console.
     pointer_held: AtomicBool,
     /// The window's mode, as `WindowMode::index` gives it.
