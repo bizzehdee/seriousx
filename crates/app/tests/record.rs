@@ -649,10 +649,12 @@ async fn ending_of(transport: Scripted, keepalive: Option<ResponseTemplate>) -> 
     .ending
 }
 
-/// A sink that notes the stages of the session start, the titles and the
-/// connection figures.
+/// A sink that notes the console chosen, the stages of the session start,
+/// the titles and the connection figures.
 #[derive(Default)]
 struct Staged {
+    /// The server IDs given, with how many stages had come before each.
+    consoles: Vec<(String, usize)>,
     stages: Vec<Stage>,
     titles: Vec<TitleInfo>,
     figures: Vec<ConnectionFigures>,
@@ -663,6 +665,11 @@ impl FrameSink for Staged {
 
     fn take(&mut self, _: EncodedVideoFrame) -> Result<Wants, std::io::Error> {
         Ok(Wants::Nothing)
+    }
+
+    fn console(&mut self, server_id: &str) {
+        self.consoles
+            .push((server_id.to_owned(), self.stages.len()));
     }
 
     fn stage(&mut self, stage: Stage) {
@@ -757,7 +764,7 @@ async fn a_sink_is_told_of_each_title_that_the_console_names() {
 }
 
 #[tokio::test]
-async fn a_sink_is_told_each_stage_of_the_start_in_order() {
+async fn a_sink_is_told_the_console_then_each_stage_of_the_start_in_order() {
     let server = MockServer::start().await;
     mount_session(&server).await;
     mount_negotiation(&server).await;
@@ -781,6 +788,7 @@ async fn a_sink_is_told_each_stage_of_the_start_in_order() {
         sink.stages,
         [Stage::Starting, Stage::Connecting, Stage::Connected]
     );
+    assert_eq!(sink.consoles, [(SERVER_ID.to_owned(), 0)]);
 }
 
 #[tokio::test]

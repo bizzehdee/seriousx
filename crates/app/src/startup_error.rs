@@ -4,7 +4,7 @@
 
 use seriousx_pipeline::{GraphicsError, SelectionError};
 
-use crate::{cli::CliError, play::PlayError, session_end};
+use crate::{cli::CliError, library::LibraryError, play::PlayError, session_end};
 
 /// The line under every reason.
 const DETAILS: &str = "Run `seriousx --verbose` in a terminal for the details.";
@@ -48,6 +48,15 @@ fn play_reason(error: &PlayError) -> &'static str {
         PlayError::StoredSignIn(_) => stored_sign_in_reason(),
         PlayError::Runtime(_) | PlayError::Setup(_) => "SeriousX could not start.",
         PlayError::StreamThreadLost => "The video stopped unexpectedly.",
+        PlayError::Library(LibraryError::List(_)) => {
+            "The console's games could not be listed. Check that its remote features are on."
+        }
+        PlayError::Library(LibraryError::NoGame) => {
+            "The console lists no game with that name or product ID. Run `seriousx library` to see them."
+        }
+        PlayError::Library(LibraryError::SeveralGames(_)) => {
+            "Several of the console's games have that name. Give the product ID that `seriousx library` prints."
+        }
         PlayError::Transport(_) | PlayError::Stream(_) | PlayError::Live(_) => {
             session_end::reason(error)
         }

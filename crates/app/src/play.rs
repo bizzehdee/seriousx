@@ -70,6 +70,7 @@ use crate::{
     },
     keyboard_mouse_window::{Form, WindowKeyboardMouse},
     last_console,
+    library::{self, Library, LibraryError},
     live_session::{
         self, Ending, FIGURES_INTERVAL, FrameSink, GamepadChannel, LiveError, LiveOptions,
         Received, Stage, Wants,
@@ -88,7 +89,7 @@ use crate::{
     save_notice::{self, SaveNotice},
     screens::{self, Action, ConsoleEntry, Ended, Job, SignInStage, UiScreen},
     screenshot::Screenshots,
-    session::AskConsole,
+    session::{self, AskConsole, SessionError},
     session_end,
     session_progress::Progress,
     session_settings::{Closed, SessionSettings},
@@ -125,6 +126,8 @@ const WINDOW_SIZE: LogicalSize<f64> = LogicalSize::new(1280.0, 720.0);
 const TEST_FRAME_INTERVAL: Duration = Duration::from_nanos(16_666_667);
 /// Why the screen is kept awake, as the system may show it to the user.
 const KEEP_AWAKE_REASON: &str = "Playing on an Xbox console";
+/// How long the notice of a game that did not start shows (#212).
+const LAUNCH_NOTICE_FOR: Duration = Duration::from_secs(5);
 
 /// What `play` shows and how.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -157,6 +160,9 @@ pub struct PlayOptions {
     /// The name or the server ID of the console. Without it the account
     /// must have one console.
     pub console: Option<String>,
+    /// The name or the product ID of the game to launch once connected
+    /// (#212).
+    pub game: Option<String>,
     /// How long to wait for the session, and for each answer of the console
     /// while connecting.
     pub timeout: Duration,
@@ -243,6 +249,8 @@ pub enum PlayError {
     Live(#[from] LiveError<StreamFault>),
     #[error("the video thread ended without a result")]
     StreamThreadLost,
+    #[error(transparent)]
+    Library(#[from] LibraryError),
 }
 
 /// Opens the window and shows the video until the window is closed.
@@ -933,6 +941,13 @@ struct Screen {
     progress: Progress,
     /// Where the console's titles go to be named, during a session.
     titles: Option<mpsc::UnboundedSender<TitleInfo>>,
+    /// The server ID of the session's console, once it is chosen (#212).
+    console_id: Option<String>,
+    /// The product ID of the game to launch once the session is connected
+    /// (#212).
+    pending_launch: Option<String>,
+    /// Where launches go during a session, and what came of them (#212).
+    launcher: Option<Launcher>,
     /// Whether a frame has been presented, which shows the window.
     presented: bool,
     /// The notice that names the window mode after a switch.
@@ -1031,6 +1046,9 @@ impl Screen {
             picture_at: None,
             progress: Progress::default(),
             titles: None,
+            console_id: None,
+            pending_launch: None,
+            launcher: None,
             presented: false,
             mode_notice: ModeNotice::default(),
             _stall_watch: StallWatch::start(),
@@ -1135,6 +1153,7 @@ impl Screen {
                 self.follow_replay();
                 self.follow_screenshot();
                 self.follow_sound_level();
+                self.follow_launches();
                 let started = Instant::now();
                 self.window.pre_present_notify();
                 let notify = started.elapsed();
@@ -1225,6 +1244,34 @@ impl Screen {
 
     /// Saves the instant replay when its key or the stream bar asked for
     /// it, and shows what became of a save (#207).
+    /// Asks the session's console to start the game `product_id` (#212).
+    /// Nothing is sent before the console is chosen.
+    fn launch(&mut self, product_id: String) {
+        let (Some(launcher), Some(server_id)) = (&self.launcher, &self.console_id) else {
+            return;
+        };
+        // The task has gone only when the session ends.
+        let _ = launcher.requests.send(Launch {
+            server_id: server_id.clone(),
+            product_id,
+        });
+    }
+
+    /// Shows a notice for each launch that the console did not take
+    /// (#212).
+    fn follow_launches(&mut self) {
+        let Some(launcher) = &self.launcher else {
+            return;
+        };
+        while let Ok(error) = launcher.outcomes.try_recv() {
+            self.save_notice.set_for(
+                error.launch_line().to_owned(),
+                Instant::now(),
+                LAUNCH_NOTICE_FOR,
+            );
+        }
+    }
+
     fn follow_replay(&mut self) {
         let now = Instant::now();
         let by_bar = self
@@ -1502,8 +1549,19 @@ impl FrameSink for Screen {
         Ok(())
     }
 
+    fn console(&mut self, server_id: &str) {
+        self.console_id = Some(server_id.to_owned());
+    }
+
     fn stage(&mut self, stage: Stage) {
         self.progress.begin(stage, Instant::now());
+        // Connected, the console is awake and the stream shows the game
+        // start (#212).
+        if stage == Stage::Connected
+            && let Some(product_id) = self.pending_launch.take()
+        {
+            self.launch(product_id);
+        }
     }
 
     fn connection(&mut self, figures: ConnectionFigures) {
@@ -1529,6 +1587,86 @@ impl FrameSink for Screen {
 }
 
 /// Runs `work` while `screen` shows the loading screen.
+/// A game to launch on a console (#212).
+struct Launch {
+    server_id: String,
+    product_id: String,
+}
+
+/// The way to the task that launches games during a session (#212).
+struct Launcher {
+    requests: mpsc::UnboundedSender<Launch>,
+    /// The reason of each launch the console did not take.
+    outcomes: std::sync::mpsc::Receiver<CommandError>,
+}
+
+/// Starts the task that launches games for one session (#212), with the
+/// web token.
+fn start_launcher(
+    signed_in: &SignedIn,
+    screen: &mut Screen,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let library = match Library::new() {
+        Ok(library) => library,
+        Err(error) => {
+            tracing::warn!(%error, "games will not be launched");
+            return None;
+        }
+    };
+    let (requests, mut received) = mpsc::unbounded_channel::<Launch>();
+    let (outcome, outcomes) = std::sync::mpsc::channel();
+    screen.launcher = Some(Launcher { requests, outcomes });
+    let manager = Arc::clone(&signed_in.manager);
+    Some(tokio::spawn(async move {
+        while let Some(launch) = received.recv().await {
+            let launched = match library::token(&manager).await {
+                Ok(token) => {
+                    library
+                        .launch(&token, &launch.server_id, &launch.product_id)
+                        .await
+                }
+                Err(error) => Err(error),
+            };
+            if let Err(error) = launched {
+                // The screen has gone only when the session ends.
+                let _ = outcome.send(error);
+            }
+        }
+    }))
+}
+
+/// The console and the game that `--game` names (#212): the console as
+/// `--console` or the terminal chooses it, and the game from its fresh
+/// list. Gives their server ID and product ID.
+async fn choose_game(
+    signed_in: &SignedIn,
+    options: &PlayOptions,
+    wanted: &str,
+) -> Result<(String, String), PlayError> {
+    let session_error = |error| PlayError::Live(LiveError::Session(error));
+    let list = signed_in
+        .client
+        .consoles()
+        .await
+        .map_err(|error| session_error(SessionError::Consoles(error)))?;
+    let console = session::choose_or_ask(
+        &list.consoles,
+        options.console.as_deref(),
+        Some(&crate::console_prompt::ask_in_terminal),
+    )
+    .map_err(session_error)?;
+    let library = Library::new().map_err(|error| PlayError::Setup(Box::new(error)))?;
+    let token = library::token(&signed_in.manager)
+        .await
+        .map_err(LibraryError::List)?;
+    let games = library
+        .refresh(&token, console.server_id())
+        .await
+        .map_err(LibraryError::List)?;
+    let game = library::find_game(&games, wanted)?;
+    Ok((console.server_id().to_owned(), game.product_id.clone()))
+}
+
 async fn with_loading<O>(
     screen: &mut Screen,
     work: impl Future<Output = O>,
@@ -2462,10 +2600,19 @@ fn show_console(
             stored_sign_in::use_stored_sign_in(&signed_in.manager),
         )
         .await??;
+        let console = match &options.game {
+            Some(wanted) => {
+                let (server_id, product_id) =
+                    with_loading(screen, choose_game(signed_in, options, wanted)).await??;
+                screen.pending_launch = Some(product_id);
+                Some(server_id)
+            }
+            None => options.console.clone(),
+        };
         let received = stream_console(
             signed_in,
             options,
-            options.console.as_deref(),
+            console.as_deref(),
             Some(&crate::console_prompt::ask_in_terminal),
             screen,
             async {
@@ -2590,6 +2737,7 @@ async fn stream_console(
         screen.performance = Some(PerformanceMeter::new());
     }
     let naming = name_titles(signed_in, screen);
+    let launching = start_launcher(signed_in, screen);
     let received = live_session::run_live(
         &signed_in.client,
         &mut transport,
@@ -2640,6 +2788,12 @@ async fn stream_console(
     screen.titles = None;
     if let Some(naming) = naming {
         naming.abort();
+    }
+    screen.launcher = None;
+    screen.console_id = None;
+    screen.pending_launch = None;
+    if let Some(launching) = launching {
+        launching.abort();
     }
     // The window thread has gone when the window is closing.
     let _ = screen.proxy.send_event(ToWindow::Title(None));

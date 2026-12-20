@@ -137,10 +137,6 @@ impl TitleHub {
 }
 
 /// The art of titles (#212).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the command line uses it from #212's unit 5")
-)]
 mod art {
     use std::collections::HashMap;
 

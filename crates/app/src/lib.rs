@@ -11,10 +11,6 @@ pub mod config;
 mod config_edit;
 mod connection_watch;
 mod console_command;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the command line uses it from #212's unit 5")
-)]
 mod console_library;
 mod console_power;
 pub mod console_prompt;
@@ -25,10 +21,6 @@ pub mod controllers;
 mod decode_thread;
 mod delay_overlay;
 mod folder_chooser;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the command line uses it from #212's unit 5")
-)]
 mod game_art;
 mod gamepad_link;
 mod h264_units;
@@ -36,10 +28,7 @@ pub mod input_delay;
 mod key_bindings;
 mod keyboard_mouse_window;
 mod last_console;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the command line uses it from #212's unit 5")
-)]
+mod library;
 mod library_store;
 pub mod live_session;
 mod loading;

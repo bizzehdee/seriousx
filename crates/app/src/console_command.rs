@@ -22,7 +22,7 @@ const SOURCE_ID: &str = "com.microsoft.smartglass";
 
 /// Why the service did not do what it was asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CommandError {
+pub enum CommandError {
     /// The console's remote features are off.
     RemoteOff,
     /// Xbox Live does not know the console as one of the account's.
@@ -35,6 +35,21 @@ pub(crate) enum CommandError {
     Unreachable,
     /// No token for the request.
     NoToken,
+}
+
+impl std::fmt::Display for CommandError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::RemoteOff => {
+                "the console's remote features are off; turn them on in its settings, under Devices & connections, Remote features"
+            }
+            Self::NotFound => "Xbox Live does not know the console as one of the account's consoles",
+            Self::NotPaired => "the console is not paired with the account",
+            Self::Refused => "Xbox Live refused the request",
+            Self::Unreachable => "Xbox Live could not be reached",
+            Self::NoToken => "the sign-in could not be used",
+        })
+    }
 }
 
 /// The status that every answer carries.
@@ -107,10 +122,6 @@ impl ConsoleCommands {
 
     /// The list `name` of the console `server_id`, read as `T`, which
     /// holds the answer's `result`.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the command line uses it from #212's unit 5")
-    )]
     pub(crate) async fn list<T: DeserializeOwned>(
         &self,
         token: &XboxToken,

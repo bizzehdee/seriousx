@@ -29,7 +29,9 @@ use crate::{
     },
     console_prompt,
     consoles::{self, ConsolesError},
-    controllers, logging,
+    controllers,
+    library::{self, Library, LibraryError},
+    logging,
     play::{self, PlayError, PlayOptions, SignedIn},
     record::{self, RecordError, RecordOptions},
     session::{self, SessionError},
@@ -71,6 +73,10 @@ pub enum Command {
     Consoles {
         config: Option<PathBuf>,
     },
+    Library {
+        console: Option<String>,
+        config: Option<PathBuf>,
+    },
     Session {
         console: Option<String>,
         timeout: u64,
@@ -87,6 +93,7 @@ pub enum Command {
     },
     Play {
         console: Option<String>,
+        game: Option<String>,
         timeout: u64,
         decoder: Option<String>,
         renderer: Option<String>,
@@ -311,6 +318,11 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
             options: &[CONFIG],
         },
         CommandSpec {
+            name: "library",
+            help: "List the games installed on a console, last played first, with their product IDs.\n\nAsks Xbox Live, and keeps the list and the games' art in the client's state folder for the window's library. The console's remote features must be on. Uses the stored sign-in. Run `sign-in` first.",
+            options: &[CONSOLE, CONFIG],
+        },
+        CommandSpec {
             name: "session",
             help: "Start a session on a console, report when it is ready, and stop it.\n\nUses the stored sign-in. Run `sign-in` first.",
             options: &[
@@ -370,6 +382,15 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
             help: "Open a window that shows the video of a console.\n\nUses the stored sign-in. Run `sign-in` first. Closing the window ends the session. With `--decoder=test-pattern` it shows the test pattern and needs no sign-in and no console.",
             options: &[
                 CONSOLE,
+                OptSpec {
+                    name: "game",
+                    value: Some("NAME_OR_ID"),
+                    help: "A game installed on the console, by its name or its product ID as `library` prints them, to start once connected. The console's remote features must be on.",
+                    default: None,
+                    values: &[],
+                    required: false,
+                    hidden: false,
+                },
                 CONNECT_TIMEOUT,
                 OptSpec {
                     name: "decoder",
@@ -471,6 +492,10 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
         "consoles" => Command::Consoles {
             config: values.path("config"),
         },
+        "library" => Command::Library {
+            console: values.text("console")?,
+            config: values.path("config"),
+        },
         "session" => Command::Session {
             console: values.text("console")?,
             timeout: values.seconds(
@@ -495,6 +520,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
         },
         "play" => Command::Play {
             console: values.text("console")?,
+            game: values.text("game")?,
             timeout: values.seconds(
                 "timeout",
                 DEFAULT_SESSION_TIMEOUT_SECS,
@@ -873,6 +899,9 @@ pub enum CliError {
     /// The console list failed.
     #[error(transparent)]
     Consoles(#[from] ConsolesError),
+    /// The library failed.
+    #[error(transparent)]
+    Library(#[from] LibraryError),
     /// The session failed.
     #[error(transparent)]
     Session(#[from] SessionError),
@@ -917,6 +946,9 @@ pub fn run(cli: Cli) -> ExitCode {
         Some(Command::SignOut) => run_sign_out(),
         Some(Command::Controllers) => run_controllers(),
         Some(Command::Consoles { config }) => run_consoles(config.as_deref()),
+        Some(Command::Library { console, config }) => {
+            run_library(console.as_deref(), config.as_deref())
+        }
         Some(Command::Session {
             console,
             timeout,
@@ -951,6 +983,7 @@ pub fn run(cli: Cli) -> ExitCode {
         ),
         Some(Command::Play {
             console,
+            game,
             timeout,
             decoder,
             renderer,
@@ -975,6 +1008,7 @@ pub fn run(cli: Cli) -> ExitCode {
             play::play(
                 PlayOptions {
                     console,
+                    game,
                     timeout: Duration::from_secs(timeout),
                     input,
                     force_decoder_error: force_decoder_error.map(Duration::from_secs),
@@ -1095,6 +1129,30 @@ fn run_consoles(config_path: Option<&Path>) -> Result<(), CliError> {
     runtime.block_on(async {
         stored_sign_in::use_stored_sign_in(&manager).await?;
         consoles::list_consoles(&client, &mut io::stdout().lock()).await?;
+        Ok(())
+    })
+}
+
+/// Lists the games of the console `console`, keeps them, and fetches the
+/// art they lack (#212).
+fn run_library(console: Option<&str>, config_path: Option<&Path>) -> Result<(), CliError> {
+    let (manager, client, runtime) = start_signed_in(config_path, None, None)?;
+    runtime.block_on(async {
+        stored_sign_in::use_stored_sign_in(&manager).await?;
+        let list = client.consoles().await.map_err(SessionError::Consoles)?;
+        let console = session::choose_or_ask(
+            &list.consoles,
+            console,
+            Some(&console_prompt::ask_in_terminal),
+        )?;
+        let library = Library::new()?;
+        let token = library::token(&manager).await.map_err(LibraryError::List)?;
+        let games = library
+            .refresh(&token, console.server_id())
+            .await
+            .map_err(LibraryError::List)?;
+        library::write_games(&games, &mut io::stdout().lock())?;
+        library.update_art(&token, &games).await;
         Ok(())
     })
 }
@@ -1407,6 +1465,7 @@ mod tests {
             cli.command,
             Some(Command::Play {
                 console: None,
+                game: None,
                 timeout: DEFAULT_SESSION_TIMEOUT_SECS,
                 decoder: Some("test-pattern".to_owned()),
                 renderer: Some("wgpu".to_owned()),
@@ -1444,6 +1503,7 @@ mod tests {
             cli.command,
             Some(Command::Play {
                 console: Some("Some console".to_owned()),
+                game: None,
                 timeout: 90,
                 decoder: None,
                 renderer: None,
@@ -1471,6 +1531,7 @@ mod tests {
             cli.command,
             Some(Command::Play {
                 console: None,
+                game: None,
                 timeout: DEFAULT_SESSION_TIMEOUT_SECS,
                 decoder: None,
                 renderer: None,
@@ -1838,6 +1899,40 @@ mod tests {
         assert_eq!(cli.command, Some(Command::SignOut));
 
         assert!(Cli::try_parse_from(["seriousx", "sign-out", "--config", "some.toml"]).is_err());
+    }
+
+    #[test]
+    fn library_takes_a_console_and_play_takes_a_game() {
+        let cli = Cli::try_parse_from(["seriousx", "library"]).unwrap();
+        assert_eq!(
+            cli.command,
+            Some(Command::Library {
+                console: None,
+                config: None
+            })
+        );
+        let cli = Cli::try_parse_from([
+            "seriousx",
+            "library",
+            "--console",
+            "Den",
+            "--config",
+            "some.toml",
+        ])
+        .unwrap();
+        assert_eq!(
+            cli.command,
+            Some(Command::Library {
+                console: Some("Den".to_owned()),
+                config: Some(PathBuf::from("some.toml"))
+            })
+        );
+
+        let cli = Cli::try_parse_from(["seriousx", "play", "--game", "Contoso Racing"]).unwrap();
+        let Some(Command::Play { game, .. }) = cli.command else {
+            panic!("not play: {:?}", cli.command);
+        };
+        assert_eq!(game.as_deref(), Some("Contoso Racing"));
     }
 
     #[test]

@@ -64,19 +64,30 @@ fn after_colon(reason: &str) -> String {
 pub(crate) struct SaveNotice {
     text: Option<String>,
     since: Option<Instant>,
+    /// How long it shows; none for the usual time.
+    shown_for: Option<Duration>,
 }
 
 impl SaveNotice {
     /// Shows `text` from `now`.
     pub(crate) fn set(&mut self, text: String, now: Instant) {
+        self.set_for(text, now, SHOWN_FOR);
+    }
+
+    /// Shows `text` from `now` for `shown_for`.
+    pub(crate) fn set_for(&mut self, text: String, now: Instant, shown_for: Duration) {
         self.text = Some(text);
         self.since = Some(now);
+        self.shown_for = Some(shown_for);
     }
 
     /// The text to show at `now`, and how long it still shows; none when
     /// no notice shows.
     pub(crate) fn current(&self, now: Instant) -> Option<(&str, Duration)> {
-        let left = SHOWN_FOR.checked_sub(now.saturating_duration_since(self.since?))?;
+        let left = self
+            .shown_for
+            .unwrap_or(SHOWN_FOR)
+            .checked_sub(now.saturating_duration_since(self.since?))?;
         if left.is_zero() {
             return None;
         }

@@ -48,7 +48,6 @@ pub(crate) struct LibraryStore {
 
 impl LibraryStore {
     /// The library in the user's state folder, if the system names one.
-    #[expect(dead_code, reason = "the command line uses it from #212's unit 5")]
     pub(crate) fn in_state_folder() -> Option<Self> {
         user_dirs::user_state_dir(|name| std::env::var_os(name))
             .map(|dir| Self::in_folder(dir.join("seriousx")))
@@ -61,6 +60,10 @@ impl LibraryStore {
 
     /// The games kept for the console `server_id`; none when there are
     /// none, or the file cannot be read.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the main window uses it from #212's unit 6")
+    )]
     pub(crate) fn games(&self, server_id: &str) -> Vec<Game> {
         self.load().consoles.remove(server_id).unwrap_or_default()
     }
@@ -105,6 +108,10 @@ impl LibraryStore {
     }
 
     /// Deletes the list and the art. Nothing to delete is not an error.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the main window uses it from #212's unit 6")
+    )]
     pub(crate) fn clear(&self) -> io::Result<()> {
         let missing_is_fine = |result: io::Result<()>| match result {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),

@@ -1,0 +1,218 @@
+//! The library (#212, [record](../../../docs/decisions/library.md)): a
+//! console's games from Xbox Live, kept with their art in the state
+//! folder, and the launch of one. The command line, the main window and
+//! the stream bar use it.
+
+use std::io::{self, Write};
+
+use seriousx_auth::{AuthError, TokenManager, XboxToken};
+
+use crate::{
+    console_command::{CommandError, ConsoleCommands},
+    console_library::{self, Game, is_product_id},
+    game_art::{self, GameArt},
+    library_store::LibraryStore,
+    title_hub::TitleHub,
+};
+
+/// The line printed for a console with no games.
+pub(crate) const NO_GAMES: &str = "The console lists no games.";
+
+/// A game could not be chosen from the console's list.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum LibraryError {
+    /// The list could not be had.
+    #[error("the console's games could not be listed: {0}")]
+    List(CommandError),
+    /// No game has that name or product ID.
+    #[error("the console lists no game with that name or product ID (see `seriousx library`)")]
+    NoGame,
+    /// Several games have that name.
+    #[error(
+        "{0} of the console's games have that name; give the product ID (see `seriousx library`)"
+    )]
+    SeveralGames(usize),
+}
+
+/// The clients and the store that the library uses.
+pub(crate) struct Library {
+    commands: ConsoleCommands,
+    title_hub: TitleHub,
+    art: GameArt,
+    store: Option<LibraryStore>,
+}
+
+impl Library {
+    /// The library of the production services, kept in the user's state
+    /// folder when the system names one.
+    pub(crate) fn new() -> Result<Self, AuthError> {
+        Ok(Self {
+            commands: ConsoleCommands::new()?,
+            title_hub: TitleHub::new()?,
+            art: GameArt::new()?,
+            store: LibraryStore::in_state_folder(),
+        })
+    }
+
+    /// The games kept for the console `server_id`, at once.
+    #[expect(dead_code, reason = "the main window uses it from #212's unit 6")]
+    pub(crate) fn kept(&self, server_id: &str) -> Vec<Game> {
+        self.store
+            .as_ref()
+            .map(|store| store.games(server_id))
+            .unwrap_or_default()
+    }
+
+    /// The store, where the art is read.
+    #[expect(dead_code, reason = "the main window uses it from #212's unit 6")]
+    pub(crate) fn store(&self) -> Option<&LibraryStore> {
+        self.store.as_ref()
+    }
+
+    /// Asks Xbox Live for the games of the console `server_id`, and keeps
+    /// them. A list that cannot be kept is still given.
+    pub(crate) async fn refresh(
+        &self,
+        token: &XboxToken,
+        server_id: &str,
+    ) -> Result<Vec<Game>, CommandError> {
+        let games = console_library::installed_games(&self.commands, token, server_id).await?;
+        if let Some(store) = &self.store
+            && let Err(error) = store.save_games(server_id, &games)
+        {
+            tracing::info!(kind = ?error.kind(), "the library could not be kept");
+        }
+        Ok(games)
+    }
+
+    /// Fetches and keeps the art that `games` lack; gives how many
+    /// pictures were kept.
+    pub(crate) async fn update_art(&self, token: &XboxToken, games: &[Game]) -> usize {
+        match &self.store {
+            Some(store) => {
+                game_art::update_art(store, &self.title_hub, &self.art, token, games).await
+            }
+            None => 0,
+        }
+    }
+
+    /// Asks the console `server_id` to start the game `product_id`.
+    pub(crate) async fn launch(
+        &self,
+        token: &XboxToken,
+        server_id: &str,
+        product_id: &str,
+    ) -> Result<(), CommandError> {
+        console_library::launch(&self.commands, token, server_id, product_id).await
+    }
+}
+
+/// The web token for the library's requests.
+pub(crate) async fn token(manager: &TokenManager) -> Result<XboxToken, CommandError> {
+    manager.web_token().await.map_err(|error| {
+        tracing::info!(%error, "no token for the library");
+        CommandError::NoToken
+    })
+}
+
+/// The game among `games` whose product ID is `wanted`, else the one whose
+/// name is `wanted`, ignoring case.
+pub(crate) fn find_game<'a>(games: &'a [Game], wanted: &str) -> Result<&'a Game, LibraryError> {
+    let wanted = wanted.trim();
+    if is_product_id(wanted)
+        && let Some(game) = games
+            .iter()
+            .find(|game| game.product_id.eq_ignore_ascii_case(wanted))
+    {
+        return Ok(game);
+    }
+    let named: Vec<&Game> = games
+        .iter()
+        .filter(|game| game.name.to_lowercase() == wanted.to_lowercase())
+        .collect();
+    match named.as_slice() {
+        [] => Err(LibraryError::NoGame),
+        [game] => Ok(game),
+        several => Err(LibraryError::SeveralGames(several.len())),
+    }
+}
+
+/// Prints `games`, one a line with its product ID, or that there are none.
+pub(crate) fn write_games(games: &[Game], out: &mut impl Write) -> io::Result<()> {
+    if games.is_empty() {
+        writeln!(out, "{NO_GAMES}")?;
+    }
+    for game in games {
+        writeln!(out, "{} ({})", game.name, game.product_id)?;
+    }
+    out.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game(product_id: &str, name: &str) -> Game {
+        Game {
+            product_id: product_id.to_owned(),
+            title_id: 1,
+            name: name.to_owned(),
+            last_played: None,
+            package: None,
+        }
+    }
+
+    #[test]
+    fn a_game_is_found_by_product_id_then_by_name_ignoring_case() {
+        let games = [
+            game("AAA111", "Contoso Racing"),
+            game("BBB222", "Fabrikam Quest"),
+            game("CCC333", "fabrikam quest"),
+            game("DDD444", "AAA111"),
+        ];
+
+        assert_eq!(find_game(&games, "aaa111").unwrap().product_id, "AAA111");
+        assert_eq!(
+            find_game(&games, " contoso RACING ").unwrap().product_id,
+            "AAA111"
+        );
+        assert_eq!(
+            find_game(&games, "Fabrikam Quest").unwrap_err(),
+            LibraryError::SeveralGames(2)
+        );
+        assert_eq!(find_game(&games, "BBB222").unwrap().name, "Fabrikam Quest");
+        assert_eq!(
+            find_game(&games, "Nothing").unwrap_err(),
+            LibraryError::NoGame
+        );
+    }
+
+    #[test]
+    fn the_games_are_printed_with_their_product_ids_or_none() {
+        let mut out = Vec::new();
+        write_games(
+            &[game("AAA111", "Contoso Racing"), game("BBB222", "Quest")],
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "Contoso Racing (AAA111)\nQuest (BBB222)\n"
+        );
+
+        let mut out = Vec::new();
+        write_games(&[], &mut out).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "The console lists no games.\n"
+        );
+    }
+
+    #[test]
+    fn a_list_error_names_its_reason() {
+        assert_eq!(
+            LibraryError::List(CommandError::RemoteOff).to_string(),
+            "the console's games could not be listed: the console's remote features are off; turn them on in its settings, under Devices & connections, Remote features"
+        );
+    }
+}

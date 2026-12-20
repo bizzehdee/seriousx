@@ -91,6 +91,13 @@ pub trait FrameSink {
         let _ = stage;
     }
 
+    /// Called with the server ID of the console the session is started
+    /// on, once it is chosen (#212). A sink that sends it nothing ignores
+    /// it.
+    fn console(&mut self, server_id: &str) {
+        let _ = server_id;
+    }
+
     /// Called for each message of the console that names the running
     /// title. A sink that shows no title ignores it.
     fn title(&mut self, title: TitleInfo) {
@@ -340,6 +347,7 @@ pub async fn run_live<T: Transport, S: FrameSink>(
         .await?
         .map_err(SessionError::Consoles)?;
     let console = session::choose_or_ask(&list.consoles, options.console, options.ask_console)?;
+    sink.console(console.server_id());
     writeln!(out, "Starting a session on {}.", console.name())?;
     out.flush()?;
     sink.stage(Stage::Starting);
