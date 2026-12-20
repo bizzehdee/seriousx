@@ -6,8 +6,6 @@ None of this work is part of version 1, except the software H.264 decoder and th
 
 | Backend | Platforms | Frame output | Build when |
 |---|---|---|---|
-| 2026-12-11 | Changed | The software decoder is FFmpeg's, loaded at run time when installed, as the owner chose. |
-| 2026-12-11 | Changed | The software H.264 decoder and the software renderer are in version 1, as the owner asked. |
 | libva through [`cros-codecs`](https://docs.rs/crate/cros-codecs/latest) | Linux | `Cpu` first, DMA-BUF later | A Linux driver has no Vulkan Video. |
 | FFmpeg (software; VA-API on Linux, D3D11VA on Windows later) | Linux, Windows | `Cpu` first | Version 1, for software decoding, as the owner chose: loaded at run time from an installed FFmpeg, never shipped (T128, T129). Hardware decoding through it later. |
 | MediaCodec, through the NDK | Android | To be decided by the research (#220) | Android work starts. |
@@ -51,6 +49,9 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-20 | Changed | Two revision rows from 2026-12-11 moved here from the Decoders table, where they had been put by mistake. |
 | 2026-12-20 | Added | Android: a MediaCodec decoder row and the plan for its research (#220). |
 | 2026-12-11 | Changed | Links to tasks, bugs, specs and summaries point at their GitHub issues and milestones, where they moved. |
+| 2026-12-11 | Changed | The software decoder is FFmpeg's, loaded at run time when installed, as the owner chose. |
+| 2026-12-11 | Changed | The software H.264 decoder and the software renderer are in version 1, as the owner asked. |
 | 2026-12-10 | Created | Planned decoders, renderers and macOS notes from the owner's handover. |
