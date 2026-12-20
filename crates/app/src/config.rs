@@ -12,7 +12,7 @@ use seriousx_audio::CatchUp;
 use seriousx_auth::ClientId;
 use seriousx_core::{PresentMode, ScalingFilter};
 use seriousx_input::{
-    Button, ButtonMap, ButtonMaps, MouseButton, PadInput, PadMap, PadTarget, Stick,
+    ALL_BUTTONS, Button, ButtonMap, ButtonMaps, MouseButton, PadInput, PadMap, PadTarget, Stick,
 };
 use seriousx_signalling::StreamResolution;
 use seriousx_transport::ReceiveBuffer;
@@ -81,6 +81,9 @@ pub struct Config {
     /// The `[screenshot]` table (#208).
     #[serde(default)]
     pub screenshot: ScreenshotSection,
+    /// The `[controller]` table (#210).
+    #[serde(default)]
+    pub controller: ControllerSection,
 }
 
 /// The `[network]` table of the configuration file (#194).
@@ -760,6 +763,106 @@ impl TryFrom<String> for RecordingFolder {
     }
 }
 
+/// The `[controller]` table of the configuration file (#210).
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ControllerSection {
+    /// The combination that, held, opens the stream bar and then ends the
+    /// session. Without it, [`EndCombination::default`].
+    #[serde(default)]
+    pub end_session: Option<EndCombination>,
+}
+
+/// The buttons of the end-session combination (#210): two or more, never
+/// the guide button, and not View with Menu, which the client turns into
+/// the guide button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "Vec<String>")]
+pub struct EndCombination(u16);
+
+/// Why an end-session combination was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndCombinationError {
+    TooFew,
+    ViewAndMenu,
+    Guide,
+    Unknown,
+}
+
+impl EndCombinationError {
+    /// The line that the settings screen and the file's error give.
+    pub fn line(self) -> &'static str {
+        match self {
+            Self::TooFew => "Choose at least two buttons for the end-session combination.",
+            Self::ViewAndMenu => {
+                "View and Menu together are the guide button, so they cannot be the combination."
+            }
+            Self::Guide => "The guide button cannot be in the end-session combination.",
+            Self::Unknown => "The end-session combination names a button that does not exist.",
+        }
+    }
+}
+
+impl std::fmt::Display for EndCombinationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.line())
+    }
+}
+
+impl std::error::Error for EndCombinationError {}
+
+impl EndCombination {
+    /// The combination of `buttons`, if it is allowed.
+    pub fn new(buttons: &[Button]) -> Result<Self, EndCombinationError> {
+        let bits = buttons
+            .iter()
+            .fold(0u16, |bits, &button| bits | button as u16);
+        if bits & Button::Nexus as u16 != 0 {
+            return Err(EndCombinationError::Guide);
+        }
+        if bits.count_ones() < 2 {
+            return Err(EndCombinationError::TooFew);
+        }
+        let view_menu = Button::View as u16 | Button::Menu as u16;
+        if bits & view_menu == view_menu {
+            return Err(EndCombinationError::ViewAndMenu);
+        }
+        Ok(Self(bits))
+    }
+
+    /// Its buttons, as bits of [`Button`].
+    pub fn bits(self) -> u16 {
+        self.0
+    }
+
+    /// Its buttons, in the order of [`ALL_BUTTONS`].
+    pub fn buttons(self) -> Vec<Button> {
+        ALL_BUTTONS
+            .into_iter()
+            .filter(|&button| self.0 & button as u16 != 0)
+            .collect()
+    }
+}
+
+impl Default for EndCombination {
+    /// View, LB and RB, as the owner chose.
+    fn default() -> Self {
+        Self(Button::View as u16 | Button::LeftShoulder as u16 | Button::RightShoulder as u16)
+    }
+}
+
+impl TryFrom<Vec<String>> for EndCombination {
+    type Error = EndCombinationError;
+
+    fn try_from(names: Vec<String>) -> Result<Self, Self::Error> {
+        let buttons = names
+            .iter()
+            .map(|name| Button::named(name).ok_or(EndCombinationError::Unknown))
+            .collect::<Result<Vec<_>, _>>()?;
+        Self::new(&buttons)
+    }
+}
+
 /// The `[screenshot]` table of the configuration file (#208).
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -1196,6 +1299,34 @@ mod tests {
         assert_eq!(config.video.renderer.unwrap().as_str(), "wgpu");
         assert_eq!(config.video.present_mode, Some(PresentModeSetting::Mailbox));
         assert_eq!(config.recording.folder.unwrap().path(), Path::new(CLIPS));
+    }
+
+    #[test]
+    fn loads_the_end_session_combination_and_refuses_bad_ones() {
+        let combination = |text: &str| {
+            toml_edit::de::from_str::<Config>(&format!("[controller]\nend_session = {text}\n"))
+                .map(|config| config.controller.end_session)
+                .map_err(|error| error.to_string())
+        };
+
+        assert_eq!(Config::default().controller.end_session, None);
+        assert_eq!(
+            EndCombination::default().buttons(),
+            [Button::LeftShoulder, Button::RightShoulder, Button::View]
+        );
+        assert_eq!(
+            combination("[\"menu\", \"a\"]").unwrap().unwrap().buttons(),
+            [Button::A, Button::Menu]
+        );
+        for (text, reason) in [
+            ("[\"a\"]", "at least two buttons"),
+            ("[\"view\", \"menu\"]", "View and Menu"),
+            ("[\"guide\", \"a\"]", "guide button cannot"),
+            ("[\"a\", \"start\"]", "does not exist"),
+        ] {
+            let error = combination(text).unwrap_err();
+            assert!(error.contains(reason), "{text}: {error}");
+        }
     }
 
     #[test]

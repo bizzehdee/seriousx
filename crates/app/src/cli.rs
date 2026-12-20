@@ -810,6 +810,7 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
             .folder
             .as_ref()
             .map(|folder| folder.path().to_owned()),
+        end_combination: config.controller.end_session.unwrap_or_default(),
         keys: config.keys.bindings(),
         button_maps: config.buttons.maps(),
         virtual_pad: config.virtual_pad.map(),

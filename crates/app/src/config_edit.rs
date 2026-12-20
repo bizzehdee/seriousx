@@ -16,8 +16,8 @@ use toml_edit::{Array, DocumentMut, Item, Table, value};
 
 use crate::{
     config::{
-        CatchUpSetting, Config, PresentModeSetting, RelayPort, ReplaySeconds, ResolutionSetting,
-        SENDS_NOTHING, ScalingFilterSetting, SessionStart,
+        CatchUpSetting, Config, EndCombination, PresentModeSetting, RelayPort, ReplaySeconds,
+        ResolutionSetting, SENDS_NOTHING, ScalingFilterSetting, SessionStart,
     },
     key_bindings::{ClientAction, KeyBindings},
 };
@@ -59,6 +59,8 @@ pub(crate) struct Settings {
     pub(crate) replay_seconds: Option<ReplaySeconds>,
     /// The folder screenshots go to; `None` for the Pictures folder (#208).
     pub(crate) screenshots_folder: Option<PathBuf>,
+    /// The end-session combination; `None` for the default (#210).
+    pub(crate) end_combination: Option<EndCombination>,
 }
 
 impl Settings {
@@ -103,6 +105,7 @@ impl Settings {
                 .folder
                 .as_ref()
                 .map(|folder| folder.path().to_owned()),
+            end_combination: config.controller.end_session,
         }
     }
 }
@@ -208,6 +211,21 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
     );
     set(document, "recording", "folder", folder);
     set(document, "screenshot", "folder", screenshots_folder);
+    set(
+        document,
+        "controller",
+        "end_session",
+        settings
+            .end_combination
+            .filter(|combination| *combination != EndCombination::default())
+            .map(|combination| {
+                combination
+                    .buttons()
+                    .into_iter()
+                    .map(Button::name)
+                    .collect::<Array>()
+            }),
+    );
     set(document, "relay", "enabled", settings.relay.then_some(true));
     set(
         document,
@@ -445,6 +463,7 @@ mod tests {
             replay: true,
             replay_seconds: ReplaySeconds::new(120),
             screenshots_folder: Some(PathBuf::from(SHOTS)),
+            end_combination: EndCombination::new(&[Button::Menu, Button::A]).ok(),
         }
     }
 
@@ -493,6 +512,7 @@ mod tests {
         assert!(!text.contains("window_mode") && !text.contains("let_go_pointer"));
         assert!(!text.contains("show_overlay") && !text.contains("save_replay"));
         assert!(!text.contains("save_screenshot") && !text.contains(SHOTS));
+        assert!(!text.contains("end_session"));
         assert!(!text.contains("[buttons"));
         assert!(!text.contains("[virtual_pad"));
         assert!(!text.contains("start ="));

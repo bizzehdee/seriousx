@@ -89,28 +89,41 @@ impl SaveNotice {
         let Some((text, left)) = self.current(now) else {
             return;
         };
-        egui::Area::new(egui::Id::unique("save notice"))
-            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, MARGIN))
-            .interactable(false)
-            .show(ui.ctx(), |ui| {
-                egui::Frame::new()
-                    .fill(egui::Color32::from_black_alpha(PANEL_ALPHA))
-                    .inner_margin(6)
-                    .corner_radius(4)
-                    .show(ui, |ui| {
-                        // One line, as the window-mode notice (B19).
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(text)
-                                    .color(egui::Color32::WHITE)
-                                    .strong(),
-                            )
-                            .extend(),
-                        );
-                    });
-            });
+        panel(
+            ui,
+            "save notice",
+            (egui::Align2::CENTER_TOP, egui::vec2(0.0, MARGIN)),
+            text,
+        );
         ui.ctx().request_repaint_after(left);
     }
+}
+
+/// Draws `text` in a notice's panel, one line, at `place`: an anchor and
+/// an offset from it. The notice of the end-session combination (#210)
+/// uses it too.
+pub(crate) fn panel(ui: &egui::Ui, id: &str, place: (egui::Align2, egui::Vec2), text: &str) {
+    let (anchor, offset) = place;
+    egui::Area::new(egui::Id::unique(id))
+        .anchor(anchor, offset)
+        .interactable(false)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::new()
+                .fill(egui::Color32::from_black_alpha(PANEL_ALPHA))
+                .inner_margin(6)
+                .corner_radius(4)
+                .show(ui, |ui| {
+                    // One line, as the window-mode notice (B19).
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(text)
+                                .color(egui::Color32::WHITE)
+                                .strong(),
+                        )
+                        .extend(),
+                    );
+                });
+        });
 }
 
 #[cfg(test)]

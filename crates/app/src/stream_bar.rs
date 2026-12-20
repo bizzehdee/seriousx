@@ -48,6 +48,8 @@ pub(crate) struct BarState {
     pub(crate) settings_open: bool,
     /// Whether the session keeps an instant replay (#207).
     pub(crate) replay: bool,
+    /// Whether the controller drives the bar, which then stays (#210).
+    pub(crate) controller: bool,
 }
 
 /// The field for a recording's name, while it is open.
@@ -93,12 +95,15 @@ impl StreamBar {
             recording,
             settings_open,
             replay,
+            controller,
         } = state;
         if ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO) {
             self.moved = Some(now);
         }
         let open = self.field.is_some();
-        if held || !(open || settings_open || shown(self.moved, now, self.over_bar, held)) {
+        if held
+            || !(open || settings_open || controller || shown(self.moved, now, self.over_bar, held))
+        {
             self.over_bar = false;
             return None;
         }
@@ -381,6 +386,26 @@ mod tests {
         let (action, _) = frame(&context, &mut bar, vec![button(shot, false)], now, state);
 
         assert_eq!(action, Some(BarAction::SaveScreenshot));
+    }
+
+    #[test]
+    fn the_bar_stays_while_the_controller_drives_it() {
+        let context = egui::Context::default();
+        let mut bar = StreamBar::default();
+        let start = Instant::now();
+        let later = start + SHOWN_FOR * 2;
+        let driven = BarState {
+            controller: true,
+            ..BarState::default()
+        };
+
+        frame(&context, &mut bar, Vec::new(), later, BarState::default());
+        let (_, hidden) = frame(&context, &mut bar, Vec::new(), later, BarState::default());
+        frame(&context, &mut bar, Vec::new(), later, driven);
+        let (_, shown) = frame(&context, &mut bar, Vec::new(), later, driven);
+
+        assert!(place(&hidden, "End session").is_none(), "{hidden:?}");
+        assert!(place(&shown, "End session").is_some(), "{shown:?}");
     }
 
     #[test]

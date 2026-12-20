@@ -5,6 +5,7 @@ pub mod args;
 mod button_reader;
 pub mod capture;
 pub mod cli;
+mod combo_watch;
 pub mod config;
 mod config_edit;
 pub mod console_prompt;

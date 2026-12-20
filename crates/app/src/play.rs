@@ -53,7 +53,8 @@ use winit::{
 use crate::{
     app_icon,
     button_reader::{self, ButtonReader, next_press, read_buttons},
-    config::{self, RelayPort, ReplaySeconds, SessionStart},
+    combo_watch::{self, ComboEvent, ComboWatch, ControllerMode},
+    config::{self, EndCombination, RelayPort, ReplaySeconds, SessionStart},
     config_edit::{self, SaveError, Settings},
     controller_hold::ControllerHold,
     decode_thread::{DecodeThread, Outcome},
@@ -93,7 +94,7 @@ use crate::{
     title_hub::TitleHub,
     title_info::TitleInfo,
     ui_draw::{self, UiDraw},
-    ui_pad::{self, UiPad},
+    ui_pad::{self, Nav, NavRepeat, UiPad},
     window_mode::{ModeSwitch, WindowMode},
     window_title,
 };
@@ -160,6 +161,9 @@ pub struct PlayOptions {
     /// The folder screenshots go to. Without it, the Pictures folder
     /// (#208).
     pub screenshots_folder: Option<PathBuf>,
+    /// The controller combination that opens the stream bar for the
+    /// controller and then ends a session started from the UI (#210).
+    pub end_combination: EndCombination,
     /// The client's own keys.
     pub keys: KeyBindings,
     /// The controllers' button mappings, by controller name.
@@ -864,6 +868,12 @@ struct Screen {
     screenshots: Screenshots,
     /// The folder screenshots go to; none for the Pictures folder.
     screenshots_folder: Option<PathBuf>,
+    /// The controller mode of a session started from the UI, which its
+    /// combination starts (#210).
+    controller_mode: Arc<ControllerMode>,
+    /// The controller's steps in the controller mode, from the session's
+    /// controller thread.
+    controller_steps: Option<std::sync::mpsc::Receiver<Nav>>,
     /// The line beneath "Loading" while a session starts.
     loading_detail: Option<String>,
     /// Whether the session has shown a picture, which ends the loading
@@ -954,6 +964,8 @@ impl Screen {
             save_notice: SaveNotice::default(),
             screenshots: Screenshots::default(),
             screenshots_folder: None,
+            controller_mode: Arc::default(),
+            controller_steps: None,
             loading_detail: None,
             picture_shown: false,
             picture_at: None,
@@ -1012,6 +1024,7 @@ impl Screen {
                 let mut bar = self.bar.take();
                 if let Some(bar) = &mut bar {
                     bar.replay_on = self.replay.is_some();
+                    self.follow_controller_mode(bar);
                 }
                 let (state, window, controller_held) = (
                     Arc::clone(&self.state),
@@ -1150,6 +1163,34 @@ impl Screen {
         }
     }
 
+    /// Follows the controller mode of the session (#210): ends the session
+    /// when the combination was held to its end, keeps the bar shown in
+    /// the mode, gives the controller's steps to the UI, and leaves the
+    /// mode on B while the settings window is closed.
+    fn follow_controller_mode(&mut self, bar: &mut SessionBar) {
+        if self.controller_mode.take_end() {
+            tracing::info!("the controller combination ended the session");
+            bar.end_session();
+        }
+        let steps: Vec<Nav> = self
+            .controller_steps
+            .as_ref()
+            .map(|steps| steps.try_iter().collect())
+            .unwrap_or_default();
+        if self.controller_mode.is_on() {
+            let (to_ui, leave) = combo_watch::route(steps, bar.settings.is_some());
+            for step in to_ui {
+                let focused = self.ui.focused();
+                self.ui.add_events(ui_pad::events(step, focused));
+            }
+            if leave {
+                tracing::info!("the controller mode ended");
+                self.controller_mode.set_on(false);
+            }
+        }
+        bar.controller_mode = self.controller_mode.is_on();
+    }
+
     /// Asks the renderer for a snapshot when the screenshot's key or the
     /// stream bar asked for one, hands a snapshot that has come to be
     /// saved, and shows what became of a screenshot (#208). The snapshot
@@ -1196,10 +1237,21 @@ impl Screen {
         self.mode_notice.update(self.state.mode(), now);
         let notice = &self.mode_notice;
         let save_notice = &self.save_notice;
+        let ending = self.controller_mode.left();
         let output = self.ui.run(size, self.state.scale(), |ui| {
             draw(ui, lines);
             notice.show(ui, now);
             save_notice.show(ui, now);
+            if let Some(left) = ending {
+                save_notice::panel(
+                    ui,
+                    "ending notice",
+                    (egui::Align2::CENTER_CENTER, egui::Vec2::ZERO),
+                    &combo_watch::countdown(left),
+                );
+                // The countdown moves on a still screen too.
+                ui.ctx().request_repaint_after(Duration::from_millis(100));
+            }
         });
         // Most frames ask nothing of the window; only a command or a new
         // pointer shape is sent.
@@ -1364,6 +1416,8 @@ struct SessionBar {
     save_requested: bool,
     /// Whether the bar's button asked for a screenshot (#208).
     screenshot_requested: bool,
+    /// Whether the controller drives the bar, which then stays (#210).
+    controller_mode: bool,
 }
 
 /// What the session bar reads and sets beside the UI.
@@ -1375,6 +1429,14 @@ struct BarLinks<'a> {
 }
 
 impl SessionBar {
+    /// Ends the session, as "End session" does.
+    fn end_session(&mut self) {
+        if let Some(end) = self.end.take() {
+            // The session has ended when its end is gone.
+            let _ = end.send(());
+        }
+    }
+
     fn new(end: oneshot::Sender<()>, folder: Option<PathBuf>, running: Settings) -> Self {
         Self {
             folder,
@@ -1387,6 +1449,7 @@ impl SessionBar {
             replay_on: false,
             save_requested: false,
             screenshot_requested: false,
+            controller_mode: false,
         }
     }
 
@@ -1411,14 +1474,10 @@ impl SessionBar {
             recording: self.recorder.is_recording(),
             settings_open: self.settings.is_some(),
             replay: self.replay_on,
+            controller: self.controller_mode,
         };
         match self.bar.show(ui, now, state, default_name) {
-            Some(BarAction::EndSession) => {
-                if let Some(end) = self.end.take() {
-                    // The session has ended when its end is gone.
-                    let _ = end.send(());
-                }
-            }
+            Some(BarAction::EndSession) => self.end_session(),
             Some(BarAction::Record(name)) => match self.recorder.start(&name, folder.as_deref()) {
                 Ok(()) => self.bar.started(),
                 Err(failure) => self.bar.refused(failure),
@@ -2008,6 +2067,7 @@ fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.input = InputPick::of(settings.input_device.as_deref()).choice();
     options.recordings_folder = settings.recordings_folder.clone();
     options.screenshots_folder = settings.screenshots_folder.clone();
+    options.end_combination = settings.end_combination.unwrap_or_default();
     options.button_maps = settings.button_maps.clone();
     options.virtual_pad = settings.virtual_pad.clone();
     options.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
@@ -2222,10 +2282,22 @@ async fn stream_console(
     screen.picture_shown = false;
     screen.picture_at = None;
     screen.progress = Progress::default();
+    // Only a session started from the UI has a bar to open and an end.
+    screen.controller_mode.clear();
+    let combination = screen.bar.is_some().then(|| {
+        let (steps, received) = std::sync::mpsc::channel();
+        screen.controller_steps = Some(received);
+        Combination {
+            buttons: options.end_combination,
+            mode: Arc::clone(&screen.controller_mode),
+            steps,
+        }
+    });
     let (mut gamepad, reader) = gamepad_reader(
         options.input.clone(),
         options.button_maps.clone(),
         Arc::clone(&screen.controller_held),
+        combination,
     );
     if options.measure_input_delay {
         gamepad.input_delay = InputDelayMeter::start()
@@ -2526,10 +2598,67 @@ pub(crate) const GAMEPAD_POLL: Duration = Duration::from_millis(10);
 /// each rumble, until the session drops its end. While `held` is set, the
 /// changes are held back as `ControllerHold` says. Without gamepad support
 /// the session gets nothing, with a warning.
+/// The end-session combination of a session's controller thread (#210).
+struct Combination {
+    buttons: EndCombination,
+    mode: Arc<ControllerMode>,
+    /// Where the controller's steps go in the controller mode.
+    steps: std::sync::mpsc::Sender<Nav>,
+}
+
+impl Combination {
+    /// Takes the controller's `change` at `now`: starts the controller mode
+    /// or asks for the end as the hold reaches them, and in the mode sends
+    /// the controller's steps. Gives whether the mode is on.
+    fn follow(
+        &self,
+        watch: &mut ComboWatch,
+        repeat: &mut NavRepeat,
+        change: Option<&GamepadChange>,
+        now: Instant,
+    ) -> bool {
+        match change {
+            Some(GamepadChange::State(state)) => {
+                watch.state(state, now);
+                if self.mode.is_on() {
+                    self.send(repeat.state(state, now));
+                } else {
+                    // What is held as the mode starts is not a step.
+                    repeat.state(state, now);
+                }
+            }
+            Some(GamepadChange::Disconnected) => watch.reset(),
+            Some(GamepadChange::Connected) | None => {}
+        }
+        match watch.tick(now) {
+            Some(ComboEvent::Open) => {
+                tracing::info!("the controller combination opened the controller mode");
+                self.mode.set_on(true);
+            }
+            Some(ComboEvent::End) => self.mode.ask_end(),
+            None => {}
+        }
+        self.mode.set_left(watch.left(now));
+        let on = self.mode.is_on();
+        if on {
+            self.send(repeat.tick(now));
+        }
+        on
+    }
+
+    fn send(&self, steps: impl IntoIterator<Item = Nav>) {
+        for step in steps {
+            // The receiver is gone only when the session is ending.
+            let _ = self.steps.send(step);
+        }
+    }
+}
+
 fn gamepad_reader(
     choice: DeviceChoice,
     maps: ButtonMaps,
     held: Arc<AtomicBool>,
+    combination: Option<Combination>,
 ) -> (GamepadChannel, Option<JoinHandle<()>>) {
     let (sender, receiver) = mpsc::unbounded_channel();
     let (rumble, rumbles) = std::sync::mpsc::channel::<Rumble>();
@@ -2547,12 +2676,24 @@ fn gamepad_reader(
                 let _ = sender.send(GamepadChange::State(state));
             }
             let mut hold = ControllerHold::default();
+            let mut watch = ComboWatch::new(
+                combination
+                    .as_ref()
+                    .map_or(0, |combination| combination.buttons.bits()),
+            );
+            let mut repeat = NavRepeat::default();
             'read: while !sender.is_closed() {
                 while let Ok(rumble) = rumbles.try_recv() {
                     gamepads.rumble(&rumble);
                 }
                 let change = gamepads.next_change(Some(GAMEPAD_POLL));
-                let sent = hold.pass(held.load(Ordering::Relaxed), change, || gamepads.state());
+                // In the controller mode the console gets the controller as
+                // released, as while a button is being set (#163, #210).
+                let mode = combination.as_ref().is_some_and(|combination| {
+                    combination.follow(&mut watch, &mut repeat, change.as_ref(), Instant::now())
+                });
+                let held = held.load(Ordering::Relaxed) || mode;
+                let sent = hold.pass(held, change, || gamepads.state());
                 for change in sent.into_iter().flatten() {
                     if sender.send(change).is_err() {
                         break 'read;

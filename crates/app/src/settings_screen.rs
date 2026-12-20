@@ -9,14 +9,14 @@ use std::{
 use seriousx_input::DeviceChoice;
 
 use seriousx_input::{
-    Button, ButtonMap, ButtonMaps, MouseButton, PadInput, PadMap, PadTarget, Stick,
+    ALL_BUTTONS, Button, ButtonMap, ButtonMaps, MouseButton, PadInput, PadMap, PadTarget, Stick,
 };
 use seriousx_transport::ReceiveBuffer;
 
 use crate::{
     config::{
-        CatchUpSetting, PresentModeSetting, RelayPort, ReplaySeconds, ResolutionSetting,
-        ScalingFilterSetting, SessionStart,
+        CatchUpSetting, EndCombination, EndCombinationError, PresentModeSetting, RelayPort,
+        ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart,
     },
     config_edit::Settings,
     controller_outline,
@@ -41,6 +41,9 @@ const CAPTURING: &str = "Press a key or a combination; Escape cancels";
 const RELAY_HELP: &str = "Sends the game's picture and sound to OBS Studio's Media Source on this computer, as they arrive. Any program on this computer can read it while it is on. Applies from the next session.";
 /// The instant replay row's help (#207).
 const REPLAY_HELP: &str = "Keeps the last stretch of the game's picture and sound, from 10 to 300 seconds, and saves it to the recordings folder when you press its key or \"Save replay\". It holds about 2.5 MB of memory a second at 20 Mbit/s. Applies from the next session.";
+
+/// The help beside the end-session combination (#210).
+const END_COMBINATION_HELP: &str = "In a session, hold these controller buttons together for 1 second to open the stream bar for the controller, and on to 3 seconds to end the session. Until 1 second the buttons still reach the game. Applies from the next session.";
 /// The receive buffer row's help (#194).
 const RECEIVE_BUFFER_HELP: &str = "The network socket's receive buffer for the stream, from 256 to 16384 KiB; 2048 by default. A larger one loses fewer packets when SeriousX stalls. The system may give less: Linux caps it at net.core.rmem_max. Applies from the next session.";
 
@@ -135,6 +138,9 @@ pub(crate) struct SettingsDraft {
     pub(crate) screenshots_folder: String,
     /// The field the folder chooser fills when it answers.
     pub(crate) picking: FolderField,
+    /// The buttons of the end-session combination as toggled, as bits of
+    /// `Button`, checked on Save (#210).
+    pub(crate) end_buttons: u16,
     pub(crate) keys: KeyBindings,
     /// The action whose binding is being set by pressing it.
     pub(crate) capturing: Option<ClientAction>,
@@ -248,6 +254,7 @@ impl SettingsDraft {
                 .map(|folder| folder.display().to_string())
                 .unwrap_or_default(),
             picking: FolderField::default(),
+            end_buttons: settings.end_combination.unwrap_or_default().bits(),
             keys: settings.keys,
             capturing: None,
             button_maps: settings.button_maps.clone(),
@@ -280,6 +287,7 @@ impl SettingsDraft {
                 return Err("The screenshots folder does not exist.");
             }
         }
+        EndCombination::new(&buttons_of(self.end_buttons)).map_err(EndCombinationError::line)?;
         self.keys.check().map_err(KeysError::line)?;
         // The software adapter has no video decoder of its own (T130's record).
         if seriousx_pipeline::is_software_renderer(self.renderer.as_deref())
@@ -307,6 +315,10 @@ impl SettingsDraft {
             present_mode: Some(self.present_mode),
             recordings_folder: typed(&self.folder),
             screenshots_folder: typed(&self.screenshots_folder),
+            // The default is stored as no key.
+            end_combination: EndCombination::new(&buttons_of(self.end_buttons))
+                .ok()
+                .filter(|combination| *combination != EndCombination::default()),
             max_resolution: (self.max_resolution != ResolutionSetting::default())
                 .then_some(self.max_resolution),
             scaling_filter: (self.scaling_filter != ScalingFilterSetting::default())
@@ -857,6 +869,10 @@ impl SettingsDraft {
                     self.open_remap();
                 }
                 end_row(ui, Some(Setting::ButtonMaps));
+                ui.label("End session combination")
+                    .on_hover_text(END_COMBINATION_HELP);
+                self.end_combination_row(ui);
+                end_row(ui, Some(Setting::EndCombination));
             });
         ui.add_space(16.0);
         ui.label(egui::RichText::new("Keys").strong());
@@ -1032,6 +1048,25 @@ impl SettingsDraft {
     }
 
     /// The instant replay: on or off, and its length (#207).
+    /// A toggle for each controller button but the guide button.
+    fn end_combination_row(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.set_max_width(VALUE_WIDTH);
+            for button in ALL_BUTTONS
+                .into_iter()
+                .filter(|&button| button != Button::Nexus)
+            {
+                let mut on = self.end_buttons & button as u16 != 0;
+                if ui
+                    .toggle_value(&mut on, controller_outline::label(button))
+                    .changed()
+                {
+                    self.end_buttons ^= button as u16;
+                }
+            }
+        });
+    }
+
     fn replay_row(&mut self, ui: &mut egui::Ui) {
         ui.label("Instant Replay").on_hover_text(REPLAY_HELP);
         ui.horizontal(|ui| {
@@ -1227,6 +1262,14 @@ pub(crate) fn back_pressed(ui: &egui::Ui) -> bool {
     ui.input(|input| input.key_pressed(egui::Key::Escape)) && !egui::Popup::is_any_open(ui.ctx())
 }
 
+/// The buttons whose bits `bits` holds.
+fn buttons_of(bits: u16) -> Vec<Button> {
+    ALL_BUTTONS
+        .into_iter()
+        .filter(|&button| bits & button as u16 != 0)
+        .collect()
+}
+
 /// A folder as typed in a field; none when the field is empty.
 fn typed(folder: &str) -> Option<PathBuf> {
     let folder = folder.trim();
@@ -1285,6 +1328,7 @@ mod tests {
             replay: true,
             replay_seconds: ReplaySeconds::new(90),
             screenshots_folder: Some(PathBuf::from(SHOTS)),
+            end_combination: EndCombination::new(&[Button::Menu, Button::A]).ok(),
         }
     }
 
@@ -1653,6 +1697,48 @@ mod tests {
         draft.take_folder(Path::new(SHOTS));
         assert_eq!(draft.folder, SHOTS);
         assert_eq!(draft.screenshots_folder, CLIPS);
+    }
+
+    #[test]
+    fn save_checks_the_end_session_combination_and_stores_only_a_change() {
+        let mut draft = SettingsDraft::new(&Settings::default(), offered());
+        assert_eq!(draft.settings(|_| true).unwrap().end_combination, None);
+
+        draft.end_buttons = Button::A as u16;
+        assert_eq!(
+            draft.settings(|_| true),
+            Err("Choose at least two buttons for the end-session combination.")
+        );
+        draft.end_buttons = Button::View as u16 | Button::Menu as u16;
+        assert_eq!(
+            draft.settings(|_| true),
+            Err("View and Menu together are the guide button, so they cannot be the combination.")
+        );
+        draft.end_buttons = Button::Menu as u16 | Button::A as u16;
+        assert_eq!(
+            draft.settings(|_| true).unwrap().end_combination,
+            EndCombination::new(&[Button::A, Button::Menu]).ok()
+        );
+    }
+
+    #[test]
+    fn the_end_session_row_shows_a_toggle_for_each_button_but_the_guide() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+
+        let texts = drawn_texts(&mut draft);
+
+        assert!(
+            texts.iter().any(|text| text == "End session combination"),
+            "{texts:?}"
+        );
+        for button in ALL_BUTTONS {
+            let label = controller_outline::label(button).to_owned();
+            assert_eq!(
+                texts.contains(&label),
+                button != Button::Nexus,
+                "{label}: {texts:?}"
+            );
+        }
     }
 
     #[test]

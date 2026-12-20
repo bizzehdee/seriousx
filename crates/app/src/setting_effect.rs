@@ -40,6 +40,8 @@ pub(crate) enum Setting {
     Replay,
     /// The folder screenshots go to (#208).
     ScreenshotsFolder,
+    /// The end-session combination (#210).
+    EndCombination,
 }
 
 impl Setting {
@@ -55,7 +57,8 @@ impl Setting {
             | Self::ButtonMaps
             | Self::VirtualPad
             | Self::Relay
-            | Self::Replay => Effect::NextSession,
+            | Self::Replay
+            | Self::EndCombination => Effect::NextSession,
             // The picker starts a session by itself only before the first.
             Self::Decoder
             | Self::Renderer
@@ -101,6 +104,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         replay,
         replay_seconds,
         screenshots_folder,
+        end_combination,
     } = draft;
     let Settings {
         input_device: running_input_device,
@@ -121,6 +125,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         replay: running_replay,
         replay_seconds: running_replay_seconds,
         screenshots_folder: running_screenshots_folder,
+        end_combination: running_end_combination,
     } = running;
     let present = |mode: &Option<_>| mode.map(PresentMode::from).unwrap_or_default();
     [
@@ -179,6 +184,10 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             Setting::ScreenshotsFolder,
             screenshots_folder != running_screenshots_folder,
         ),
+        (
+            Setting::EndCombination,
+            end_combination.unwrap_or_default() != running_end_combination.unwrap_or_default(),
+        ),
     ]
     .into_iter()
     .filter_map(|(setting, differs)| differs.then_some(setting))
@@ -218,6 +227,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         replay,
         replay_seconds,
         screenshots_folder,
+        end_combination,
     } = saved.clone();
     Settings {
         input_device,
@@ -238,6 +248,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         replay,
         replay_seconds,
         screenshots_folder,
+        end_combination,
     }
 }
 
@@ -259,8 +270,8 @@ mod tests {
     use super::*;
     use crate::{
         config::{
-            CatchUpSetting, PresentModeSetting, RelayPort, ReplaySeconds, ResolutionSetting,
-            ScalingFilterSetting, SessionStart,
+            CatchUpSetting, EndCombination, PresentModeSetting, RelayPort, ReplaySeconds,
+            ResolutionSetting, ScalingFilterSetting, SessionStart,
         },
         key_bindings::{Binding, ClientAction},
     };
@@ -389,6 +400,13 @@ mod tests {
                 Setting::ScreenshotsFolder,
                 Settings {
                     screenshots_folder: Some(PathBuf::from("/pictures")),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::EndCombination,
+                Settings {
+                    end_combination: EndCombination::new(&[Button::A, Button::B]).ok(),
                     ..base
                 },
             ),
@@ -421,6 +439,7 @@ mod tests {
                 (Setting::Relay, Effect::NextSession),
                 (Setting::Replay, Effect::NextSession),
                 (Setting::ScreenshotsFolder, Effect::AtOnce),
+                (Setting::EndCombination, Effect::NextSession),
             ]
         );
     }
