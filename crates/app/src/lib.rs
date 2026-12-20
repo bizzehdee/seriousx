@@ -31,6 +31,11 @@ pub mod input_delay;
 mod key_bindings;
 mod keyboard_mouse_window;
 mod last_console;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the command line uses it from #212's unit 5")
+)]
+mod library_store;
 pub mod live_session;
 mod loading;
 pub mod logging;
