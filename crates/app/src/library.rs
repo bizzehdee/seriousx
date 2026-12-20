@@ -54,21 +54,6 @@ impl Library {
         })
     }
 
-    /// The games kept for the console `server_id`, at once.
-    #[expect(dead_code, reason = "the main window uses it from #212's unit 6")]
-    pub(crate) fn kept(&self, server_id: &str) -> Vec<Game> {
-        self.store
-            .as_ref()
-            .map(|store| store.games(server_id))
-            .unwrap_or_default()
-    }
-
-    /// The store, where the art is read.
-    #[expect(dead_code, reason = "the main window uses it from #212's unit 6")]
-    pub(crate) fn store(&self) -> Option<&LibraryStore> {
-        self.store.as_ref()
-    }
-
     /// Asks Xbox Live for the games of the console `server_id`, and keeps
     /// them. A list that cannot be kept is still given.
     pub(crate) async fn refresh(
@@ -104,6 +89,18 @@ impl Library {
         product_id: &str,
     ) -> Result<(), CommandError> {
         console_library::launch(&self.commands, token, server_id, product_id).await
+    }
+}
+
+/// Deletes the games and the art kept in the user's state folder; a
+/// failure is only logged.
+pub(crate) fn clear_kept() {
+    let Some(store) = LibraryStore::in_state_folder() else {
+        return;
+    };
+    match store.clear() {
+        Ok(()) => tracing::info!("the library was cleared"),
+        Err(error) => tracing::warn!(kind = ?error.kind(), "the library could not be cleared"),
     }
 }
 

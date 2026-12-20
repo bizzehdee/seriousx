@@ -75,10 +75,6 @@ impl CommandError {
     }
 
     /// The line shown when the library was not updated for this reason.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the main window uses it from #212's unit 6")
-    )]
     pub(crate) fn library_line(self) -> &'static str {
         match self {
             Self::RemoteOff => {

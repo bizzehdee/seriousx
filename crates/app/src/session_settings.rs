@@ -150,6 +150,7 @@ impl SessionSettings {
             }
             SettingsAction::PickFolder => {}
             SettingsAction::CaptureKey(action) => self.draft.capturing = Some(action),
+            SettingsAction::ClearLibrary => crate::library::clear_kept(),
             SettingsAction::Cancel => return Some(Closed::Cancelled),
         }
         None

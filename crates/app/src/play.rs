@@ -59,6 +59,7 @@ use crate::{
     config_edit::{self, SaveError, Settings},
     connection_watch::ConnectionWatch,
     console_command::{CommandError, ConsoleCommands},
+    console_library::Game,
     console_power,
     controller_hold::ControllerHold,
     decode_thread::{DecodeThread, Outcome},
@@ -71,6 +72,8 @@ use crate::{
     keyboard_mouse_window::{Form, WindowKeyboardMouse},
     last_console,
     library::{self, Library, LibraryError},
+    library_store::LibraryStore,
+    library_view::{LibraryView, Tab},
     live_session::{
         self, Ending, FIGURES_INTERVAL, FrameSink, GamepadChannel, LiveError, LiveOptions,
         Received, Stage, Wants,
@@ -87,7 +90,7 @@ use crate::{
     relay::Relay,
     replay::Replay,
     save_notice::{self, SaveNotice},
-    screens::{self, Action, ConsoleEntry, Ended, Job, SignInStage, UiScreen},
+    screens::{self, Action, ConsoleEntry, Ended, Job, PickerStage, SignInStage, UiScreen},
     screenshot::Screenshots,
     session::{self, AskConsole, SessionError},
     session_end,
@@ -1456,12 +1459,13 @@ impl Screen {
         &mut self,
         shown: &mut UiScreen,
         auth: &AuthState,
+        library: &mut LibraryView,
     ) -> Result<Option<Action>, RenderError> {
         let size = self.follow_size();
         let mut action = None;
         let battery = self.picker_battery.get().map(battery::text);
         self.run_ui(size, |ui, _| {
-            action = screens::show(ui, shown, auth, battery.as_deref());
+            action = screens::show(ui, shown, auth, battery.as_deref(), library);
         });
         self.window.pre_present_notify();
         self.renderer.redraw(self.ui.painter())?;
@@ -1964,6 +1968,11 @@ enum Step {
     SignedOut(Result<(), AuthError>),
     /// A console was asked to turn off (#211).
     TurnedOff(Result<(), CommandError>),
+    /// Xbox Live was asked for the games of the console of this server ID
+    /// (#212).
+    GamesListed(String, Result<Vec<Game>, CommandError>),
+    /// The art that games lacked was fetched (#212).
+    ArtFetched,
 }
 
 /// A running job of the screens.
@@ -1989,6 +1998,10 @@ async fn run_screens(
     // The controller drives the screens, but not a session (#209).
     let mut ui_pad = Some(UiPad::start(Arc::clone(&screen.picker_battery)));
     let mut shown = UiScreen::Checking;
+    // Before the work, which borrows it (#212).
+    let library = Library::new()
+        .inspect_err(|error| tracing::warn!(%error, "the library cannot be asked"))
+        .ok();
     let mut work: Option<Work<'_>> = Some(Box::pin(async {
         Step::Checked(stored_sign_in::use_stored_sign_in(manager).await)
     }));
@@ -2001,15 +2014,25 @@ async fn run_screens(
         .map(|config| Settings::of(&config))
         .unwrap_or_default();
     let mut code: Option<DeviceCode> = None;
+    // The "My library" tab, kept across sessions (#212).
+    let mut library_view = LibraryView::new(LibraryStore::in_state_folder());
     let mut redraw = tokio::time::interval(SCREEN_REDRAW);
     let mut spinner = tokio::time::interval(loading::REDRAW);
     tokio::pin!(stopped);
     loop {
         if let Some(job) = next_job.take() {
-            match job {
-                Job::StartSession(console) => {
+            let session = match job {
+                Job::StartSession(console) => Some((console, None)),
+                Job::StartGame(console, game) => Some((console, Some(game))),
+                job => {
+                    work = Some(start_job(signed_in, job, code.take(), library.as_ref()));
+                    None
+                }
+            };
+            if let Some((console, mut game)) = session {
+                {
                     screen
-                        .draw_screen(&mut shown, &manager.state())
+                        .draw_screen(&mut shown, &manager.state(), &mut library_view)
                         .map_err(StreamFault::from)?;
                     // The session reads the controller for the console.
                     drop(ui_pad.take());
@@ -2049,6 +2072,8 @@ async fn run_screens(
                             running.clone(),
                         ));
                         let mut closed = false;
+                        // The game starts once, on the first try (#212).
+                        screen.pending_launch = game.take();
                         let streamed = stream_console(
                             signed_in,
                             options,
@@ -2155,7 +2180,6 @@ async fn run_screens(
                     ui_pad = Some(UiPad::start(Arc::clone(&screen.picker_battery)));
                     continue;
                 }
-                job => work = Some(start_job(signed_in, job, code.take())),
             }
         }
         // Before the screen says whether it sets a binding, so that an end
@@ -2167,7 +2191,7 @@ async fn run_screens(
             shown = screens::after_pad_capture(&shown, input);
         }
         let mut action = screen
-            .draw_screen(&mut shown, &manager.state())
+            .draw_screen(&mut shown, &manager.state(), &mut library_view)
             .map_err(StreamFault::from)?;
         while let Some(done) = action {
             (shown, next_job) = match done {
@@ -2175,6 +2199,19 @@ async fn run_screens(
                     screens::open_settings(&shown, settings_draft(&screen.state)),
                     None,
                 ),
+                Action::ShowTab(tab) => {
+                    library_view.tab = tab;
+                    (shown.clone(), open_library(&shown, &mut library_view, None))
+                }
+                Action::LibraryConsole(server_id) => (
+                    shown.clone(),
+                    open_library(&shown, &mut library_view, Some(server_id)),
+                ),
+                Action::Settings(SettingsAction::ClearLibrary) => {
+                    library::clear_kept();
+                    library_view.cleared();
+                    (shown.clone(), None)
+                }
                 Action::Settings(SettingsAction::PickFolder) => {
                     // A second press while the chooser is open is ignored.
                     if let (None, UiScreen::Settings { draft, .. }) = (&folder_pick, &shown) {
@@ -2205,7 +2242,7 @@ async fn run_screens(
                 break;
             }
             action = screen
-                .draw_screen(&mut shown, &manager.state())
+                .draw_screen(&mut shown, &manager.state(), &mut library_view)
                 .map_err(StreamFault::from)?;
         }
         screen.state.set_capturing(screens::is_capturing(&shown));
@@ -2226,7 +2263,16 @@ async fn run_screens(
             _ = &mut stopped => return Ok(()),
             step = next_step(&mut work) => {
                 work = None;
-                (shown, next_job, code) = after_step(&shown, step, session_start);
+                match step {
+                    Step::GamesListed(server_id, result) => {
+                        if let Err(error) = &result {
+                            tracing::info!(%error, "the library was not updated");
+                        }
+                        next_job = library_view.listed(&server_id, result).map(Job::FetchArt);
+                    }
+                    Step::ArtFetched => library_view.art_updated(),
+                    step => (shown, next_job, code) = after_step(&shown, step, session_start),
+                }
             }
             // None when only the controller's battery changed: the loop
             // draws again to show it (#217).
@@ -2497,6 +2543,8 @@ fn after_step(
             let (next, job) = screens::after_turn_off(result);
             (next, job, None)
         }
+        // `run_screens` takes the library's steps itself (#212).
+        Step::GamesListed(..) | Step::ArtFetched => (shown.clone(), None, None),
         Step::SignedOut(result) => {
             match &result {
                 Ok(()) => tracing::info!("signed out"),
@@ -2513,9 +2561,32 @@ fn after_step(
 
 /// Starts `job`, which is not a session. A wait for the user takes `code`;
 /// without one, it ends at once as a failure.
-fn start_job(signed_in: &SignedIn, job: Job, code: Option<DeviceCode>) -> Work<'_> {
+fn start_job<'a>(
+    signed_in: &'a SignedIn,
+    job: Job,
+    code: Option<DeviceCode>,
+    library: Option<&'a Library>,
+) -> Work<'a> {
     let manager = signed_in.manager.as_ref();
     match job {
+        Job::ListGames(server_id) => Box::pin(async move {
+            let result = match library {
+                Some(library) => match library::token(manager).await {
+                    Ok(token) => library.refresh(&token, &server_id).await,
+                    Err(error) => Err(error),
+                },
+                None => Err(CommandError::Unreachable),
+            };
+            Step::GamesListed(server_id, result)
+        }),
+        Job::FetchArt(games) => Box::pin(async move {
+            if let Some(library) = library
+                && let Ok(token) = library::token(manager).await
+            {
+                library.update_art(&token, &games).await;
+            }
+            Step::ArtFetched
+        }),
         Job::RequestCode => Box::pin(async { Step::Requested(manager.start_sign_in().await) }),
         Job::WaitForUser => Box::pin(async move {
             Step::Waited(match code {
@@ -2529,7 +2600,7 @@ fn start_job(signed_in: &SignedIn, job: Job, code: Option<DeviceCode>) -> Work<'
         }
         // `run_screens` runs a session itself and never passes one here;
         // were it passed, the consoles are listed again.
-        Job::ListConsoles | Job::StartSession(_) => Box::pin(async {
+        Job::ListConsoles | Job::StartSession(_) | Job::StartGame(..) => Box::pin(async {
             Step::Listed(
                 signed_in
                     .client
@@ -2539,6 +2610,30 @@ fn start_job(signed_in: &SignedIn, job: Job, code: Option<DeviceCode>) -> Work<'
             )
         }),
     }
+}
+
+/// Shows the library tab's games, of `console` or else the console it
+/// opens on, when the tab shows over the consoles listed on `shown`. Gives
+/// the job that asks Xbox Live for them (#212).
+fn open_library(
+    shown: &UiScreen,
+    library: &mut LibraryView,
+    console: Option<String>,
+) -> Option<Job> {
+    let UiScreen::Consoles {
+        stage: PickerStage::Choosing(entries),
+        ..
+    } = shown
+    else {
+        return None;
+    };
+    if library.tab != Tab::Library {
+        return None;
+    }
+    let last = last_console::default_path().and_then(|path| last_console::load(&path));
+    let server_id = console.or_else(|| library.console_to_show(entries, last.as_deref()))?;
+    library.open(&server_id);
+    Some(Job::ListGames(server_id))
 }
 
 /// Asks the console `server_id` to turn off with the web token (#211).

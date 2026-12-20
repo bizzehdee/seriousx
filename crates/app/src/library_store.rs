@@ -60,10 +60,6 @@ impl LibraryStore {
 
     /// The games kept for the console `server_id`; none when there are
     /// none, or the file cannot be read.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the main window uses it from #212's unit 6")
-    )]
     pub(crate) fn games(&self, server_id: &str) -> Vec<Game> {
         self.load().consoles.remove(server_id).unwrap_or_default()
     }
@@ -108,10 +104,6 @@ impl LibraryStore {
     }
 
     /// Deletes the list and the art. Nothing to delete is not an error.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the main window uses it from #212's unit 6")
-    )]
     pub(crate) fn clear(&self) -> io::Result<()> {
         let missing_is_fine = |result: io::Result<()>| match result {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),

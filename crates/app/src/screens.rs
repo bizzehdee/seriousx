@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use seriousx_auth::{AuthError, AuthState};
 use seriousx_signalling::ConsoleList;
 
+use crate::library_view::{LibraryView, Tab};
 use crate::{
     config::SessionStart, console_command::CommandError, console_power, loading,
     platform_output::is_openable, stored_sign_in::StoredSignInError,
@@ -135,6 +136,14 @@ pub(crate) enum Job {
     SignOut,
     /// Ask this console to turn off (#211).
     TurnOff(ConsoleEntry),
+    /// Start a session on this console that launches the game of this
+    /// product ID once connected, and show it, until it ends (#212).
+    StartGame(ConsoleEntry, String),
+    /// Ask Xbox Live for the games of the console of this server ID
+    /// (#212).
+    ListGames(String),
+    /// Fetch the art these games lack (#212).
+    FetchArt(Vec<crate::console_library::Game>),
 }
 
 /// What the user did on a screen.
@@ -152,6 +161,15 @@ pub(crate) enum Action {
     SignOut,
     /// Asked for the settings.
     OpenSettings,
+    /// Chose this tab of the main window (#212).
+    ShowTab(Tab),
+    /// Chose to see the games of the console of this server ID (#212).
+    LibraryConsole(String),
+    /// Chose to start this game on this console (#212).
+    Launch {
+        server_id: String,
+        product_id: String,
+    },
     /// Did this on the settings screen.
     Settings(SettingsAction),
 }
@@ -321,6 +339,22 @@ pub(crate) fn after_action(screen: &UiScreen, action: Action) -> (UiScreen, Opti
             Action::Choose(index),
         ) => match entries.get(index) {
             Some(entry) => starting(entry),
+            None => (screen.clone(), None),
+        },
+        (
+            UiScreen::Consoles {
+                stage: PickerStage::Choosing(entries),
+                ..
+            },
+            Action::Launch {
+                server_id,
+                product_id,
+            },
+        ) => match entries.iter().find(|entry| entry.server_id == server_id) {
+            Some(entry) => (
+                picker(None, PickerStage::Starting(entry.clone())),
+                Some(Job::StartGame(entry.clone(), product_id)),
+            ),
             None => (screen.clone(), None),
         },
         (
@@ -584,6 +618,7 @@ pub(crate) fn show(
     screen: &mut UiScreen,
     auth: &AuthState,
     battery: Option<&str>,
+    library: &mut LibraryView,
 ) -> Option<Action> {
     let mut action = None;
     egui::CentralPanel::default().show(ui, |ui| match screen {
@@ -610,7 +645,14 @@ pub(crate) fn show(
             // nothing below moves them (B22). "Settings" is at the far
             // right, so that the question of "Sign out" opens to its left.
             ui.horizontal(|ui| {
-                ui.heading("Consoles");
+                // The tabs of the main window (#212).
+                for (tab, name) in [(Tab::Consoles, "Consoles"), (Tab::Library, "My library")] {
+                    let text = egui::RichText::new(name).heading();
+                    if ui.selectable_label(library.tab == tab, text).clicked() && library.tab != tab
+                    {
+                        action = Some(Action::ShowTab(tab));
+                    }
+                }
                 if let Some(battery) = battery {
                     ui.label(battery);
                 }
@@ -636,7 +678,13 @@ pub(crate) fn show(
                 }
                 Some(Ended::ByUser) | None => {}
             }
-            action = show_picker(ui, stage).or(action.take());
+            action = match stage {
+                PickerStage::Choosing(entries) if library.tab == Tab::Library => {
+                    library.show(ui, entries)
+                }
+                _ => show_picker(ui, stage),
+            }
+            .or(action.take());
         }
         UiScreen::Settings { draft, .. } => action = draft.show(ui).map(Action::Settings),
     });
@@ -1372,11 +1420,23 @@ mod tests {
         };
         // The second frame, once egui knows every widget's size.
         let mut output = context.run_ui(input(), |ui| {
-            show(ui, &mut screen, &AuthState::SignedOut, battery);
+            show(
+                ui,
+                &mut screen,
+                &AuthState::SignedOut,
+                battery,
+                &mut LibraryView::default(),
+            );
         });
         output.textures_delta.clear();
         let mut output = context.run_ui(input(), |ui| {
-            show(ui, &mut screen, &AuthState::SignedOut, battery);
+            show(
+                ui,
+                &mut screen,
+                &AuthState::SignedOut,
+                battery,
+                &mut LibraryView::default(),
+            );
         });
         output.textures_delta.clear();
         let mut texts = Vec::new();
@@ -1589,5 +1649,113 @@ mod tests {
             other => panic!("the settings closed: {other:?}"),
         }
         assert_eq!(after_capture(&picker, None), picker);
+    }
+
+    /// Runs a frame of the picker choosing among `entries`, with the
+    /// library view `library` and `events`. Gives its action and the texts
+    /// drawn with their rectangles.
+    fn main_window_frame(
+        context: &egui::Context,
+        entries: &[ConsoleEntry],
+        library: &mut LibraryView,
+        events: Vec<egui::Event>,
+    ) -> (Option<Action>, Vec<(String, egui::Rect)>) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 720.0),
+            )),
+            events,
+            ..egui::RawInput::default()
+        };
+        let mut screen = picker(None, PickerStage::Choosing(entries.to_vec()));
+        let mut action = None;
+        let mut output = context.run_ui(input, |ui| {
+            action = show(ui, &mut screen, &AuthState::SignedOut, None, library);
+        });
+        output.textures_delta.clear();
+        let mut shapes: Vec<egui::Shape> = output.shapes.into_iter().map(|c| c.shape).collect();
+        let mut texts = Vec::new();
+        while let Some(shape) = shapes.pop() {
+            match shape {
+                egui::Shape::Vec(inner) => shapes.extend(inner),
+                egui::Shape::Text(text) => {
+                    let rect = text.galley.rect.translate(text.pos.to_vec2());
+                    texts.push((text.galley.text().to_owned(), rect));
+                }
+                _ => {}
+            }
+        }
+        (action, texts)
+    }
+
+    fn click_at(at: egui::Pos2) -> Vec<egui::Event> {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        vec![egui::Event::PointerMoved(at), button(true), button(false)]
+    }
+
+    #[test]
+    fn the_tabs_switch_between_the_consoles_and_the_library() {
+        let context = egui::Context::default();
+        let entries = [entry("Den")];
+        let mut library = LibraryView::default();
+
+        let (_, texts) = main_window_frame(&context, &entries, &mut library, Vec::new());
+        let shown: Vec<&str> = texts.iter().map(|(text, _)| text.as_str()).collect();
+        assert!(shown.contains(&"Choose a console."), "{shown:?}");
+        let tab = texts
+            .iter()
+            .find(|(text, _)| text == "My library")
+            .unwrap()
+            .1;
+        let (action, _) =
+            main_window_frame(&context, &entries, &mut library, click_at(tab.center()));
+        assert_eq!(action, Some(Action::ShowTab(Tab::Library)));
+
+        library.tab = Tab::Library;
+        library.console = Some("Den-id".to_owned());
+        let (_, texts) = main_window_frame(&context, &entries, &mut library, Vec::new());
+        let shown: Vec<&str> = texts.iter().map(|(text, _)| text.as_str()).collect();
+        assert!(!shown.contains(&"Choose a console."), "{shown:?}");
+        assert!(shown.contains(&crate::library::NO_GAMES), "{shown:?}");
+        let tab = texts.iter().find(|(text, _)| text == "Consoles").unwrap().1;
+        let (action, _) =
+            main_window_frame(&context, &entries, &mut library, click_at(tab.center()));
+        assert_eq!(action, Some(Action::ShowTab(Tab::Consoles)));
+    }
+
+    #[test]
+    fn choosing_a_game_starts_its_console_with_the_launch() {
+        let entries = vec![entry("Den"), entry("Loft")];
+        let choosing = picker(None, PickerStage::Choosing(entries.clone()));
+
+        let launched = after_action(
+            &choosing,
+            Action::Launch {
+                server_id: "Loft-id".to_owned(),
+                product_id: "AAA111".to_owned(),
+            },
+        );
+
+        assert_eq!(
+            launched,
+            (
+                picker(None, PickerStage::Starting(entries[1].clone())),
+                Some(Job::StartGame(entries[1].clone(), "AAA111".to_owned())),
+            )
+        );
+        let unlisted = after_action(
+            &choosing,
+            Action::Launch {
+                server_id: "Gone-id".to_owned(),
+                product_id: "AAA111".to_owned(),
+            },
+        );
+        assert_eq!(unlisted, (choosing, None));
     }
 }

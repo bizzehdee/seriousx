@@ -30,6 +30,7 @@ mod keyboard_mouse_window;
 mod last_console;
 mod library;
 mod library_store;
+mod library_view;
 pub mod live_session;
 mod loading;
 pub mod logging;

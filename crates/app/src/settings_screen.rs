@@ -49,6 +49,11 @@ const FOR_GAME_HELP: &str = "Saves the controller buttons, the virtual pad and t
 
 const TURN_OFF_HELP: &str = "When you end a session with \"End session\" or the controller combination, asks the console to turn off. What it does then follows its own power mode. Not after a lost connection.";
 
+/// The help beside "Clear library" (#212).
+const CLEAR_LIBRARY_HELP: &str = "Deletes the list of each console's games and their art, which the library keeps on this computer so that it shows at once. The library asks Xbox Live again when it next opens.";
+/// The text that replaces "Clear library" once it was pressed (#212).
+pub(crate) const LIBRARY_CLEARED: &str = "Library cleared";
+
 /// The help beside the end-session combination (#210).
 const END_COMBINATION_HELP: &str = "In a session, hold these controller buttons together for 1 second to open the stream bar for the controller, and on to 3 seconds to end the session. Until 1 second the buttons still reach the game. Applies from the next session.";
 /// The receive buffer row's help (#194).
@@ -130,6 +135,8 @@ pub(crate) struct SettingsDraft {
     pub(crate) mute_unfocused: bool,
     /// Whether the poor connection warning shows (#216).
     pub(crate) connection_warning: bool,
+    /// Whether "Clear library" was pressed since the screen opened (#212).
+    pub(crate) library_cleared: bool,
     /// The socket's receive buffer, in KiB (#194).
     pub(crate) receive_buffer_kib: u32,
     /// Whether each session relays the stream to OBS, and to which port
@@ -250,6 +257,8 @@ pub(crate) enum SettingsAction {
     PickFolder,
     /// Set the binding of this action by pressing it.
     CaptureKey(ClientAction),
+    /// Delete the library's kept games and art, at once (#212).
+    ClearLibrary,
     Cancel,
 }
 
@@ -284,6 +293,7 @@ impl SettingsDraft {
             volume: settings.volume.unwrap_or_default().percent(),
             mute_unfocused: settings.mute_unfocused,
             connection_warning: !settings.connection_warning_off,
+            library_cleared: false,
             receive_buffer_kib: settings.receive_buffer.unwrap_or_default().kib(),
             relay: settings.relay,
             relay_port: settings.relay_port.unwrap_or_default().number(),
@@ -913,6 +923,7 @@ impl SettingsDraft {
         ui.heading("Settings");
         ui.add_space(12.0);
         let mut picked = false;
+        let mut clear_library = false;
         let waits = self.waits();
         let end_row = |ui: &mut egui::Ui, setting: Option<Setting>| {
             if let Some(note) = setting
@@ -999,6 +1010,18 @@ impl SettingsDraft {
                     .on_hover_text(END_COMBINATION_HELP);
                 self.end_combination_row(ui);
                 end_row(ui, Some(Setting::EndCombination));
+                ui.label("Library").on_hover_text(CLEAR_LIBRARY_HELP);
+                if self.library_cleared {
+                    ui.label(LIBRARY_CLEARED);
+                } else if ui
+                    .button("Clear library")
+                    .on_hover_text(CLEAR_LIBRARY_HELP)
+                    .clicked()
+                {
+                    self.library_cleared = true;
+                    clear_library = true;
+                }
+                end_row(ui, None);
             });
         ui.add_space(16.0);
         ui.label(egui::RichText::new("Keys").strong());
@@ -1037,7 +1060,8 @@ impl SettingsDraft {
         ui.add_space(12.0);
         let mut action = picked
             .then_some(SettingsAction::PickFolder)
-            .or(capture.map(SettingsAction::CaptureKey));
+            .or(capture.map(SettingsAction::CaptureKey))
+            .or(clear_library.then_some(SettingsAction::ClearLibrary));
         ui.horizontal(|ui| {
             if ui.button("Save").clicked() {
                 action = Some(self.save_action());
@@ -2294,5 +2318,65 @@ mod tests {
         assert!(draft.map_of("Pad A").is_default());
         assert!(draft.shows_press(now + Duration::from_millis(500)));
         assert!(!draft.shows_press(now + PRESS_SHOWN));
+    }
+
+    #[test]
+    fn clear_library_asks_once_and_says_it_was_cleared() {
+        let context = egui::Context::default();
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        let frame = |draft: &mut SettingsDraft, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 4000.0),
+                )),
+                events,
+                ..egui::RawInput::default()
+            };
+            let mut action = None;
+            let mut output = context.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| action = draft.show(ui));
+            });
+            output.textures_delta.clear();
+            let mut shapes: Vec<egui::Shape> = output.shapes.into_iter().map(|c| c.shape).collect();
+            let mut texts = Vec::new();
+            while let Some(shape) = shapes.pop() {
+                match shape {
+                    egui::Shape::Vec(inner) => shapes.extend(inner),
+                    egui::Shape::Text(text) => {
+                        let rect = text.galley.rect.translate(text.pos.to_vec2());
+                        texts.push((text.galley.text().to_owned(), rect));
+                    }
+                    _ => {}
+                }
+            }
+            (action, texts)
+        };
+
+        let (_, texts) = frame(&mut draft, Vec::new());
+        let at = texts
+            .iter()
+            .find(|(text, _)| text == "Clear library")
+            .unwrap_or_else(|| panic!("no Clear library: {texts:?}"))
+            .1
+            .center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let (action, _) = frame(
+            &mut draft,
+            vec![egui::Event::PointerMoved(at), button(true), button(false)],
+        );
+        assert_eq!(action, Some(SettingsAction::ClearLibrary));
+
+        let (_, texts) = frame(&mut draft, Vec::new());
+        assert!(
+            texts.iter().any(|(text, _)| text == LIBRARY_CLEARED),
+            "{texts:?}"
+        );
+        assert!(!texts.iter().any(|(text, _)| text == "Clear library"));
     }
 }
