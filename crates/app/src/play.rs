@@ -73,7 +73,7 @@ use crate::{
     last_console,
     library::{self, Library, LibraryError},
     library_store::LibraryStore,
-    library_view::{LibraryView, Tab},
+    library_view::{LibraryView, Overlay, Tab},
     live_session::{
         self, Ending, FIGURES_INTERVAL, FrameSink, GamepadChannel, LiveError, LiveOptions,
         Received, Stage, Wants,
@@ -1156,6 +1156,7 @@ impl Screen {
                 self.follow_replay();
                 self.follow_screenshot();
                 self.follow_sound_level();
+                self.follow_bar_library();
                 self.follow_launches();
                 let started = Instant::now();
                 self.window.pre_present_notify();
@@ -1254,24 +1255,62 @@ impl Screen {
             return;
         };
         // The task has gone only when the session ends.
-        let _ = launcher.requests.send(Launch {
+        let _ = launcher.requests.send(LibraryRequest::Launch(Launch {
             server_id: server_id.clone(),
             product_id,
-        });
+        }));
     }
 
-    /// Shows a notice for each launch that the console did not take
-    /// (#212).
+    /// Opens the library over the video when the bar asked for it, and
+    /// launches the game chosen there (#212).
+    fn follow_bar_library(&mut self) {
+        let Some(bar) = &mut self.bar else {
+            return;
+        };
+        let chosen = bar.library_choice.take();
+        if std::mem::take(&mut bar.library_wanted)
+            && let (Some(server_id), Some(launcher)) = (&self.console_id, &self.launcher)
+        {
+            tracing::info!("the library opened in a session");
+            let mut view = LibraryView::new(LibraryStore::in_state_folder());
+            view.tab = Tab::Library;
+            view.open(server_id);
+            bar.library = Some(view);
+            // The task has gone only when the session ends.
+            let _ = launcher
+                .requests
+                .send(LibraryRequest::Refresh(server_id.clone()));
+        }
+        if let Some(product_id) = chosen {
+            self.launch(product_id);
+        }
+    }
+
+    /// Shows a notice for each launch that the console did not take, and
+    /// gives the library over the video what Xbox Live gave (#212).
     fn follow_launches(&mut self) {
         let Some(launcher) = &self.launcher else {
             return;
         };
-        while let Ok(error) = launcher.outcomes.try_recv() {
-            self.save_notice.set_for(
-                error.launch_line().to_owned(),
-                Instant::now(),
-                LAUNCH_NOTICE_FOR,
-            );
+        let mut view = self.bar.as_mut().and_then(|bar| bar.library.as_mut());
+        while let Ok(outcome) = launcher.outcomes.try_recv() {
+            match outcome {
+                LibraryOutcome::Refused(error) => self.save_notice.set_for(
+                    error.launch_line().to_owned(),
+                    Instant::now(),
+                    LAUNCH_NOTICE_FOR,
+                ),
+                LibraryOutcome::Listed(server_id, listed) => {
+                    if let Some(view) = view.as_deref_mut() {
+                        view.listed(&server_id, listed);
+                    }
+                }
+                LibraryOutcome::ArtFetched => {
+                    if let Some(view) = view.as_deref_mut() {
+                        view.art_updated();
+                    }
+                }
+            }
         }
     }
 
@@ -1590,18 +1629,36 @@ impl FrameSink for Screen {
     }
 }
 
-/// Runs `work` while `screen` shows the loading screen.
 /// A game to launch on a console (#212).
 struct Launch {
     server_id: String,
     product_id: String,
 }
 
-/// The way to the task that launches games during a session (#212).
+/// What the library's task of a session is asked to do (#212).
+enum LibraryRequest {
+    /// Launch a game.
+    Launch(Launch),
+    /// Ask Xbox Live for the games of the console of this server ID, and
+    /// fetch the art they lack.
+    Refresh(String),
+}
+
+/// What came of a request to the library's task (#212).
+enum LibraryOutcome {
+    /// The console did not take a launch, for this reason.
+    Refused(CommandError),
+    /// Xbox Live gave this for the console of this server ID.
+    Listed(String, Result<Vec<Game>, CommandError>),
+    /// The art that the games lacked was fetched.
+    ArtFetched,
+}
+
+/// The way to the task that launches games and refreshes the library
+/// during a session (#212).
 struct Launcher {
-    requests: mpsc::UnboundedSender<Launch>,
-    /// The reason of each launch the console did not take.
-    outcomes: std::sync::mpsc::Receiver<CommandError>,
+    requests: mpsc::UnboundedSender<LibraryRequest>,
+    outcomes: std::sync::mpsc::Receiver<LibraryOutcome>,
 }
 
 /// Starts the task that launches games for one session (#212), with the
@@ -1617,23 +1674,41 @@ fn start_launcher(
             return None;
         }
     };
-    let (requests, mut received) = mpsc::unbounded_channel::<Launch>();
+    let (requests, mut received) = mpsc::unbounded_channel::<LibraryRequest>();
     let (outcome, outcomes) = std::sync::mpsc::channel();
     screen.launcher = Some(Launcher { requests, outcomes });
     let manager = Arc::clone(&signed_in.manager);
+    // The screen has gone only when the session ends, so a failed send
+    // is ignored.
     Some(tokio::spawn(async move {
-        while let Some(launch) = received.recv().await {
-            let launched = match library::token(&manager).await {
-                Ok(token) => {
-                    library
-                        .launch(&token, &launch.server_id, &launch.product_id)
-                        .await
+        while let Some(request) = received.recv().await {
+            let token = library::token(&manager).await;
+            match request {
+                LibraryRequest::Launch(launch) => {
+                    let launched = match &token {
+                        Ok(token) => {
+                            library
+                                .launch(token, &launch.server_id, &launch.product_id)
+                                .await
+                        }
+                        Err(error) => Err(*error),
+                    };
+                    if let Err(error) = launched {
+                        let _ = outcome.send(LibraryOutcome::Refused(error));
+                    }
                 }
-                Err(error) => Err(error),
-            };
-            if let Err(error) = launched {
-                // The screen has gone only when the session ends.
-                let _ = outcome.send(error);
+                LibraryRequest::Refresh(server_id) => {
+                    let listed = match &token {
+                        Ok(token) => library.refresh(token, &server_id).await,
+                        Err(error) => Err(*error),
+                    };
+                    let games = listed.as_ref().ok().cloned();
+                    let _ = outcome.send(LibraryOutcome::Listed(server_id, listed));
+                    if let (Some(games), Ok(token)) = (games, &token) {
+                        library.update_art(token, &games).await;
+                        let _ = outcome.send(LibraryOutcome::ArtFetched);
+                    }
+                }
             }
         }
     }))
@@ -1671,6 +1746,7 @@ async fn choose_game(
     Ok((console.server_id().to_owned(), game.product_id.clone()))
 }
 
+/// Runs `work` while `screen` shows the loading screen.
 async fn with_loading<O>(
     screen: &mut Screen,
     work: impl Future<Output = O>,
@@ -1722,6 +1798,12 @@ struct SessionBar {
     /// The title the console runs, for the settings window's switch of a
     /// game's own settings (#214).
     title: Option<String>,
+    /// The library over the video, while it is open (#212).
+    library: Option<LibraryView>,
+    /// Whether the bar's button asked for the library.
+    library_wanted: bool,
+    /// The product ID of the game chosen in the library, to launch.
+    library_choice: Option<String>,
 }
 
 /// What the session bar reads and sets beside the UI.
@@ -1759,6 +1841,9 @@ impl SessionBar {
             volume_set: None,
             battery: None,
             title: None,
+            library: None,
+            library_wanted: false,
+            library_choice: None,
         }
     }
 
@@ -1804,7 +1889,7 @@ impl SessionBar {
         let state = BarState {
             held,
             recording: self.recorder.is_recording(),
-            settings_open: self.settings.is_some(),
+            settings_open: self.settings.is_some() || self.library.is_some(),
             replay: self.replay_on,
             controller: self.controller_mode,
             volume: self.volume.percent(),
@@ -1839,7 +1924,18 @@ impl SessionBar {
                 }
                 self.settings = Some(SessionSettings::new(draft, config::default_path().ok()));
             }
+            Some(BarAction::OpenLibrary) => self.library_wanted = true,
             None => {}
+        }
+        if let Some(view) = &mut self.library {
+            match view.show_overlay(ui) {
+                Overlay::Open => {}
+                Overlay::Closed => self.library = None,
+                Overlay::Chosen(product_id) => {
+                    self.library = None;
+                    self.library_choice = Some(product_id);
+                }
+            }
         }
         let saved = self.show_settings(ui, now, links);
         let open = self.settings.as_ref();
@@ -1849,10 +1945,12 @@ impl SessionBar {
         links
             .state
             .set_capturing_pad(open.is_some_and(SessionSettings::capturing_pad));
+        // The library over the video holds the keys and clicks as the
+        // settings window does (#212).
         links
             .state
             .settings_open
-            .store(open.is_some(), Ordering::Relaxed);
+            .store(open.is_some() || self.library.is_some(), Ordering::Relaxed);
         links.controller_held.store(
             open.is_some_and(SessionSettings::waits_for_press),
             Ordering::Relaxed,

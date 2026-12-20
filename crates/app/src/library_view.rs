@@ -19,6 +19,23 @@ const TILE: f32 = 150.0;
 /// The line shown while Xbox Live is asked.
 pub(crate) const UPDATING: &str = "Updating the library";
 
+/// The share of the window's height that the overlay in a session takes
+/// at most.
+const OVERLAY_SHARE_OF_HEIGHT: f32 = 0.8;
+/// The overlay's background: black, nearly opaque.
+const OVERLAY_ALPHA: u8 = 230;
+
+/// What came of a frame of the library over the video.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Overlay {
+    /// Still open.
+    Open,
+    /// Closed with "Close", Escape or B.
+    Closed,
+    /// Closed by choosing the game of this product ID.
+    Chosen(String),
+}
+
 /// The tabs of the main window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Tab {
@@ -167,6 +184,53 @@ impl LibraryView {
                 });
             });
         action
+    }
+
+    /// Draws the library of the console shown over the video, in a
+    /// session (#212). Gives what came of it.
+    pub(crate) fn show_overlay(&mut self, ui: &egui::Ui) -> Overlay {
+        let context = ui.ctx().clone();
+        let height = context.content_rect().height() * OVERLAY_SHARE_OF_HEIGHT;
+        let entries: Vec<ConsoleEntry> = self
+            .console
+            .iter()
+            .map(|server_id| ConsoleEntry {
+                name: String::new(),
+                server_id: server_id.clone(),
+                power_state: String::new(),
+            })
+            .collect();
+        egui::Area::new(egui::Id::unique("session library"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(&context, |ui| {
+                egui::Frame::new()
+                    .fill(egui::Color32::from_black_alpha(OVERLAY_ALPHA))
+                    .inner_margin(16)
+                    .corner_radius(4)
+                    .show(ui, |ui| {
+                        // Escape, or B on a controller, closes it.
+                        let mut outcome = if crate::settings_screen::back_pressed(ui) {
+                            Overlay::Closed
+                        } else {
+                            Overlay::Open
+                        };
+                        ui.horizontal(|ui| {
+                            ui.heading("My library");
+                            if ui.button("Close").clicked() {
+                                outcome = Overlay::Closed;
+                            }
+                        });
+                        ui.add_space(8.0);
+                        ui.set_min_width(4.0 * TILE);
+                        ui.set_max_height(height);
+                        if let Some(Action::Launch { product_id, .. }) = self.show(ui, &entries) {
+                            outcome = Overlay::Chosen(product_id);
+                        }
+                        outcome
+                    })
+                    .inner
+            })
+            .inner
     }
 
     /// One game's tile: its art, or its name on a plain tile, with its
@@ -437,5 +501,58 @@ mod tests {
 
         assert_eq!(view.games, [game("AAA111", "Kept")]);
         let _ = fs::remove_dir_all(&folder);
+    }
+
+    /// Runs a frame of `view` over the video with `events`. Gives what
+    /// came of it and the texts drawn.
+    fn overlay_frame(
+        context: &egui::Context,
+        view: &mut LibraryView,
+        events: Vec<egui::Event>,
+    ) -> (Overlay, Vec<(String, egui::Rect)>) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 720.0),
+            )),
+            events,
+            ..egui::RawInput::default()
+        };
+        let mut outcome = Overlay::Open;
+        let mut output = context.run_ui(input, |ui| outcome = view.show_overlay(ui));
+        output.textures_delta.clear();
+        (outcome, texts_of(output))
+    }
+
+    #[test]
+    fn the_library_over_the_video_launches_a_game_or_closes() {
+        let context = egui::Context::default();
+        let mut view = view_with(vec![game("AAA111", "Contoso Racing")]);
+        // A new area is drawn from its second frame, once its size is known.
+        overlay_frame(&context, &mut view, Vec::new());
+        let (outcome, texts) = overlay_frame(&context, &mut view, Vec::new());
+        assert_eq!(outcome, Overlay::Open);
+        // The topmost: a plain tile shows the name above its label.
+        let at = |text: &str| {
+            texts
+                .iter()
+                .filter(|(shown, _)| shown == text)
+                .min_by(|a, b| a.1.top().total_cmp(&b.1.top()))
+                .unwrap_or_else(|| panic!("{text} is not shown: {texts:?}"))
+                .1
+                .center()
+        };
+        let (game_at, close_at) = (at("Contoso Racing"), at("Close"));
+
+        let (outcome, _) = overlay_frame(&context, &mut view, click(game_at));
+        assert_eq!(outcome, Overlay::Chosen("AAA111".to_owned()));
+        let (outcome, _) = overlay_frame(&context, &mut view, click(close_at));
+        assert_eq!(outcome, Overlay::Closed);
+        let (outcome, _) = overlay_frame(
+            &context,
+            &mut view,
+            crate::ui_pad::events_for_key(egui::Key::Escape),
+        );
+        assert_eq!(outcome, Overlay::Closed);
     }
 }

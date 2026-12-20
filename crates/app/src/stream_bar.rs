@@ -34,6 +34,8 @@ pub(crate) enum BarAction {
     StopRecording,
     /// Open the settings window over the video (#163).
     OpenSettings,
+    /// Open the library over the video (#212).
+    OpenLibrary,
     /// Save the instant replay (#207).
     SaveReplay,
     /// Save a screenshot (#208).
@@ -159,6 +161,12 @@ impl StreamBar {
                             }
                             if let Some(volume) = volume_slider(ui, volume) {
                                 action = Some(volume);
+                            }
+                            if ui
+                                .add_enabled(!settings_open, egui::Button::new("Library"))
+                                .clicked()
+                            {
+                                action = Some(BarAction::OpenLibrary);
                             }
                             if ui
                                 .add_enabled(!settings_open, egui::Button::new("Settings"))
@@ -423,6 +431,45 @@ mod tests {
         let (action, _) = frame(&context, &mut bar, vec![button(shot, false)], now, state);
 
         assert_eq!(action, Some(BarAction::SaveScreenshot));
+    }
+
+    #[test]
+    fn the_library_button_opens_the_library_unless_a_window_is_open() {
+        let context = egui::Context::default();
+        let mut bar = StreamBar::default();
+        let now = Instant::now();
+        let state = BarState {
+            controller: true,
+            ..BarState::default()
+        };
+        // A new area is drawn from its second frame, once its size is known.
+        frame(&context, &mut bar, Vec::new(), now, state);
+        let (_, texts) = frame(&context, &mut bar, Vec::new(), now, state);
+        let library = place(&texts, "Library").expect("the bar shows its Library button")
+            + egui::vec2(4.0, 4.0);
+        frame(
+            &context,
+            &mut bar,
+            vec![moved(library), button(library, true)],
+            now,
+            state,
+        );
+        let (action, _) = frame(&context, &mut bar, vec![button(library, false)], now, state);
+        assert_eq!(action, Some(BarAction::OpenLibrary));
+
+        let open = BarState {
+            settings_open: true,
+            ..state
+        };
+        frame(
+            &context,
+            &mut bar,
+            vec![moved(library), button(library, true)],
+            now,
+            open,
+        );
+        let (action, _) = frame(&context, &mut bar, vec![button(library, false)], now, open);
+        assert_eq!(action, None);
     }
 
     #[test]
