@@ -18,6 +18,7 @@ use windows::{
     Gaming::Input::{
         GameControllerSwitchPosition, Gamepad, GamepadButtons, GamepadVibration, RawGameController,
     },
+    System::Power::BatteryStatus,
     Win32::{
         Foundation::ERROR_SUCCESS,
         System::LibraryLoader::{GetProcAddress, LoadLibraryW},
@@ -29,8 +30,10 @@ use windows::{
 pub(crate) mod press_watch;
 
 use crate::{
-    Buttons, Controller, ControllerId, Database, Event, Guid, Mapping, Motors, NativeError,
-    RawState, Reading, Rumble, rumble_is_on,
+    Battery, Buttons, Controller, ControllerId, Database, Event, Guid, Mapping, Motors,
+    NativeError, RawState, Reading, Rumble,
+    battery::{BATTERY_EVERY, percent_of},
+    rumble_is_on,
 };
 
 /// How often the controllers are read.
@@ -209,6 +212,25 @@ struct Pad {
     /// The rumble playing, and when it started.
     rumble: Option<(Rumble, Instant)>,
     motors: Motors,
+    /// The battery, when Windows reports one, and when it was read (#217).
+    battery: Option<Battery>,
+    battery_read: Instant,
+}
+
+/// The battery of `raw` from Windows.Gaming.Input's battery report; none
+/// when the report says no battery is present or lacks a capacity (#217).
+fn battery_of(raw: &RawGameController) -> Option<Battery> {
+    let report = raw.TryGetBatteryReport().ok()?;
+    if report.Status().ok()? == BatteryStatus::NotPresent {
+        return None;
+    }
+    let capacity = |reference: windows::core::Result<windows::Foundation::IReference<i32>>| {
+        reference.ok().and_then(|value| value.Value().ok())
+    };
+    percent_of(
+        capacity(report.RemainingCapacityInMilliwattHours()),
+        capacity(report.FullChargeCapacityInMilliwattHours()),
+    )
 }
 
 impl Pad {
@@ -381,6 +403,8 @@ impl Reader {
                 .map(|name| name.to_string())
                 .unwrap_or_else(|_| "Controller".to_owned());
             tracing::info!(%name, "a native controller was connected");
+            let battery = battery_of(&raw);
+            tracing::info!(?battery, "a native controller's battery was read");
             self.ids.insert(key, id);
             self.pads.push(Pad {
                 id,
@@ -390,8 +414,21 @@ impl Reader {
                 last: Reading::default(),
                 rumble: None,
                 motors: Motors::default(),
+                battery,
+                battery_read: Instant::now(),
             });
-            let _ = self.events.send(Event::Connected(Controller { id, name }));
+            let _ = self.events.send(Event::Connected(Controller {
+                id,
+                name,
+                battery: None,
+            }));
+        }
+        let now = Instant::now();
+        for pad in &mut self.pads {
+            if now.saturating_duration_since(pad.battery_read) >= BATTERY_EVERY {
+                pad.battery = battery_of(&pad.raw);
+                pad.battery_read = now;
+            }
         }
         *self
             .controllers
@@ -406,6 +443,7 @@ impl Reader {
                     .DisplayName()
                     .map(|name| name.to_string())
                     .unwrap_or_default(),
+                battery: pad.battery,
             })
             .collect();
     }

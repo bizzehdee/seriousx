@@ -8,7 +8,8 @@ use std::{
 };
 
 use seriousx_controllers_native::{
-    Buttons, ControllerId, Event, Motors, NativeControllers, Reading, Rumble as NativeRumble,
+    Battery, Buttons, Controller, ControllerId, Event, Motors, NativeControllers, Reading,
+    Rumble as NativeRumble,
 };
 
 use crate::{
@@ -108,6 +109,15 @@ fn first_press(before: &Reading, after: &Reading) -> Option<Button> {
         .map(|(_, button)| button)
 }
 
+/// The battery of `followed` among the controllers `listed` (#217).
+fn battery_in(followed: Option<ControllerId>, listed: &[Controller]) -> Option<Battery> {
+    let followed = followed?;
+    listed
+        .iter()
+        .find(|controller| controller.id == followed)
+        .and_then(|controller| controller.battery)
+}
+
 /// Whether a controller named `name` is the one `choice` names.
 fn is_chosen(choice: &DeviceChoice, name: &str) -> bool {
     match choice {
@@ -174,6 +184,11 @@ impl Gamepads {
         let id = self.followed?;
         let reading = self.readings.get(&id).copied().unwrap_or_default();
         Some(state_of(&reading, &self.map))
+    }
+
+    /// The followed gamepad's battery, when the system reports one (#217).
+    pub fn battery(&self) -> Option<Battery> {
+        battery_in(self.followed, &self.native.controllers())
     }
 
     /// Plays `rumble` on the followed gamepad, in place of the one playing.
@@ -270,6 +285,30 @@ mod tests {
             reading.buttons.set(*button, true);
         }
         reading
+    }
+
+    #[test]
+    fn the_battery_is_the_followed_controllers() {
+        let listed = [
+            Controller {
+                id: ControllerId(1),
+                name: "Pad A".to_owned(),
+                battery: Some(Battery::Percent(80)),
+            },
+            Controller {
+                id: ControllerId(2),
+                name: "Pad B".to_owned(),
+                battery: None,
+            },
+        ];
+
+        assert_eq!(
+            battery_in(Some(ControllerId(1)), &listed),
+            Some(Battery::Percent(80))
+        );
+        assert_eq!(battery_in(Some(ControllerId(2)), &listed), None);
+        assert_eq!(battery_in(Some(ControllerId(3)), &listed), None);
+        assert_eq!(battery_in(None, &listed), None);
     }
 
     #[test]

@@ -47,7 +47,7 @@ pub(crate) enum BarAction {
 
 /// What the bar shows, and whether it shows.
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct BarState {
+pub(crate) struct BarState<'a> {
     /// Whether keyboard and mouse hold the pointer for the console.
     pub(crate) held: bool,
     /// Whether a recording runs.
@@ -61,6 +61,9 @@ pub(crate) struct BarState {
     /// The volume in percent, and whether the sound is muted (#215).
     pub(crate) volume: u8,
     pub(crate) muted: bool,
+    /// The session's controller's battery, as text, when it is known
+    /// (#217).
+    pub(crate) battery: Option<&'a str>,
 }
 
 /// The field for a recording's name, while it is open.
@@ -98,7 +101,7 @@ impl StreamBar {
         &mut self,
         ui: &egui::Ui,
         now: Instant,
-        state: BarState,
+        state: BarState<'_>,
         default_name: impl FnOnce() -> String,
     ) -> Option<BarAction> {
         let BarState {
@@ -109,6 +112,7 @@ impl StreamBar {
             controller,
             volume,
             muted,
+            battery,
         } = state;
         if ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO) {
             self.moved = Some(now);
@@ -161,6 +165,9 @@ impl StreamBar {
                                 .clicked()
                             {
                                 action = Some(BarAction::OpenSettings);
+                            }
+                            if let Some(battery) = battery {
+                                ui.label(battery);
                             }
                         });
                         if let Some(field) = &mut self.field {
@@ -254,7 +261,7 @@ mod tests {
         bar: &mut StreamBar,
         events: Vec<egui::Event>,
         now: Instant,
-        state: BarState,
+        state: BarState<'_>,
     ) -> (Option<BarAction>, Vec<(String, egui::Pos2)>) {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -416,6 +423,28 @@ mod tests {
         let (action, _) = frame(&context, &mut bar, vec![button(shot, false)], now, state);
 
         assert_eq!(action, Some(BarAction::SaveScreenshot));
+    }
+
+    #[test]
+    fn the_bar_shows_the_controllers_battery_when_it_is_known() {
+        let context = egui::Context::default();
+        let mut bar = StreamBar::default();
+        let now = Instant::now();
+        let without = BarState {
+            settings_open: true,
+            ..BarState::default()
+        };
+        let with = BarState {
+            battery: Some("Controller 60 %"),
+            ..without
+        };
+        frame(&context, &mut bar, Vec::new(), now, without);
+        let (_, texts) = frame(&context, &mut bar, Vec::new(), now, without);
+        assert!(place(&texts, "Controller 60 %").is_none());
+
+        let (_, texts) = frame(&context, &mut bar, Vec::new(), now, with);
+
+        assert!(place(&texts, "Controller 60 %").is_some(), "{texts:?}");
     }
 
     #[test]

@@ -579,8 +579,15 @@ pub(crate) fn minutes_left(expires_at: SystemTime, now: SystemTime) -> String {
 }
 
 /// Draws `screen` over the whole window. `auth` is the sign-in state, for
-/// the address and the code. Gives what the user did, if anything.
-pub(crate) fn show(ui: &mut egui::Ui, screen: &mut UiScreen, auth: &AuthState) -> Option<Action> {
+/// the address and the code; `battery` is the text of the controller's
+/// battery, when it is known, which the picker shows (#217). Gives what the
+/// user did, if anything.
+pub(crate) fn show(
+    ui: &mut egui::Ui,
+    screen: &mut UiScreen,
+    auth: &AuthState,
+    battery: Option<&str>,
+) -> Option<Action> {
     let mut action = None;
     egui::CentralPanel::default().show(ui, |ui| match screen {
         UiScreen::Checking => loading::show(ui, None, &[]),
@@ -607,6 +614,9 @@ pub(crate) fn show(ui: &mut egui::Ui, screen: &mut UiScreen, auth: &AuthState) -
             // right, so that the question of "Sign out" opens to its left.
             ui.horizontal(|ui| {
                 ui.heading("Consoles");
+                if let Some(battery) = battery {
+                    ui.label(battery);
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("Settings").clicked() {
                         action = Some(Action::OpenSettings);
@@ -1340,9 +1350,19 @@ mod tests {
     /// Where each text of `wanted` starts when `screen` is drawn in a
     /// 1280 by 720 window, after `prepare` has set up the context.
     fn text_positions(
+        screen: UiScreen,
+        prepare: impl FnOnce(&egui::Context),
+        wanted: &[&str],
+    ) -> Vec<Option<egui::Pos2>> {
+        text_positions_with(screen, prepare, wanted, None)
+    }
+
+    /// As [`text_positions`], with the controller's `battery` text.
+    fn text_positions_with(
         mut screen: UiScreen,
         prepare: impl FnOnce(&egui::Context),
         wanted: &[&str],
+        battery: Option<&str>,
     ) -> Vec<Option<egui::Pos2>> {
         let context = egui::Context::default();
         prepare(&context);
@@ -1355,11 +1375,11 @@ mod tests {
         };
         // The second frame, once egui knows every widget's size.
         let mut output = context.run_ui(input(), |ui| {
-            show(ui, &mut screen, &AuthState::SignedOut);
+            show(ui, &mut screen, &AuthState::SignedOut, battery);
         });
         output.textures_delta.clear();
         let mut output = context.run_ui(input(), |ui| {
-            show(ui, &mut screen, &AuthState::SignedOut);
+            show(ui, &mut screen, &AuthState::SignedOut, battery);
         });
         output.textures_delta.clear();
         let mut texts = Vec::new();
@@ -1408,6 +1428,31 @@ mod tests {
         assert!(places.iter().all(|place| place == &places[0]), "{places:?}");
         let (settings, sign_out) = (places[0][0].unwrap(), places[0][1].unwrap());
         assert!(settings.x > 1000.0 && sign_out.x < settings.x, "{places:?}");
+    }
+
+    #[test]
+    fn the_picker_shows_the_controllers_battery_beside_its_heading() {
+        let wanted = ["Consoles", "Controller 60 %", "Settings"];
+
+        let places = text_positions_with(
+            picker(None, PickerStage::Listing),
+            |_| {},
+            &wanted,
+            Some("Controller 60 %"),
+        );
+        let without = text_positions(picker(None, PickerStage::Listing), |_| {}, &wanted);
+
+        let (heading, battery, settings) = (
+            places[0].unwrap(),
+            places[1].expect("the battery is shown"),
+            places[2].unwrap(),
+        );
+        assert!(
+            heading.x < battery.x && battery.x < settings.x,
+            "{places:?}"
+        );
+        assert_eq!(without[1], None);
+        assert_eq!(without[2], places[2], "the buttons stay put");
     }
 
     #[test]

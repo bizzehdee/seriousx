@@ -2,6 +2,7 @@
 
 mod app_icon;
 pub mod args;
+mod battery;
 mod button_reader;
 pub mod capture;
 pub mod cli;

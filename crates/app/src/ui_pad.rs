@@ -15,7 +15,10 @@ use std::{
 use seriousx_input::{Button, ButtonMaps, DeviceChoice, GamepadChange, GamepadState, Gamepads};
 use tokio::sync::mpsc;
 
-use crate::play::GAMEPAD_POLL;
+use crate::{
+    battery::{BatteryCell, BatteryFollow},
+    play::GAMEPAD_POLL,
+};
 
 /// How long a direction is held before it repeats, as a keyboard does.
 const REPEAT_AFTER: Duration = Duration::from_millis(400);
@@ -147,22 +150,29 @@ pub(crate) fn events_for_key(key: egui::Key) -> Vec<egui::Event> {
 /// stops the thread within a poll.
 pub(crate) struct UiPad {
     stop: Arc<AtomicBool>,
-    steps: mpsc::UnboundedReceiver<Nav>,
+    /// A step, or none when only the controller's battery changed (#217).
+    steps: mpsc::UnboundedReceiver<Option<Nav>>,
+    battery: Arc<BatteryCell>,
 }
 
 impl Drop for UiPad {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        // The thread may look once more before it stops; the session's
+        // controller thread sets the cell next.
+        self.battery.set(None);
     }
 }
 
 impl UiPad {
-    /// Starts reading the first controller. When it cannot be read, the
-    /// log says why and no step ever comes.
-    pub(crate) fn start() -> Self {
+    /// Starts reading the first controller, and putting its battery in
+    /// `battery` (#217). When it cannot be read, the log says why and no
+    /// step ever comes.
+    pub(crate) fn start(battery: Arc<BatteryCell>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let (sender, steps) = mpsc::unbounded_channel();
         let stopped = Arc::clone(&stop);
+        let cell = Arc::clone(&battery);
         let started = std::thread::Builder::new()
             .name("seriousx ui pad".to_owned())
             .spawn(move || {
@@ -175,9 +185,15 @@ impl UiPad {
                         }
                     };
                 let mut repeat = NavRepeat::default();
+                let mut follow = BatteryFollow::default();
                 while !stopped.load(Ordering::Relaxed) {
                     let change = gamepads.next_change(Some(GAMEPAD_POLL));
                     let now = Instant::now();
+                    if follow.follow(&cell, now, || gamepads.battery())
+                        && sender.send(None).is_err()
+                    {
+                        return;
+                    }
                     let steps = match change {
                         Some(GamepadChange::State(state)) => repeat.state(&state, now),
                         Some(GamepadChange::Disconnected) => {
@@ -187,7 +203,7 @@ impl UiPad {
                         Some(GamepadChange::Connected) | None => Vec::new(),
                     };
                     for step in steps.into_iter().chain(repeat.tick(now)) {
-                        if sender.send(step).is_err() {
+                        if sender.send(Some(step)).is_err() {
                             return;
                         }
                     }
@@ -196,13 +212,18 @@ impl UiPad {
         if let Err(error) = started {
             tracing::warn!(%error, "the controller cannot drive the screens");
         }
-        Self { stop, steps }
+        Self {
+            stop,
+            steps,
+            battery,
+        }
     }
 }
 
-/// The next step of `pad`, when it runs; never ends otherwise, or once its
-/// thread has ended.
-pub(crate) async fn next_step(pad: &mut Option<UiPad>) -> Nav {
+/// The next step of `pad`, or none when only its controller's battery
+/// changed, when it runs; never ends otherwise, or once its thread has
+/// ended.
+pub(crate) async fn next_step(pad: &mut Option<UiPad>) -> Option<Nav> {
     match pad {
         Some(pad) => match pad.steps.recv().await {
             Some(step) => step,

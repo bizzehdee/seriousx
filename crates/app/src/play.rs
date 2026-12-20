@@ -52,6 +52,7 @@ use winit::{
 
 use crate::{
     app_icon,
+    battery::{self, BatteryCell, BatteryFollow, LowNotice},
     button_reader::{self, ButtonReader, next_press, read_buttons},
     combo_watch::{self, ComboEvent, ComboWatch, ControllerMode},
     config::{self, EndCombination, RelayPort, ReplaySeconds, SessionStart, Volume},
@@ -896,6 +897,12 @@ struct Screen {
     connection: ConnectionWatch,
     /// Whether the poor connection warning is drawn.
     connection_warning: bool,
+    /// The battery of the controller that drives the screens, and of the
+    /// session's controller (#217).
+    picker_battery: Arc<BatteryCell>,
+    session_battery: Arc<BatteryCell>,
+    /// Whether the session's low battery notice has shown.
+    low_battery: LowNotice,
     /// The controller mode of a session started from the UI, which its
     /// combination starts (#210).
     controller_mode: Arc<ControllerMode>,
@@ -995,6 +1002,9 @@ impl Screen {
             sound_level: SoundLevel::default(),
             connection: ConnectionWatch::default(),
             connection_warning: true,
+            picker_battery: Arc::default(),
+            session_battery: Arc::default(),
+            low_battery: LowNotice::default(),
             controller_mode: Arc::default(),
             controller_steps: None,
             loading_detail: None,
@@ -1052,8 +1062,14 @@ impl Screen {
                 note_slow_step("hand over the decoder's picture", decoded_at);
                 let picture_size = picture.size();
                 let held = self.state.pointer_held.load(Ordering::Relaxed);
+                let battery = self.session_battery.get();
+                if self.low_battery.due(battery) {
+                    self.save_notice
+                        .set(battery::LOW.to_owned(), Instant::now());
+                }
                 let mut bar = self.bar.take();
                 if let Some(bar) = &mut bar {
+                    bar.battery = battery.map(battery::text);
                     bar.replay_on = self.replay.is_some();
                     bar.volume = self.sound_level.volume;
                     bar.muted = self.state.muted.load(Ordering::Relaxed);
@@ -1347,7 +1363,10 @@ impl Screen {
     ) -> Result<Option<Action>, RenderError> {
         let size = self.follow_size();
         let mut action = None;
-        self.run_ui(size, |ui, _| action = screens::show(ui, shown, auth));
+        let battery = self.picker_battery.get().map(battery::text);
+        self.run_ui(size, |ui, _| {
+            action = screens::show(ui, shown, auth, battery.as_deref());
+        });
         self.window.pre_present_notify();
         self.renderer.redraw(self.ui.painter())?;
         self.first_present();
@@ -1505,6 +1524,8 @@ struct SessionBar {
     /// A volume set on the bar since the draw thread last looked, and
     /// whether to store it.
     volume_set: Option<(Volume, bool)>,
+    /// The session's controller's battery, as the bar shows it (#217).
+    battery: Option<String>,
 }
 
 /// What the session bar reads and sets beside the UI.
@@ -1540,6 +1561,7 @@ impl SessionBar {
             volume: Volume::default(),
             muted: false,
             volume_set: None,
+            battery: None,
         }
     }
 
@@ -1590,6 +1612,7 @@ impl SessionBar {
             controller: self.controller_mode,
             volume: self.volume.percent(),
             muted: self.muted,
+            battery: self.battery.as_deref(),
         };
         match self.bar.show(ui, now, state, default_name) {
             Some(BarAction::EndSession) => self.end_session(),
@@ -1768,7 +1791,7 @@ async fn run_screens(
     let mut folder_pick: Option<FolderPick> = None;
     let mut button_reader: Option<ButtonReader> = None;
     // The controller drives the screens, but not a session (#209).
-    let mut ui_pad = Some(UiPad::start());
+    let mut ui_pad = Some(UiPad::start(Arc::clone(&screen.picker_battery)));
     let mut shown = UiScreen::Checking;
     let mut work: Option<Work<'_>> = Some(Box::pin(async {
         Step::Checked(stored_sign_in::use_stored_sign_in(manager).await)
@@ -1933,7 +1956,7 @@ async fn run_screens(
                         ended_by_user,
                         options.turn_off_after,
                     );
-                    ui_pad = Some(UiPad::start());
+                    ui_pad = Some(UiPad::start(Arc::clone(&screen.picker_battery)));
                     continue;
                 }
                 job => work = Some(start_job(signed_in, job, code.take())),
@@ -2009,9 +2032,12 @@ async fn run_screens(
                 work = None;
                 (shown, next_job, code) = after_step(&shown, step, session_start);
             }
+            // None when only the controller's battery changed: the loop
+            // draws again to show it (#217).
             step = ui_pad::next_step(&mut ui_pad) => {
                 // The press being set does nothing else.
-                if screens::waiting(&shown).is_none()
+                if let Some(step) = step
+                    && screens::waiting(&shown).is_none()
                     && !screens::is_capturing(&shown)
                     && !screens::is_capturing_pad(&shown)
                 {
@@ -2460,11 +2486,14 @@ async fn stream_console(
             steps,
         }
     });
+    screen.session_battery.set(None);
+    screen.low_battery.start();
     let (mut gamepad, reader) = gamepad_reader(
         options.input.clone(),
         options.button_maps.clone(),
         Arc::clone(&screen.controller_held),
         combination,
+        Arc::clone(&screen.session_battery),
     );
     if options.measure_input_delay {
         gamepad.input_delay = InputDelayMeter::start()
@@ -2831,6 +2860,7 @@ fn gamepad_reader(
     maps: ButtonMaps,
     held: Arc<AtomicBool>,
     combination: Option<Combination>,
+    battery: Arc<BatteryCell>,
 ) -> (GamepadChannel, Option<JoinHandle<()>>) {
     let (sender, receiver) = mpsc::unbounded_channel();
     let (rumble, rumbles) = std::sync::mpsc::channel::<Rumble>();
@@ -2854,11 +2884,14 @@ fn gamepad_reader(
                     .map_or(0, |combination| combination.buttons.bits()),
             );
             let mut repeat = NavRepeat::default();
+            let mut follow = BatteryFollow::default();
             'read: while !sender.is_closed() {
                 while let Ok(rumble) = rumbles.try_recv() {
                     gamepads.rumble(&rumble);
                 }
                 let change = gamepads.next_change(Some(GAMEPAD_POLL));
+                // The draw thread reads it at its next frame (#217).
+                follow.follow(&battery, Instant::now(), || gamepads.battery());
                 // In the controller mode the console gets the controller as
                 // released, as while a button is being set (#163, #210).
                 let mode = combination.as_ref().is_some_and(|combination| {

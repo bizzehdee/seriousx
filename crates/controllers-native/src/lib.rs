@@ -8,6 +8,7 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+mod battery;
 mod database;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -17,6 +18,7 @@ mod windows;
 
 use std::time::Duration;
 
+pub use battery::{Battery, BatteryLevel};
 pub use database::{Database, Guid, Mapping, RawState};
 pub use press_watch::PressWatch;
 
@@ -29,6 +31,9 @@ pub struct ControllerId(pub u64);
 pub struct Controller {
     pub id: ControllerId,
     pub name: String,
+    /// Its battery, when the system reports one (#217). A connection event
+    /// gives none: the backend's list has it once read.
+    pub battery: Option<Battery>,
 }
 
 /// The pressed buttons, in the Xbox controller's layout.

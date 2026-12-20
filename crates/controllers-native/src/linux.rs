@@ -27,8 +27,10 @@ use std::{
 pub(crate) mod press_watch;
 
 use crate::{
-    Controller, ControllerId, Database, Event, Guid, Mapping, Motors, NativeError, RawState,
-    Reading, Rumble, rumble_is_on,
+    Battery, Controller, ControllerId, Database, Event, Guid, Mapping, Motors, NativeError,
+    RawState, Reading, Rumble,
+    battery::{BATTERY_EVERY, battery_of},
+    rumble_is_on,
 };
 
 const INPUT_FOLDER: &str = "/dev/input";
@@ -97,6 +99,18 @@ const WAKE: Duration = Duration::from_millis(100);
 
 /// The input devices in sysfs, by the same names as under `/dev/input`.
 const INPUT_CLASS: &str = "/sys/class/input";
+
+/// The power supplies in sysfs, among them controllers' batteries (#217).
+const POWER_SUPPLY_CLASS: &str = "/sys/class/power_supply";
+
+/// The battery of the input device `path` (`/dev/input/eventN`) (#217).
+fn device_battery(path: &Path) -> Option<Battery> {
+    let event = path.file_name()?;
+    battery_of(
+        &Path::new(INPUT_CLASS).join(event),
+        Path::new(POWER_SUPPLY_CLASS),
+    )
+}
 
 /// The magnitude that is a motor's full strength on an Xbox One-family
 /// controller on `xpad`: the driver divides a magnitude by 512, and the
@@ -579,6 +593,10 @@ struct Device {
     report_node: Option<File>,
     /// When the last rumble report was written to `report_node`.
     reported: Option<Instant>,
+    /// The battery, when the kernel reports one, and when it was read
+    /// (#217).
+    battery: Option<Battery>,
+    battery_read: Instant,
 }
 
 impl Device {
@@ -697,7 +715,10 @@ impl Device {
             full,
             report_node,
             reported: None,
+            battery: device_battery(path),
+            battery_read: Instant::now(),
         };
+        tracing::info!(battery = ?device.battery, "a native controller's battery was read");
         Some((device, name))
     }
 
@@ -990,10 +1011,29 @@ impl Reader {
                 .iter_mut()
                 .filter_map(|device| device.play(now))
                 .min();
+            self.read_batteries(now);
         }
         for device in &mut self.devices {
             device.rumble = None;
             device.play(Instant::now());
+        }
+    }
+
+    /// Reads again each battery read 10 s or more ago, and publishes the
+    /// list when one changed (#217).
+    fn read_batteries(&mut self, now: Instant) {
+        let mut changed = false;
+        for device in &mut self.devices {
+            if now.saturating_duration_since(device.battery_read) < BATTERY_EVERY {
+                continue;
+            }
+            device.battery_read = now;
+            let battery = device_battery(&device.path);
+            changed |= battery != device.battery;
+            device.battery = battery;
+        }
+        if changed {
+            self.publish();
         }
     }
 
@@ -1048,7 +1088,11 @@ impl Reader {
                 Some((device, name)) => {
                     self.next_id += 1;
                     tracing::info!(%name, "a native controller was connected");
-                    let _ = self.events.send(Event::Connected(Controller { id, name }));
+                    let _ = self.events.send(Event::Connected(Controller {
+                        id,
+                        name,
+                        battery: None,
+                    }));
                     let _ = self.events.send(Event::Changed(id, device.controls.last));
                     self.devices.push(device);
                 }
@@ -1070,6 +1114,7 @@ impl Reader {
             .map(|device| Controller {
                 id: device.id,
                 name: device.name.clone(),
+                battery: device.battery,
             })
             .collect();
     }
