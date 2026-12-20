@@ -6,7 +6,7 @@ mod support;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use seriousx_app::session::{AskConsole, SessionError, run_session};
+use seriousx_app::session::{AskConsole, ConsoleAnswer, SessionError, run_session};
 use seriousx_signalling::SignallingError;
 use support::{
     CONSOLES_PATH, PLAY_PATH, SERVER_ID, SESSION_PATH, STATE_PATH, TestTime, assert_no_token,
@@ -360,7 +360,7 @@ async fn several_consoles_with_an_answer_start_a_session_on_the_chosen_one() {
     let offered = std::cell::Cell::new(0);
     let ask = |consoles: &[seriousx_signalling::Console]| {
         offered.set(consoles.len());
-        Some(1)
+        ConsoleAnswer::Chosen(1)
     };
 
     let (result, out) = run_with(&server, None, Some(&ask), TIMEOUT).await;
@@ -380,7 +380,7 @@ async fn several_consoles_without_an_answer_start_no_session() {
         .expect(0)
         .mount(&server)
         .await;
-    let no_answer = |_: &[seriousx_signalling::Console]| None;
+    let no_answer = |_: &[seriousx_signalling::Console]| ConsoleAnswer::NoAnswer;
 
     let (result, out) = run_with(&server, None, Some(&no_answer), TIMEOUT).await;
 
@@ -391,8 +391,34 @@ async fn several_consoles_without_an_answer_start_no_session() {
 }
 
 #[tokio::test]
+async fn several_consoles_where_no_one_can_be_asked_need_a_console_name() {
+    let server = MockServer::start().await;
+    mount_consoles(&server, &two_consoles()).await;
+    Mock::given(method("POST"))
+        .and(path(PLAY_PATH))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let cannot_ask = |_: &[seriousx_signalling::Console]| ConsoleAnswer::CannotAsk;
+
+    let (result, out) = run_with(&server, None, Some(&cannot_ask), TIMEOUT).await;
+
+    let error = result.unwrap_err();
+    assert!(
+        matches!(error, SessionError::SeveralConsoles { count: 2 }),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "the account has 2 consoles; name one with --console (see `seriousx consoles`)"
+    );
+    assert_eq!(out, "");
+}
+
+#[tokio::test]
 async fn one_console_or_a_named_one_is_taken_without_asking() {
-    let never = |_: &[seriousx_signalling::Console]| -> Option<usize> {
+    let never = |_: &[seriousx_signalling::Console]| -> ConsoleAnswer {
         panic!("the user was asked although no choice was needed")
     };
     let one = MockServer::start().await;

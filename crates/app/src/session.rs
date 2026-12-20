@@ -8,9 +8,19 @@ use std::{
 
 use seriousx_signalling::{Console, SignallingClient, SignallingError};
 
-/// Asks the user which console to use. Gives its position in the list, or
-/// nothing when no answer came.
-pub type AskConsole<'a> = &'a dyn Fn(&[Console]) -> Option<usize>;
+/// Asks the user which console to use.
+pub type AskConsole<'a> = &'a dyn Fn(&[Console]) -> ConsoleAnswer;
+
+/// What came of asking which console to use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConsoleAnswer {
+    /// The console at this position in the list.
+    Chosen(usize),
+    /// The user was asked and gave no answer.
+    NoAnswer,
+    /// The user could not be asked, such as without a terminal.
+    CannotAsk,
+}
 
 /// The subcommand could not report a ready session.
 #[derive(Debug, thiserror::Error)]
@@ -118,16 +128,19 @@ where
 }
 
 /// As `choose`, and when the account has several consoles and none was
-/// named, `ask` chooses one.
+/// named, `ask` chooses one, unless it cannot ask.
 pub(crate) fn choose_or_ask<'a>(
     consoles: &'a [Console],
     wanted: Option<&str>,
     ask: Option<AskConsole<'_>>,
 ) -> Result<&'a Console, SessionError> {
     match (choose(consoles, wanted), ask) {
-        (Err(SessionError::SeveralConsoles { .. }), Some(ask)) => ask(consoles)
-            .and_then(|position| consoles.get(position))
-            .ok_or(SessionError::NoChoice),
+        (Err(several @ SessionError::SeveralConsoles { .. }), Some(ask)) => match ask(consoles) {
+            ConsoleAnswer::Chosen(position) => consoles.get(position).ok_or(SessionError::NoChoice),
+            ConsoleAnswer::NoAnswer => Err(SessionError::NoChoice),
+            // Without anyone to ask, the console must be named (#205).
+            ConsoleAnswer::CannotAsk => Err(several),
+        },
         (chosen, _) => chosen,
     }
 }

@@ -4,20 +4,24 @@ use std::io::{self, BufRead, IsTerminal, Write};
 
 use seriousx_signalling::Console;
 
-/// Asks which of `consoles` to use, in the terminal. Gives its position in
-/// the list, or nothing when standard input is not a terminal or ends
-/// without an answer.
-pub fn ask_in_terminal(consoles: &[Console]) -> Option<usize> {
+use crate::session::ConsoleAnswer;
+
+/// Asks which of `consoles` to use, in the terminal. Cannot ask when
+/// standard input is not a terminal; gives no answer when it ends first.
+pub fn ask_in_terminal(consoles: &[Console]) -> ConsoleAnswer {
     let input = io::stdin();
     if !input.is_terminal() {
-        return None;
+        return ConsoleAnswer::CannotAsk;
     }
     let entries: Vec<_> = consoles
         .iter()
         .map(|console| (console.name(), console.power_state()))
         .collect();
     // A terminal that fails to read or write gives no answer.
-    ask(&entries, &mut input.lock(), &mut io::stdout().lock()).unwrap_or(None)
+    match ask(&entries, &mut input.lock(), &mut io::stdout().lock()) {
+        Ok(Some(position)) => ConsoleAnswer::Chosen(position),
+        Ok(None) | Err(_) => ConsoleAnswer::NoAnswer,
+    }
 }
 
 /// Lists `consoles` (name, power state) with numbers from 1, and reads
