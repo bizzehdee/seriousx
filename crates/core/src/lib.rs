@@ -47,7 +47,7 @@ pub use renderer_backend::RendererBackend;
 pub use scaling_filter::ScalingFilter;
 pub use snapshot::Snapshot;
 pub use spread::{Spread, SpreadFigures};
-pub use transport::{Transport, TransportEvent};
+pub use transport::{ConnectionFigures, Transport, TransportEvent};
 pub use transport_error::TransportError;
 pub use unsupported::Unsupported;
 pub use video_decoder::VideoDecoder;

@@ -3,6 +3,8 @@
 //! The sections, their directions and the data channels follow
 //! `xbox-xcloud-player` (see `NOTICE`).
 
+use std::time::Duration;
+
 use seriousx_core::{Channel, TransportError};
 use str0m::{
     Rtc, RtcConfig,
@@ -30,7 +32,12 @@ pub(crate) fn rtc_config() -> RtcConfig {
         .clear_codecs()
         .enable_opus(true, false)
         .enable_h264(true)
+        .set_stats_interval(Some(STATS_INTERVAL))
 }
+
+/// How often `str0m` gives its statistics, from which the poor connection
+/// warning is judged (#216).
+pub(crate) const STATS_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Adds the audio section, the video section and the data channels to
 /// `rtc`, and writes the offer.
@@ -81,6 +88,11 @@ mod tests {
             .take_while(|(index, line)| *index == 0 || !line.starts_with("m="))
             .map(|(_, line)| line)
             .collect()
+    }
+
+    #[test]
+    fn statistics_are_asked_for_every_second() {
+        assert_eq!(rtc_config().stats_interval(), Some(Duration::from_secs(1)));
     }
 
     #[test]

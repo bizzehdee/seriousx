@@ -7,8 +7,8 @@ use std::{
 };
 
 use seriousx_core::{
-    Channel, EncodedAudioPacket, EncodedVideoFrame, IceCandidate, SLOW_PRESENT_STEP, Transport,
-    TransportError, TransportEvent,
+    Channel, ConnectionFigures, EncodedAudioPacket, EncodedVideoFrame, IceCandidate,
+    SLOW_PRESENT_STEP, Transport, TransportError, TransportEvent,
 };
 use str0m::{
     Candidate, Event, IceConnectionState, Input, Output, Rtc,
@@ -16,6 +16,7 @@ use str0m::{
     channel::ChannelId,
     media::{KeyframeRequestKind, MediaData, Mid},
     net::{Protocol, Receive},
+    stats::MediaIngressStats,
 };
 use tokio::net::UdpSocket;
 
@@ -56,6 +57,8 @@ pub struct WebRtcTransport {
     closed: bool,
     /// With `play --measure`: the socket's figures (T154).
     measure: Option<SocketMeasure>,
+    /// The video's latest statistics (#216).
+    figures: Option<ConnectionFigures>,
 }
 
 impl WebRtcTransport {
@@ -99,6 +102,7 @@ impl WebRtcTransport {
             received_at: now,
             closed: false,
             measure: None,
+            figures: None,
         })
     }
 
@@ -146,6 +150,13 @@ impl WebRtcTransport {
                 None
             }
             Event::MediaData(data) => self.media(data),
+            Event::MediaIngressStats(stats) => {
+                let video = self.negotiation.as_ref()?.video;
+                if let Some(figures) = video_figures(&stats, video) {
+                    self.figures = Some(figures);
+                }
+                None
+            }
             _ => None,
         }
     }
@@ -180,6 +191,15 @@ impl WebRtcTransport {
             .iter()
             .find_map(|(id, open)| (*open == channel).then_some(*id))
     }
+}
+
+/// The connection figures in `stats`, when they are the video section's,
+/// `video` (#216).
+fn video_figures(stats: &MediaIngressStats, video: Mid) -> Option<ConnectionFigures> {
+    (stats.mid == video).then_some(ConnectionFigures {
+        loss: stats.loss,
+        round_trip: stats.rtt,
+    })
 }
 
 fn connection(error: impl ToString) -> TransportError {
@@ -311,6 +331,10 @@ impl Transport for WebRtcTransport {
         Ok(())
     }
 
+    fn connection_figures(&self) -> Option<ConnectionFigures> {
+        self.figures
+    }
+
     fn request_keyframe(&mut self) -> Result<(), TransportError> {
         let video = self
             .negotiation
@@ -351,5 +375,66 @@ fn note_slow_packet(received_at: Instant) {
             ms = took.as_secs_f64() * 1000.0,
             "a step of the stream was slow"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn stats(mid: &str, loss: Option<f32>, rtt: Option<Duration>) -> MediaIngressStats {
+        MediaIngressStats {
+            mid: Mid::from(mid),
+            rid: None,
+            bytes: 0,
+            packets: 0,
+            firs: 0,
+            plis: 0,
+            nacks: 0,
+            jitter: 0,
+            rtt,
+            loss,
+            timestamp: Instant::now(),
+            remote: None,
+        }
+    }
+
+    #[test]
+    fn the_video_sections_statistics_are_the_figures() {
+        let video = Mid::from("1");
+        let figures = video_figures(
+            &stats("1", Some(0.07), Some(Duration::from_millis(40))),
+            video,
+        );
+
+        assert_eq!(
+            figures,
+            Some(ConnectionFigures {
+                loss: Some(0.07),
+                round_trip: Some(Duration::from_millis(40)),
+            })
+        );
+    }
+
+    #[test]
+    fn another_sections_statistics_are_left_out() {
+        assert_eq!(
+            video_figures(&stats("0", Some(0.5), None), Mid::from("1")),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn without_statistics_there_are_no_figures() {
+        let transport = WebRtcTransport::with_local_address(
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            ReceiveBuffer::default(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(transport.connection_figures(), None);
     }
 }

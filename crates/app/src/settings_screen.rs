@@ -124,6 +124,8 @@ pub(crate) struct SettingsDraft {
     /// window is not focused (#215).
     pub(crate) volume: u8,
     pub(crate) mute_unfocused: bool,
+    /// Whether the poor connection warning shows (#216).
+    pub(crate) connection_warning: bool,
     /// The socket's receive buffer, in KiB (#194).
     pub(crate) receive_buffer_kib: u32,
     /// Whether each session relays the stream to OBS, and to which port
@@ -250,6 +252,7 @@ impl SettingsDraft {
             audio_catch_up: settings.audio_catch_up.unwrap_or_default(),
             volume: settings.volume.unwrap_or_default().percent(),
             mute_unfocused: settings.mute_unfocused,
+            connection_warning: !settings.connection_warning_off,
             receive_buffer_kib: settings.receive_buffer.unwrap_or_default().kib(),
             relay: settings.relay,
             relay_port: settings.relay_port.unwrap_or_default().number(),
@@ -342,6 +345,7 @@ impl SettingsDraft {
             // The default is stored as no key.
             volume: Volume::new(self.volume).filter(|volume| *volume != Volume::default()),
             mute_unfocused: self.mute_unfocused,
+            connection_warning_off: !self.connection_warning,
             receive_buffer: ReceiveBuffer::from_kib(self.receive_buffer_kib)
                 .filter(|size| *size != ReceiveBuffer::default()),
             relay: self.relay,
@@ -846,6 +850,9 @@ impl SettingsDraft {
                 self.audio_catch_up_row(ui);
                 end_row(ui, Some(Setting::AudioCatchUp));
                 self.volume_row(ui);
+                end_row(ui, None);
+                ui.label("Poor connection warning");
+                ui.checkbox(&mut self.connection_warning, "Show");
                 end_row(ui, None);
                 self.receive_buffer_row(ui);
                 end_row(ui, Some(Setting::ReceiveBuffer));
@@ -1369,6 +1376,7 @@ mod tests {
             turn_off_after: true,
             volume: Volume::new(60),
             mute_unfocused: true,
+            connection_warning_off: true,
         }
     }
 
@@ -1558,6 +1566,20 @@ mod tests {
                 .any(|text| text == "Mute when the window is not focused"),
             "{texts:?}"
         );
+    }
+
+    #[test]
+    fn the_connection_warning_row_shows_and_turns_the_warning_off() {
+        let mut draft = SettingsDraft::new(&Settings::default(), offered());
+        assert!(draft.connection_warning, "on by default");
+
+        let texts = drawn_texts(&mut draft);
+        assert!(
+            texts.iter().any(|text| text == "Poor connection warning"),
+            "{texts:?}"
+        );
+        draft.connection_warning = false;
+        assert!(draft.settings(|_| true).unwrap().connection_warning_off);
     }
 
     #[test]

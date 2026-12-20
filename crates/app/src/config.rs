@@ -643,7 +643,7 @@ impl From<CatchUpSetting> for CatchUp {
 }
 
 /// The `[session]` table of the configuration file.
-#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SessionSection {
     /// When the console picker starts a session by itself. Without it,
@@ -654,6 +654,26 @@ pub struct SessionSection {
     /// ended (#211). Off by default.
     #[serde(default)]
     pub turn_off_after: bool,
+    /// Whether the poor connection warning shows (#216). On by default.
+    #[serde(default = "on")]
+    pub connection_warning: bool,
+}
+
+/// A file without the table: the warning on (#216), as the field's own
+/// default.
+impl Default for SessionSection {
+    fn default() -> Self {
+        Self {
+            start: None,
+            turn_off_after: false,
+            connection_warning: on(),
+        }
+    }
+}
+
+/// The default of a setting that is on unless the file turns it off.
+fn on() -> bool {
+    true
 }
 
 /// When the console picker starts a session without the user, before the
@@ -1693,6 +1713,25 @@ mod tests {
                 "{refused}"
             );
         }
+    }
+
+    #[test]
+    fn the_connection_warning_is_on_unless_the_file_turns_it_off() {
+        let session =
+            |text: &str| toml_edit::de::from_str::<Config>(text).map(|config| config.session);
+
+        assert!(session("").unwrap().connection_warning);
+        assert!(
+            session("[session]\nstart = \"never\"\n")
+                .unwrap()
+                .connection_warning
+        );
+        assert!(
+            !session("[session]\nconnection_warning = false\n")
+                .unwrap()
+                .connection_warning
+        );
+        assert!(session("[session]\nconnection_warning = 1\n").is_err());
     }
 
     #[test]

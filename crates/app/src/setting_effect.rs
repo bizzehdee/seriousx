@@ -48,6 +48,8 @@ pub(crate) enum Setting {
     Volume,
     /// Muting while the window is not focused (#215).
     MuteUnfocused,
+    /// The poor connection warning (#216).
+    ConnectionWarning,
 }
 
 impl Setting {
@@ -60,6 +62,7 @@ impl Setting {
             | Self::ScreenshotsFolder
             | Self::Volume
             | Self::MuteUnfocused
+            | Self::ConnectionWarning
             // Read when a session ends, after a save in it has applied.
             | Self::TurnOffAfter => Effect::AtOnce,
             Self::InputDevice
@@ -118,6 +121,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         turn_off_after,
         volume,
         mute_unfocused,
+        connection_warning_off,
     } = draft;
     let Settings {
         input_device: running_input_device,
@@ -142,6 +146,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         turn_off_after: running_turn_off_after,
         volume: running_volume,
         mute_unfocused: running_mute_unfocused,
+        connection_warning_off: running_connection_warning_off,
     } = running;
     let present = |mode: &Option<_>| mode.map(PresentMode::from).unwrap_or_default();
     [
@@ -216,6 +221,10 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             Setting::MuteUnfocused,
             mute_unfocused != running_mute_unfocused,
         ),
+        (
+            Setting::ConnectionWarning,
+            connection_warning_off != running_connection_warning_off,
+        ),
     ]
     .into_iter()
     .filter_map(|(setting, differs)| differs.then_some(setting))
@@ -259,6 +268,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         turn_off_after,
         volume,
         mute_unfocused,
+        connection_warning_off,
     } = saved.clone();
     Settings {
         input_device,
@@ -283,6 +293,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         turn_off_after,
         volume,
         mute_unfocused,
+        connection_warning_off,
     }
 }
 
@@ -462,6 +473,13 @@ mod tests {
                 Setting::MuteUnfocused,
                 Settings {
                     mute_unfocused: true,
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::ConnectionWarning,
+                Settings {
+                    connection_warning_off: true,
                     ..base
                 },
             ),
@@ -498,6 +516,7 @@ mod tests {
                 (Setting::TurnOffAfter, Effect::AtOnce),
                 (Setting::Volume, Effect::AtOnce),
                 (Setting::MuteUnfocused, Effect::AtOnce),
+                (Setting::ConnectionWarning, Effect::AtOnce),
             ]
         );
     }

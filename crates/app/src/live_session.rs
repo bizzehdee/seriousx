@@ -9,7 +9,8 @@ use std::{
 };
 
 use seriousx_core::{
-    Channel, EncodedAudioPacket, EncodedVideoFrame, Transport, TransportError, TransportEvent,
+    Channel, ConnectionFigures, EncodedAudioPacket, EncodedVideoFrame, Transport, TransportError,
+    TransportEvent,
 };
 use seriousx_signalling::{Keepalive, Session, SignallingClient, SignallingError};
 use seriousx_transport::{Handshake, keyframe_request};
@@ -93,7 +94,18 @@ pub trait FrameSink {
     fn title(&mut self, title: TitleInfo) {
         let _ = title;
     }
+
+    /// Called with the transport's connection figures, at each
+    /// [`LiveOptions::figures_interval`] once connected (#216). A sink that
+    /// shows no warning ignores them.
+    fn connection(&mut self, figures: ConnectionFigures) {
+        let _ = figures;
+    }
 }
+
+/// How often a session hands the transport's connection figures to its
+/// sink: as often as the transport takes its statistics (#216).
+pub const FIGURES_INTERVAL: Duration = Duration::from_secs(1);
 
 /// A stage of a session start, as the command line prints it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +151,9 @@ pub struct LiveOptions<'a> {
     pub keepalive_interval: Duration,
     /// The time between two keyframe requests.
     pub keyframe_interval: Duration,
+    /// The time between two readings of the transport's connection figures
+    /// for the sink (#216).
+    pub figures_interval: Duration,
     /// Receives each message that the console sends on the message channel,
     /// as it arrived. A message can name what the console is running, so the
     /// function must keep it private.
@@ -425,6 +440,8 @@ async fn stream<T: Transport, S: FrameSink>(
     );
     let mut keyframe =
         tokio::time::interval_at(start + options.keyframe_interval, options.keyframe_interval);
+    let mut figures =
+        tokio::time::interval_at(start + options.figures_interval, options.figures_interval);
     let mut announced = false;
     // The sink redraws while it waits for its first picture.
     let mut redraw = tokio::time::interval(crate::loading::REDRAW);
@@ -461,6 +478,11 @@ async fn stream<T: Transport, S: FrameSink>(
             () = until_deadline(pad_deadline) => link.pad_tick(Instant::now()),
             _ = keyframe.tick(), if stream.handshake.is_complete() => {
                 stream.request_keyframe(transport, Instant::now())?;
+            }
+            _ = figures.tick(), if stream.connected => {
+                if let Some(figures) = transport.connection_figures() {
+                    stream.sink.connection(figures);
+                }
             }
             _ = redraw.tick(), if waiting => {
                 waiting = stream.sink.waiting().map_err(LiveError::Frames)?;

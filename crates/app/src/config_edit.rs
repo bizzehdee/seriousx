@@ -68,6 +68,8 @@ pub(crate) struct Settings {
     pub(crate) volume: Option<Volume>,
     /// Whether the sound is muted while the window is not focused (#215).
     pub(crate) mute_unfocused: bool,
+    /// Whether the poor connection warning is turned off (#216).
+    pub(crate) connection_warning_off: bool,
 }
 
 impl Settings {
@@ -116,6 +118,7 @@ impl Settings {
             turn_off_after: config.session.turn_off_after,
             volume: config.audio.volume,
             mute_unfocused: config.audio.mute_unfocused,
+            connection_warning_off: !config.session.connection_warning,
         }
     }
 }
@@ -299,6 +302,12 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         "session",
         "turn_off_after",
         settings.turn_off_after.then_some(true),
+    );
+    set(
+        document,
+        "session",
+        "connection_warning",
+        settings.connection_warning_off.then_some(false),
     );
     set_buttons(document, &settings.button_maps);
     set_virtual_pad(document, &settings.virtual_pad);
@@ -517,6 +526,7 @@ mod tests {
             turn_off_after: true,
             volume: Volume::new(40),
             mute_unfocused: true,
+            connection_warning_off: true,
         }
     }
 
@@ -573,6 +583,7 @@ mod tests {
         assert!(!text.contains("scaling_filter"));
         assert!(!text.contains("catch_up"));
         assert!(!text.contains("volume") && !text.contains("mute"));
+        assert!(!text.contains("connection_warning"));
         assert!(!text.contains("receive_buffer_kib"));
         assert!(!text.contains("enabled =") && !text.contains("port ="));
         assert!(!text.contains("seconds ="));

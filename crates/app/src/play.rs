@@ -24,8 +24,8 @@ use std::{
 use seriousx_audio::{AudioDecoder, AudioOutput, CatchUp};
 use seriousx_auth::{AuthError, AuthState, DeviceCode, TokenManager};
 use seriousx_core::{
-    EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, PresentMode, RenderError, Renderer,
-    SLOW_PRESENT_STEP, ScalingFilter, TransportError,
+    ConnectionFigures, EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, PresentMode,
+    RenderError, Renderer, SLOW_PRESENT_STEP, ScalingFilter, TransportError,
 };
 use seriousx_input::{
     ButtonMaps, DeviceChoice, GamepadChange, Gamepads, MouseButton as PadMouseButton, PadInput,
@@ -56,6 +56,7 @@ use crate::{
     combo_watch::{self, ComboEvent, ComboWatch, ControllerMode},
     config::{self, EndCombination, RelayPort, ReplaySeconds, SessionStart, Volume},
     config_edit::{self, SaveError, Settings},
+    connection_watch::ConnectionWatch,
     console_power::{ConsolePower, PowerError},
     controller_hold::ControllerHold,
     decode_thread::{DecodeThread, Outcome},
@@ -68,7 +69,8 @@ use crate::{
     keyboard_mouse_window::{Form, WindowKeyboardMouse},
     last_console,
     live_session::{
-        self, Ending, FrameSink, GamepadChannel, LiveError, LiveOptions, Received, Stage, Wants,
+        self, Ending, FIGURES_INTERVAL, FrameSink, GamepadChannel, LiveError, LiveOptions,
+        Received, Stage, Wants,
     },
     loading,
     mode_notice::ModeNotice,
@@ -173,6 +175,8 @@ pub struct PlayOptions {
     pub volume: Volume,
     /// Whether the sound is muted while the window is not focused (#215).
     pub mute_unfocused: bool,
+    /// Whether the poor connection warning is turned off (#216).
+    pub connection_warning_off: bool,
     /// The client's own keys.
     pub keys: KeyBindings,
     /// The controllers' button mappings, by controller name.
@@ -887,6 +891,11 @@ struct Screen {
     screenshots_folder: Option<PathBuf>,
     /// The level the session's sound plays at (#215).
     sound_level: SoundLevel,
+    /// The session's connection, judged for the poor connection warning
+    /// (#216).
+    connection: ConnectionWatch,
+    /// Whether the poor connection warning is drawn.
+    connection_warning: bool,
     /// The controller mode of a session started from the UI, which its
     /// combination starts (#210).
     controller_mode: Arc<ControllerMode>,
@@ -984,6 +993,8 @@ impl Screen {
             screenshots: Screenshots::default(),
             screenshots_folder: None,
             sound_level: SoundLevel::default(),
+            connection: ConnectionWatch::default(),
+            connection_warning: true,
             controller_mode: Arc::default(),
             controller_steps: None,
             loading_detail: None,
@@ -1060,8 +1071,21 @@ impl Screen {
                 };
                 let mut saved = None;
                 let started = Instant::now();
+                let warning = self
+                    .connection_warning
+                    .then(|| self.connection.warning())
+                    .flatten();
                 self.run_ui(size, |ui, lines| {
                     delay_overlay::show(ui, lines);
+                    // The overlay has the figures (#216).
+                    if let (Some(text), true) = (&warning, lines.is_empty()) {
+                        save_notice::panel(
+                            ui,
+                            "connection warning",
+                            (egui::Align2::RIGHT_TOP, egui::vec2(-8.0, 8.0)),
+                            text,
+                        );
+                    }
                     if let Some(bar) = &mut bar {
                         saved = bar.show(ui, Instant::now(), held, &links);
                     }
@@ -1097,6 +1121,7 @@ impl Screen {
                     }
                 }
                 if let Some(summary) = self.meter.record(received_at, decoded_at, now) {
+                    self.connection.period(summary.frames_per_second(), now);
                     self.delay_lines = summary.lines();
                     let bits = self.data_rate.take(now);
                     if let Some(bits) = bits {
@@ -1109,7 +1134,7 @@ impl Screen {
                         self.delay_lines.push(audio.line());
                     }
                     if let Some(figures) = self.overlay_log.add(&summary, bits, picture_size, now) {
-                        log_figures(&figures, audio.as_ref());
+                        log_figures(&figures, audio.as_ref(), self.connection.latest());
                     }
                 }
                 Ok(Wants::Nothing)
@@ -1136,6 +1161,7 @@ impl Screen {
         self.screenshots_folder = settings.screenshots_folder.clone();
         self.sound_level.volume = settings.volume.unwrap_or_default();
         self.sound_level.mute_unfocused = settings.mute_unfocused;
+        self.connection_warning = !settings.connection_warning_off;
         // The window thread has gone when the window is closing.
         let _ = self.proxy.send_event(ToWindow::SetMode(mode));
         let _ = self.proxy.send_event(ToWindow::SetKeys(settings.keys));
@@ -1410,6 +1436,10 @@ impl FrameSink for Screen {
 
     fn stage(&mut self, stage: Stage) {
         self.progress.begin(stage, Instant::now());
+    }
+
+    fn connection(&mut self, figures: ConnectionFigures) {
+        self.connection.figures(figures);
     }
 
     fn title(&mut self, title: TitleInfo) {
@@ -2176,6 +2206,7 @@ fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.turn_off_after = settings.turn_off_after;
     options.volume = settings.volume.unwrap_or_default();
     options.mute_unfocused = settings.mute_unfocused;
+    options.connection_warning_off = settings.connection_warning_off;
     options.button_maps = settings.button_maps.clone();
     options.virtual_pad = settings.virtual_pad.clone();
     options.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
@@ -2403,6 +2434,7 @@ async fn stream_console(
         timeout: options.timeout,
         keepalive_interval: KEEPALIVE_INTERVAL,
         keyframe_interval: KEYFRAME_INTERVAL,
+        figures_interval: FIGURES_INTERVAL,
         console_messages: None,
         connected_note: "Connected. Close the window to end the session.",
     };
@@ -2412,6 +2444,8 @@ async fn stream_console(
     screen.sound_level.start();
     screen.sound_level.volume = options.volume;
     screen.sound_level.mute_unfocused = options.mute_unfocused;
+    screen.connection = ConnectionWatch::default();
+    screen.connection_warning = !options.connection_warning_off;
     screen.picture_shown = false;
     screen.picture_at = None;
     screen.progress = Progress::default();
@@ -2890,7 +2924,11 @@ pub(crate) fn note_slow_stream_step(step: &'static str, started: Instant) {
 }
 
 /// Logs the overlay's figures of the last stretch, with `--verbose` (T142).
-fn log_figures(figures: &Figures, audio: Option<&seriousx_audio::PlayoutStats>) {
+fn log_figures(
+    figures: &Figures,
+    audio: Option<&seriousx_audio::PlayoutStats>,
+    connection: ConnectionFigures,
+) {
     let ms = |duration: Duration| (duration.as_secs_f64() * 10_000.0).round() / 10.0;
     tracing::debug!(
         frames_per_second = format_args!("{:.1}", figures.frames_per_second),
@@ -2907,6 +2945,11 @@ fn log_figures(figures: &Figures, audio: Option<&seriousx_audio::PlayoutStats>) 
         audio_ms = audio.map(|stats| (stats.level_ms() * 10.0).round() / 10.0),
         audio_underruns = audio.map(|stats| stats.underruns),
         audio_catch_ups = audio.map(|stats| stats.catch_ups),
+        // From the transport's statistics (#216).
+        packet_loss_percent = connection
+            .loss
+            .map(|loss| (f64::from(loss) * 1000.0).round() / 10.0),
+        round_trip_ms = connection.round_trip.map(ms),
         "overlay figures"
     );
 }

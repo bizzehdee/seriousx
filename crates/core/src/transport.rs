@@ -1,4 +1,4 @@
-use std::future::Future;
+use std::{future::Future, time::Duration};
 
 use crate::{Channel, EncodedAudioPacket, EncodedVideoFrame, IceCandidate, TransportError};
 
@@ -17,6 +17,17 @@ pub enum TransportEvent {
     AudioPacket(EncodedAudioPacket),
     /// The connection ended. No further event follows.
     Closed,
+}
+
+/// How the connection to the console is doing, from the transport's
+/// latest statistics (#216).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ConnectionFigures {
+    /// The fraction of the video's packets lost, from 0 to 1, in the last
+    /// receiver report.
+    pub loss: Option<f32>,
+    /// The round trip to the console, when the transport knows it.
+    pub round_trip: Option<Duration>,
 }
 
 /// The WebRTC connection to the console.
@@ -48,4 +59,10 @@ pub trait Transport {
 
     /// Asks the console's video sender for a new keyframe.
     fn request_keyframe(&mut self) -> Result<(), TransportError>;
+
+    /// The connection's latest figures (#216); none from a transport that
+    /// keeps none, or before its first statistics.
+    fn connection_figures(&self) -> Option<ConnectionFigures> {
+        None
+    }
 }

@@ -17,8 +17,8 @@ use seriousx_app::{
     title_info::TitleInfo,
 };
 use seriousx_core::{
-    Channel, EncodedAudioPacket, EncodedVideoFrame, IceCandidate, Transport, TransportError,
-    TransportEvent,
+    Channel, ConnectionFigures, EncodedAudioPacket, EncodedVideoFrame, IceCandidate, Transport,
+    TransportError, TransportEvent,
 };
 use seriousx_input::{
     Button, GamepadChange, GamepadState, KeyChange, KeyboardMouseInput, MouseChange, PadEvent,
@@ -55,6 +55,8 @@ struct Scripted {
     answer: Option<String>,
     remote: Vec<IceCandidate>,
     sent: Vec<(Channel, Vec<u8>)>,
+    /// The connection figures it reports (#216).
+    figures: Option<ConnectionFigures>,
 }
 
 impl Scripted {
@@ -66,6 +68,7 @@ impl Scripted {
             answer: None,
             remote: Vec::new(),
             sent: Vec::new(),
+            figures: None,
         }
     }
 
@@ -120,6 +123,10 @@ impl Transport for Scripted {
 
     fn request_keyframe(&mut self) -> Result<(), TransportError> {
         Ok(())
+    }
+
+    fn connection_figures(&self) -> Option<ConnectionFigures> {
+        self.figures
     }
 }
 
@@ -522,6 +529,7 @@ fn live_options() -> LiveOptions<'static> {
         timeout: Duration::from_secs(5),
         keepalive_interval: LONG,
         keyframe_interval: LONG,
+        figures_interval: LONG,
         console_messages: None,
         connected_note: "Connected.",
     }
@@ -641,11 +649,13 @@ async fn ending_of(transport: Scripted, keepalive: Option<ResponseTemplate>) -> 
     .ending
 }
 
-/// A sink that notes the stages of the session start and the titles.
+/// A sink that notes the stages of the session start, the titles and the
+/// connection figures.
 #[derive(Default)]
 struct Staged {
     stages: Vec<Stage>,
     titles: Vec<TitleInfo>,
+    figures: Vec<ConnectionFigures>,
 }
 
 impl FrameSink for Staged {
@@ -662,6 +672,43 @@ impl FrameSink for Staged {
     fn title(&mut self, title: TitleInfo) {
         self.titles.push(title);
     }
+
+    fn connection(&mut self, figures: ConnectionFigures) {
+        self.figures.push(figures);
+    }
+}
+
+#[tokio::test]
+async fn a_sink_gets_the_transports_connection_figures_once_connected() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let figures = ConnectionFigures {
+        loss: Some(0.06),
+        round_trip: None,
+    };
+    let mut transport = Scripted::new(stream(), false);
+    transport.figures = Some(figures);
+    let mut sink = Staged::default();
+
+    run_live(
+        &client,
+        &mut transport,
+        &LiveOptions {
+            figures_interval: SHORT,
+            ..live_options()
+        },
+        &mut sink,
+        None,
+        tokio::time::sleep(SHORT * 4),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap();
+
+    assert!(!sink.figures.is_empty(), "no figures reached the sink");
+    assert!(sink.figures.iter().all(|given| *given == figures));
 }
 
 #[tokio::test]

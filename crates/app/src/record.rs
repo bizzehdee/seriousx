@@ -10,7 +10,7 @@ use seriousx_core::{EncodedVideoFrame, Transport, TransportError};
 use seriousx_signalling::{SignallingClient, SignallingError};
 
 use crate::{
-    live_session::{self, FrameSink, LiveError, LiveOptions, Received, Wants},
+    live_session::{self, FIGURES_INTERVAL, FrameSink, LiveError, LiveOptions, Received, Wants},
     session::SessionError,
 };
 
@@ -120,6 +120,8 @@ pub async fn run_record<T: Transport>(
         timeout: options.timeout,
         keepalive_interval: options.keepalive_interval,
         keyframe_interval: options.keyframe_interval,
+        // The recording shows no warning.
+        figures_interval: FIGURES_INTERVAL,
         console_messages: options.console_messages,
         connected_note: &connected_note,
     };
