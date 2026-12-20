@@ -55,7 +55,7 @@ use crate::{
     battery::{self, BatteryCell, BatteryFollow, LowNotice},
     button_reader::{self, ButtonReader, next_press, read_buttons},
     combo_watch::{self, ComboEvent, ComboWatch, ControllerMode},
-    config::{self, EndCombination, RelayPort, ReplaySeconds, SessionStart, Volume},
+    config::{self, EndCombination, Profiles, RelayPort, ReplaySeconds, SessionStart, Volume},
     config_edit::{self, SaveError, Settings},
     connection_watch::ConnectionWatch,
     console_power::{ConsolePower, PowerError},
@@ -78,6 +78,7 @@ use crate::{
     overlay_log::{Figures, OverlayLog},
     performance::{FrameFigures, PerformanceMeter, SoundReport},
     platform_output::{self, SystemClipboard},
+    profile::{self, GameSettings},
     reconnect::{self, Reconnect},
     recording::{self, Recorder},
     recording_badge,
@@ -184,6 +185,8 @@ pub struct PlayOptions {
     pub button_maps: ButtonMaps,
     /// The virtual pad's mapping, used when it is the input device (#202).
     pub virtual_pad: PadMap,
+    /// The settings of each game, by title ID (#214).
+    pub profiles: Profiles,
     /// When the console picker starts a session by itself.
     pub session_start: SessionStart,
 }
@@ -903,6 +906,15 @@ struct Screen {
     session_battery: Arc<BatteryCell>,
     /// Whether the session's low battery notice has shown.
     low_battery: LowNotice,
+    /// The settings of each game (#214), the title running, the session's
+    /// normal settings, and the settings applied.
+    profiles: Profiles,
+    title: Option<String>,
+    normal: GameSettings,
+    applied: GameSettings,
+    /// Where new button mappings and virtual pad mappings go in a session.
+    button_maps_to_pad: Option<std::sync::mpsc::Sender<ButtonMaps>>,
+    pad_maps: Option<mpsc::UnboundedSender<PadMap>>,
     /// The controller mode of a session started from the UI, which its
     /// combination starts (#210).
     controller_mode: Arc<ControllerMode>,
@@ -1005,6 +1017,12 @@ impl Screen {
             picker_battery: Arc::default(),
             session_battery: Arc::default(),
             low_battery: LowNotice::default(),
+            profiles: Profiles::new(),
+            title: None,
+            normal: GameSettings::default(),
+            applied: GameSettings::default(),
+            button_maps_to_pad: None,
+            pad_maps: None,
             controller_mode: Arc::default(),
             controller_steps: None,
             loading_detail: None,
@@ -1070,6 +1088,7 @@ impl Screen {
                 let mut bar = self.bar.take();
                 if let Some(bar) = &mut bar {
                     bar.battery = battery.map(battery::text);
+                    bar.title.clone_from(&self.title);
                     bar.replay_on = self.replay.is_some();
                     bar.volume = self.sound_level.volume;
                     bar.muted = self.state.muted.load(Ordering::Relaxed);
@@ -1181,11 +1200,11 @@ impl Screen {
         // The window thread has gone when the window is closing.
         let _ = self.proxy.send_event(ToWindow::SetMode(mode));
         let _ = self.proxy.send_event(ToWindow::SetKeys(settings.keys));
-        follow_scaling_filter(
-            self.renderer.as_mut(),
-            &mut self.scaling_filter,
-            settings.scaling_filter.unwrap_or_default().into(),
-        );
+        // The normal filter, which a game's profile may replace (#214); the
+        // normal mappings wait for the next session.
+        self.normal.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
+        self.profiles = settings.profiles.clone();
+        self.follow_profile();
         if let Some(sound) = &self.sound {
             sound
                 .output
@@ -1257,6 +1276,35 @@ impl Screen {
             }
         }
         bar.controller_mode = self.controller_mode.is_on();
+    }
+
+    /// Applies the running game's profile, or the session's normal settings
+    /// when it has none, where they differ from those applied (#214): the
+    /// scaling filter, the button mapping and the virtual pad's mapping.
+    fn follow_profile(&mut self) {
+        let (wanted, own) = profile::wanted(&self.profiles, self.title.as_deref(), &self.normal);
+        if wanted == self.applied {
+            return;
+        }
+        // Never the title: it tells what the user plays.
+        tracing::info!(own, "a game's own settings or the normal settings apply");
+        follow_scaling_filter(
+            self.renderer.as_mut(),
+            &mut self.scaling_filter,
+            wanted.scaling_filter,
+        );
+        if wanted.button_maps != self.applied.button_maps
+            && let Some(maps) = &self.button_maps_to_pad
+        {
+            // The controller thread has gone when the session is ending.
+            let _ = maps.send(wanted.button_maps.clone());
+        }
+        if wanted.virtual_pad != self.applied.virtual_pad
+            && let Some(maps) = &self.pad_maps
+        {
+            let _ = maps.send(wanted.virtual_pad.clone());
+        }
+        self.applied = wanted;
     }
 
     /// Takes a volume set on the stream bar, storing it when the bar says
@@ -1462,6 +1510,8 @@ impl FrameSink for Screen {
     }
 
     fn title(&mut self, title: TitleInfo) {
+        self.title = Some(title.id.clone());
+        self.follow_profile();
         if let Some(titles) = &self.titles {
             // The task has gone only when the session ends.
             let _ = titles.send(title);
@@ -1526,6 +1576,9 @@ struct SessionBar {
     volume_set: Option<(Volume, bool)>,
     /// The session's controller's battery, as the bar shows it (#217).
     battery: Option<String>,
+    /// The title the console runs, for the settings window's switch of a
+    /// game's own settings (#214).
+    title: Option<String>,
 }
 
 /// What the session bar reads and sets beside the UI.
@@ -1562,6 +1615,7 @@ impl SessionBar {
             muted: false,
             volume_set: None,
             battery: None,
+            title: None,
         }
     }
 
@@ -1637,6 +1691,9 @@ impl SessionBar {
                 tracing::info!("the settings opened in a session");
                 let mut draft = settings_draft(links.state);
                 draft.session = Some(self.running.clone());
+                if let Some(title) = &self.title {
+                    draft.in_game(title);
+                }
                 self.settings = Some(SessionSettings::new(draft, config::default_path().ok()));
             }
             None => {}
@@ -2235,6 +2292,7 @@ fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.connection_warning_off = settings.connection_warning_off;
     options.button_maps = settings.button_maps.clone();
     options.virtual_pad = settings.virtual_pad.clone();
+    options.profiles = settings.profiles.clone();
     options.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
     options.audio_catch_up = settings.audio_catch_up.unwrap_or_default().into();
     options.receive_buffer = settings.receive_buffer.unwrap_or_default();
@@ -2488,12 +2546,15 @@ async fn stream_console(
     });
     screen.session_battery.set(None);
     screen.low_battery.start();
+    let (button_maps_to_pad, new_button_maps) = std::sync::mpsc::channel();
+    screen.button_maps_to_pad = Some(button_maps_to_pad);
     let (mut gamepad, reader) = gamepad_reader(
         options.input.clone(),
         options.button_maps.clone(),
         Arc::clone(&screen.controller_held),
         combination,
         Arc::clone(&screen.session_battery),
+        new_button_maps,
     );
     if options.measure_input_delay {
         gamepad.input_delay = InputDelayMeter::start()
@@ -2503,11 +2564,26 @@ async fn stream_console(
     gamepad.keyboard_mouse = keyboard_mouse.take();
     gamepad.virtual_pad =
         (options.input == DeviceChoice::VirtualPad).then(|| options.virtual_pad.clone());
+    screen.pad_maps = gamepad.virtual_pad.is_some().then(|| {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        gamepad.pad_maps = Some(receiver);
+        sender
+    });
     ready_renderer(
         screen.renderer.as_mut(),
         &mut screen.scaling_filter,
         options,
     );
+    // A session starts with its normal settings, until the console names a
+    // game with a profile (#214).
+    screen.profiles = options.profiles.clone();
+    screen.title = None;
+    screen.normal = GameSettings {
+        scaling_filter: options.scaling_filter,
+        button_maps: options.button_maps.clone(),
+        virtual_pad: options.virtual_pad.clone(),
+    };
+    screen.applied = screen.normal.clone();
     if options.measure {
         transport.measure();
         screen.performance = Some(PerformanceMeter::new());
@@ -2538,6 +2614,8 @@ async fn stream_console(
     {
         tracing::warn!(%error, "the input delay could not be written");
     }
+    screen.button_maps_to_pad = None;
+    screen.pad_maps = None;
     // The reader ends within its poll time once its receiver is gone.
     drop(gamepad);
     if let Some(reader) = reader {
@@ -2861,6 +2939,7 @@ fn gamepad_reader(
     held: Arc<AtomicBool>,
     combination: Option<Combination>,
     battery: Arc<BatteryCell>,
+    new_maps: std::sync::mpsc::Receiver<ButtonMaps>,
 ) -> (GamepadChannel, Option<JoinHandle<()>>) {
     let (sender, receiver) = mpsc::unbounded_channel();
     let (rumble, rumbles) = std::sync::mpsc::channel::<Rumble>();
@@ -2889,7 +2968,14 @@ fn gamepad_reader(
                 while let Ok(rumble) = rumbles.try_recv() {
                     gamepads.rumble(&rumble);
                 }
-                let change = gamepads.next_change(Some(GAMEPAD_POLL));
+                // A game's profile changes the mapping at once (#214): the
+                // state through the new mapping goes out as a change.
+                let remapped = new_maps
+                    .try_iter()
+                    .last()
+                    .and_then(|maps| gamepads.set_maps(maps))
+                    .map(GamepadChange::State);
+                let change = remapped.or_else(|| gamepads.next_change(Some(GAMEPAD_POLL)));
                 // The draw thread reads it at its next frame (#217).
                 follow.follow(&battery, Instant::now(), || gamepads.battery());
                 // In the controller mode the console gets the controller as
@@ -2911,6 +2997,7 @@ fn gamepad_reader(
         rumble,
         keyboard_mouse: None,
         virtual_pad: None,
+        pad_maps: None,
         input_delay: None,
     };
     match reader {

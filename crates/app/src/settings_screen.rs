@@ -15,14 +15,15 @@ use seriousx_transport::ReceiveBuffer;
 
 use crate::{
     config::{
-        CatchUpSetting, EndCombination, EndCombinationError, PresentModeSetting, RelayPort,
-        ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart, Volume,
+        CatchUpSetting, EndCombination, EndCombinationError, PresentModeSetting, Profile, Profiles,
+        RelayPort, ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart, Volume,
     },
     config_edit::Settings,
     controller_outline,
     key_bindings::{Binding, ClientAction, KeyBindings, KeysError},
     setting_effect::{self, Setting},
     window_mode::WindowMode,
+    window_title::DASHBOARD_ID,
 };
 
 /// The widest a value's list is drawn, in points.
@@ -43,6 +44,9 @@ const RELAY_HELP: &str = "Sends the game's picture and sound to OBS Studio's Med
 const REPLAY_HELP: &str = "Keeps the last stretch of the game's picture and sound, from 10 to 300 seconds, and saves it to the recordings folder when you press its key or \"Save replay\". It holds about 2.5 MB of memory a second at 20 Mbit/s. Applies from the next session.";
 
 /// The help beside turning the console off after a session (#211).
+/// The help of the switch of a game's own settings (#214).
+const FOR_GAME_HELP: &str = "Saves the controller buttons, the virtual pad and the scaling filter for the game that is running, and uses them whenever it runs. Off deletes the game's own settings.";
+
 const TURN_OFF_HELP: &str = "When you end a session with \"End session\" or the controller combination, asks the console to turn off. What it does then follows its own power mode. Not after a lost connection.";
 
 /// The help beside the end-session combination (#210).
@@ -168,6 +172,33 @@ pub(crate) struct SettingsDraft {
     /// picker. A setting that waits for the next session or start is
     /// marked once the draft differs from them (#163).
     pub(crate) session: Option<Settings>,
+    /// The settings of each game, as stored (#214).
+    pub(crate) profiles: Profiles,
+    /// The game that runs, by title ID, in a session; none outside one or
+    /// with the dashboard.
+    pub(crate) game: Option<String>,
+    /// Whether the controller buttons, the virtual pad and the scaling
+    /// filter shown are the game's own.
+    pub(crate) for_game: bool,
+    /// The normal values of those three settings, put back when the switch
+    /// is turned off and kept while it is on.
+    pub(crate) normal: Normal,
+}
+
+/// The normal values of the settings a game's profile holds (#214).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct Normal {
+    scaling_filter: ScalingFilterSetting,
+    button_maps: ButtonMaps,
+    virtual_pad: PadMap,
+}
+
+/// `maps` without the controllers whose mapping is the default.
+fn without_defaults(maps: &ButtonMaps) -> ButtonMaps {
+    maps.iter()
+        .filter(|(_, map)| !map.is_default())
+        .map(|(name, map)| (name.clone(), *map))
+        .collect()
 }
 
 /// A field of the screen that the folder chooser can fill.
@@ -278,7 +309,39 @@ impl SettingsDraft {
             virtual_pad: settings.virtual_pad.clone(),
             failure: None,
             session: None,
+            profiles: settings.profiles.clone(),
+            game: None,
+            for_game: false,
+            normal: Normal {
+                scaling_filter: settings.scaling_filter.unwrap_or_default(),
+                button_maps: settings.button_maps.clone(),
+                virtual_pad: settings.virtual_pad.clone(),
+            },
         }
+    }
+
+    /// Opens the screen in a session in which the console runs the title
+    /// `id` (#214). A game, not the dashboard, gets the switch; with a
+    /// profile, the switch is on and the three settings show its values.
+    pub(crate) fn in_game(&mut self, id: &str) {
+        if id == DASHBOARD_ID {
+            return;
+        }
+        self.game = Some(id.to_owned());
+        if let Some(profile) = self.profiles.get(id) {
+            self.for_game = true;
+            self.scaling_filter = profile.scaling_filter.unwrap_or_default();
+            self.button_maps = profile.button_maps.clone();
+            self.virtual_pad = profile.virtual_pad.clone();
+        }
+    }
+
+    /// Puts the normal values of the three settings back, as turning the
+    /// switch off does.
+    fn show_normal(&mut self) {
+        self.scaling_filter = self.normal.scaling_filter;
+        self.button_maps = self.normal.button_maps.clone();
+        self.virtual_pad = self.normal.virtual_pad.clone();
     }
 
     /// The options to save, or why not; `is_dir` tells whether a folder
@@ -314,16 +377,44 @@ impl SettingsDraft {
         Ok(self.values())
     }
 
-    /// The settings that the screen shows, unchecked.
+    /// The settings that the screen shows, unchecked. With the switch on,
+    /// the three settings go into the game's profile and the normal ones
+    /// stay; with it off, the game's profile is deleted (#214).
     fn values(&self) -> Settings {
+        let shown = self.shown_values();
+        let mut profiles = self.profiles.clone();
+        match (&self.game, self.for_game) {
+            (Some(id), true) => {
+                profiles.insert(
+                    id.clone(),
+                    Profile {
+                        scaling_filter: shown.scaling_filter,
+                        button_maps: shown.button_maps.clone(),
+                        virtual_pad: shown.virtual_pad.clone(),
+                    },
+                );
+                Settings {
+                    scaling_filter: (self.normal.scaling_filter != ScalingFilterSetting::default())
+                        .then_some(self.normal.scaling_filter),
+                    button_maps: without_defaults(&self.normal.button_maps),
+                    virtual_pad: self.normal.virtual_pad.clone(),
+                    profiles,
+                    ..shown
+                }
+            }
+            (Some(id), false) => {
+                profiles.remove(id);
+                Settings { profiles, ..shown }
+            }
+            (None, _) => Settings { profiles, ..shown },
+        }
+    }
+
+    /// The settings as the screen shows them, the profiles as stored.
+    fn shown_values(&self) -> Settings {
         Settings {
             keys: self.keys,
-            button_maps: self
-                .button_maps
-                .iter()
-                .filter(|(_, map)| !map.is_default())
-                .map(|(name, map)| (name.clone(), *map))
-                .collect(),
+            button_maps: without_defaults(&self.button_maps),
             input_device: self.input.stored(),
             virtual_pad: self.virtual_pad.clone(),
             decoder: self.decoder.clone(),
@@ -346,6 +437,7 @@ impl SettingsDraft {
             volume: Volume::new(self.volume).filter(|volume| *volume != Volume::default()),
             mute_unfocused: self.mute_unfocused,
             connection_warning_off: !self.connection_warning,
+            profiles: self.profiles.clone(),
             receive_buffer: ReceiveBuffer::from_kib(self.receive_buffer_kib)
                 .filter(|size| *size != ReceiveBuffer::default()),
             relay: self.relay,
@@ -835,6 +927,10 @@ impl SettingsDraft {
             .num_columns(3)
             .spacing([16.0, 10.0])
             .show(ui, |ui| {
+                if self.game.is_some() {
+                    self.for_game_row(ui);
+                    end_row(ui, None);
+                }
                 self.input_row(ui);
                 end_row(ui, Some(Setting::InputDevice));
                 self.window_mode_row(ui);
@@ -1012,6 +1108,18 @@ impl SettingsDraft {
                     ui.selectable_value(&mut self.window_mode, mode, text);
                 }
             });
+    }
+
+    /// The switch of the game's own settings (#214).
+    fn for_game_row(&mut self, ui: &mut egui::Ui) {
+        ui.label("This game").on_hover_text(FOR_GAME_HELP);
+        let switched = ui
+            .checkbox(&mut self.for_game, "Use for this game only")
+            .on_hover_text(FOR_GAME_HELP)
+            .changed();
+        if switched && !self.for_game {
+            self.show_normal();
+        }
     }
 
     fn scaling_filter_row(&mut self, ui: &mut egui::Ui) {
@@ -1377,6 +1485,7 @@ mod tests {
             volume: Volume::new(60),
             mute_unfocused: true,
             connection_warning_off: true,
+            profiles: Profiles::new(),
         }
     }
 
@@ -1580,6 +1689,97 @@ mod tests {
         );
         draft.connection_warning = false;
         assert!(draft.settings(|_| true).unwrap().connection_warning_off);
+    }
+
+    /// Stored settings with a mapping, a filter and a profile for the game
+    /// `6659117A` (#214).
+    fn with_profile() -> Settings {
+        let mut swapped = ButtonMap::default();
+        swapped.set(Button::X, Some(Button::Y));
+        Settings {
+            scaling_filter: Some(ScalingFilterSetting::Fsr1),
+            profiles: Profiles::from([(
+                "6659117A".to_owned(),
+                Profile {
+                    scaling_filter: Some(ScalingFilterSetting::Lanczos3),
+                    button_maps: ButtonMaps::from([("Pad B".to_owned(), swapped)]),
+                    virtual_pad: PadMap::default(),
+                },
+            )]),
+            ..Settings::default()
+        }
+    }
+
+    #[test]
+    fn the_games_switch_shows_only_while_a_game_runs() {
+        let switch = "Use for this game only";
+        let mut picker = SettingsDraft::new(&with_profile(), offered());
+        assert!(!drawn_texts(&mut picker).iter().any(|text| text == switch));
+
+        let mut dashboard = SettingsDraft::new(&with_profile(), offered());
+        dashboard.in_game("00000000");
+        assert_eq!(dashboard.game, None);
+
+        let mut game = SettingsDraft::new(&with_profile(), offered());
+        game.in_game("12345678");
+        assert!(drawn_texts(&mut game).iter().any(|text| text == switch));
+        assert!(!game.for_game, "off without a profile");
+    }
+
+    #[test]
+    fn a_game_with_a_profile_shows_its_values_with_the_switch_on() {
+        let mut draft = SettingsDraft::new(&with_profile(), offered());
+
+        draft.in_game("6659117A");
+
+        assert!(draft.for_game);
+        assert_eq!(draft.scaling_filter, ScalingFilterSetting::Lanczos3);
+        assert!(draft.button_maps.contains_key("Pad B"));
+    }
+
+    #[test]
+    fn saving_with_the_switch_on_writes_the_profile_and_keeps_the_normal_values() {
+        let mut draft = SettingsDraft::new(&with_profile(), offered());
+        draft.in_game("12345678");
+        draft.for_game = true;
+        draft.scaling_filter = ScalingFilterSetting::Nis;
+
+        let saved = draft.settings(|_| true).unwrap();
+
+        assert_eq!(saved.scaling_filter, Some(ScalingFilterSetting::Fsr1));
+        assert_eq!(
+            saved.profiles["12345678"].scaling_filter,
+            Some(ScalingFilterSetting::Nis)
+        );
+        assert!(saved.profiles.contains_key("6659117A"), "others stay");
+    }
+
+    #[test]
+    fn turning_the_switch_off_puts_the_normal_values_back_and_deletes_the_profile() {
+        let mut draft = SettingsDraft::new(&with_profile(), offered());
+        draft.in_game("6659117A");
+        draft.for_game = false;
+        draft.show_normal();
+
+        let saved = draft.settings(|_| true).unwrap();
+
+        assert_eq!(draft.scaling_filter, ScalingFilterSetting::Fsr1);
+        assert!(draft.button_maps.is_empty());
+        assert!(!saved.profiles.contains_key("6659117A"));
+        assert_eq!(saved.scaling_filter, Some(ScalingFilterSetting::Fsr1));
+    }
+
+    #[test]
+    fn the_games_own_settings_are_not_marked_as_waiting() {
+        let mut draft = SettingsDraft::new(&with_profile(), offered());
+        draft.session = Some(with_profile());
+        draft.in_game("6659117A");
+
+        draft.virtual_pad.set_mouse(Stick::Left);
+
+        assert!(!draft.waits().contains(&Setting::VirtualPad));
+        draft.for_game = false;
+        assert!(draft.waits().contains(&Setting::VirtualPad));
     }
 
     #[test]

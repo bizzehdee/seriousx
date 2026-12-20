@@ -816,6 +816,7 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
         mute_unfocused: config.audio.mute_unfocused,
         connection_warning_off: !config.session.connection_warning,
         keys: config.keys.bindings(),
+        profiles: config.profiles.profiles(),
         button_maps: config.buttons.maps(),
         virtual_pad: config.virtual_pad.map(),
         session_start: config.session.start.unwrap_or_default(),

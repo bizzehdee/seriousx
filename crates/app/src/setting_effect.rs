@@ -50,6 +50,8 @@ pub(crate) enum Setting {
     MuteUnfocused,
     /// The poor connection warning (#216).
     ConnectionWarning,
+    /// The settings of each game (#214).
+    Profiles,
 }
 
 impl Setting {
@@ -63,6 +65,8 @@ impl Setting {
             | Self::Volume
             | Self::MuteUnfocused
             | Self::ConnectionWarning
+            // A game's profile applies at once in a session.
+            | Self::Profiles
             // Read when a session ends, after a save in it has applied.
             | Self::TurnOffAfter => Effect::AtOnce,
             Self::InputDevice
@@ -122,6 +126,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         volume,
         mute_unfocused,
         connection_warning_off,
+        profiles,
     } = draft;
     let Settings {
         input_device: running_input_device,
@@ -147,6 +152,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         volume: running_volume,
         mute_unfocused: running_mute_unfocused,
         connection_warning_off: running_connection_warning_off,
+        profiles: running_profiles,
     } = running;
     let present = |mode: &Option<_>| mode.map(PresentMode::from).unwrap_or_default();
     [
@@ -225,6 +231,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             Setting::ConnectionWarning,
             connection_warning_off != running_connection_warning_off,
         ),
+        (Setting::Profiles, profiles != running_profiles),
     ]
     .into_iter()
     .filter_map(|(setting, differs)| differs.then_some(setting))
@@ -269,6 +276,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         volume,
         mute_unfocused,
         connection_warning_off,
+        profiles,
     } = saved.clone();
     Settings {
         input_device,
@@ -294,6 +302,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         volume,
         mute_unfocused,
         connection_warning_off,
+        profiles,
     }
 }
 
@@ -315,8 +324,8 @@ mod tests {
     use super::*;
     use crate::{
         config::{
-            CatchUpSetting, EndCombination, PresentModeSetting, RelayPort, ReplaySeconds,
-            ResolutionSetting, ScalingFilterSetting, SessionStart, Volume,
+            CatchUpSetting, EndCombination, PresentModeSetting, Profile, Profiles, RelayPort,
+            ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart, Volume,
         },
         key_bindings::{Binding, ClientAction},
     };
@@ -480,6 +489,13 @@ mod tests {
                 Setting::ConnectionWarning,
                 Settings {
                     connection_warning_off: true,
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::Profiles,
+                Settings {
+                    profiles: Profiles::from([("66591171".to_owned(), Profile::default())]),
                     ..base
                 },
             ),
@@ -517,6 +533,7 @@ mod tests {
                 (Setting::Volume, Effect::AtOnce),
                 (Setting::MuteUnfocused, Effect::AtOnce),
                 (Setting::ConnectionWarning, Effect::AtOnce),
+                (Setting::Profiles, Effect::AtOnce),
             ]
         );
     }

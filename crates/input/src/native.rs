@@ -109,6 +109,18 @@ fn first_press(before: &Reading, after: &Reading) -> Option<Button> {
         .map(|(_, button)| button)
 }
 
+/// The mapping of the controller `id`, by its name among `names`, in
+/// `maps`; the default when it has none or nothing is followed.
+fn map_of(
+    maps: &ButtonMaps,
+    names: &[(ControllerId, String)],
+    id: Option<ControllerId>,
+) -> ButtonMap {
+    id.and_then(|id| names.iter().find(|(known, _)| *known == id))
+        .and_then(|(_, name)| maps.get(name).copied())
+        .unwrap_or_default()
+}
+
 /// The battery of `followed` among the controllers `listed` (#217).
 fn battery_in(followed: Option<ControllerId>, listed: &[Controller]) -> Option<Battery> {
     let followed = followed?;
@@ -158,12 +170,9 @@ impl Gamepads {
 
     fn follow(&mut self, id: Option<ControllerId>) {
         self.followed = id;
-        self.map = ButtonMap::default();
+        self.map = map_of(&self.maps, &self.names, id);
         match id.and_then(|id| self.names.iter().find(|(known, _)| *known == id)) {
             Some((_, name)) => {
-                if let Some(map) = self.maps.get(name) {
-                    self.map = *map;
-                }
                 tracing::info!(
                     gamepad = %name,
                     remapped = !self.map.is_default(),
@@ -172,6 +181,14 @@ impl Gamepads {
             }
             None => tracing::info!("no gamepad followed"),
         }
+    }
+
+    /// Follows the mappings `maps` from now on, as a game's profile asks
+    /// (#214). Gives the followed gamepad's state through its new mapping.
+    pub fn set_maps(&mut self, maps: ButtonMaps) -> Option<GamepadState> {
+        self.maps = maps;
+        self.follow(self.followed);
+        self.state()
     }
 
     /// Whether a gamepad is followed now.
@@ -285,6 +302,23 @@ mod tests {
             reading.buttons.set(*button, true);
         }
         reading
+    }
+
+    #[test]
+    fn new_mappings_change_the_state_of_a_held_button() {
+        let names = vec![(ControllerId(1), "Pad A".to_owned())];
+        let held = reading(&[Buttons::A]);
+        let before = map_of(&ButtonMaps::new(), &names, Some(ControllerId(1)));
+        let mut swapped = ButtonMap::default();
+        swapped.set(Button::A, Some(Button::B));
+        let maps = ButtonMaps::from([("Pad A".to_owned(), swapped)]);
+
+        let after = map_of(&maps, &names, Some(ControllerId(1)));
+
+        assert!(state_of(&held, &before).is_pressed(Button::A));
+        let state = state_of(&held, &after);
+        assert!(state.is_pressed(Button::B) && !state.is_pressed(Button::A));
+        assert_eq!(map_of(&maps, &names, None), ButtonMap::default());
     }
 
     #[test]

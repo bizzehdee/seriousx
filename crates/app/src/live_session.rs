@@ -35,6 +35,8 @@ pub struct GamepadChannel {
     pub keyboard_mouse: Option<UnboundedReceiver<WindowInput>>,
     /// The virtual pad's mapping, when it is the input device (#202).
     pub virtual_pad: Option<PadMap>,
+    /// New mappings for the virtual pad, as a game's profile asks (#214).
+    pub pad_maps: Option<UnboundedReceiver<PadMap>>,
     /// With `--measure-input-delay`: given each gamepad state sent (T151).
     pub input_delay: Option<InputDelayMeter>,
 }
@@ -411,14 +413,15 @@ async fn stream<T: Transport, S: FrameSink>(
     let rumble = gamepad.as_ref().map(|channel| channel.rumble.clone());
     // Borrowed field by field, so that both receivers stay in the channel
     // for the next session.
-    let (mut changes, mut keyboard_mouse, meter, pad) = match gamepad {
+    let (mut changes, mut keyboard_mouse, meter, pad, mut pad_maps) = match gamepad {
         Some(channel) => (
             Some(&mut channel.changes),
             channel.keyboard_mouse.as_mut(),
             channel.input_delay.as_mut(),
             channel.virtual_pad.clone(),
+            channel.pad_maps.as_mut(),
         ),
-        None => (None, None, None, None),
+        None => (None, None, None, None, None),
     };
     let mut link = GamepadLink::new(started).measured_by(meter).with_pad(pad);
     let mut stream = Stream {
@@ -475,6 +478,7 @@ async fn stream<T: Transport, S: FrameSink>(
             Some(input) = next_keyboard_mouse(&mut keyboard_mouse) => {
                 link.window_input(input, Instant::now());
             }
+            Some(map) = next_pad_map(&mut pad_maps) => link.set_pad_map(map),
             () = until_deadline(pad_deadline) => link.pad_tick(Instant::now()),
             _ = keyframe.tick(), if stream.handshake.is_complete() => {
                 stream.request_keyframe(transport, Instant::now())?;
@@ -543,6 +547,18 @@ async fn next_keyboard_mouse(
     match changes {
         Some(changes) => match changes.recv().await {
             Some(input) => Some(input),
+            None => std::future::pending().await,
+        },
+        None => std::future::pending().await,
+    }
+}
+
+/// The next mapping of the virtual pad, or never when there is none to
+/// come (#214).
+async fn next_pad_map(maps: &mut Option<&mut UnboundedReceiver<PadMap>>) -> Option<PadMap> {
+    match maps {
+        Some(maps) => match maps.recv().await {
+            Some(map) => Some(map),
             None => std::future::pending().await,
         },
         None => std::future::pending().await,

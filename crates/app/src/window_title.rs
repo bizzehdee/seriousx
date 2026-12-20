@@ -12,7 +12,7 @@ pub(crate) const APP_TITLE: &str = "SeriousX";
 
 /// The title ID the console sends for its dashboard, which TitleHub
 /// gives no name for.
-const DASHBOARD_ID: &str = "00000000";
+pub(crate) const DASHBOARD_ID: &str = "00000000";
 
 /// What the window shows for the dashboard.
 const DASHBOARD_NAME: &str = "Dashboard";

@@ -22,7 +22,7 @@ use seriousx_core::{
 };
 use seriousx_input::{
     Button, GamepadChange, GamepadState, KeyChange, KeyboardMouseInput, MouseChange, PadEvent,
-    PadInput, PadMap, WindowInput,
+    PadInput, PadMap, PadTarget, WindowInput,
 };
 use seriousx_transport::keyframe_request;
 use support::{
@@ -1004,6 +1004,7 @@ async fn session_with_input(
             receiver
         }),
         virtual_pad,
+        pad_maps: None,
         input_delay: None,
     };
 
@@ -1105,6 +1106,56 @@ async fn the_virtual_pads_keys_are_sent_as_the_gamepad_at_index_0() {
 }
 
 #[tokio::test]
+async fn a_new_mapping_of_the_virtual_pad_applies_mid_session() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let mut transport = Scripted::new(stream(), false);
+    let mut sink = Staged::default();
+    let (_changes, changes_receiver) = tokio::sync::mpsc::unbounded_channel();
+    let (rumble, _rumbles) = std::sync::mpsc::channel();
+    let (keys, keys_receiver) = tokio::sync::mpsc::unbounded_channel();
+    let (maps, maps_receiver) = tokio::sync::mpsc::unbounded_channel();
+    let mut swapped = PadMap::default();
+    swapped.set(PadInput::key("Space"), PadTarget::Button(Button::B));
+    maps.send(swapped).unwrap();
+    // The key comes once the session has taken the mapping.
+    tokio::spawn(async move {
+        tokio::time::sleep(SHORT / 4).await;
+        let _ = keys.send(WindowInput::Pad(PadEvent::Input(
+            PadInput::key("Space"),
+            true,
+        )));
+    });
+    let mut channel = GamepadChannel {
+        changes: changes_receiver,
+        rumble,
+        keyboard_mouse: Some(keys_receiver),
+        virtual_pad: Some(PadMap::default()),
+        pad_maps: Some(maps_receiver),
+        input_delay: None,
+    };
+
+    run_live(
+        &client,
+        &mut transport,
+        &live_options(),
+        &mut sink,
+        Some(&mut channel),
+        tokio::time::sleep(SHORT),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap();
+
+    let input = transport.sent_on(Channel::Input);
+    let reports: Vec<_> = input.iter().filter(|p| p[0..2] == [2, 0]).collect();
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert_eq!(reports[0][16..18], (Button::B as u16).to_le_bytes());
+}
+
+#[tokio::test]
 async fn a_gamepad_that_goes_is_withdrawn() {
     let transport = session_with_gamepad(vec![
         GamepadChange::State(GamepadState::default()),
@@ -1145,6 +1196,7 @@ async fn the_consoles_rumble_reaches_the_gamepad_reader() {
         rumble,
         keyboard_mouse: None,
         virtual_pad: None,
+        pad_maps: None,
         input_delay: None,
     };
 

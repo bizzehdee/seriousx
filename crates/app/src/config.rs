@@ -84,6 +84,80 @@ pub struct Config {
     /// The `[controller]` table (#210).
     #[serde(default)]
     pub controller: ControllerSection,
+    /// The `[profiles]` table: settings for each game (#214).
+    #[serde(default)]
+    pub profiles: ProfilesSection,
+}
+
+/// The settings of one game, by its title ID (#214): what a profile holds
+/// replaces the normal settings while the game runs. What it leaves out is
+/// the default.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Profile {
+    pub scaling_filter: Option<ScalingFilterSetting>,
+    pub button_maps: ButtonMaps,
+    pub virtual_pad: PadMap,
+}
+
+/// The profiles, by title ID in upper case.
+pub type Profiles = BTreeMap<String, Profile>;
+
+/// The `[profiles]` table of the configuration file (#214).
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "BTreeMap<String, ProfileTable>")]
+pub struct ProfilesSection {
+    profiles: Profiles,
+}
+
+impl ProfilesSection {
+    pub(crate) fn profiles(&self) -> Profiles {
+        self.profiles.clone()
+    }
+}
+
+/// One table of `[profiles]` as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProfileTable {
+    #[serde(default)]
+    scaling_filter: Option<ScalingFilterSetting>,
+    #[serde(default)]
+    buttons: ButtonsSection,
+    #[serde(default)]
+    virtual_pad: VirtualPadSection,
+}
+
+/// Why the `[profiles]` table was refused.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[error("[profiles] names a title that is not eight hexadecimal digits")]
+pub struct ProfileTitleError;
+
+/// Whether `id` is a title ID as the console sends it: eight hexadecimal
+/// digits.
+pub(crate) fn is_title_id(id: &str) -> bool {
+    id.len() == 8 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+impl TryFrom<BTreeMap<String, ProfileTable>> for ProfilesSection {
+    type Error = ProfileTitleError;
+
+    fn try_from(tables: BTreeMap<String, ProfileTable>) -> Result<Self, Self::Error> {
+        let mut profiles = Profiles::new();
+        for (id, table) in tables {
+            if !is_title_id(&id) {
+                return Err(ProfileTitleError);
+            }
+            profiles.insert(
+                id.to_ascii_uppercase(),
+                Profile {
+                    scaling_filter: table.scaling_filter,
+                    button_maps: table.buttons.maps(),
+                    virtual_pad: table.virtual_pad.map(),
+                },
+            );
+        }
+        Ok(Self { profiles })
+    }
 }
 
 /// The `[network]` table of the configuration file (#194).
@@ -1732,6 +1806,39 @@ mod tests {
                 .connection_warning
         );
         assert!(session("[session]\nconnection_warning = 1\n").is_err());
+    }
+
+    #[test]
+    fn loads_a_profile_for_each_game() {
+        let profiles = toml_edit::de::from_str::<Config>(
+            "[profiles.6659117a]\nscaling_filter = \"lanczos3\"\n\
+             [profiles.6659117a.buttons.\"Pad A\"]\nx = \"y\"\n\
+             [profiles.6659117a.virtual_pad]\nmouse = \"left_stick\"\n\
+             [profiles.12345678]\n",
+        )
+        .unwrap()
+        .profiles
+        .profiles();
+
+        assert_eq!(profiles.len(), 2);
+        let game = &profiles["6659117A"];
+        assert_eq!(game.scaling_filter, Some(ScalingFilterSetting::Lanczos3));
+        assert_eq!(game.button_maps["Pad A"].sends(Button::X), Some(Button::Y));
+        assert_eq!(game.virtual_pad.mouse(), Stick::Left);
+        assert_eq!(profiles["12345678"], Profile::default());
+    }
+
+    #[test]
+    fn refuses_a_profile_with_a_bad_title_or_an_unknown_key() {
+        for text in [
+            "[profiles.dashboard]\n",
+            "[profiles.1234567]\n",
+            "[profiles.123456789]\n",
+            "[profiles.12345678]\ninput_device = \"Pad\"\n",
+            "[profiles.12345678]\nscaling_filter = \"sharp\"\n",
+        ] {
+            assert!(toml_edit::de::from_str::<Config>(text).is_err(), "{text}");
+        }
     }
 
     #[test]

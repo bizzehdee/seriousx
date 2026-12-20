@@ -34,6 +34,7 @@ mod overlay_log;
 pub mod performance;
 mod platform_output;
 pub mod play;
+mod profile;
 mod reconnect;
 pub mod record;
 mod recording;

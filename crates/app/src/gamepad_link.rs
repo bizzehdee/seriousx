@@ -68,6 +68,15 @@ impl<'m> GamepadLink<'m> {
         self
     }
 
+    /// Makes the virtual pad follow `map` from now on, as a game's profile
+    /// asks (#214), letting go of what the old mapping held. Without the
+    /// virtual pad it does nothing.
+    pub(crate) fn set_pad_map(&mut self, map: PadMap) {
+        if let Some(state) = self.pad.as_mut().and_then(|pad| pad.set_map(map)) {
+            self.change(GamepadChange::State(state));
+        }
+    }
+
     /// Takes the window's input at `now`: keyboard and mouse frames to
     /// send, or the virtual pad's inputs, whose new state is the gamepad's.
     pub(crate) fn window_input(&mut self, input: WindowInput, now: Instant) {
@@ -324,6 +333,43 @@ mod tests {
         );
         let a = seriousx_input::Button::A as u16;
         assert_eq!(gamepad_frames(&transport), [(0, a), (0, 0)]);
+    }
+
+    #[test]
+    fn a_new_pad_map_lets_go_and_then_maps_the_keys_anew() {
+        let now = Instant::now();
+        let mut link = GamepadLink::new(now).with_pad(Some(PadMap::default()));
+        let mut transport = Recording::default();
+        link.window_input(pad_key("Space", true), now);
+        link.flush(&mut transport).unwrap();
+        let mut swapped = PadMap::default();
+        swapped.set(
+            seriousx_input::PadInput::key("Space"),
+            seriousx_input::PadTarget::Button(seriousx_input::Button::B),
+        );
+
+        link.set_pad_map(swapped);
+        link.flush(&mut transport).unwrap();
+        link.window_input(pad_key("Space", true), now);
+        link.flush(&mut transport).unwrap();
+
+        let (a, b) = (
+            seriousx_input::Button::A as u16,
+            seriousx_input::Button::B as u16,
+        );
+        assert_eq!(gamepad_frames(&transport), [(0, a), (0, 0), (0, b)]);
+    }
+
+    #[test]
+    fn without_a_pad_a_new_pad_map_sends_nothing() {
+        let now = Instant::now();
+        let mut link = GamepadLink::new(now);
+        let mut transport = Recording::default();
+
+        link.set_pad_map(PadMap::default());
+        link.flush(&mut transport).unwrap();
+
+        assert!(transport.sent.is_empty());
     }
 
     #[test]

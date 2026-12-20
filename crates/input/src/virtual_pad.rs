@@ -348,6 +348,14 @@ impl VirtualPad {
         self.state
     }
 
+    /// Follows `map` from now on, as a game's profile asks (#214). What
+    /// was held under the old mapping is let go: the rest state when it
+    /// changed.
+    pub fn set_map(&mut self, map: PadMap) -> Option<GamepadState> {
+        self.map = map;
+        self.release_all()
+    }
+
     /// Takes `event` at `now`; the new state when it changed.
     pub fn event(&mut self, event: PadEvent, now: Instant) -> Option<GamepadState> {
         match event {
@@ -518,6 +526,21 @@ mod tests {
         assert_eq!(map.mouse(), Stick::Right);
         assert_eq!(map.sensitivity(), 1.0);
         assert_eq!(map.changes(), []);
+    }
+
+    #[test]
+    fn a_new_mapping_lets_go_of_what_the_old_one_held() {
+        let now = Instant::now();
+        let mut pad = VirtualPad::new(PadMap::default());
+        pad.input(key("Space"), true, now);
+        let mut swapped = PadMap::default();
+        swapped.set(key("Space"), PadTarget::Button(Button::B));
+
+        let released = pad.set_map(swapped);
+
+        assert_eq!(released, Some(GamepadState::default()));
+        let state = pad.input(key("Space"), true, now).unwrap();
+        assert!(state.is_pressed(Button::B) && !state.is_pressed(Button::A));
     }
 
     #[test]

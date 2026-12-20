@@ -16,8 +16,9 @@ use toml_edit::{Array, DocumentMut, Item, Table, value};
 
 use crate::{
     config::{
-        CatchUpSetting, Config, EndCombination, PresentModeSetting, RelayPort, ReplaySeconds,
-        ResolutionSetting, SENDS_NOTHING, ScalingFilterSetting, SessionStart, Volume,
+        CatchUpSetting, Config, EndCombination, PresentModeSetting, Profile, Profiles, RelayPort,
+        ReplaySeconds, ResolutionSetting, SENDS_NOTHING, ScalingFilterSetting, SessionStart,
+        Volume,
     },
     key_bindings::{ClientAction, KeyBindings},
 };
@@ -70,6 +71,8 @@ pub(crate) struct Settings {
     pub(crate) mute_unfocused: bool,
     /// Whether the poor connection warning is turned off (#216).
     pub(crate) connection_warning_off: bool,
+    /// The settings of each game, by title ID (#214).
+    pub(crate) profiles: Profiles,
 }
 
 impl Settings {
@@ -119,6 +122,7 @@ impl Settings {
             volume: config.audio.volume,
             mute_unfocused: config.audio.mute_unfocused,
             connection_warning_off: !config.session.connection_warning,
+            profiles: config.profiles.profiles(),
         }
     }
 }
@@ -309,9 +313,56 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         "connection_warning",
         settings.connection_warning_off.then_some(false),
     );
-    set_buttons(document, &settings.button_maps);
-    set_virtual_pad(document, &settings.virtual_pad);
+    set_table(document, "buttons", buttons_table(&settings.button_maps));
+    set_table(
+        document,
+        "virtual_pad",
+        virtual_pad_table(&settings.virtual_pad),
+    );
+    set_table(document, "profiles", profiles_table(&settings.profiles));
     Some(())
+}
+
+/// Puts `table` in `document` as `name`, in place of the one there, or
+/// removes it when it is empty.
+fn set_table(document: &mut DocumentMut, name: &str, table: Table) {
+    if table.is_empty() {
+        document.remove(name);
+    } else {
+        document.insert(name, Item::Table(table));
+    }
+}
+
+/// The `[profiles]` table: a table for each game, by title ID, with its
+/// scaling filter when not the default and its `buttons` and
+/// `virtual_pad` tables when not empty (#214). The tables are the window's
+/// alone, so the comments in them do not stay.
+fn profiles_table(profiles: &Profiles) -> Table {
+    let mut tables = Table::new();
+    tables.set_implicit(true);
+    for (id, profile) in profiles {
+        tables.insert(id, Item::Table(profile_table(profile)));
+    }
+    tables
+}
+
+fn profile_table(profile: &Profile) -> Table {
+    let mut table = Table::new();
+    if let Some(filter) = profile
+        .scaling_filter
+        .filter(|filter| *filter != ScalingFilterSetting::default())
+    {
+        table["scaling_filter"] = value(filter.name());
+    }
+    let buttons = buttons_table(&profile.button_maps);
+    if !buttons.is_empty() {
+        table.insert("buttons", Item::Table(buttons));
+    }
+    let pad = virtual_pad_table(&profile.virtual_pad);
+    if !pad.is_empty() {
+        table.insert("virtual_pad", Item::Table(pad));
+    }
+    table
 }
 
 /// Sets `[audio] volume`, or removes it at the default.
@@ -324,11 +375,11 @@ fn set_volume(document: &mut DocumentMut, volume: Volume) {
     );
 }
 
-/// Replaces the `[virtual_pad]` table with what differs from the default:
-/// the mouse's stick, the sensitivity, and in `[virtual_pad.keys]` each
-/// target whose inputs differ. It is removed when nothing differs. The
-/// table is the window's alone, so the comments in it do not stay.
-fn set_virtual_pad(document: &mut DocumentMut, map: &PadMap) {
+/// The `[virtual_pad]` table: what differs from the default, the mouse's
+/// stick, the sensitivity, and in `keys` each target whose inputs differ;
+/// empty when nothing differs. The table is the window's alone, so the
+/// comments in it do not stay.
+fn virtual_pad_table(map: &PadMap) -> Table {
     let default = PadMap::default();
     let mut pad = Table::new();
     if map.mouse() != default.mouse() {
@@ -346,17 +397,13 @@ fn set_virtual_pad(document: &mut DocumentMut, map: &PadMap) {
     if !keys.is_empty() {
         pad.insert("keys", Item::Table(keys));
     }
-    if pad.is_empty() {
-        document.remove("virtual_pad");
-    } else {
-        document.insert("virtual_pad", Item::Table(pad));
-    }
+    pad
 }
 
-/// Replaces the `[buttons]` table with a table per controller whose
-/// mapping is not the default, or removes it when there is none. The
-/// tables are the window's alone, so the comments in them do not stay.
-fn set_buttons(document: &mut DocumentMut, maps: &ButtonMaps) {
+/// The `[buttons]` table: a table per controller whose mapping is not the
+/// default; empty when there is none. The tables are the window's alone,
+/// so the comments in them do not stay.
+fn buttons_table(maps: &ButtonMaps) -> Table {
     let mut buttons = Table::new();
     buttons.set_implicit(true);
     for (name, map) in maps.iter().filter(|(_, map)| !map.is_default()) {
@@ -366,11 +413,7 @@ fn set_buttons(document: &mut DocumentMut, maps: &ButtonMaps) {
         }
         buttons.insert(name, Item::Table(table));
     }
-    if buttons.is_empty() {
-        document.remove("buttons");
-    } else {
-        document.insert("buttons", Item::Table(buttons));
-    }
+    buttons
 }
 
 /// The key of `action` in the `[keys]` table.
@@ -527,6 +570,18 @@ mod tests {
             volume: Volume::new(40),
             mute_unfocused: true,
             connection_warning_off: true,
+            profiles: Profiles::from([(
+                "6659117A".to_owned(),
+                Profile {
+                    scaling_filter: Some(ScalingFilterSetting::Lanczos3),
+                    button_maps: {
+                        let mut map = seriousx_input::ButtonMap::default();
+                        map.set(Button::A, Some(Button::B));
+                        ButtonMaps::from([("Generic X-Box pad".to_owned(), map)])
+                    },
+                    virtual_pad: changed_pad(),
+                },
+            )]),
         }
     }
 
@@ -589,6 +644,46 @@ mod tests {
         assert!(!text.contains("seconds ="));
         assert!(!text.contains("system ="));
         assert!(text.contains("client_id"));
+    }
+
+    #[test]
+    fn profiles_are_written_as_a_table_of_each_game_and_load_back() {
+        let folder = NewFolder::new("profiles");
+        let path = folder.with(HAND_WRITTEN);
+
+        save(&path, &all()).unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("[profiles.6659117A]\nscaling_filter = \"lanczos3\""),
+            "{text}"
+        );
+        assert!(
+            text.contains("[profiles.6659117A.buttons.\"Generic X-Box pad\"]"),
+            "{text}"
+        );
+        assert!(text.contains("[profiles.6659117A.virtual_pad]"), "{text}");
+        assert!(text.contains("# The app's ID"), "the comments stay: {text}");
+        let config = crate::config::load(&path).unwrap();
+        assert_eq!(config.profiles.profiles(), all().profiles);
+    }
+
+    #[test]
+    fn no_profiles_remove_the_table() {
+        let folder = NewFolder::new("no-profiles");
+        let path = folder.with(HAND_WRITTEN);
+        save(&path, &all()).unwrap();
+
+        save(
+            &path,
+            &Settings {
+                profiles: Profiles::new(),
+                ..all()
+            },
+        )
+        .unwrap();
+
+        assert!(!fs::read_to_string(&path).unwrap().contains("profiles"));
     }
 
     #[test]
