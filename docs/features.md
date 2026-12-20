@@ -168,7 +168,7 @@ Every subcommand takes `--verbose`. It writes the progress messages of the clien
 
 On a Linux system with no credential store, the subcommands use a file that only the user can open, and `sign-in` says so.
 
-On Windows, `seriousx.exe` is a GUI program, so started from the Start menu or Explorer it opens no terminal ([#204](https://github.com/bizzehdee/seriousx/issues/204)). Started from a terminal, it writes standard output and standard error to that terminal, except where the terminal gave it a file or a pipe for them. It never reads keys from the terminal: standard input is read only when it is a file or a pipe, so the console picker does not ask there. cmd and PowerShell do not wait for a GUI program, so the output can come after their prompt, and they do not see the exit code. Unverified on Windows until the owner's check.
+On Windows, `seriousx.exe` is a GUI program, so started from the Start menu or Explorer it opens no terminal ([#204](https://github.com/bizzehdee/seriousx/issues/204)). Started from a terminal, it writes standard output and standard error to that terminal, except where the terminal gave it a file or a pipe for them. It never reads keys from the terminal: standard input is read only when it is a file or a pipe, so the console picker does not ask there. cmd and PowerShell do not wait for a GUI program, so the output can come after their prompt, and they do not see the exit code. The owner saw it on Windows and Linux on 2026-12-20: no terminal opens, and started from a terminal it writes there.
 Status: planned (M1 to M3).
 
 ### Packages
@@ -184,6 +184,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-20 | Changed | Command-line tool: the Windows binary's terminal, seen by the owner on Windows and Linux ([#204](https://github.com/bizzehdee/seriousx/issues/204)). |
 | 2026-12-20 | Added | My library: "Library" on the stream bar opens the grid over the video and starts the chosen game in the running session ([#212](https://github.com/bizzehdee/seriousx/issues/212)). |
 | 2026-12-20 | Added | My library: the "Consoles" and "My library" tabs of the main window, with the grid of a console's games, and "Clear library" in the settings window ([#212](https://github.com/bizzehdee/seriousx/issues/212)). |
 | 2026-12-20 | Added | My library: `seriousx library` lists a console's installed games and keeps them with their art, and `play --game` starts one once the session is connected ([#212](https://github.com/bizzehdee/seriousx/issues/212)). |
