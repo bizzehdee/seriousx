@@ -93,6 +93,7 @@ use crate::{
     title_hub::TitleHub,
     title_info::TitleInfo,
     ui_draw::{self, UiDraw},
+    ui_pad::{self, UiPad},
     window_mode::{ModeSwitch, WindowMode},
     window_title,
 };
@@ -1580,6 +1581,8 @@ async fn run_screens(
     let options = &mut options;
     let mut folder_pick: Option<FolderPick> = None;
     let mut button_reader: Option<ButtonReader> = None;
+    // The controller drives the screens, but not a session (#209).
+    let mut ui_pad = Some(UiPad::start());
     let mut shown = UiScreen::Checking;
     let mut work: Option<Work<'_>> = Some(Box::pin(async {
         Step::Checked(stored_sign_in::use_stored_sign_in(manager).await)
@@ -1603,6 +1606,8 @@ async fn run_screens(
                     screen
                         .draw_screen(&mut shown, &manager.state())
                         .map_err(StreamFault::from)?;
+                    // The session reads the controller for the console.
+                    drop(ui_pad.take());
                     let mut reconnect = Reconnect::default();
                     let mut attempt = None;
                     let ended = loop {
@@ -1734,6 +1739,7 @@ async fn run_screens(
                         }
                     };
                     (shown, next_job) = screens::after_session(ended);
+                    ui_pad = Some(UiPad::start());
                     continue;
                 }
                 job => work = Some(start_job(signed_in, job, code.take())),
@@ -1808,6 +1814,16 @@ async fn run_screens(
             step = next_step(&mut work) => {
                 work = None;
                 (shown, next_job, code) = after_step(&shown, step, session_start);
+            }
+            step = ui_pad::next_step(&mut ui_pad) => {
+                // The press being set does nothing else.
+                if screens::waiting(&shown).is_none()
+                    && !screens::is_capturing(&shown)
+                    && !screens::is_capturing_pad(&shown)
+                {
+                    let focused = screen.ui.focused();
+                    screen.ui.add_events(ui_pad::events(step, focused));
+                }
             }
             pressed = next_press(&mut button_reader) => {
                 button_reader::log_press(pressed, screens::waiting(&shown));

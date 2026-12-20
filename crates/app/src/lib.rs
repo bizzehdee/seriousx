@@ -57,6 +57,7 @@ mod title_hub;
 pub mod title_info;
 mod transport_stream;
 mod ui_draw;
+mod ui_pad;
 mod ui_painter;
 // The build script's icon resource, compiled here for its tests.
 #[cfg(test)]

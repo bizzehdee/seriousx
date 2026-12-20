@@ -773,6 +773,15 @@ impl SettingsDraft {
 
     /// Draws the screen in `ui`. Gives what the user asked.
     pub(crate) fn show(&mut self, ui: &mut egui::Ui) -> Option<SettingsAction> {
+        // Escape, or B on a controller, goes back one step (#209).
+        if back_pressed(ui) {
+            match &mut self.remap {
+                Some(remap) if remap.waiting.is_some() => remap.waiting = None,
+                Some(remap) if remap.pad_waiting.is_some() => remap.pad_waiting = None,
+                Some(_) => self.remap = None,
+                None => return Some(SettingsAction::Cancel),
+            }
+        }
         if self.remap.is_some() {
             return self.show_remap(ui);
         }
@@ -1212,6 +1221,12 @@ fn relay_address(port: u16) -> String {
     format!("udp://127.0.0.1:{port}")
 }
 
+/// Whether Escape was pressed, as B on a controller gives it, to go back
+/// (#209); not while a popup is open, which egui closes with it.
+pub(crate) fn back_pressed(ui: &egui::Ui) -> bool {
+    ui.input(|input| input.key_pressed(egui::Key::Escape)) && !egui::Popup::is_any_open(ui.ctx())
+}
+
 /// A folder as typed in a field; none when the field is empty.
 fn typed(folder: &str) -> Option<PathBuf> {
     let folder = folder.trim();
@@ -1306,6 +1321,69 @@ mod tests {
             }
         }
         texts
+    }
+
+    /// Runs one frame of `draft` with the key `key` pressed, and a popup
+    /// open first when `popup`. Gives what the screen asked.
+    fn frame_with_key(
+        context: &egui::Context,
+        draft: &mut SettingsDraft,
+        key: Option<egui::Key>,
+        popup: bool,
+    ) -> Option<SettingsAction> {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 720.0),
+            )),
+            events: key.map(crate::ui_pad::events_for_key).unwrap_or_default(),
+            ..egui::RawInput::default()
+        };
+        let mut action = None;
+        let mut output = context.run_ui(input, |ui| {
+            if popup {
+                egui::Popup::open_id(ui.ctx(), egui::Id::unique("a drop-down"));
+            }
+            egui::CentralPanel::default().show(ui, |ui| action = draft.show(ui));
+        });
+        output.textures_delta.clear();
+        action
+    }
+
+    #[test]
+    fn escape_cancels_the_settings_but_not_while_a_popup_is_open() {
+        let context = egui::Context::default();
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        frame_with_key(&context, &mut draft, None, false);
+
+        assert_eq!(
+            frame_with_key(&context, &mut draft, Some(egui::Key::Escape), true),
+            None
+        );
+        // As a real drop-down closes itself on Escape.
+        egui::Popup::close_id(&context, egui::Id::unique("a drop-down"));
+        assert_eq!(
+            frame_with_key(&context, &mut draft, Some(egui::Key::Escape), false),
+            Some(SettingsAction::Cancel)
+        );
+    }
+
+    #[test]
+    fn escape_stops_a_remap_wait_then_leaves_the_outline() {
+        let context = egui::Context::default();
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.open_remap();
+        draft.remap.as_mut().unwrap().waiting = Some(Target::Nothing);
+        frame_with_key(&context, &mut draft, None, false);
+
+        frame_with_key(&context, &mut draft, Some(egui::Key::Escape), false);
+        assert_eq!(draft.remap.as_ref().unwrap().waiting, None);
+        frame_with_key(&context, &mut draft, Some(egui::Key::Escape), false);
+        assert_eq!(draft.remap, None);
+        assert_eq!(
+            frame_with_key(&context, &mut draft, Some(egui::Key::Escape), false),
+            Some(SettingsAction::Cancel)
+        );
     }
 
     const NEXT_SESSION: &str = "Applies to the next session";

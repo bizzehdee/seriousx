@@ -72,6 +72,17 @@ impl UiDraw {
         self.base = input;
     }
 
+    /// Keeps `events` that did not come from the window, such as a
+    /// controller's steps (#209), for the next run.
+    pub(crate) fn add_events(&mut self, events: Vec<egui::Event>) {
+        self.events.extend(events);
+    }
+
+    /// Whether a control has the keyboard focus.
+    pub(crate) fn focused(&self) -> bool {
+        self.context.memory(|memory| memory.focused().is_some())
+    }
+
     /// Runs `draw` for a target of `size` pixels at `scale` pixels for each
     /// point, with the input kept since the last run, and readies the
     /// painter. Gives what the UI asks of the window. Keeps when egui asks to be

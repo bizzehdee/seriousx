@@ -4,7 +4,7 @@
 use seriousx_input::{Button, PadInput};
 
 use crate::key_bindings::Binding;
-use crate::settings_screen::{SettingsAction, SettingsDraft, Target};
+use crate::settings_screen::{self, SettingsAction, SettingsDraft, Target};
 use std::time::{Duration, Instant, SystemTime};
 
 use seriousx_auth::{AuthError, AuthState};
@@ -577,6 +577,8 @@ fn sign_out_control(ui: &mut egui::Ui) -> Option<Action> {
         return None;
     }
     let question = "Sign out? The next sign-in needs a code.";
+    // Escape, or B on a controller, cancels (#209).
+    let escaped = settings_screen::back_pressed(ui);
     let (confirmed, cancelled) = if ui.layout().prefer_right_to_left() {
         let cancelled = ui.button("Cancel").clicked();
         let confirmed = ui.button("Sign out").clicked();
@@ -587,10 +589,10 @@ fn sign_out_control(ui: &mut egui::Ui) -> Option<Action> {
         let confirmed = ui.button("Sign out").clicked();
         (confirmed, ui.button("Cancel").clicked())
     };
-    if confirmed || cancelled {
+    if confirmed || cancelled || escaped {
         ui.data_mut(|data| data.insert_temp(id, false));
     }
-    confirmed.then_some(Action::SignOut)
+    (confirmed && !escaped).then_some(Action::SignOut)
 }
 
 fn show_picker(ui: &mut egui::Ui, stage: &PickerStage) -> Option<Action> {
@@ -677,6 +679,45 @@ fn copy_button(ui: &mut egui::Ui, code: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Runs a frame of the sign-out control with `events`, asked first
+    /// when `asked`. Gives its action and whether it is still asked.
+    fn sign_out_frame(
+        context: &egui::Context,
+        asked: bool,
+        events: Vec<egui::Event>,
+    ) -> (Option<Action>, bool) {
+        let id = egui::Id::unique("sign-out asked");
+        context.data_mut(|data| data.insert_temp(id, asked));
+        let input = egui::RawInput {
+            events,
+            ..egui::RawInput::default()
+        };
+        let mut action = None;
+        let mut output = context.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| action = sign_out_control(ui));
+        });
+        output.textures_delta.clear();
+        let still = context
+            .data(|data| data.get_temp::<bool>(id))
+            .unwrap_or(false);
+        (action, still)
+    }
+
+    #[test]
+    fn escape_cancels_the_sign_out_question() {
+        let context = egui::Context::default();
+
+        assert_eq!(sign_out_frame(&context, true, Vec::new()), (None, true));
+        assert_eq!(
+            sign_out_frame(
+                &context,
+                true,
+                crate::ui_pad::events_for_key(egui::Key::Escape)
+            ),
+            (None, false)
+        );
+    }
 
     const REJECTED: &str = "The stored sign-in no longer works.";
 
