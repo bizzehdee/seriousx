@@ -1,44 +1,14 @@
 //! Turning a console off through Xbox Live's console command service
-//! (#211, [record](../../../docs/decisions/console-power.md)). The request
-//! is the one most of the record's sources send.
-//!
-//! Nothing of a request or its answer is logged beyond the outcome's kind:
-//! they name the console and the user.
+//! (#211, [record](../../../docs/decisions/console-power.md)), with the
+//! request that `console_command` sends.
 
-use reqwest::header::AUTHORIZATION;
-use serde::Deserialize;
-use serde_json::json;
-use seriousx_auth::{AuthError, Endpoints, Http, Service, XboxToken};
+use crate::console_command::{CommandError, ConsoleCommands};
+use seriousx_auth::XboxToken;
 
-const SERVICE: Service = Service::XboxConsoleCommands;
-const PATH: &str = "/commands";
-const CONTRACT_HEADER: &str = "x-xbl-contract-version";
-const CONTRACT_VERSION: &str = "4";
-const SKILL_HEADER: &str = "skillplatform";
-const SKILL: &str = "RemoteManagement";
-/// The source that the sources name for a command from a companion app.
-const SOURCE_ID: &str = "com.microsoft.smartglass";
-
-/// Why a console was not turned off. Each has the line the picker shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PowerError {
-    /// The console's remote features are off.
-    RemoteOff,
-    /// Xbox Live does not know the console as one of the account's.
-    NotFound,
-    /// The console is not paired with the account.
-    NotPaired,
-    /// Any other answer.
-    Refused,
-    /// Xbox Live could not be reached.
-    Unreachable,
-    /// No token for the request.
-    NoToken,
-}
-
-impl PowerError {
-    /// The line that the console picker shows.
-    pub(crate) fn line(self) -> &'static str {
+impl CommandError {
+    /// The line that the console picker shows when the console did not
+    /// turn off for this reason.
+    pub(crate) fn turn_off_line(self) -> &'static str {
         match self {
             Self::RemoteOff => {
                 "The console did not turn off: its remote features are off. Turn them on in its settings, under Devices & connections, Remote features."
@@ -58,120 +28,34 @@ impl PowerError {
 /// turn off.
 pub(crate) const ASKED: &str = "The console was asked to turn off.";
 
-/// The part of an answer that is read.
-#[derive(Deserialize)]
-struct Answer {
-    status: Status,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Status {
-    error_code: String,
-}
-
-/// Sends power commands to consoles.
-pub(crate) struct ConsolePower {
-    http: Http,
-    endpoints: Endpoints,
-}
-
-impl ConsolePower {
-    /// A client for the production service.
-    pub(crate) fn new() -> Result<Self, AuthError> {
-        Ok(Self {
-            http: Http::new()?,
-            endpoints: Endpoints::production(),
-        })
-    }
-
-    /// Sends every request to `base_url`, for a test's local server.
-    #[cfg(test)]
-    fn with_base_url(mut self, base_url: &str) -> Result<Self, seriousx_auth::InvalidEndpoint> {
-        self.endpoints = self.endpoints.with_base_url(SERVICE, base_url)?;
-        Ok(self)
-    }
-
-    /// Asks the console `server_id`, as the streaming service lists it, to
-    /// turn off, with `token`, a token for the Xbox web API.
-    pub(crate) async fn turn_off(
-        &self,
-        token: &XboxToken,
-        server_id: &str,
-    ) -> Result<(), PowerError> {
-        let body = json!({
-            "destination": "Xbox",
-            "type": "Power",
-            "command": "TurnOff",
-            "sessionId": uuid::Uuid::new_v4().to_string(),
-            "sourceId": SOURCE_ID,
-            "parameters": [],
-            "linkedXboxId": server_id,
-        });
-        let request = self
-            .http
-            .post(self.endpoints.url(SERVICE, PATH))
-            .header(CONTRACT_HEADER, CONTRACT_VERSION)
-            .header(SKILL_HEADER, SKILL)
-            .header(
-                AUTHORIZATION,
-                format!("XBL3.0 x={};{}", token.user_hash, token.token.expose()),
-            )
-            .json(&body);
-        let reply = self.http.send(SERVICE, request).await.map_err(|error| {
-            tracing::info!(%error, "the console command service could not be asked");
-            PowerError::Unreachable
-        })?;
-        let status = reply.status.as_u16();
-        if !reply.status.is_success() {
-            tracing::info!(
-                status,
-                "the console command service refused to turn the console off"
-            );
-            return Err(PowerError::Refused);
-        }
-        let code = match reply.json::<Answer>() {
-            Ok(answer) => answer.status.error_code,
-            Err(error) => {
-                tracing::info!(%error, "the console command service gave an answer that was not read");
-                return Err(PowerError::Refused);
-            }
-        };
-        let outcome = match code.as_str() {
-            "OK" => Ok(()),
-            "RemoteManagementDisabled" => Err(PowerError::RemoteOff),
-            "CurrentConsoleNotFound" | "XboxDataNotFound" => Err(PowerError::NotFound),
-            "XboxNotPaired" => Err(PowerError::NotPaired),
-            _ => Err(PowerError::Refused),
-        };
-        // The code is one of the service's names, never the user's data.
-        tracing::info!(status, code = %code, "the console was asked to turn off");
-        outcome
-    }
+/// Asks the console `server_id`, as the streaming service lists it, to
+/// turn off, with `token`, a token for the Xbox web API.
+pub(crate) async fn turn_off(
+    commands: &ConsoleCommands,
+    token: &XboxToken,
+    server_id: &str,
+) -> Result<(), CommandError> {
+    commands
+        .send(token, server_id, "Power", "TurnOff", serde_json::json!([]))
+        .await
 }
 
 #[cfg(test)]
 mod tests {
-    use std::time::SystemTime;
-
-    use seriousx_auth::Secret;
+    use serde_json::json;
     use wiremock::{
         Mock, MockServer, Request, ResponseTemplate,
         matchers::{header, method, path},
     };
 
     use super::*;
+    use crate::console_command::{
+        COMMANDS_PATH as PATH,
+        tests::{SERVER_ID, commands, token},
+    };
 
-    const SERVER_ID: &str = "F4000000000000AA";
-
-    fn token() -> XboxToken {
-        XboxToken {
-            token: Secret::new("web-token".to_owned()).unwrap(),
-            user_hash: "1234567890".to_owned(),
-            xuid: None,
-            not_after: SystemTime::UNIX_EPOCH,
-        }
-    }
+    const CONTRACT_HEADER: &str = "x-xbl-contract-version";
+    const SKILL_HEADER: &str = "skillplatform";
 
     fn answer(code: &str) -> ResponseTemplate {
         ResponseTemplate::new(200).set_body_json(json!({
@@ -181,21 +65,14 @@ mod tests {
         }))
     }
 
-    async fn power(server: &MockServer) -> ConsolePower {
-        ConsolePower::new()
-            .unwrap()
-            .with_base_url(&server.uri())
-            .unwrap()
-    }
-
-    async fn turn_off_with(reply: ResponseTemplate) -> Result<(), PowerError> {
+    async fn turn_off_with(reply: ResponseTemplate) -> Result<(), CommandError> {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path(PATH))
             .respond_with(reply)
             .mount(&server)
             .await;
-        power(&server).await.turn_off(&token(), SERVER_ID).await
+        turn_off(&commands(&server), &token(), SERVER_ID).await
     }
 
     #[tokio::test]
@@ -212,7 +89,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let outcome = power(&server).await.turn_off(&token(), SERVER_ID).await;
+        let outcome = turn_off(&commands(&server), &token(), SERVER_ID).await;
 
         assert_eq!(outcome, Ok(()));
         let requests: Vec<Request> = server.received_requests().await.unwrap();
@@ -230,11 +107,11 @@ mod tests {
     #[tokio::test]
     async fn each_error_code_gives_its_reason() {
         for (code, error) in [
-            ("RemoteManagementDisabled", PowerError::RemoteOff),
-            ("CurrentConsoleNotFound", PowerError::NotFound),
-            ("XboxDataNotFound", PowerError::NotFound),
-            ("XboxNotPaired", PowerError::NotPaired),
-            ("SomethingNew", PowerError::Refused),
+            ("RemoteManagementDisabled", CommandError::RemoteOff),
+            ("CurrentConsoleNotFound", CommandError::NotFound),
+            ("XboxDataNotFound", CommandError::NotFound),
+            ("XboxNotPaired", CommandError::NotPaired),
+            ("SomethingNew", CommandError::Refused),
         ] {
             assert_eq!(turn_off_with(answer(code)).await, Err(error), "{code}");
         }
@@ -244,11 +121,11 @@ mod tests {
     async fn a_status_that_is_not_a_success_or_an_unread_answer_is_refused() {
         assert_eq!(
             turn_off_with(ResponseTemplate::new(500)).await,
-            Err(PowerError::Refused)
+            Err(CommandError::Refused)
         );
         assert_eq!(
             turn_off_with(ResponseTemplate::new(200).set_body_string("not json")).await,
-            Err(PowerError::Refused)
+            Err(CommandError::Refused)
         );
     }
 
@@ -262,14 +139,14 @@ mod tests {
             .local_addr()
             .unwrap()
             .port();
-        let power = ConsolePower::new()
+        let commands = ConsoleCommands::new()
             .unwrap()
             .with_base_url(&format!("http://127.0.0.1:{port}"))
             .unwrap();
 
         assert_eq!(
-            power.turn_off(&token(), SERVER_ID).await,
-            Err(PowerError::Unreachable)
+            turn_off(&commands, &token(), SERVER_ID).await,
+            Err(CommandError::Unreachable)
         );
     }
 }

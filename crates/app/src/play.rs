@@ -58,7 +58,8 @@ use crate::{
     config::{self, EndCombination, Profiles, RelayPort, ReplaySeconds, SessionStart, Volume},
     config_edit::{self, SaveError, Settings},
     connection_watch::ConnectionWatch,
-    console_power::{ConsolePower, PowerError},
+    console_command::{CommandError, ConsoleCommands},
+    console_power,
     controller_hold::ControllerHold,
     decode_thread::{DecodeThread, Outcome},
     delay_overlay,
@@ -1824,7 +1825,7 @@ enum Step {
     Listed(Result<Vec<ConsoleEntry>, SignallingError>),
     SignedOut(Result<(), AuthError>),
     /// A console was asked to turn off (#211).
-    TurnedOff(Result<(), PowerError>),
+    TurnedOff(Result<(), CommandError>),
 }
 
 /// A running job of the screens.
@@ -2403,16 +2404,16 @@ fn start_job(signed_in: &SignedIn, job: Job, code: Option<DeviceCode>) -> Work<'
 }
 
 /// Asks the console `server_id` to turn off with the web token (#211).
-async fn turn_off(manager: &TokenManager, server_id: &str) -> Result<(), PowerError> {
+async fn turn_off(manager: &TokenManager, server_id: &str) -> Result<(), CommandError> {
     let token = manager.web_token().await.map_err(|error| {
         tracing::warn!(%error, "no token to turn the console off");
-        PowerError::NoToken
+        CommandError::NoToken
     })?;
-    let power = ConsolePower::new().map_err(|error| {
+    let commands = ConsoleCommands::new().map_err(|error| {
         tracing::warn!(%error, "the console command service cannot be asked");
-        PowerError::Unreachable
+        CommandError::Unreachable
     })?;
-    power.turn_off(&token, server_id).await
+    console_power::turn_off(&commands, &token, server_id).await
 }
 
 /// The end of the running job, or never when none runs.

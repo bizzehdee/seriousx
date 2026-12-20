@@ -129,7 +129,12 @@ impl TitleHub {
 /// cut to its longest length; none when it is empty.
 fn name_of(reply: &Reply) -> Option<String> {
     let answer: Answer = reply.json().ok()?;
-    let name = answer.titles.into_iter().next()?.name?;
+    clean_name(&answer.titles.into_iter().next()?.name?)
+}
+
+/// `name` without control characters, cut to the longest name shown and
+/// trimmed; none when nothing is left.
+pub(crate) fn clean_name(name: &str) -> Option<String> {
     let name: String = name
         .chars()
         .filter(|c| !c.is_control())

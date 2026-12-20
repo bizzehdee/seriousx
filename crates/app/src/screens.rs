@@ -11,11 +11,8 @@ use seriousx_auth::{AuthError, AuthState};
 use seriousx_signalling::ConsoleList;
 
 use crate::{
-    config::SessionStart,
-    console_power::{self, PowerError},
-    loading,
-    platform_output::is_openable,
-    stored_sign_in::StoredSignInError,
+    config::SessionStart, console_command::CommandError, console_power, loading,
+    platform_output::is_openable, stored_sign_in::StoredSignInError,
 };
 
 /// The power state the streaming service gives a console that is on, the
@@ -249,10 +246,10 @@ pub(crate) fn turning_off(entry: &ConsoleEntry) -> (UiScreen, Option<Job>) {
 
 /// The picker, about to list the consoles again, with the line that says
 /// what became of the request to turn a console off (#211).
-pub(crate) fn after_turn_off(result: Result<(), PowerError>) -> (UiScreen, Option<Job>) {
+pub(crate) fn after_turn_off(result: Result<(), CommandError>) -> (UiScreen, Option<Job>) {
     let line = match result {
         Ok(()) => console_power::ASKED,
-        Err(error) => error.line(),
+        Err(error) => error.turn_off_line(),
     };
     listing(Some(Ended::Told(line)))
 }
@@ -911,11 +908,11 @@ mod tests {
         for (result, line) in [
             (Ok(()), "The console was asked to turn off."),
             (
-                Err(PowerError::RemoteOff),
+                Err(CommandError::RemoteOff),
                 "The console did not turn off: its remote features are off. Turn them on in its settings, under Devices & connections, Remote features.",
             ),
             (
-                Err(PowerError::Unreachable),
+                Err(CommandError::Unreachable),
                 "The console did not turn off: Xbox Live could not be reached.",
             ),
         ] {

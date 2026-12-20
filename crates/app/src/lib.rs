@@ -10,6 +10,12 @@ mod combo_watch;
 pub mod config;
 mod config_edit;
 mod connection_watch;
+mod console_command;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the command line uses it from #212's unit 5")
+)]
+mod console_library;
 mod console_power;
 pub mod console_prompt;
 pub mod consoles;
