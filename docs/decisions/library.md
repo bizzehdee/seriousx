@@ -25,17 +25,21 @@ The owner asked for a "My library" section: the client lists the user's games, a
 
 ## Decision
 
-- **List:** ask the console command service for the installed list each time the library is opened or its console changes. Keep entries with `isGame` true, a `oneStoreProductId` of 1 to 32 ASCII letters and digits, and a non-empty `name` (cut to 100 characters). Order by `lastActiveTime`, newest first; entries without one go last.
+- **List:** ask the console command service for the installed list each time the library is opened or its console changes. Keep entries whose `contentType` is "Game" or whose `isGame` is true (the owner's account gave no `isGame`: see below), a `oneStoreProductId` of 1 to 32 ASCII letters and digits, and a non-empty `name` (cut to 100 characters). Order by `lastActiveTime`, newest first; entries without one go last.
 - **On disk:** as the owner decided, keep the list in `library.json` in the client's state folder, so the grid shows at once, and a "Clear library" setting that deletes it with the art. The art is kept in the same folder (`art/`), not a cache folder: it says which games the user has, so it gets the state folder's protection (0700 on Unix).
 - **Art:** ask TitleHub for the `image` decoration of the games' package family names (the `aumid` before `!`), in batches of up to 100. Take the first `BoxArt`, else `Poster`, else `Tile`, else `displayImage`. Fetch it only when the host is exactly `store-images.s-microsoft.com` and the path starts `/image/`, always with `https`, with the query replaced by `w=300&h=300&format=png`, with no token, under the HTTP layer's 1 MiB limit and with no redirects. Decode with `png`, already a dependency, and refuse a picture larger than 1024 pixels on a side.
 - **Launch:** send the Shell command once the session is connected, so the console is awake and the stream shows the game start. A refused launch is said in a notice; the session goes on.
 - **Errors:** read `status.errorCode` as for turning the console off, with the same kinds.
 - Nothing of a request, an answer, the list or the art is logged beyond the outcome's kind: they say what the user plays.
 
+## What the owner's account showed
+
+On 2026-12-21 the list came back on the owner's account with this client's token, and the library showed no games ([#222](https://github.com/bizzehdee/seriousx/issues/222)). A probe that printed only the answer's shape found 33 entries, all of which read, and none with an `isGame` field. `contentType` named each one: 14 "Game", 7 "App" and 12 "Dlc". The 12 add-ons had a `parentId` and no `titleId` or `aumid`. All 14 games had a valid product ID, a title ID, a name and an `aumid`, and 13 had a `lastActiveTime`. TitleHub gave art for 8 of the 14 games, the same 8 on a second try.
+
 ## Not verified
 
-- That the console command service gives the installed list and accepts the launch with this client's token, on the owner's account.
+- That the console command service accepts the launch with this client's token, on the owner's account.
+- Why TitleHub gives no art for 6 of the owner's 14 games.
 - Whether a launch while another game runs asks the user first on the console.
-- That TitleHub's batch by package family name gives images for every installed game.
 - That the image server keeps answering `format=png`.
 - Rate limits: no source names one.

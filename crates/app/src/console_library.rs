@@ -15,6 +15,8 @@ use crate::{
 
 /// The console command service's list of installed titles.
 const INSTALLED_LIST: &str = "installedApps";
+/// The `contentType` of a game, as against an app or an add-on.
+const GAME_CONTENT: &str = "Game";
 /// The longest product ID kept, in characters.
 const MAX_PRODUCT_ID_CHARS: usize = 32;
 /// The longest package family name kept, in characters.
@@ -50,9 +52,19 @@ struct Entry {
     title_id: Option<u32>,
     aumid: Option<String>,
     last_active_time: Option<String>,
+    /// Absent from the answers seen (#222); the kind is in `content_type`.
     #[serde(default)]
     is_game: bool,
+    content_type: Option<String>,
     name: Option<String>,
+}
+
+impl Entry {
+    /// Whether the entry is a game: its `contentType` says so, or, in the
+    /// sources' model, its `isGame`.
+    fn is_game(&self) -> bool {
+        self.is_game || self.content_type.as_deref() == Some(GAME_CONTENT)
+    }
 }
 
 impl CommandError {
@@ -130,7 +142,7 @@ fn games_of(entries: Vec<Value>) -> Vec<Game> {
     let mut games: Vec<Game> = entries
         .into_iter()
         .filter_map(|entry| serde_json::from_value::<Entry>(entry).ok())
-        .filter(|entry| entry.is_game)
+        .filter(Entry::is_game)
         .filter_map(|entry| {
             let product_id = entry.one_store_product_id.filter(|id| is_product_id(id))?;
             Some(Game {
@@ -264,6 +276,41 @@ mod tests {
             Some("Contoso.NEWGAME00001_8wekyb3d8bbwe")
         );
         assert_eq!(games[4].last_played, None);
+    }
+
+    /// An entry as the service gave it in December 2026 (#222): no
+    /// `isGame`, the kind in `contentType`, and add-ons without a title ID.
+    fn observed_entry(product: &str, name: &str, content_type: &str) -> Value {
+        let mut entry = json!({
+            "oneStoreProductId": product,
+            "name": name,
+            "contentType": content_type,
+            "installTime": "2019-12-15T22:51:36.464Z",
+            "storageDeviceId": "y",
+            "uniqueId": "z",
+            "version": 1.0,
+            "sizeInBytes": 2.0,
+        });
+        if content_type == "Dlc" {
+            entry["parentId"] = json!("p");
+        } else {
+            entry["titleId"] = json!(12206284);
+            entry["aumid"] = json!(format!("Contoso.{product}_8wekyb3d8bbwe!App"));
+            entry["lastActiveTime"] = json!("2024-01-01T00:00:00Z");
+        }
+        entry
+    }
+
+    #[test]
+    fn games_are_the_entries_whose_content_type_is_game() {
+        let games = games_of(vec![
+            observed_entry("GAME00000001", "A game", "Game"),
+            observed_entry("APP000000001", "An app", "App"),
+            observed_entry("DLC000000001", "An add-on", "Dlc"),
+        ]);
+
+        let names: Vec<_> = games.iter().map(|game| game.name.as_str()).collect();
+        assert_eq!(names, ["A game"]);
     }
 
     #[test]
