@@ -1,0 +1,9 @@
+# An LDAC headset on the controller's Bluetooth adapter can break up the sound
+
+Established: 2026-12-22, on the development machine, while tracing sound dropouts and controller disconnects. The cause of the dropouts is likely, not proven.
+
+- **Set-up.** One USB Bluetooth adapter (Realtek RTL8761B) carried an Xbox Series X|S controller (`045e:0b13`, Bluetooth Low Energy) and a Sony WH-1000XM4 headset. PipeWire chooses LDAC for that headset by default, which sent about 680 kbit/s through the adapter.
+- **Sound.** There were short dropouts all day on LDAC. After a change to AAC, with nothing else changed on purpose, there were none in about 90 minutes of play. LDAC was not tried again, so the link is not proven, and SeriousX's own buffer underruns were not measured during the dropouts.
+- **Controller disconnects are a separate fault.** One recorded with `btmon` on LDAC had the reason 0x22 (LL Response Timeout). The controller's reports came at most 31 ms apart until 13 ms before it, and the headset's stream did not break, so a weak or full radio link does not explain it. The controller had firmware 5.09. After the update to 5.23 there were no disconnects in two hours; the change to AAC came about half an hour after the update, so its part is not ruled out.
+- **To tell them apart.** `btmon` shows a disconnect and its reason. `pw-dump` shows the headset's codec as `api.bluez5.codec`. `seriousx --verbose` logs sound underruns every 5 seconds. A `btmon` recording can hold pairing keys and device addresses: never put one in an issue, and delete it after use.
+- **To change the codec.** `wpctl status` gives the headset's device ID, `pw-dump <id>` lists its profiles, and `wpctl set-profile <id> <index>` selects one. WirePlumber 0.5 saves the choice for that headset in `~/.local/state/wireplumber/default-profile`.
