@@ -6,4 +6,4 @@ Established: 2026-12-21, from a probe of the real answer on the owner's account 
 - Reading a missing `isGame` as false (`#[serde(default)]`) dropped every entry, so the library showed "The console lists no games." with no error. The list request itself succeeded.
 - Add-ons ("Dlc") had a `parentId` and no `titleId` or `aumid`, so a filter on those fields alone would also drop them.
 - So the client keeps an entry when `contentType` is "Game" or `isGame` is true (`console_library.rs`).
-- The client installs no log subscriber, so the list's `tracing` lines are not written anywhere. To see what the service sent, use a temporary probe that prints only field names, value types and counts, never titles or IDs, and remove it after.
+- The list's log lines are at info level, and the log (`logging.rs`) shows only warnings unless `--verbose` is given. Even then they name only the answer's code, never its entries. To see what the service sent, use a temporary probe that prints only field names, value types and counts, never titles or IDs, and remove it after.
