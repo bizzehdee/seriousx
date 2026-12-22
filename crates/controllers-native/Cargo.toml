@@ -25,6 +25,11 @@ windows = { workspace = true, features = [
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
+zbus.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# A fake BlueZ on a private connection, so that the tests need no system bus.
+zbus = { workspace = true, features = ["p2p"] }
 
 # Empty on purpose: a backend crate does not inherit the workspace lint that
 # forbids unsafe code (docs/architecture.md, dependency rule 5). This crate

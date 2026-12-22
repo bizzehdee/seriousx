@@ -9,6 +9,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 mod battery;
+#[cfg(target_os = "linux")]
+mod bluetooth_battery;
 mod database;
 #[cfg(target_os = "linux")]
 mod linux;

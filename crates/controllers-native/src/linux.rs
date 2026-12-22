@@ -30,6 +30,7 @@ use crate::{
     Battery, Controller, ControllerId, Database, Event, Guid, Mapping, Motors, NativeError,
     RawState, Reading, Rumble, RumbleReach,
     battery::{BATTERY_EVERY, battery_of},
+    bluetooth_battery::BluetoothBatteries,
     rumble_is_on,
 };
 
@@ -111,6 +112,16 @@ fn device_battery(path: &Path) -> Option<Battery> {
         &Path::new(INPUT_CLASS).join(event),
         Path::new(POWER_SUPPLY_CLASS),
     )
+}
+
+/// The Bluetooth address of the input device `path`, which the kernel gives
+/// as its `uniq`. Personal: never logged.
+fn bluetooth_address(path: &Path) -> Option<String> {
+    let uniq = Path::new(INPUT_CLASS)
+        .join(path.file_name()?)
+        .join("device/uniq");
+    let address = std::fs::read_to_string(uniq).ok()?.trim().to_owned();
+    (!address.is_empty()).then_some(address)
 }
 
 /// The magnitude that is a motor's full strength on an Xbox One-family
@@ -606,10 +617,13 @@ struct Device {
     report_node: Option<File>,
     /// When the last rumble report was written to `report_node`.
     reported: Option<Instant>,
-    /// The battery, when the kernel reports one, and when it was read
-    /// (#217).
+    /// The battery, when the kernel or BlueZ reports one, and when it was
+    /// last read (#217); none before the first read.
     battery: Option<Battery>,
-    battery_read: Instant,
+    battery_read: Option<Instant>,
+    /// The address of a controller on Bluetooth, by which BlueZ knows it
+    /// (#244).
+    bluetooth_address: Option<String>,
 }
 
 impl Device {
@@ -730,10 +744,12 @@ impl Device {
             full,
             report_node,
             reported: None,
-            battery: device_battery(path),
-            battery_read: Instant::now(),
+            battery: None,
+            battery_read: None,
+            bluetooth_address: (u32::from(device_id.bustype) == BLUETOOTH_BUS)
+                .then(|| bluetooth_address(path))
+                .flatten(),
         };
-        tracing::info!(battery = ?device.battery, "a native controller's battery was read");
         Some((device, name))
     }
 
@@ -975,11 +991,13 @@ struct Reader {
     events: Sender<Event>,
     rumbles: Receiver<(ControllerId, Rumble)>,
     controllers: Arc<Mutex<Vec<Controller>>>,
+    bluetooth: BluetoothBatteries,
 }
 
 impl Reader {
     fn run(mut self, stop: &AtomicBool) {
         self.scan();
+        self.read_batteries(Instant::now());
         let mut deadline: Option<Instant> = None;
         while !stop.load(Ordering::Relaxed) {
             let now = Instant::now();
@@ -1042,16 +1060,35 @@ impl Reader {
         }
     }
 
-    /// Reads again each battery read 10 s or more ago, and publishes the
-    /// list when one changed (#217).
+    /// Reads each battery not read yet, or read 10 s or more ago, and
+    /// publishes the list when one changed (#217). The kernel's power supply
+    /// comes first; for a controller on Bluetooth without one, BlueZ is
+    /// asked, and its answer is taken on a later turn (#244).
     fn read_batteries(&mut self, now: Instant) {
-        let mut changed = false;
+        let mut read = Vec::new();
         for device in &mut self.devices {
-            if now.saturating_duration_since(device.battery_read) < BATTERY_EVERY {
+            if device
+                .battery_read
+                .is_some_and(|at| now.saturating_duration_since(at) < BATTERY_EVERY)
+            {
                 continue;
             }
-            device.battery_read = now;
-            let battery = device_battery(&device.path);
+            device.battery_read = Some(now);
+            match (device_battery(&device.path), &device.bluetooth_address) {
+                (None, Some(address)) => self.bluetooth.ask(device.id, address),
+                (battery, _) => read.push((device.id, battery)),
+            }
+        }
+        read.extend(std::iter::from_fn(|| self.bluetooth.answer()));
+        let mut changed = false;
+        for (id, battery) in read {
+            // A controller can be gone by the time BlueZ answers.
+            let Some(device) = self.devices.iter_mut().find(|device| device.id == id) else {
+                continue;
+            };
+            if device.battery.is_none() && battery.is_some() {
+                tracing::info!(?battery, "a native controller's battery was read");
+            }
             changed |= battery != device.battery;
             device.battery = battery;
         }
@@ -1174,6 +1211,7 @@ impl Backend {
             events: events_in,
             rumbles: rumbles_out,
             controllers: Arc::clone(&controllers),
+            bluetooth: BluetoothBatteries::default(),
         };
         let thread_stop = Arc::clone(&stop);
         let thread = std::thread::Builder::new()
@@ -1627,5 +1665,22 @@ mod tests {
             trigger_report(&Motors::default()),
             [0x03, 0x0F, 0, 0, 0, 0, 0xFF, 0, 0]
         );
+    }
+
+    /// Run by hand with a wireless controller connected:
+    /// `cargo test -p seriousx-controllers-native -- --ignored battery`.
+    #[test]
+    #[ignore = "needs a wireless controller"]
+    fn a_connected_wireless_controller_has_a_battery() {
+        let backend = Backend::new().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !backend
+            .controllers()
+            .iter()
+            .any(|controller| controller.battery.is_some())
+        {
+            assert!(Instant::now() < deadline, "no controller has a battery");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }
