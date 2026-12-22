@@ -8,20 +8,35 @@
 
 use std::time::{Duration, Instant};
 
+use crate::theme;
+
 /// How long the bar stays after the pointer last moved.
 const SHOWN_FOR: Duration = Duration::from_secs(3);
 
 /// The space between the bar and the top of the window, in points.
 const MARGIN: f32 = 8.0;
 
-/// The opacity of the bar's panel, out of 255.
-const PANEL_ALPHA: u8 = 200;
+/// The width from which the window has room for wider buttons.
+const WIDE: f32 = 1240.0;
 
 /// The width of the field for a recording's name, in points.
 const NAME_WIDTH: f32 = 420.0;
 
 /// The width of the volume's slider, in points.
 const VOLUME_WIDTH: f32 = 100.0;
+
+/// Where the bar keeps its lower edge for the panels beneath it.
+fn edge_id() -> egui::Id {
+    egui::Id::unique("stream bar edge")
+}
+
+/// How far from the top of the window the panels in its corners start:
+/// beneath the bar, as it was last drawn, while it shows.
+pub(crate) fn free_from(context: &egui::Context) -> f32 {
+    context
+        .data(|data| data.get_temp::<f32>(edge_id()))
+        .map_or(MARGIN, |edge| edge + MARGIN)
+}
 
 /// What the user asked of the bar.
 #[derive(Debug, PartialEq, Eq)]
@@ -124,73 +139,79 @@ impl StreamBar {
             || !(open || settings_open || controller || shown(self.moved, now, self.over_bar, held))
         {
             self.over_bar = false;
+            ui.data_mut(|data| data.remove::<f32>(edge_id()));
             return None;
         }
         let mut action = None;
         let bar = egui::Area::new(egui::Id::unique("stream bar"))
             .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, MARGIN))
             .show(ui.ctx(), |ui| {
-                egui::Frame::new()
-                    .fill(egui::Color32::from_black_alpha(PANEL_ALPHA))
-                    .inner_margin(6)
-                    .corner_radius(4)
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            if ui.button("End session").clicked() {
-                                action = Some(BarAction::EndSession);
+                // On a narrow window the buttons are closer.
+                if ui.ctx().content_rect().width() < WIDE {
+                    ui.spacing_mut().button_padding.x = 10.0;
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                } else {
+                    ui.spacing_mut().button_padding.x = 14.0;
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                }
+                theme::over_video().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if ui.add(theme::danger_button("End session")).clicked() {
+                            action = Some(BarAction::EndSession);
+                        }
+                        if recording {
+                            if ui.button("Stop recording").clicked() {
+                                action = Some(BarAction::StopRecording);
                             }
-                            if recording {
-                                if ui.button("Stop recording").clicked() {
-                                    action = Some(BarAction::StopRecording);
-                                }
-                            } else if ui.add_enabled(!open, egui::Button::new("Record")).clicked() {
-                                self.field = Some(NameField {
-                                    name: default_name(),
-                                    failure: None,
-                                    focus: true,
-                                });
-                            }
-                            if replay && ui.button("Save replay").clicked() {
-                                action = Some(BarAction::SaveReplay);
-                            }
-                            if ui.button("Screenshot").clicked() {
-                                action = Some(BarAction::SaveScreenshot);
-                            }
-                            if ui.button(if muted { "Unmute" } else { "Mute" }).clicked() {
-                                action = Some(BarAction::ToggleMute);
-                            }
-                            if let Some(volume) = volume_slider(ui, volume) {
-                                action = Some(volume);
-                            }
-                            if ui
-                                .add_enabled(!settings_open, egui::Button::new("Library"))
-                                .clicked()
-                            {
-                                action = Some(BarAction::OpenLibrary);
-                            }
-                            if ui
-                                .add_enabled(!settings_open, egui::Button::new("Settings"))
-                                .clicked()
-                            {
-                                action = Some(BarAction::OpenSettings);
-                            }
-                            if let Some(battery) = battery {
-                                ui.label(battery);
-                            }
-                        });
-                        if let Some(field) = &mut self.field {
-                            match name_field(ui, field) {
-                                FieldOutcome::Start => {
-                                    // The field stays until the file is made
-                                    // or refused.
-                                    action = Some(BarAction::Record(field.name.clone()));
-                                }
-                                FieldOutcome::Cancel => self.field = None,
-                                FieldOutcome::Nothing => {}
-                            }
+                        } else if ui.add_enabled(!open, egui::Button::new("Record")).clicked() {
+                            self.field = Some(NameField {
+                                name: default_name(),
+                                failure: None,
+                                focus: true,
+                            });
+                        }
+                        if replay && ui.button("Save replay").clicked() {
+                            action = Some(BarAction::SaveReplay);
+                        }
+                        if ui.button("Screenshot").clicked() {
+                            action = Some(BarAction::SaveScreenshot);
+                        }
+                        if ui.button(if muted { "Unmute" } else { "Mute" }).clicked() {
+                            action = Some(BarAction::ToggleMute);
+                        }
+                        if let Some(volume) = volume_slider(ui, volume) {
+                            action = Some(volume);
+                        }
+                        if ui
+                            .add_enabled(!settings_open, egui::Button::new("Library"))
+                            .clicked()
+                        {
+                            action = Some(BarAction::OpenLibrary);
+                        }
+                        if ui
+                            .add_enabled(!settings_open, egui::Button::new("Settings"))
+                            .clicked()
+                        {
+                            action = Some(BarAction::OpenSettings);
+                        }
+                        if let Some(battery) = battery {
+                            ui.label(battery);
                         }
                     });
+                    if let Some(field) = &mut self.field {
+                        match name_field(ui, field) {
+                            FieldOutcome::Start => {
+                                // The field stays until the file is made
+                                // or refused.
+                                action = Some(BarAction::Record(field.name.clone()));
+                            }
+                            FieldOutcome::Cancel => self.field = None,
+                            FieldOutcome::Nothing => {}
+                        }
+                    }
+                });
             });
+        ui.data_mut(|data| data.insert_temp(edge_id(), bar.response.rect.bottom()));
         self.over_bar = bar.response.contains_pointer();
         action
     }
@@ -212,9 +233,7 @@ impl StreamBar {
 /// if any.
 fn volume_slider(ui: &mut egui::Ui, mut percent: u8) -> Option<BarAction> {
     ui.spacing_mut().slider_width = VOLUME_WIDTH;
-    let slider = ui
-        .add(egui::Slider::new(&mut percent, 0..=100).suffix(" %"))
-        .on_hover_text("Volume");
+    let slider = theme::slider(ui, &mut percent, 0..=100, 1.0, " %").on_hover_text("Volume");
     let store = slider.drag_stopped() || (slider.changed() && !slider.dragged());
     (slider.changed() || store).then_some(BarAction::Volume { percent, store })
 }
@@ -244,7 +263,7 @@ fn name_field(ui: &mut egui::Ui, field: &mut NameField) -> FieldOutcome {
             )
         });
         let left = edit.lost_focus();
-        if ui.button("Start").clicked() || (left && enter) {
+        if ui.add(theme::main_button("Start")).clicked() || (left && enter) {
             outcome = FieldOutcome::Start;
         }
         if ui.button("Cancel").clicked() || (left && escape) {
@@ -325,7 +344,7 @@ mod tests {
 
     #[test]
     fn the_settings_button_asks_for_the_settings() {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let mut bar = StreamBar::default();
         let now = Instant::now();
         let state = BarState::default();
@@ -374,7 +393,7 @@ mod tests {
 
     #[test]
     fn the_replay_button_shows_only_with_the_replay_and_asks_for_a_save() {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let mut bar = StreamBar::default();
         let now = Instant::now();
         let without = BarState {
@@ -408,7 +427,7 @@ mod tests {
 
     #[test]
     fn the_screenshot_button_asks_for_a_screenshot() {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let mut bar = StreamBar::default();
         let now = Instant::now();
         let state = BarState {
@@ -435,7 +454,7 @@ mod tests {
 
     #[test]
     fn the_library_button_opens_the_library_unless_a_window_is_open() {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let mut bar = StreamBar::default();
         let now = Instant::now();
         let state = BarState {
@@ -474,7 +493,7 @@ mod tests {
 
     #[test]
     fn the_bar_shows_the_controllers_battery_when_it_is_known() {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let mut bar = StreamBar::default();
         let now = Instant::now();
         let without = BarState {
@@ -496,7 +515,7 @@ mod tests {
 
     #[test]
     fn the_mute_button_switches_the_mute_and_reads_unmute_while_muted() {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let mut bar = StreamBar::default();
         let now = Instant::now();
         let state = BarState {
@@ -530,7 +549,7 @@ mod tests {
 
     #[test]
     fn the_volume_slider_sets_the_volume_and_stores_it_when_let_go() {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let mut bar = StreamBar::default();
         let now = Instant::now();
         let state = BarState {
@@ -572,7 +591,7 @@ mod tests {
 
     #[test]
     fn the_bar_stays_while_the_controller_drives_it() {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let mut bar = StreamBar::default();
         let start = Instant::now();
         let later = start + SHOWN_FOR * 2;
@@ -592,7 +611,7 @@ mod tests {
 
     #[test]
     fn the_bar_stays_while_the_settings_window_is_open() {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let mut bar = StreamBar::default();
         let now = Instant::now();
         let open = BarState {

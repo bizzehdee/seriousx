@@ -17,6 +17,7 @@ use tokio::sync::mpsc;
 
 use crate::{
     battery::{BatteryCell, BatteryFollow},
+    console_view, main_frame,
     play::GAMEPAD_POLL,
 };
 
@@ -38,7 +39,22 @@ pub(crate) enum Nav {
     Act,
     /// Go back: B.
     Back,
+    /// Ask to turn the selected console off: X (#221).
+    TurnOff,
+    /// The tab to the left: LB.
+    PreviousTab,
+    /// The tab to the right: RB.
+    NextTab,
 }
+
+/// The buttons that give a step when pressed.
+const PRESSES: [(Button, Nav); 5] = [
+    (Button::A, Nav::Act),
+    (Button::B, Nav::Back),
+    (Button::X, Nav::TurnOff),
+    (Button::LeftShoulder, Nav::PreviousTab),
+    (Button::RightShoulder, Nav::NextTab),
+];
 
 /// The direction `state` holds: the D-pad's, else the left stick's past
 /// [`STICK_DIRECTION`] on its larger axis.
@@ -65,13 +81,13 @@ fn direction(state: &GamepadState) -> Option<Nav> {
 }
 
 /// Turns a controller's states into steps: a direction when it starts and
-/// again while it is held, A and B when pressed.
+/// again while it is held, and each of [`PRESSES`] when pressed.
 #[derive(Debug, Default)]
 pub(crate) struct NavRepeat {
     /// The direction held, and when it next repeats.
     held: Option<(Nav, Instant)>,
-    a: bool,
-    b: bool,
+    /// Whether each of [`PRESSES`] was held.
+    pressed: [bool; PRESSES.len()],
 }
 
 impl NavRepeat {
@@ -86,10 +102,7 @@ impl NavRepeat {
             }
             (None, _) => self.held = None,
         }
-        for (button, was, nav) in [
-            (Button::A, &mut self.a, Nav::Act),
-            (Button::B, &mut self.b, Nav::Back),
-        ] {
+        for ((button, nav), was) in PRESSES.into_iter().zip(&mut self.pressed) {
             let pressed = state.is_pressed(button);
             if pressed && !*was {
                 steps.push(nav);
@@ -128,6 +141,9 @@ pub(crate) fn events(nav: Nav, focused: bool) -> Vec<egui::Event> {
         Nav::Right => egui::Key::ArrowRight,
         Nav::Act => egui::Key::Enter,
         Nav::Back => egui::Key::Escape,
+        Nav::TurnOff => console_view::TURN_OFF_KEY,
+        Nav::PreviousTab => main_frame::PREVIOUS_TAB,
+        Nav::NextTab => main_frame::NEXT_TAB,
     };
     events_for_key(key)
 }
@@ -262,6 +278,9 @@ mod tests {
             (pressed(&[Button::DPadRight]), Nav::Right),
             (pressed(&[Button::A]), Nav::Act),
             (pressed(&[Button::B]), Nav::Back),
+            (pressed(&[Button::X]), Nav::TurnOff),
+            (pressed(&[Button::LeftShoulder]), Nav::PreviousTab),
+            (pressed(&[Button::RightShoulder]), Nav::NextTab),
             (stick(0.0, 0.9), Nav::Up),
             (stick(0.0, -0.9), Nav::Down),
             (stick(-0.9, 0.2), Nav::Left),
@@ -318,7 +337,7 @@ mod tests {
 
     #[test]
     fn a_direction_from_nothing_focused_then_a_focuses_and_clicks_the_first_button() {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let mut clicked = Vec::new();
         let mut run = |events: Vec<egui::Event>| {
             let input = egui::RawInput {

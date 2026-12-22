@@ -3,17 +3,14 @@
 
 use std::time::{Duration, Instant};
 
-use crate::{replay::SaveOutcome, screenshot::ScreenshotOutcome};
+use crate::{replay::SaveOutcome, screenshot::ScreenshotOutcome, theme};
 
 /// How long the notice shows.
 pub(crate) const SHOWN_FOR: Duration = Duration::from_secs(3);
 
 /// The space between the notice and the window's top edge, in points:
-/// below the window-mode notice, which is one line at the top.
-const MARGIN: f32 = 44.0;
-
-/// The opacity of the notice's panel, out of 255.
-const PANEL_ALPHA: u8 = 200;
+/// below the stream bar and the window-mode notice.
+const MARGIN: f32 = 84.0;
 
 /// The notice of the replay's key while the session keeps no replay.
 pub(crate) const REPLAY_OFF: &str = "Instant replay is off. Turn it on in Settings.";
@@ -119,21 +116,10 @@ pub(crate) fn panel(ui: &egui::Ui, id: &str, place: (egui::Align2, egui::Vec2), 
         .anchor(anchor, offset)
         .interactable(false)
         .show(ui.ctx(), |ui| {
-            egui::Frame::new()
-                .fill(egui::Color32::from_black_alpha(PANEL_ALPHA))
-                .inner_margin(6)
-                .corner_radius(4)
-                .show(ui, |ui| {
-                    // One line, as the window-mode notice (B19).
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(text)
-                                .color(egui::Color32::WHITE)
-                                .strong(),
-                        )
-                        .extend(),
-                    );
-                });
+            theme::over_video().show(ui, |ui| {
+                // One line, as the window-mode notice (B19).
+                ui.add(egui::Label::new(text).extend());
+            });
         });
 }
 

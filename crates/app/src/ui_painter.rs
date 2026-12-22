@@ -106,7 +106,7 @@ mod tests {
     async fn the_overlay_passes_validation_twice_and_at_another_size() {
         let gfx = graphics_without_gpu().await;
         let format = wgpu::TextureFormat::Rgba8Unorm;
-        let mut ui = UiDraw::new(egui::Context::default(), &gfx.device, format);
+        let mut ui = UiDraw::new(crate::theme::new_context(), &gfx.device, format);
         let lines = vec![
             "decode 1.4 ms".to_owned(),
             "60 frames per second".to_owned(),

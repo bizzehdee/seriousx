@@ -12,18 +12,26 @@ use crate::{
     library::NO_GAMES,
     library_store::LibraryStore,
     screens::{Action, ConsoleEntry},
+    theme,
 };
 
-/// The width and height of a tile's picture, in points.
-const TILE: f32 = 150.0;
+/// The least width and height of a tile's picture, in points: a row's tiles
+/// grow to fill it.
+const TILE: f32 = 160.0;
+/// The space between tiles.
+const TILE_GAP: f32 = 20.0;
+/// The height of the game's name beneath its picture.
+const TILE_NAME: f32 = 32.0;
+/// The space left at the right for the scroll bar.
+const SCROLL_BAR: f32 = 14.0;
 /// The line shown while Xbox Live is asked.
 pub(crate) const UPDATING: &str = "Updating the library";
 
 /// The share of the window's height that the overlay in a session takes
 /// at most.
 const OVERLAY_SHARE_OF_HEIGHT: f32 = 0.8;
-/// The overlay's background: black, nearly opaque.
-const OVERLAY_ALPHA: u8 = 230;
+/// The share of the window's width that it takes.
+const OVERLAY_SHARE_OF_WIDTH: f32 = 0.8;
 
 /// What came of a frame of the library over the video.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +50,8 @@ pub(crate) enum Tab {
     #[default]
     Consoles,
     Library,
+    /// The settings, which are a screen of their own (#221).
+    Settings,
 }
 
 /// What the library tab shows, kept across sessions.
@@ -61,6 +71,22 @@ pub(crate) struct LibraryView {
     /// The art of each game by product ID, once read; none for a game
     /// without art.
     art: HashMap<String, Option<egui::TextureHandle>>,
+}
+
+/// How many tiles fit in a row `width` wide, and their size.
+fn columns(width: f32) -> (usize, f32) {
+    let columns = ((width + TILE_GAP) / (TILE + TILE_GAP)).floor().max(1.0);
+    let size = (width - TILE_GAP * (columns - 1.0)) / columns;
+    (columns as usize, size.floor().max(1.0))
+}
+
+/// The first letters of the first two words of `name`.
+fn initials(name: &str) -> String {
+    name.split_whitespace()
+        .filter_map(|word| word.chars().find(|letter| letter.is_alphanumeric()))
+        .take(2)
+        .flat_map(char::to_uppercase)
+        .collect()
 }
 
 impl LibraryView {
@@ -137,78 +163,118 @@ impl LibraryView {
         self.art.clear();
     }
 
+    /// What the library waits for or why it shows no games; none when it
+    /// has nothing to say.
+    pub(crate) fn state_line(&self) -> Option<&'static str> {
+        if self.updating {
+            Some(UPDATING)
+        } else {
+            self.line.or(self.games.is_empty().then_some(NO_GAMES))
+        }
+    }
+
     /// Draws the tab for the consoles `entries`. Gives what the user did.
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, entries: &[ConsoleEntry]) -> Option<Action> {
         let mut action = None;
-        if entries.len() > 1 {
-            ui.horizontal(|ui| {
-                for entry in entries {
-                    let shown = self.console.as_deref() == Some(entry.server_id.as_str());
-                    if ui.selectable_label(shown, &entry.name).clicked() && !shown {
-                        action = Some(Action::LibraryConsole(entry.server_id.clone()));
-                    }
-                }
-            });
-            ui.add_space(8.0);
-        }
-        if self.updating {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(UPDATING);
-            });
-        }
-        if let Some(line) = self.line {
-            ui.label(line);
-        }
-        if self.games.is_empty() && !self.updating {
-            ui.label(NO_GAMES);
-        }
-        ui.add_space(8.0);
-        let Some(console) = self.console.clone() else {
+        ui.horizontal(|ui| {
+            ui.heading("My library");
+            if let Some(line) = self.state_line() {
+                ui.add_space(12.0);
+                ui.label(theme::quiet(line));
+            }
+            if entries.len() > 1 {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    action = self.console_list(ui, entries);
+                    ui.label(theme::quiet("Games on"));
+                });
+            }
+        });
+        ui.add_space(14.0);
+        let Some(server_id) = self.console.clone() else {
             return action;
         };
+        self.grid(ui)
+            .map(|product_id| Action::Launch {
+                server_id,
+                product_id,
+            })
+            .or(action)
+    }
+
+    /// The list that chooses the console whose games show.
+    fn console_list(&self, ui: &mut egui::Ui, entries: &[ConsoleEntry]) -> Option<Action> {
+        let mut shown = self.console.clone();
+        let name = entries
+            .iter()
+            .find(|entry| Some(&entry.server_id) == shown.as_ref())
+            .map_or("", |entry| entry.name.as_str());
+        egui::ComboBox::from_id_salt("library console")
+            .width(200.0)
+            .selected_text(name)
+            .show_ui(ui, |ui| {
+                for entry in entries {
+                    ui.selectable_value(&mut shown, Some(entry.server_id.clone()), &entry.name);
+                }
+            });
+        (shown != self.console)
+            .then_some(shown)
+            .flatten()
+            .map(Action::LibraryConsole)
+    }
+
+    /// Every game, in rows that fill the width. Gives the product ID of the
+    /// one chosen.
+    fn grid(&mut self, ui: &mut egui::Ui) -> Option<String> {
+        let mut chosen = None;
         let games = self.games.clone();
         egui::ScrollArea::vertical()
+            .id_salt("library")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                // Tiles align at their tops, not centred in the row (#224).
-                let rows = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
-                ui.with_layout(rows, |ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(16.0, 16.0);
-                    for game in &games {
-                        if self.tile(ui, game) {
-                            action = Some(Action::Launch {
-                                server_id: console.clone(),
-                                product_id: game.product_id.clone(),
-                            });
-                        }
-                    }
-                });
+                let (columns, size) = columns(ui.available_width() - SCROLL_BAR);
+                for row in games.chunks(columns) {
+                    chosen = self.row(ui, row, size).or(chosen.take());
+                    ui.add_space(TILE_GAP - ui.spacing().item_spacing.y);
+                }
             });
-        action
+        chosen
+    }
+
+    /// The games last played, one row of them. Gives the product ID of the
+    /// one chosen.
+    pub(crate) fn show_last_played(&mut self, ui: &mut egui::Ui) -> Option<String> {
+        let (columns, size) = columns(ui.available_width());
+        let games: Vec<Game> = self.games.iter().take(columns).cloned().collect();
+        self.row(ui, &games, size)
+    }
+
+    fn row(&mut self, ui: &mut egui::Ui, games: &[Game], size: f32) -> Option<String> {
+        let mut chosen = None;
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = TILE_GAP;
+            for game in games {
+                if self.tile(ui, game, size) {
+                    chosen = Some(game.product_id.clone());
+                }
+            }
+        });
+        chosen
     }
 
     /// Draws the library of the console shown over the video, in a
     /// session (#212). Gives what came of it.
     pub(crate) fn show_overlay(&mut self, ui: &egui::Ui) -> Overlay {
         let context = ui.ctx().clone();
-        let height = context.content_rect().height() * OVERLAY_SHARE_OF_HEIGHT;
-        let entries: Vec<ConsoleEntry> = self
-            .console
-            .iter()
-            .map(|server_id| ConsoleEntry {
-                name: String::new(),
-                server_id: server_id.clone(),
-                power_state: String::new(),
-            })
-            .collect();
+        let window = context.content_rect().size();
+        let size = egui::vec2(
+            window.x * OVERLAY_SHARE_OF_WIDTH,
+            window.y * OVERLAY_SHARE_OF_HEIGHT,
+        );
         egui::Area::new(egui::Id::unique("session library"))
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(&context, |ui| {
-                egui::Frame::new()
-                    .fill(egui::Color32::from_black_alpha(OVERLAY_ALPHA))
-                    .inner_margin(16)
-                    .corner_radius(4)
+                theme::over_video()
+                    .inner_margin(24)
                     .show(ui, |ui| {
                         // Escape, or B on a controller, closes it.
                         let mut outcome = if crate::settings_screen::back_pressed(ui) {
@@ -216,16 +282,25 @@ impl LibraryView {
                         } else {
                             Overlay::Open
                         };
+                        ui.set_min_width(size.x);
+                        ui.set_max_size(size);
                         ui.horizontal(|ui| {
                             ui.heading("My library");
-                            if ui.button("Close").clicked() {
-                                outcome = Overlay::Closed;
+                            if let Some(line) = self.state_line() {
+                                ui.add_space(12.0);
+                                ui.label(theme::quiet(line));
                             }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.button("Close").clicked() {
+                                        outcome = Overlay::Closed;
+                                    }
+                                },
+                            );
                         });
-                        ui.add_space(8.0);
-                        ui.set_min_width(4.0 * TILE);
-                        ui.set_max_height(height);
-                        if let Some(Action::Launch { product_id, .. }) = self.show(ui, &entries) {
+                        ui.add_space(14.0);
+                        if let Some(product_id) = self.grid(ui) {
                             outcome = Overlay::Chosen(product_id);
                         }
                         outcome
@@ -235,41 +310,53 @@ impl LibraryView {
             .inner
     }
 
-    /// One game's tile: its art, or its name on a plain tile, with its
-    /// name beneath. True when chosen.
-    fn tile(&mut self, ui: &mut egui::Ui, game: &Game) -> bool {
+    /// One game's tile, `size` wide: its art, or its initials, with its
+    /// name beneath. Every tile is the same size, so that the grid lines
+    /// up (#224). True when chosen.
+    fn tile(&mut self, ui: &mut egui::Ui, game: &Game, size: f32) -> bool {
         let texture = self.texture(ui.ctx(), &game.product_id);
-        // Every tile is the same size, art or not, so the grid lines up
-        // (#224).
-        let size = egui::vec2(
-            TILE,
-            TILE + 2.0 * ui.text_style_height(&egui::TextStyle::Body),
-        );
-        ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
-            ui.set_min_size(size);
-            ui.set_max_width(TILE);
-            let square = egui::vec2(TILE, TILE);
-            let response = match &texture {
-                Some(texture) => {
-                    ui.scope(|ui| {
-                        // The art fills the square, as a tile without
-                        // art does.
-                        ui.spacing_mut().button_padding = egui::Vec2::ZERO;
-                        ui.add(egui::Button::image(
-                            egui::Image::new(texture).fit_to_exact_size(square),
-                        ))
-                    })
-                    .inner
+        ui.allocate_ui_with_layout(
+            egui::vec2(size, size + TILE_NAME),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_min_size(egui::vec2(size, size + TILE_NAME));
+                let (rect, tile) =
+                    ui.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::click());
+                tile.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &game.name)
+                });
+                match &texture {
+                    Some(texture) => egui::Image::new(texture)
+                        .corner_radius(theme::TILE_CORNER)
+                        .paint_at(ui, rect),
+                    None => {
+                        ui.painter()
+                            .rect_filled(rect, theme::TILE_CORNER, theme::RAISED);
+                        let text = ui.painter().layout_no_wrap(
+                            initials(&game.name),
+                            egui::FontId::proportional(size / 3.0),
+                            theme::QUIET,
+                        );
+                        let at = rect.center() - text.size() / 2.0;
+                        ui.painter().galley(at, text, theme::QUIET);
+                    }
                 }
-                None => ui.add(
-                    egui::Button::new(egui::RichText::new(&game.name).strong())
-                        .wrap()
-                        .min_size(square),
-                ),
-            };
-            ui.add(egui::Label::new(&game.name).truncate());
-            response.on_hover_text(&game.name).clicked()
-        })
+                if tile.hovered() {
+                    ui.painter().rect_stroke(
+                        rect,
+                        theme::TILE_CORNER,
+                        egui::Stroke::new(2.0, theme::QUIET),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                ui.add(
+                    egui::Label::new(theme::semibold(&game.name, theme::SMALL))
+                        .selectable(false)
+                        .truncate(),
+                );
+                tile.on_hover_text(&game.name).clicked()
+            },
+        )
         .inner
     }
 
@@ -308,6 +395,7 @@ mod tests {
         ConsoleEntry {
             name: name.to_owned(),
             server_id: server_id.to_owned(),
+            console_type: "XboxSeriesX".to_owned(),
             power_state: "On".to_owned(),
         }
     }
@@ -393,7 +481,10 @@ mod tests {
             .find(|(shown, _)| shown == text)
             .unwrap_or_else(|| panic!("{text} is not shown: {texts:?}"))
             .1;
-        frame(context, view, entries, click(rect.center())).0
+        // A tile's picture is above its name.
+        let tile = view.games.iter().any(|game| game.name == text);
+        let up = egui::vec2(0.0, if tile { 60.0 } else { 0.0 });
+        frame(context, view, entries, click(rect.center() - up)).0
     }
 
     fn view_with(games: Vec<Game>) -> LibraryView {
@@ -407,7 +498,7 @@ mod tests {
 
     #[test]
     fn the_games_show_in_order_and_a_tile_launches_its_game_on_the_console() {
-        let context = egui::Context::default();
+        let context = theme::new_context();
         let entries = [entry("Den", "CONSOLE1")];
         let mut view = view_with(vec![game("AAA111", "Newest"), game("BBB222", "Older")]);
 
@@ -433,17 +524,42 @@ mod tests {
 
     #[test]
     fn with_several_consoles_another_can_be_shown() {
-        let context = egui::Context::default();
+        let context = theme::new_context();
         let entries = [entry("Den", "CONSOLE1"), entry("Loft", "CONSOLE2")];
         let mut view = view_with(Vec::new());
 
         let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
         assert!(texts.iter().any(|(text, _)| text == NO_GAMES), "{texts:?}");
-        let shown_again = click_text(&context, &mut view, &entries, &texts, "Den");
-        assert_eq!(shown_again, None);
+        click_text(&context, &mut view, &entries, &texts, "Den");
+        frame(&context, &mut view, &entries, Vec::new());
         let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
         let other = click_text(&context, &mut view, &entries, &texts, "Loft");
         assert_eq!(other, Some(Action::LibraryConsole("CONSOLE2".to_owned())));
+    }
+
+    #[test]
+    fn a_rows_tiles_fill_its_width() {
+        for width in [200.0, 852.0, 1168.0, 1808.0] {
+            let (count, size) = columns(width);
+            let row = size * count as f32 + TILE_GAP * (count as f32 - 1.0);
+            assert!(
+                row <= width && width - row < count as f32 + 1.0,
+                "{width}: {row}"
+            );
+            assert!(size >= TILE.min(width), "{width}: {size}");
+        }
+    }
+
+    #[test]
+    fn a_game_without_art_has_its_initials() {
+        for (name, letters) in [
+            ("Contoso Racing 4", "CR"),
+            ("\u{2018}Quoted\u{2019} title", "QT"),
+            ("one", "O"),
+            ("", ""),
+        ] {
+            assert_eq!(initials(name), letters);
+        }
     }
 
     #[test]
@@ -534,13 +650,13 @@ mod tests {
 
     #[test]
     fn the_library_over_the_video_launches_a_game_or_closes() {
-        let context = egui::Context::default();
+        let context = theme::new_context();
         let mut view = view_with(vec![game("AAA111", "Contoso Racing")]);
         // A new area is drawn from its second frame, once its size is known.
         overlay_frame(&context, &mut view, Vec::new());
         let (outcome, texts) = overlay_frame(&context, &mut view, Vec::new());
         assert_eq!(outcome, Overlay::Open);
-        // The topmost: a plain tile shows the name above its label.
+        // The picture is above the name.
         let at = |text: &str| {
             texts
                 .iter()
@@ -550,7 +666,8 @@ mod tests {
                 .1
                 .center()
         };
-        let (game_at, close_at) = (at("Contoso Racing"), at("Close"));
+        let game_at = at("Contoso Racing") - egui::vec2(0.0, 60.0);
+        let close_at = at("Close");
 
         let (outcome, _) = overlay_frame(&context, &mut view, click(game_at));
         assert_eq!(outcome, Overlay::Chosen("AAA111".to_owned()));
@@ -566,7 +683,7 @@ mod tests {
 
     #[test]
     fn tiles_with_and_without_art_line_up() {
-        let context = egui::Context::default();
+        let context = theme::new_context();
         let entries = [entry("Den", "CONSOLE1")];
         let names = ["Short", "A much longer game name", "Mid", "X", "Five"];
         let mut view = view_with(

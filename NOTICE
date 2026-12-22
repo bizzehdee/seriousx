@@ -75,3 +75,12 @@ and where they are used.
                  configuration for SDR, and its filter coefficients
    Source files: NIS/NIS_Scaler.h, NIS/NIS_Config.h
    Used in:      crates/renderer-wgpu/src/scaling.wgsl, nis.rs
+
+8. Open Sans (https://github.com/googlefonts/opensans), commit
+   6cbc400d4855abee59d85c4ed871d510399bce7b
+   Licence:      SIL Open Font License 1.1, Copyright 2020 The Open Sans
+                 Project Authors; the licence is
+                 crates/app/data/fonts/LICENSE-open-sans.txt
+   Used for:     the text of the user interface, as unchanged font files
+   Source files: fonts/ttf/OpenSans-Regular.ttf, OpenSans-SemiBold.ttf
+   Used in:      crates/app/data/fonts/

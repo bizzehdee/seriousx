@@ -101,10 +101,11 @@ use crate::{
     sound_level::SoundLevel,
     stall_watch::StallWatch,
     stored_sign_in::{self, StoredSignInError},
-    stream_bar::{BarAction, BarState, StreamBar},
+    stream_bar::{self, BarAction, BarState, StreamBar},
+    theme,
     title_hub::TitleHub,
     title_info::TitleInfo,
-    ui_draw::{self, UiDraw},
+    ui_draw::UiDraw,
     ui_pad::{self, Nav, NavRepeat, UiPad},
     window_mode::{ModeSwitch, WindowMode},
     window_title,
@@ -382,7 +383,7 @@ impl PlayWindow {
         let surface = instance
             .create_surface(Arc::clone(&window))
             .map_err(PlayError::Surface)?;
-        let context = ui_draw::new_context();
+        let context = theme::new_context();
         let (to_draw, inputs) = mpsc::unbounded_channel();
         self.egui = Some(EguiInput {
             state: egui_winit::State::new(
@@ -1136,10 +1137,14 @@ impl Screen {
                     delay_overlay::show(ui, lines);
                     // The overlay has the figures (#216).
                     if let (Some(text), true) = (&warning, lines.is_empty()) {
+                        // Beneath the badge that shares the corner.
+                        let badge = bar.as_ref().is_some_and(|bar| bar.recorder.is_recording());
+                        let top =
+                            stream_bar::free_from(ui.ctx()) + if badge { BADGE_SPACE } else { 0.0 };
                         save_notice::panel(
                             ui,
                             "connection warning",
-                            (egui::Align2::RIGHT_TOP, egui::vec2(-8.0, 8.0)),
+                            (egui::Align2::RIGHT_TOP, egui::vec2(-8.0, top)),
                             text,
                         );
                     }
@@ -2057,6 +2062,10 @@ impl Sound {
 /// left of a sign-in code stay right.
 const SCREEN_REDRAW: Duration = Duration::from_secs(10);
 
+/// What the recording badge takes of the corner it shares with the warning
+/// of a poor connection, in points.
+const BADGE_SPACE: f32 = 60.0;
+
 /// How often the picker asks for the consoles again while it shows them
 /// (#227).
 const RELIST_EVERY: Duration = Duration::from_secs(10);
@@ -2173,7 +2182,7 @@ async fn run_screens(
                             }
                         } else {
                             // Beneath "Loading" until the first picture.
-                            screen.loading_detail = Some(console.name.clone());
+                            screen.loading_detail = Some(loading::connecting_to(&console.name));
                         }
                         let (end, ended_by_bar) = oneshot::channel();
                         screen.bar = Some(SessionBar::new(
@@ -2305,14 +2314,20 @@ async fn run_screens(
             .map_err(StreamFault::from)?;
         while let Some(done) = action {
             (shown, next_job) = match done {
-                Action::OpenSettings => (
+                Action::ShowTab(Tab::Settings) => (
                     screens::open_settings(&shown, settings_draft(&screen.state)),
                     None,
                 ),
-                Action::ShowTab(tab) => {
-                    library_view.tab = tab;
-                    (shown.clone(), open_library(&shown, &mut library_view, None))
-                }
+                Action::ShowTab(tab) => match screens::leave_settings(&shown) {
+                    Ok(beneath) => {
+                        library_view.tab = tab;
+                        let job = (tab == Tab::Library)
+                            .then(|| open_library(&beneath, &mut library_view, None))
+                            .flatten();
+                        (beneath, job)
+                    }
+                    Err(settings) => (*settings, None),
+                },
                 Action::LibraryConsole(server_id) => (
                     shown.clone(),
                     open_library(&shown, &mut library_view, Some(server_id)),
@@ -2381,7 +2396,15 @@ async fn run_screens(
                         next_job = library_view.listed(&server_id, result).map(Job::FetchArt);
                     }
                     Step::ArtFetched => library_view.art_updated(),
-                    step => (shown, next_job, code) = after_step(&shown, step, session_start),
+                    step => {
+                        let listed = matches!(step, Step::Listed(_));
+                        (shown, next_job, code) = after_step(&shown, step, session_start);
+                        // The games last played show beside the consoles
+                        // (#221).
+                        if listed && next_job.is_none() {
+                            next_job = open_library(&shown, &mut library_view, None);
+                        }
+                    }
                 }
             }
             _ = relist.tick(), if relisting.is_none()
@@ -2737,9 +2760,9 @@ fn start_job<'a>(
     }
 }
 
-/// Shows the library tab's games, of `console` or else the console it
-/// opens on, when the tab shows over the consoles listed on `shown`. Gives
-/// the job that asks Xbox Live for them (#212).
+/// Shows the games of `console`, or else of the console the library opens
+/// on, when `shown` lists the consoles. Gives the job that asks Xbox Live
+/// for them (#212).
 fn open_library(
     shown: &UiScreen,
     library: &mut LibraryView,
@@ -2752,9 +2775,6 @@ fn open_library(
     else {
         return None;
     };
-    if library.tab != Tab::Library {
-        return None;
-    }
     let last = last_console::default_path().and_then(|path| last_console::load(&path));
     let server_id = console.or_else(|| library.console_to_show(entries, last.as_deref()))?;
     library.open(&server_id);

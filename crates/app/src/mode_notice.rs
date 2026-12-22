@@ -2,16 +2,13 @@
 
 use std::time::{Duration, Instant};
 
-use crate::window_mode::WindowMode;
+use crate::{save_notice, window_mode::WindowMode};
 
 /// How long the notice shows.
 pub(crate) const SHOWN_FOR: Duration = Duration::from_secs(2);
 
 /// The space between the notice and the window's top edge, in points.
 const MARGIN: f32 = 8.0;
-
-/// The opacity of the notice's panel, out of 255.
-const PANEL_ALPHA: u8 = 200;
 
 /// The mode last seen, and since when its notice shows.
 #[derive(Debug, Default)]
@@ -48,27 +45,14 @@ impl ModeNotice {
         let Some((text, left)) = self.current(now) else {
             return;
         };
-        egui::Area::new(egui::Id::unique("window mode notice"))
-            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, MARGIN))
-            .interactable(false)
-            .show(ui.ctx(), |ui| {
-                egui::Frame::new()
-                    .fill(egui::Color32::from_black_alpha(PANEL_ALPHA))
-                    .inner_margin(6)
-                    .corner_radius(4)
-                    .show(ui, |ui| {
-                        // One line: the area keeps the width of the last
-                        // notice, which a longer name would wrap in (B19).
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(text)
-                                    .color(egui::Color32::WHITE)
-                                    .strong(),
-                            )
-                            .extend(),
-                        );
-                    });
-            });
+        // One line: the area keeps the width of the last notice, which a
+        // longer name would wrap in (B19).
+        save_notice::panel(
+            ui,
+            "window mode notice",
+            (egui::Align2::CENTER_TOP, egui::vec2(0.0, MARGIN)),
+            text,
+        );
         ui.ctx().request_repaint_after(left);
     }
 }
@@ -97,7 +81,7 @@ mod tests {
 
     #[test]
     fn the_notice_is_one_line_whatever_was_shown_before() {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let start = Instant::now();
         let mut notice = ModeNotice::default();
         notice.update(WindowMode::Windowed, start);

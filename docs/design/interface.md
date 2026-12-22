@@ -1,0 +1,55 @@
+# Interface
+
+How the client's own screens look, chosen by the owner on 2026-12-22 from mock-ups ([#221](https://github.com/bizzehdee/seriousx/issues/221)): in the manner of a console's own screens, but not a copy of the Xbox's. The code is `crates/app/src/theme.rs`, and this document and the code must agree.
+
+## Rules
+
+- Dark only. Every screen, and every panel over the video, uses the colours, sizes and controls below and no others.
+- The red and green of the [logo](logo.md) belong to the logo, the loading bar and the panel of the selected console. They never mark the focus.
+- The focus is always the same: a white outline with a gap inside it.
+- Red fills only a button that ends something. Green marks only something that is on. A word always says the same as the colour.
+- No Xbox logo, no Xbox green (`#107C10`), and no coloured A, B, X and Y.
+- No text is smaller than 16 points, so that it can be read on a 24" 1080p monitor at an office viewing distance.
+
+## Colours
+
+| Name | Value | Used for |
+|---|---|---|
+| Ground | `#121417` | The window, and panels over the video |
+| Surface | `#1D2126` | Panels, cards and rows |
+| Raised | `#2A3037` | Buttons, lists and the open section |
+| Raised, pointed at | `#38404A` | The same, under the pointer |
+| Text | `#F3F5F7` | Text, the focus, and the main button's fill |
+| Quiet text | `#A9B2BC` | Second lines, help and hints |
+| Danger | `#B51C31` | Buttons that end something |
+| On | `#1FA64A` | A switch that is on |
+| On, small | `#2FCB63` | The dot beside "On" |
+| Recording | `#FF4D5E` | The dot of the recording badge |
+
+## Type
+
+Open Sans, Regular and SemiBold, built into the program. The delay overlay keeps a monospace font of the system, so that its figures do not move.
+
+| Use | Size | Weight |
+|---|---|---|
+| The selected console's name | 44 | SemiBold |
+| A screen's title | 30 | SemiBold |
+| Tabs and headings | 20 | SemiBold |
+| Buttons and settings | 18 | SemiBold on buttons, Regular on settings |
+| Everything else | 16 | Regular |
+
+## Measures
+
+The margin at the window's sides is 56 points, and 24 on a window narrower than 900. A button is 44 high with corners of 8; a panel's corners are 14; a game's tile is a square with corners of 10. The focus outline is 3 wide, 3 outside its control.
+
+To see every screen after a change, run the ignored test `pictures` as `crates/app/src/interface_pictures.rs` says; it writes one picture for each, with made-up consoles and games.
+
+## Open questions
+
+None.
+
+## Revision history
+
+| Date | Change | Summary |
+|---|---|---|
+| 2026-12-22 | Added | The design the owner chose (#221). |

@@ -3,39 +3,12 @@
 
 use std::time::{Duration, Instant};
 
-use crate::{system_font, ui_painter::UiPainter};
-
-/// How the system's font is named to `egui`.
-const FONT_NAME: &str = "system-monospace";
+use crate::{theme, ui_painter::UiPainter};
 
 /// The shortest wait before a frame that egui asks for: one frame at 60 frames
 /// per second, so that a widget that asks for every frame, such as a
 /// spinner, does not keep a CPU core busy.
 pub(crate) const UI_FRAME: Duration = Duration::from_millis(16);
-
-/// A context with the system's monospace font for all text. Without one,
-/// `egui` draws a box for each character, with a warning.
-pub(crate) fn new_context() -> egui::Context {
-    let context = egui::Context::default();
-    let mut fonts = egui::FontDefinitions::empty();
-    match system_font::load_monospace_font() {
-        Some((path, font)) => {
-            tracing::debug!(font = %path.display(), "UI font found");
-            fonts.font_data.insert(
-                FONT_NAME.to_owned(),
-                std::sync::Arc::new(egui::FontData::from_owned(font)),
-            );
-            for family in [egui::FontFamily::Monospace, egui::FontFamily::Proportional] {
-                fonts.families.insert(family, vec![FONT_NAME.to_owned()]);
-            }
-        }
-        None => tracing::warn!(
-            "the system has no monospace font that the UI knows; its text cannot be read"
-        ),
-    }
-    context.set_fonts(fonts);
-    context
-}
 
 /// The UI's state on the draw thread.
 pub(crate) struct UiDraw {
@@ -91,7 +64,7 @@ impl UiDraw {
         &mut self,
         (width, height): (u32, u32),
         scale: f32,
-        draw: impl FnMut(&mut egui::Ui),
+        mut draw: impl FnMut(&mut egui::Ui),
     ) -> egui::PlatformOutput {
         let scale = if scale > 0.0 { scale } else { 1.0 };
         let mut input = self.base.clone();
@@ -108,7 +81,10 @@ impl UiDraw {
             .entry(egui::ViewportId::ROOT)
             .or_default()
             .native_pixels_per_point = Some(scale);
-        let mut output = self.context.run_ui(input, draw);
+        let mut output = self.context.run_ui(input, |ui| {
+            draw(ui);
+            theme::show_focus(ui.ctx());
+        });
         self.repaint_at = output
             .viewport_output
             .get(&egui::ViewportId::ROOT)

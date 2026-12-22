@@ -1,12 +1,10 @@
 //! The delay overlay: the meter's lines in a panel at the top left of the
-//! stream.
+//! stream, beneath the stream bar while that shows.
 
-/// The overlay's distance from the window's top left corner, in logical
-/// pixels.
+use crate::{stream_bar, theme};
+
+/// The overlay's distance from the window's left side, in points.
 const MARGIN: f32 = 8.0;
-/// The panel behind the text: black, mostly opaque, so that the text can be
-/// read over any picture.
-const PANEL_ALPHA: u8 = 190;
 
 /// Draws `lines` in the overlay's panel. No lines: nothing is drawn.
 pub(crate) fn show(ui: &egui::Ui, lines: &[String]) {
@@ -14,22 +12,14 @@ pub(crate) fn show(ui: &egui::Ui, lines: &[String]) {
         return;
     }
     egui::Area::new(egui::Id::unique("delay overlay"))
-        .fixed_pos(egui::pos2(MARGIN, MARGIN))
+        .fixed_pos(egui::pos2(MARGIN, stream_bar::free_from(ui.ctx())))
         // A click on the overlay is the console's, not the UI's.
         .interactable(false)
         .show(ui.ctx(), |ui| {
-            egui::Frame::new()
-                .fill(egui::Color32::from_black_alpha(PANEL_ALPHA))
-                .inner_margin(6)
-                .corner_radius(4)
-                .show(ui, |ui| {
-                    for line in lines {
-                        ui.label(
-                            egui::RichText::new(line)
-                                .monospace()
-                                .color(egui::Color32::WHITE),
-                        );
-                    }
-                });
+            theme::over_video().show(ui, |ui| {
+                for line in lines {
+                    ui.add(egui::Label::new(egui::RichText::new(line).monospace()).extend());
+                }
+            });
         });
 }

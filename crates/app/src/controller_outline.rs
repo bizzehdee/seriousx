@@ -9,6 +9,8 @@ use seriousx_input::{
     PadTarget, Stick,
 };
 
+use crate::theme;
+
 /// A point in the layout's units.
 type Point = (f32, f32);
 
@@ -16,7 +18,11 @@ type Point = (f32, f32);
 const LAYOUT: Vec2 = vec2(1000.0, 640.0);
 
 /// The widest the outline is drawn, in points.
-const MAX_WIDTH: f32 = 560.0;
+const MAX_WIDTH: f32 = 1000.0;
+
+/// How far a stick's name and its note are from the middle of its cap, in
+/// points.
+const NOTE_INSIDE: f32 = 11.0;
 
 /// The body's outline, through which a smooth closed curve is drawn.
 const BODY: [(f32, f32); 20] = [
@@ -29,12 +35,12 @@ const BODY: [(f32, f32); 20] = [
     (985.0, 540.0),
     (950.0, 610.0),
     (880.0, 620.0),
-    (800.0, 560.0),
-    (720.0, 470.0),
-    (640.0, 440.0),
-    (360.0, 440.0),
-    (280.0, 470.0),
-    (200.0, 560.0),
+    (800.0, 575.0),
+    (720.0, 500.0),
+    (640.0, 468.0),
+    (360.0, 468.0),
+    (280.0, 500.0),
+    (200.0, 575.0),
     (120.0, 620.0),
     (50.0, 610.0),
     (15.0, 540.0),
@@ -61,7 +67,7 @@ fn place(button: Button) -> Place {
         centre: (x, y),
         radius,
     };
-    let dpad = |x: f32, y: f32, w: f32, h: f32| Place::Box {
+    let boxed = |x: f32, y: f32, w: f32, h: f32| Place::Box {
         min: (x - w / 2.0, y - h / 2.0),
         max: (x + w / 2.0, y + h / 2.0),
     };
@@ -78,15 +84,15 @@ fn place(button: Button) -> Place {
             min: (640.0, 58.0),
             max: (830.0, 90.0),
         },
-        Button::View => circle(430.0, 235.0, 18.0),
-        Button::Menu => circle(570.0, 235.0, 18.0),
-        Button::Nexus => circle(500.0, 165.0, 30.0),
+        Button::View => boxed(440.0, 235.0, 76.0, 40.0),
+        Button::Menu => boxed(560.0, 235.0, 76.0, 40.0),
+        Button::Nexus => circle(500.0, 168.0, 38.0),
         Button::LeftThumb => circle(285.0, 235.0, 50.0),
         Button::RightThumb => circle(620.0, 355.0, 50.0),
-        Button::DPadUp => dpad(380.0, 308.0, 36.0, 48.0),
-        Button::DPadDown => dpad(380.0, 398.0, 36.0, 48.0),
-        Button::DPadLeft => dpad(335.0, 353.0, 48.0, 36.0),
-        Button::DPadRight => dpad(425.0, 353.0, 48.0, 36.0),
+        Button::DPadUp => boxed(380.0, 308.0, 36.0, 48.0),
+        Button::DPadDown => boxed(380.0, 398.0, 36.0, 48.0),
+        Button::DPadLeft => boxed(335.0, 353.0, 48.0, 36.0),
+        Button::DPadRight => boxed(425.0, 353.0, 48.0, 36.0),
     }
 }
 
@@ -200,7 +206,7 @@ pub(crate) fn show(ui: &mut egui::Ui, shown: &Shown<'_>) -> Option<Button> {
                 used: !senders.is_empty(),
                 note: (senders != [button] && !senders.is_empty())
                     .then(|| format!("from {}", names.join("+"))),
-                side: Side::Below,
+                side: pad_side(PadTarget::Button(button)),
                 lit: shown.lit == Some(button),
                 waiting: shown.waiting == Some(button),
             }
@@ -246,7 +252,8 @@ fn draw(
     enabled: bool,
     triggers_are_parts: bool,
 ) -> Option<usize> {
-    let width = ui.available_width().min(MAX_WIDTH);
+    let room = ui.available_size();
+    let width = room.x.min(room.y * LAYOUT.x / LAYOUT.y).min(MAX_WIDTH);
     let size = vec2(width, width * LAYOUT.y / LAYOUT.x);
     let sense = if enabled {
         Sense::click()
@@ -280,7 +287,7 @@ fn draw(
                 area.center(),
                 egui::Align2::CENTER_CENTER,
                 text,
-                egui::FontId::proportional(14.0),
+                egui::FontId::proportional(theme::SMALL),
                 visuals.weak_text_color(),
             );
         }
@@ -328,11 +335,16 @@ fn draw(
                 ));
             }
             None => {
+                // Above the note that shares the shape.
+                let up = match (&part.note, part.side) {
+                    (Some(_), Side::Inside) => NOTE_INSIDE,
+                    _ => 0.0,
+                };
                 painter.text(
-                    area.center(),
+                    area.center() - vec2(0.0, up),
                     egui::Align2::CENTER_CENTER,
                     part.text,
-                    egui::FontId::proportional(13.0),
+                    egui::FontId::proportional(theme::SMALL),
                     text_color,
                 );
             }
@@ -357,7 +369,7 @@ fn draw(
                     egui::Align2::LEFT_CENTER,
                 ),
                 Side::Inside => (
-                    area.center() + vec2(0.0, area.height() / 4.0),
+                    area.center() + vec2(0.0, NOTE_INSIDE),
                     egui::Align2::CENTER_CENTER,
                 ),
             };
@@ -365,8 +377,8 @@ fn draw(
                 at,
                 align,
                 note,
-                egui::FontId::proportional(11.0),
-                visuals.strong_text_color(),
+                egui::FontId::proportional(theme::SMALL),
+                visuals.weak_text_color(),
             );
         }
     }
@@ -429,13 +441,15 @@ fn pad_place(target: PadTarget) -> Place {
 /// neighbours.
 fn pad_side(target: PadTarget) -> Side {
     match target {
-        PadTarget::Stick(_, Direction::Up) | PadTarget::Button(Button::DPadUp) => Side::Above,
-        PadTarget::Stick(_, Direction::Down) | PadTarget::Button(Button::DPadDown) => Side::Below,
-        PadTarget::Stick(_, Direction::Left)
-        | PadTarget::Button(Button::DPadLeft)
+        PadTarget::Stick(_, Direction::Up)
+        | PadTarget::Stick(Stick::Left, Direction::Right)
+        | PadTarget::Button(Button::DPadUp | Button::Y) => Side::Above,
+        PadTarget::Stick(Stick::Right, Direction::Left | Direction::Right) => Side::Below,
+        PadTarget::Stick(Stick::Left, Direction::Left)
+        | PadTarget::Stick(_, Direction::Down)
+        | PadTarget::Button(Button::DPadLeft | Button::LeftShoulder)
         | PadTarget::LeftTrigger => Side::Left,
-        PadTarget::Stick(_, Direction::Right)
-        | PadTarget::Button(Button::DPadRight)
+        PadTarget::Button(Button::DPadRight | Button::RightShoulder | Button::A | Button::B)
         | PadTarget::RightTrigger => Side::Right,
         PadTarget::Button(Button::LeftThumb | Button::RightThumb) => Side::Inside,
         PadTarget::Button(_) => Side::Below,

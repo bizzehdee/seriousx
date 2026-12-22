@@ -422,7 +422,7 @@ mod tests {
 
         recorder.start(&name, Some(&folder)).unwrap();
         assert!(recorder.take(&frame(&[&SLICE]), now));
-        assert_eq!(recorder.badge(now).as_deref(), Some("● REC 00:00"));
+        assert_eq!(recorder.badge(now).as_deref(), Some("Recording 00:00"));
         assert!(!recorder.take(&frame(&[&IDR]), now));
         recorder.stop();
 

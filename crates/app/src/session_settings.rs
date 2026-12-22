@@ -13,18 +13,18 @@ use crate::{
     folder_chooser::FolderPick,
     key_bindings::Binding,
     settings_screen::{SettingsAction, SettingsDraft},
+    theme,
     window_mode::WindowMode,
 };
 
-/// The opacity of the window's panel, out of 255.
-const PANEL_ALPHA: u8 = 230;
-
-/// The most of the window's height that the panel takes; its content
-/// scrolls beyond it.
-const SHARE_OF_HEIGHT: f32 = 0.8;
-
-/// The space inside the panel's edge, in points.
-const PANEL_MARGIN: i8 = 16;
+/// The share of the video's height that the panel takes, and the widest it
+/// is, in points.
+const SHARE_OF_HEIGHT: f32 = 0.86;
+const WIDEST: f32 = 1168.0;
+/// The space between the panel and the video's sides.
+const SIDES: f32 = 24.0;
+/// The space inside the panel's edge.
+const PANEL_MARGIN: f32 = 24.0;
 
 /// How the window closed.
 #[derive(Debug, PartialEq, Eq)]
@@ -100,18 +100,21 @@ impl SessionSettings {
     /// asked.
     pub(crate) fn show(&mut self, ui: &egui::Ui) -> Option<SettingsAction> {
         let context = ui.ctx();
-        let height = context.content_rect().height() * SHARE_OF_HEIGHT;
+        let video = context.content_rect().size();
+        let size = egui::vec2(
+            (video.x - 2.0 * SIDES).min(WIDEST) - 2.0 * PANEL_MARGIN,
+            video.y * SHARE_OF_HEIGHT - 2.0 * PANEL_MARGIN,
+        );
         egui::Area::new(egui::Id::unique("session settings"))
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(context, |ui| {
-                egui::Frame::new()
-                    .fill(egui::Color32::from_black_alpha(PANEL_ALPHA))
+                theme::over_video()
                     .inner_margin(PANEL_MARGIN)
-                    .corner_radius(4)
                     .show(ui, |ui| {
                         // The draft scrolls its rows within this, above its
                         // buttons (#223).
-                        ui.set_max_height(height);
+                        ui.set_min_size(size);
+                        ui.set_max_size(size);
                         self.draft.show(ui)
                     })
                     .inner
@@ -151,6 +154,8 @@ impl SessionSettings {
             SettingsAction::PickFolder => {}
             SettingsAction::CaptureKey(action) => self.draft.capturing = Some(action),
             SettingsAction::ClearLibrary => crate::library::clear_kept(),
+            // Not offered in a session, which runs on the account.
+            SettingsAction::SignOut => {}
             SettingsAction::Cancel => return Some(Closed::Cancelled),
         }
         None
@@ -257,10 +262,12 @@ mod tests {
     }
 
     #[test]
-    fn the_buttons_follow_the_rows_in_a_tall_window() {
+    fn the_buttons_are_at_the_bottom_of_a_tall_window() {
+        use crate::settings_screen::tests::drawn_inside;
+
         let texts = window_texts(1280.0, 2400.0, false);
-        let gap = crate::settings_screen::tests::gap_above(&texts, "Save");
-        assert!(gap < 60.0, "{gap}");
+        let save = drawn_inside(&texts, "Save", 1280.0, 2400.0);
+        assert!(save.top() > 2400.0 * 0.8, "{save:?}");
     }
 
     fn no_chooser(_: Option<PathBuf>) -> FolderPick {

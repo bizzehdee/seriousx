@@ -22,12 +22,19 @@ use crate::{
     controller_outline,
     key_bindings::{Binding, ClientAction, KeyBindings, KeysError},
     setting_effect::{self, Setting},
+    theme,
     window_mode::WindowMode,
     window_title::DASHBOARD_ID,
 };
 
 /// The widest a value's list is drawn, in points.
 const VALUE_WIDTH: f32 = 320.0;
+/// The width of the list of sections, in points.
+const SECTIONS_WIDTH: f32 = 200.0;
+/// The width of what stands beside the controller's outline, and the width
+/// from which it stands there.
+const REMAP_SIDE_WIDTH: f32 = 340.0;
+const SIDE_BY_SIDE: f32 = 840.0;
 /// The least height of the scrolling rows, however small the window.
 const MIN_ROWS_HEIGHT: f32 = 120.0;
 /// The space above the buttons beneath the rows.
@@ -49,10 +56,28 @@ const RELAY_HELP: &str = "Sends the game's picture and sound to OBS Studio's Med
 /// The instant replay row's help (#207).
 const REPLAY_HELP: &str = "Keeps the last stretch of the game's picture and sound, from 10 to 300 seconds, and saves it to the recordings folder when you press its key or \"Save replay\". It holds about 2.5 MB of memory a second at 20 Mbit/s. Applies from the next session.";
 
-/// The help beside turning the console off after a session (#211).
+/// The help of the settings that had none until each row got one (#221).
+const RESOLUTION_HELP: &str =
+    "The highest resolution to ask the console for. Applies from the next session.";
+const WINDOW_MODE_HELP: &str = "How the window shows: in a window, or over the whole screen.";
+const SCALING_HELP: &str = "How the picture is enlarged to fill the window.";
+const PRESENT_HELP: &str = "When a new picture is shown: at the next refresh of the screen, or, with Immediate, at once, which can tear it.";
+const DECODER_HELP: &str = "What decodes the video. Automatic takes the fastest that works.";
+const RENDERER_HELP: &str = "What draws the picture. Automatic takes the graphics card.";
+const WARNING_HELP: &str = "Shows a note over the game while the connection is poor.";
+const VOLUME_HELP: &str = "The volume of the game. Your system's volume stays as it is.";
+const MUTE_HELP: &str = "Silences the game while you use another window.";
+const CATCH_UP_HELP: &str = "What happens to sound that arrives late.";
+const INPUT_HELP: &str = "What controls the console.";
+const BUTTONS_HELP: &str = "Which button of the console each button of your controller, or key of the virtual pad, presses.";
+const KEYS_HELP: &str = "Choose the key's button, then press the new key or combination.";
+const SESSION_START_HELP: &str = "Whether a session starts by itself when SeriousX opens.";
+const SIGN_OUT_HELP: &str = "Signs out and deletes the stored sign-in from this computer.";
+
 /// The help of the switch of a game's own settings (#214).
 const FOR_GAME_HELP: &str = "Saves the controller buttons, the virtual pad and the scaling filter for the game that is running, and uses them whenever it runs. Off deletes the game's own settings.";
 
+/// The help beside turning the console off after a session (#211).
 const TURN_OFF_HELP: &str = "When you end a session with \"End session\" or the controller combination, asks the console to turn off. What it does then follows its own power mode. Not after a lost connection.";
 
 /// The help beside "Clear library" (#212).
@@ -64,10 +89,6 @@ pub(crate) const LIBRARY_CLEARED: &str = "Library cleared";
 const END_COMBINATION_HELP: &str = "In a session, hold these controller buttons together for 1 second to open the stream bar for the controller, and on to 3 seconds to end the session. Until 1 second the buttons still reach the game. Applies from the next session.";
 /// The receive buffer row's help (#194).
 const RECEIVE_BUFFER_HELP: &str = "The network socket's receive buffer for the stream, from 256 to 16384 KiB; 2048 by default. A larger one loses fewer packets when SeriousX stalls. The system may give less: Linux caps it at net.core.rmem_max. Applies from the next session.";
-
-/// The line beside the options that apply only at the next start.
-const AT_NEXT_START: &str =
-    "The decoder, the renderer and the present mode apply when SeriousX next starts.";
 
 /// The virtual pad's name in the input device list and the controller
 /// outline's list (#202).
@@ -118,9 +139,54 @@ impl InputPick {
     }
 }
 
+/// The parts that the settings are shown in, one at a time (#221).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Section {
+    #[default]
+    Video,
+    Sound,
+    Input,
+    Keys,
+    Recording,
+    Network,
+    Session,
+    Account,
+}
+
+impl Section {
+    /// Every section, in the order they are listed.
+    pub(crate) const ALL: [Self; 8] = [
+        Self::Video,
+        Self::Sound,
+        Self::Input,
+        Self::Keys,
+        Self::Recording,
+        Self::Network,
+        Self::Session,
+        Self::Account,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Video => "Video",
+            Self::Sound => "Sound",
+            Self::Input => "Input",
+            Self::Keys => "Keys",
+            Self::Recording => "Recording",
+            Self::Network => "Network",
+            Self::Session => "Session",
+            Self::Account => "Account",
+        }
+    }
+}
+
 /// The options as the screen shows and changes them, and what it lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SettingsDraft {
+    /// The section shown.
+    pub(crate) section: Section,
+    /// The settings and the window mode as the screen opened with them.
+    pub(crate) opened: Option<Box<(Settings, WindowMode)>>,
     pub(crate) input: InputPick,
     /// The controllers connected when the screen opened.
     pub(crate) controllers: Vec<String>,
@@ -265,6 +331,8 @@ pub(crate) enum SettingsAction {
     CaptureKey(ClientAction),
     /// Delete the library's kept games and art, at once (#212).
     ClearLibrary,
+    /// Sign out, as the user confirmed.
+    SignOut,
     Cancel,
 }
 
@@ -280,7 +348,9 @@ pub(crate) struct Offered {
 impl SettingsDraft {
     /// The draft of the stored `settings`.
     pub(crate) fn new(settings: &Settings, offered: Offered) -> Self {
-        Self {
+        let mut draft = Self {
+            section: Section::default(),
+            opened: None,
             input: InputPick::of(settings.input_device.as_deref()),
             controllers: offered.controllers,
             window_mode: offered.window_mode,
@@ -333,7 +403,17 @@ impl SettingsDraft {
                 button_maps: settings.button_maps.clone(),
                 virtual_pad: settings.virtual_pad.clone(),
             },
-        }
+        };
+        draft.opened = Some(Box::new((draft.values(), draft.window_mode)));
+        draft
+    }
+
+    /// Whether anything that Save stores was changed since the screen
+    /// opened.
+    pub(crate) fn changed(&self) -> bool {
+        self.opened
+            .as_deref()
+            .is_some_and(|(settings, mode)| *settings != self.values() || *mode != self.window_mode)
     }
 
     /// Opens the screen in a session in which the console runs the title
@@ -604,31 +684,45 @@ impl SettingsDraft {
     }
 
     fn show_remap(&mut self, ui: &mut egui::Ui) -> Option<SettingsAction> {
-        ui.heading("Controller buttons");
-        ui.add_space(12.0);
         let listed = self.remap_controllers();
         let remap = self.remap.clone()?;
         // None for the virtual pad.
         let mut pick = (!remap.pad).then(|| remap.controller.clone());
-        egui::ComboBox::from_id_salt("remap controller")
-            .width(VALUE_WIDTH)
-            .selected_text(match &pick {
-                Some(controller) => controller.clone().unwrap_or_default(),
-                None => VIRTUAL_PAD_LABEL.to_owned(),
-            })
-            .show_ui(ui, |ui| {
-                for name in &listed {
-                    let text = if self.controllers.contains(name) {
-                        name.clone()
-                    } else {
-                        format!("{name} (not connected)")
-                    };
-                    ui.selectable_value(&mut pick, Some(Some(name.clone())), text);
-                }
-                ui.selectable_value(&mut pick, None, VIRTUAL_PAD_LABEL);
-            });
-        ui.add_space(8.0);
-        if pick != (!remap.pad).then(|| remap.controller.clone())
+        // The outline at the left, as large as it can be, and the rest at
+        // the right, or beneath on a narrow window. The failure and the
+        // buttons stay beneath both (#223).
+        let area = ui.available_rect_before_wrap();
+        let height = (area.height() - self.beneath_height(ui)).max(MIN_ROWS_HEIGHT);
+        let area = egui::Rect::from_min_size(area.min, egui::vec2(area.width(), height));
+        let (outline, side) = if area.width() >= SIDE_BY_SIDE {
+            let (left, right) = area.split_left_right_at_x(area.right() - REMAP_SIDE_WIDTH);
+            (left.with_max_x(left.right() - 24.0), right)
+        } else {
+            let (top, bottom) = area.split_top_bottom_at_fraction(0.6);
+            (top, bottom.with_min_y(bottom.top() + 8.0))
+        };
+        ui.scope_builder(egui::UiBuilder::new().max_rect(outline), |ui| match &pick {
+            Some(controller) => self.show_controller_outline(ui, controller.as_deref(), &remap),
+            None => self.show_pad_outline(ui),
+        });
+        let before = pick.clone();
+        ui.scope_builder(egui::UiBuilder::new().max_rect(side), |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("remap rows")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 10.0;
+                    ui.heading("Controller buttons");
+                    self.remap_choice(ui, &listed, &mut pick);
+                    match &before {
+                        Some(controller) => {
+                            self.controller_remap_rows(ui, controller.as_deref(), &remap);
+                        }
+                        None => self.pad_remap_rows(ui),
+                    }
+                });
+        });
+        if pick != before
             && let Some(shown) = &mut self.remap
         {
             shown.pad = pick.is_none();
@@ -639,15 +733,7 @@ impl SettingsDraft {
             shown.last_press = None;
             shown.pad_waiting = None;
         }
-        // The view scrolls; the failure and the buttons stay beneath (#223).
-        let rows_height = (ui.available_height() - self.footer_height(ui)).max(MIN_ROWS_HEIGHT);
-        egui::ScrollArea::vertical()
-            .id_salt("remap rows")
-            .max_height(rows_height)
-            .show(ui, |ui| match &pick {
-                Some(controller) => self.controller_remap_rows(ui, controller.clone(), &remap),
-                None => self.pad_remap_rows(ui),
-            });
+        ui.advance_cursor_after_rect(area);
         self.show_failure(ui);
         ui.add_space(BUTTONS_SPACE);
         match pick {
@@ -656,34 +742,100 @@ impl SettingsDraft {
         }
     }
 
-    /// The remapping of the controller `controller`, none when no
-    /// controller is listed, as `remap` was when the frame began.
+    /// The list of what can be remapped: the controllers `listed` and the
+    /// virtual pad, which is `pick` of none.
+    fn remap_choice(
+        &self,
+        ui: &mut egui::Ui,
+        listed: &[String],
+        pick: &mut Option<Option<String>>,
+    ) {
+        egui::ComboBox::from_id_salt("remap controller")
+            .width(ui.available_width().min(VALUE_WIDTH))
+            .selected_text(match &*pick {
+                Some(controller) => controller.clone().unwrap_or_default(),
+                None => VIRTUAL_PAD_LABEL.to_owned(),
+            })
+            .show_ui(ui, |ui| {
+                for name in listed {
+                    let text = if self.controllers.contains(name) {
+                        name.clone()
+                    } else {
+                        format!("{name} (not connected)")
+                    };
+                    ui.selectable_value(pick, Some(Some(name.clone())), text);
+                }
+                ui.selectable_value(pick, None, VIRTUAL_PAD_LABEL);
+            });
+    }
+
+    /// The map that the controller `controller` has, or the default one.
+    fn map_shown(&self, controller: Option<&str>) -> ButtonMap {
+        controller.map(|name| self.map_of(name)).unwrap_or_default()
+    }
+
+    /// The button that the controller has just sent, while it is shown.
+    fn press_shown(&self, remap: &Remap) -> Option<Button> {
+        remap
+            .last_press
+            .filter(|_| self.shows_press(Instant::now()))
+            .map(|(pressed, _)| pressed)
+    }
+
+    /// The outline of the controller `controller`, none when no controller
+    /// is listed, as `remap` was when the frame began.
+    fn show_controller_outline(
+        &mut self,
+        ui: &mut egui::Ui,
+        controller: Option<&str>,
+        remap: &Remap,
+    ) {
+        let map = self.map_shown(controller);
+        let clicked = controller_outline::show(
+            ui,
+            &controller_outline::Shown {
+                map: &map,
+                waiting: match remap.waiting {
+                    Some(Target::Sends(button)) => Some(button),
+                    _ => None,
+                },
+                lit: self
+                    .press_shown(remap)
+                    .and_then(|pressed| map.sends(pressed)),
+                enabled: controller.is_some(),
+            },
+        );
+        if let Some(button) = clicked {
+            self.click(Target::Sends(button));
+        }
+    }
+
+    /// What stands beside the outline of the controller `controller`.
     fn controller_remap_rows(
         &mut self,
         ui: &mut egui::Ui,
-        controller: Option<String>,
+        controller: Option<&str>,
         remap: &Remap,
     ) {
         let waiting = self.remap.as_ref().and_then(|remap| remap.waiting);
         ui.label(remap_line(
-            controller.as_deref(),
+            controller,
             waiting,
-            controller
-                .as_ref()
-                .is_some_and(|name| self.controllers.contains(name)),
+            controller.is_some_and(|name| self.controllers.iter().any(|known| known == name)),
         ));
-        ui.add_space(8.0);
-        let map = controller
-            .as_deref()
-            .map(|name| self.map_of(name))
-            .unwrap_or_default();
-        let now = Instant::now();
-        let shown_press = remap
-            .last_press
-            .filter(|_| self.shows_press(now))
-            .map(|(pressed, _)| pressed);
-        ui.label(match shown_press {
-            Some(pressed) => match map.sends(pressed) {
+        if ui
+            .add_enabled(
+                controller.is_some(),
+                egui::Button::selectable(waiting == Some(Target::Nothing), "Nothing")
+                    .fill(theme::RAISED),
+            )
+            .clicked()
+        {
+            self.click(Target::Nothing);
+        }
+        let map = self.map_shown(controller);
+        if let Some(pressed) = self.press_shown(remap) {
+            ui.label(match map.sends(pressed) {
                 Some(sent) => format!(
                     "Pressed: the controller's {}, which sends {}.",
                     controller_outline::label(pressed),
@@ -693,40 +845,10 @@ impl SettingsDraft {
                     "Pressed: the controller's {}, which sends nothing.",
                     controller_outline::label(pressed)
                 ),
-            },
-            None => " ".to_owned(),
-        });
-        let clicked = ui
-            .horizontal(|ui| {
-                let clicked = controller_outline::show(
-                    ui,
-                    &controller_outline::Shown {
-                        map: &map,
-                        waiting: match waiting {
-                            Some(Target::Sends(button)) => Some(button),
-                            _ => None,
-                        },
-                        lit: shown_press.and_then(|pressed| map.sends(pressed)),
-                        enabled: controller.is_some(),
-                    },
-                );
-                let nothing = ui
-                    .add_enabled(
-                        controller.is_some(),
-                        egui::Button::selectable(waiting == Some(Target::Nothing), "Nothing"),
-                    )
-                    .clicked();
-                clicked
-                    .map(Target::Sends)
-                    .or(nothing.then_some(Target::Nothing))
-            })
-            .inner;
-        if let Some(target) = clicked {
-            self.click(target);
+            });
         }
         let changes = map.changes();
         if !changes.is_empty() {
-            ui.add_space(8.0);
             let lines: Vec<String> = changes
                 .into_iter()
                 .map(|(from, to)| match to {
@@ -751,8 +873,8 @@ impl SettingsDraft {
     ) -> Option<SettingsAction> {
         let waiting = self.remap.as_ref().and_then(|remap| remap.waiting);
         let mut action = None;
-        ui.horizontal(|ui| {
-            if ui.button("Save").clicked() {
+        buttons_row(ui, |ui| {
+            if ui.add(theme::main_button("Save")).clicked() {
                 action = Some(self.save_action());
             }
             if waiting.is_some()
@@ -778,87 +900,67 @@ impl SettingsDraft {
         action
     }
 
-    /// The virtual pad's part of the remapping (#202): click a part, then
-    /// press a key or mouse button; a left click, which the screen takes
-    /// itself, is a button while waiting.
-    fn pad_remap_rows(&mut self, ui: &mut egui::Ui) {
-        let waiting = self.remap.as_ref().and_then(|remap| remap.pad_waiting);
-        ui.label(pad_remap_line(waiting));
-        ui.add_space(8.0);
-        let mut set = None;
-        let mut nothing = false;
-        let clicked = ui
-            .horizontal(|ui| {
-                let clicked = controller_outline::show_pad(
-                    ui,
-                    &controller_outline::PadShown {
-                        map: &self.virtual_pad,
-                        waiting,
-                    },
-                );
-                ui.vertical(|ui| {
-                    if ui
-                        .add_enabled(waiting.is_some(), egui::Button::new("Left click"))
-                        .clicked()
-                    {
-                        set = Some(PadInput::Mouse(MouseButton::Left));
-                    }
-                    nothing = ui
-                        .add_enabled(waiting.is_some(), egui::Button::new("Nothing"))
-                        .clicked();
-                });
-                clicked
-            })
-            .inner;
+    /// The outline of the virtual pad (#202): click a part, then press a
+    /// key or mouse button.
+    fn show_pad_outline(&mut self, ui: &mut egui::Ui) {
+        let clicked = controller_outline::show_pad(
+            ui,
+            &controller_outline::PadShown {
+                map: &self.virtual_pad,
+                waiting: self.remap.as_ref().and_then(|remap| remap.pad_waiting),
+            },
+        );
         if let (Some(target), Some(remap)) = (clicked, &mut self.remap) {
             remap.pad_waiting = Some(target);
         }
-        if set.is_some() {
-            self.take_pad_input(set);
-        }
-        if nothing
-            && let Some(target) = self
-                .remap
-                .as_mut()
-                .and_then(|remap| remap.pad_waiting.take())
-        {
-            self.virtual_pad.set_inputs(target, Vec::new());
-        }
+    }
+
+    /// What stands beside the virtual pad's outline. A left click, which
+    /// the screen takes itself, is a button while a part waits.
+    fn pad_remap_rows(&mut self, ui: &mut egui::Ui) {
+        let waiting = self.remap.as_ref().and_then(|remap| remap.pad_waiting);
+        ui.label(pad_remap_line(waiting));
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(waiting.is_some(), egui::Button::new("Left click"))
+                .clicked()
+            {
+                self.take_pad_input(Some(PadInput::Mouse(MouseButton::Left)));
+            }
+            if ui
+                .add_enabled(waiting.is_some(), egui::Button::new("Nothing"))
+                .clicked()
+                && let Some(target) = self
+                    .remap
+                    .as_mut()
+                    .and_then(|remap| remap.pad_waiting.take())
+            {
+                self.virtual_pad.set_inputs(target, Vec::new());
+            }
+        });
+        ui.add_space(8.0);
+        ui.label("Mouse moves");
+        let mut stick = self.virtual_pad.mouse();
+        egui::ComboBox::from_id_salt("virtual pad stick")
+            .width(ui.available_width().min(VALUE_WIDTH))
+            .selected_text(stick_text(stick))
+            .show_ui(ui, |ui| {
+                for choice in [Stick::Left, Stick::Right] {
+                    ui.selectable_value(&mut stick, choice, stick_text(choice));
+                }
+            });
+        self.virtual_pad.set_mouse(stick);
+        ui.label("Mouse sensitivity");
+        let mut sensitivity = self.virtual_pad.sensitivity();
+        ui.horizontal(|ui| {
+            let range = PadMap::MIN_SENSITIVITY..=PadMap::MAX_SENSITIVITY;
+            theme::slider(ui, &mut sensitivity, range, 0.1, "");
+        });
+        self.virtual_pad.set_sensitivity(sensitivity);
         let changes = self.virtual_pad.changes();
         if !changes.is_empty() {
-            ui.add_space(8.0);
             ui.label(pad_changes_line(&changes));
         }
-        ui.add_space(8.0);
-        egui::Grid::new("virtual pad mouse")
-            .num_columns(2)
-            .spacing([24.0, 8.0])
-            .show(ui, |ui| {
-                ui.label("Mouse moves");
-                let mut stick = self.virtual_pad.mouse();
-                egui::ComboBox::from_id_salt("virtual pad stick")
-                    .width(VALUE_WIDTH)
-                    .selected_text(stick_text(stick))
-                    .show_ui(ui, |ui| {
-                        for choice in [Stick::Left, Stick::Right] {
-                            ui.selectable_value(&mut stick, choice, stick_text(choice));
-                        }
-                    });
-                self.virtual_pad.set_mouse(stick);
-                ui.end_row();
-                ui.label("Mouse sensitivity");
-                let mut sensitivity = self.virtual_pad.sensitivity();
-                ui.add(
-                    egui::Slider::new(
-                        &mut sensitivity,
-                        PadMap::MIN_SENSITIVITY..=PadMap::MAX_SENSITIVITY,
-                    )
-                    .step_by(0.1)
-                    .max_decimals(1),
-                );
-                self.virtual_pad.set_sensitivity(sensitivity);
-                ui.end_row();
-            });
     }
 
     /// The buttons beneath the virtual pad's remapping. Gives what the
@@ -866,8 +968,8 @@ impl SettingsDraft {
     fn pad_remap_buttons(&mut self, ui: &mut egui::Ui) -> Option<SettingsAction> {
         let waiting = self.remap.as_ref().and_then(|remap| remap.pad_waiting);
         let mut action = None;
-        ui.horizontal(|ui| {
-            if ui.button("Save").clicked() {
+        buttons_row(ui, |ui| {
+            if ui.add(theme::main_button("Save")).clicked() {
                 action = Some(self.save_action());
             }
             if waiting.is_some()
@@ -943,7 +1045,7 @@ impl SettingsDraft {
     /// Draws the screen in `ui`. Gives what the user asked.
     pub(crate) fn show(&mut self, ui: &mut egui::Ui) -> Option<SettingsAction> {
         // Escape, or B on a controller, goes back one step (#209).
-        if back_pressed(ui) {
+        if back_pressed(ui) && !sign_out_asked(ui) {
             match &mut self.remap {
                 Some(remap) if remap.waiting.is_some() => remap.waiting = None,
                 Some(remap) if remap.pad_waiting.is_some() => remap.pad_waiting = None,
@@ -954,37 +1056,79 @@ impl SettingsDraft {
         if self.remap.is_some() {
             return self.show_remap(ui);
         }
-        ui.heading("Settings");
-        ui.add_space(12.0);
-        // The rows scroll; the failure and the buttons stay beneath (#223).
-        let rows_height = (ui.available_height() - self.footer_height(ui)).max(MIN_ROWS_HEIGHT);
-        let mut action = egui::ScrollArea::vertical()
-            .id_salt("settings rows")
-            .max_height(rows_height)
-            .show(ui, |ui| self.show_rows(ui))
-            .inner;
-        self.show_failure(ui);
-        ui.add_space(BUTTONS_SPACE);
-        ui.horizontal(|ui| {
-            if ui.button("Save").clicked() {
-                action = Some(self.save_action());
-            }
-            if ui.button("Cancel").clicked() {
-                action = Some(SettingsAction::Cancel);
-            }
+        let mut action = None;
+        let area = ui.available_rect_before_wrap();
+        let (sections, main) = area.split_left_right_at_x(area.left() + SECTIONS_WIDTH);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(sections), |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("settings sections")
+                .show(ui, |ui| self.show_sections(ui));
+        });
+        let main = main.with_min_x((main.left() + 32.0).min(main.right()));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(main), |ui| {
+            // The rows scroll; the help, the failure and the buttons stay
+            // beneath (#223).
+            let height = (ui.available_height() - self.footer_height(ui)).max(MIN_ROWS_HEIGHT);
+            let mut rows = Rows::default();
+            action = egui::ScrollArea::vertical()
+                .id_salt(("settings rows", self.section.name()))
+                .auto_shrink([false, false])
+                .max_height(height)
+                .show(ui, |ui| self.show_rows(ui, &mut rows))
+                .inner;
+            self.show_failure(ui);
+            ui.add_space(BUTTONS_SPACE);
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(theme::main_button("Save")).clicked() {
+                        action = Some(self.save_action());
+                    }
+                    if ui.button("Cancel").clicked() {
+                        action = Some(SettingsAction::Cancel);
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(egui::Label::new(theme::quiet(rows.help)).wrap());
+                    });
+                });
+            });
         });
         action
     }
 
+    /// The list of sections; choosing one shows it.
+    fn show_sections(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        for section in Section::ALL {
+            let shown = section == self.section;
+            let (fill, colour) = if shown {
+                (theme::RAISED, theme::TEXT)
+            } else {
+                (egui::Color32::TRANSPARENT, theme::QUIET)
+            };
+            let button =
+                egui::Button::new(theme::semibold(section.name(), theme::BODY).color(colour))
+                    .fill(fill)
+                    // At the left of the button, not in its middle.
+                    .right_text("")
+                    .min_size(egui::vec2(SECTIONS_WIDTH, theme::CONTROL));
+            if ui.add(button).clicked() {
+                self.section = section;
+                self.capturing = None;
+            }
+        }
+    }
+
     /// The height of what is drawn beneath the rows: the failure, if any,
-    /// and the buttons.
+    /// and the buttons, with the help beside them, of up to three lines.
     fn footer_height(&self, ui: &egui::Ui) -> f32 {
+        let help = 3.0 * ui.text_style_height(&egui::TextStyle::Small);
+        self.beneath_height(ui) + (help - button_height(ui)).max(0.0)
+    }
+
+    /// The height of the failure, if any, and the buttons.
+    fn beneath_height(&self, ui: &egui::Ui) -> f32 {
         let spacing = ui.spacing();
-        let button = spacing
-            .interact_size
-            .y
-            .max(ui.text_style_height(&egui::TextStyle::Button) + 2.0 * spacing.button_padding.y);
-        let mut height = 2.0 * spacing.item_spacing.y + BUTTONS_SPACE + button;
+        let mut height = 2.0 * spacing.item_spacing.y + BUTTONS_SPACE + button_height(ui);
         if let Some(failure) = self.failure {
             let galley = egui::WidgetText::from(failure).into_galley(
                 ui,
@@ -1005,147 +1149,259 @@ impl SettingsDraft {
         }
     }
 
-    /// Draws the rows of settings and keys. Gives what the user asked.
-    fn show_rows(&mut self, ui: &mut egui::Ui) -> Option<SettingsAction> {
-        let mut picked = false;
-        let mut clear_library = false;
-        let waits = self.waits();
-        let end_row = |ui: &mut egui::Ui, setting: Option<Setting>| {
-            if let Some(note) = setting
-                .filter(|setting| waits.contains(setting))
-                .and_then(|setting| setting.effect().note())
-            {
-                ui.label(note);
-            }
-            ui.end_row();
-        };
-        egui::Grid::new(egui::Id::unique("settings"))
-            .num_columns(3)
-            .spacing([16.0, 10.0])
-            .show(ui, |ui| {
-                if self.game.is_some() {
-                    self.for_game_row(ui);
-                    end_row(ui, None);
-                }
-                self.input_row(ui);
-                end_row(ui, Some(Setting::InputDevice));
-                self.window_mode_row(ui);
-                end_row(ui, None);
-                backend_row(ui, "Decoder", &mut self.decoder, &self.decoders);
-                end_row(ui, Some(Setting::Decoder));
-                backend_row(ui, "Renderer", &mut self.renderer, &self.renderers);
-                end_row(ui, Some(Setting::Renderer));
-                self.present_mode_row(ui);
-                end_row(ui, Some(Setting::PresentMode));
-                self.scaling_filter_row(ui);
-                end_row(ui, Some(Setting::ScalingFilter));
-                self.audio_catch_up_row(ui);
-                end_row(ui, Some(Setting::AudioCatchUp));
-                self.volume_row(ui);
-                end_row(ui, None);
-                ui.label("Poor connection warning");
-                ui.checkbox(&mut self.connection_warning, "Show");
-                end_row(ui, None);
-                self.receive_buffer_row(ui);
-                end_row(ui, Some(Setting::ReceiveBuffer));
-                self.relay_row(ui);
-                end_row(ui, Some(Setting::Relay));
-                self.replay_row(ui);
-                end_row(ui, Some(Setting::Replay));
-                self.resolution_row(ui);
-                end_row(ui, Some(Setting::MaxResolution));
-                self.session_start_row(ui);
-                end_row(ui, Some(Setting::SessionStart));
-                ui.label("After a session").on_hover_text(TURN_OFF_HELP);
-                ui.checkbox(&mut self.turn_off_after, "Turn the console off")
-                    .on_hover_text(TURN_OFF_HELP);
-                end_row(ui, Some(Setting::TurnOffAfter));
-                ui.label("Recordings folder");
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.folder)
-                            .hint_text("The Videos folder")
-                            .desired_width(VALUE_WIDTH),
-                    );
-                    if ui.button("Select folder").clicked() {
-                        self.picking = FolderField::Recordings;
-                        picked = true;
-                    }
-                });
-                end_row(ui, Some(Setting::RecordingsFolder));
-                ui.label("Screenshots folder");
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.screenshots_folder)
-                            .hint_text("The Pictures folder")
-                            .desired_width(VALUE_WIDTH),
-                    );
-                    if ui.button("Select folder").clicked() {
-                        self.picking = FolderField::Screenshots;
-                        picked = true;
-                    }
-                });
-                end_row(ui, Some(Setting::ScreenshotsFolder));
-                ui.label("Controller buttons");
+    /// Draws the rows of the section shown. Gives what the user asked.
+    fn show_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) -> Option<SettingsAction> {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        rows.waits = self.waits();
+        match self.section {
+            Section::Video => self.video_rows(ui, rows),
+            Section::Sound => self.sound_rows(ui, rows),
+            Section::Input => self.input_rows(ui, rows),
+            Section::Keys => return self.key_rows(ui, rows),
+            Section::Recording => return self.recording_rows(ui, rows),
+            Section::Network => self.network_rows(ui, rows),
+            Section::Session => self.session_rows(ui, rows),
+            Section::Account => return self.account_rows(ui, rows),
+        }
+        None
+    }
+
+    fn video_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) {
+        self.for_game_row(ui, rows);
+        rows.row(
+            ui,
+            "Resolution",
+            RESOLUTION_HELP,
+            Some(Setting::MaxResolution),
+            |ui| self.resolution_row(ui),
+        );
+        rows.row(ui, "Window mode", WINDOW_MODE_HELP, None, |ui| {
+            self.window_mode_row(ui)
+        });
+        rows.row(
+            ui,
+            "Scaling filter",
+            SCALING_HELP,
+            Some(Setting::ScalingFilter),
+            |ui| self.scaling_filter_row(ui),
+        );
+        rows.row(
+            ui,
+            "Present mode",
+            PRESENT_HELP,
+            Some(Setting::PresentMode),
+            |ui| self.present_mode_row(ui),
+        );
+        rows.row(ui, "Decoder", DECODER_HELP, Some(Setting::Decoder), |ui| {
+            backend_row(ui, "Decoder", &mut self.decoder, &self.decoders)
+        });
+        rows.row(
+            ui,
+            "Renderer",
+            RENDERER_HELP,
+            Some(Setting::Renderer),
+            |ui| backend_row(ui, "Renderer", &mut self.renderer, &self.renderers),
+        );
+        let label = "Poor connection warning";
+        rows.row(ui, label, WARNING_HELP, None, |ui| {
+            theme::switch(ui, &mut self.connection_warning, label);
+        });
+    }
+
+    fn sound_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) {
+        rows.row(ui, "Volume", VOLUME_HELP, None, |ui| {
+            theme::slider(ui, &mut self.volume, 0..=Volume::FULL.percent(), 1.0, " %");
+        });
+        let label = "Mute when the window is not focused";
+        rows.row(ui, label, MUTE_HELP, None, |ui| {
+            theme::switch(ui, &mut self.mute_unfocused, label);
+        });
+        rows.row(
+            ui,
+            "Audio catch up",
+            CATCH_UP_HELP,
+            Some(Setting::AudioCatchUp),
+            |ui| self.audio_catch_up_row(ui),
+        );
+    }
+
+    fn input_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) {
+        self.for_game_row(ui, rows);
+        rows.row(
+            ui,
+            "Input device",
+            INPUT_HELP,
+            Some(Setting::InputDevice),
+            |ui| self.input_row(ui),
+        );
+        rows.row(
+            ui,
+            "Controller buttons",
+            BUTTONS_HELP,
+            Some(Setting::ButtonMaps),
+            |ui| {
                 if ui.button("Change").clicked() {
                     self.open_remap();
                 }
-                end_row(ui, Some(Setting::ButtonMaps));
-                ui.label("End session combination")
-                    .on_hover_text(END_COMBINATION_HELP);
-                self.end_combination_row(ui);
-                end_row(ui, Some(Setting::EndCombination));
-                ui.label("Library").on_hover_text(CLEAR_LIBRARY_HELP);
-                if self.library_cleared {
-                    ui.label(LIBRARY_CLEARED);
-                } else if ui
-                    .button("Clear library")
-                    .on_hover_text(CLEAR_LIBRARY_HELP)
+            },
+        );
+        rows.block(
+            ui,
+            "End session combination",
+            END_COMBINATION_HELP,
+            Some(Setting::EndCombination),
+            |ui| self.end_combination_row(ui),
+        );
+    }
+
+    fn key_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) -> Option<SettingsAction> {
+        let mut capture = None;
+        for action in ClientAction::ALL {
+            rows.row(ui, action.name(), KEYS_HELP, None, |ui| {
+                if ui.button("Default").clicked() {
+                    self.keys.set(action, action.default_binding());
+                    self.capturing = None;
+                }
+                let text = if self.capturing == Some(action) {
+                    CAPTURING.to_owned()
+                } else {
+                    self.keys.of(action).to_string()
+                };
+                if ui
+                    .add(egui::Button::new(text).min_size(egui::vec2(KEY_WIDTH, 0.0)))
                     .clicked()
                 {
-                    self.library_cleared = true;
-                    clear_library = true;
-                }
-                end_row(ui, None);
-            });
-        ui.add_space(16.0);
-        ui.label(egui::RichText::new("Keys").strong());
-        ui.add_space(6.0);
-        let mut capture = None;
-        egui::Grid::new(egui::Id::unique("keys"))
-            .num_columns(3)
-            .spacing([16.0, 10.0])
-            .show(ui, |ui| {
-                for action in ClientAction::ALL {
-                    ui.label(action.name());
-                    let text = if self.capturing == Some(action) {
-                        CAPTURING.to_owned()
-                    } else {
-                        self.keys.of(action).to_string()
-                    };
-                    if ui
-                        .add(egui::Button::new(text).min_size(egui::vec2(KEY_WIDTH, 0.0)))
-                        .clicked()
-                    {
-                        capture = Some(action);
-                    }
-                    if ui.button("Default").clicked() {
-                        self.keys.set(action, action.default_binding());
-                        self.capturing = None;
-                    }
-                    ui.end_row();
+                    capture = Some(action);
                 }
             });
-        ui.add_space(8.0);
-        ui.label(egui::RichText::new(AT_NEXT_START).small());
-        picked
-            .then_some(SettingsAction::PickFolder)
-            .or(capture.map(SettingsAction::CaptureKey))
-            .or(clear_library.then_some(SettingsAction::ClearLibrary))
+        }
+        capture.map(SettingsAction::CaptureKey)
+    }
+
+    fn recording_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) -> Option<SettingsAction> {
+        let mut picked = false;
+        for (label, help, setting, field, hint) in [
+            (
+                "Recordings folder",
+                "Where recordings and instant replays are saved.",
+                Setting::RecordingsFolder,
+                FolderField::Recordings,
+                "The Videos folder",
+            ),
+            (
+                "Screenshots folder",
+                "Where screenshots are saved.",
+                Setting::ScreenshotsFolder,
+                FolderField::Screenshots,
+                "The Pictures folder",
+            ),
+        ] {
+            rows.row(ui, label, help, Some(setting), |ui| {
+                if ui.button("Select folder").clicked() {
+                    self.picking = field;
+                    picked = true;
+                }
+                let text = match field {
+                    FolderField::Recordings => &mut self.folder,
+                    FolderField::Screenshots => &mut self.screenshots_folder,
+                };
+                ui.add(
+                    egui::TextEdit::singleline(text)
+                        .hint_text(hint)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .min_size(egui::vec2(0.0, theme::CONTROL))
+                        .desired_width(VALUE_WIDTH),
+                );
+            });
+        }
+        rows.row(
+            ui,
+            "Instant replay",
+            REPLAY_HELP,
+            Some(Setting::Replay),
+            |ui| {
+                theme::switch(ui, &mut self.replay, "Instant replay");
+                ui.add(
+                    egui::DragValue::new(&mut self.replay_seconds)
+                        .range(ReplaySeconds::LIMITS)
+                        .suffix(" s"),
+                );
+            },
+        );
+        rows.row(ui, "Relay to OBS", RELAY_HELP, Some(Setting::Relay), |ui| {
+            theme::switch(ui, &mut self.relay, "Relay to OBS");
+            ui.add(
+                egui::DragValue::new(&mut self.relay_port)
+                    .range(RelayPort::LIMITS)
+                    .prefix("Port "),
+            );
+            ui.add(egui::Label::new(theme::quiet(relay_address(self.relay_port))).selectable(true))
+                .on_hover_text(
+                    "Paste this into the Input field of OBS's Media Source, with Local File off.",
+                );
+        });
+        picked.then_some(SettingsAction::PickFolder)
+    }
+
+    fn network_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) {
+        rows.row(
+            ui,
+            "Receive buffer",
+            RECEIVE_BUFFER_HELP,
+            Some(Setting::ReceiveBuffer),
+            |ui| {
+                ui.add(
+                    egui::DragValue::new(&mut self.receive_buffer_kib)
+                        .range(ReceiveBuffer::LIMITS)
+                        .speed(16)
+                        .suffix(" KiB"),
+                );
+            },
+        );
+    }
+
+    fn session_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) {
+        rows.row(
+            ui,
+            "Session auto start",
+            SESSION_START_HELP,
+            Some(Setting::SessionStart),
+            |ui| self.session_start_row(ui),
+        );
+        let label = "Turn the console off after a session";
+        rows.row(
+            ui,
+            label,
+            TURN_OFF_HELP,
+            Some(Setting::TurnOffAfter),
+            |ui| {
+                theme::switch(ui, &mut self.turn_off_after, label);
+            },
+        );
+    }
+
+    fn account_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) -> Option<SettingsAction> {
+        let mut action = None;
+        rows.row(ui, "Library", CLEAR_LIBRARY_HELP, None, |ui| {
+            if self.library_cleared {
+                ui.label(LIBRARY_CLEARED);
+            } else if ui.button("Clear library").clicked() {
+                self.library_cleared = true;
+                action = Some(SettingsAction::ClearLibrary);
+            }
+        });
+        // Not while a session runs on the account.
+        if self.session.is_none() {
+            rows.row(ui, "Microsoft account", SIGN_OUT_HELP, None, |ui| {
+                if sign_out_control(ui) {
+                    action = Some(SettingsAction::SignOut);
+                }
+            });
+        }
+        action
     }
 
     fn input_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("Input device");
         let picks = self.input_picks();
         let shown = picks
             .iter()
@@ -1183,7 +1439,6 @@ impl SettingsDraft {
     }
 
     fn window_mode_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("Window mode");
         let mut modes = vec![
             (WindowMode::Windowed, WindowMode::Windowed.label()),
             (WindowMode::FillScreen, WindowMode::FillScreen.label()),
@@ -1206,19 +1461,21 @@ impl SettingsDraft {
     }
 
     /// The switch of the game's own settings (#214).
-    fn for_game_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("This game").on_hover_text(FOR_GAME_HELP);
-        let switched = ui
-            .checkbox(&mut self.for_game, "Use for this game only")
-            .on_hover_text(FOR_GAME_HELP)
-            .changed();
+    fn for_game_row(&mut self, ui: &mut egui::Ui, rows: &mut Rows) {
+        if self.game.is_none() {
+            return;
+        }
+        let mut switched = false;
+        let label = "Use for this game only";
+        rows.row(ui, label, FOR_GAME_HELP, None, |ui| {
+            switched = theme::switch(ui, &mut self.for_game, label).changed();
+        });
         if switched && !self.for_game {
             self.show_normal();
         }
     }
 
     fn scaling_filter_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("Scaling Filter");
         egui::ComboBox::from_id_salt("scaling filter")
             .width(VALUE_WIDTH)
             .selected_text(scaling_filter_text(self.scaling_filter))
@@ -1234,7 +1491,6 @@ impl SettingsDraft {
     }
 
     fn audio_catch_up_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("Audio Catch Up");
         egui::ComboBox::from_id_salt("audio catch up")
             .width(VALUE_WIDTH)
             .selected_text(catch_up_text(self.audio_catch_up))
@@ -1249,55 +1505,9 @@ impl SettingsDraft {
             });
     }
 
-    /// The volume and the mute while the window is not focused (#215), both
-    /// applied at once.
-    fn volume_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("Volume");
-        ui.horizontal(|ui| {
-            ui.add(egui::Slider::new(&mut self.volume, 0..=Volume::FULL.percent()).suffix(" %"));
-            ui.checkbox(
-                &mut self.mute_unfocused,
-                "Mute when the window is not focused",
-            );
-        });
-    }
-
-    /// The socket's receive buffer, in KiB, held within its limits (#194).
-    fn receive_buffer_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("Receive Buffer");
-        ui.add(
-            egui::DragValue::new(&mut self.receive_buffer_kib)
-                .range(ReceiveBuffer::LIMITS)
-                .speed(16)
-                .suffix(" KiB"),
-        )
-        .on_hover_text(RECEIVE_BUFFER_HELP);
-    }
-
-    /// The relay to OBS: on or off, its port, and the address that OBS's
-    /// Media Source takes (#206).
-    fn relay_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("Relay to OBS").on_hover_text(RELAY_HELP);
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.relay, "On").on_hover_text(RELAY_HELP);
-            ui.add(
-                egui::DragValue::new(&mut self.relay_port)
-                    .range(RelayPort::LIMITS)
-                    .prefix("Port "),
-            )
-            .on_hover_text(RELAY_HELP);
-            ui.add(egui::Label::new(relay_address(self.relay_port)).selectable(true))
-                .on_hover_text(
-                    "Paste this into the Input field of OBS's Media Source, with Local File off.",
-                );
-        });
-    }
-
-    /// The instant replay: on or off, and its length (#207).
     /// A toggle for each controller button but the guide button.
     fn end_combination_row(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            ui.set_max_width(VALUE_WIDTH);
             for button in ALL_BUTTONS
                 .into_iter()
                 .filter(|&button| button != Button::Nexus)
@@ -1313,22 +1523,7 @@ impl SettingsDraft {
         });
     }
 
-    fn replay_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("Instant Replay").on_hover_text(REPLAY_HELP);
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.replay, "On")
-                .on_hover_text(REPLAY_HELP);
-            ui.add(
-                egui::DragValue::new(&mut self.replay_seconds)
-                    .range(ReplaySeconds::LIMITS)
-                    .suffix(" s"),
-            )
-            .on_hover_text(REPLAY_HELP);
-        });
-    }
-
     fn resolution_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("Resolution");
         egui::ComboBox::from_id_salt("highest resolution")
             .width(VALUE_WIDTH)
             .selected_text(resolution_text(self.max_resolution))
@@ -1340,7 +1535,6 @@ impl SettingsDraft {
     }
 
     fn session_start_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("Session Auto Start");
         egui::ComboBox::from_id_salt("session start")
             .width(VALUE_WIDTH)
             .selected_text(session_start_text(self.session_start))
@@ -1352,7 +1546,6 @@ impl SettingsDraft {
     }
 
     fn present_mode_row(&mut self, ui: &mut egui::Ui) {
-        ui.label("Present mode");
         egui::ComboBox::from_id_salt("present mode")
             .width(VALUE_WIDTH)
             .selected_text(present_mode_text(self.present_mode))
@@ -1426,6 +1619,146 @@ fn stick_text(stick: Stick) -> &'static str {
     }
 }
 
+/// Whether the sign-out question shows.
+fn sign_out_asked(ui: &egui::Ui) -> bool {
+    ui.data(|data| data.get_temp::<bool>(sign_out_id()))
+        .unwrap_or(false)
+}
+
+fn sign_out_id() -> egui::Id {
+    egui::Id::unique("sign-out asked")
+}
+
+/// A "Sign out" button that asks first, in its place. True when the user
+/// confirms. Drawn from the right.
+pub(crate) fn sign_out_control(ui: &mut egui::Ui) -> bool {
+    if !sign_out_asked(ui) {
+        if ui.button("Sign out").clicked() {
+            ui.data_mut(|data| data.insert_temp(sign_out_id(), true));
+        }
+        return false;
+    }
+    // Escape, or B on a controller, cancels (#209).
+    let escaped = back_pressed(ui);
+    let cancelled = ui.button("Cancel").clicked();
+    let confirmed = ui.add(theme::danger_button("Sign out")).clicked();
+    ui.label("The next sign-in needs a code.");
+    if confirmed || cancelled || escaped {
+        ui.data_mut(|data| data.insert_temp(sign_out_id(), false));
+    }
+    confirmed && !escaped
+}
+
+/// The rows of a section as they are drawn: which settings wait, and the
+/// help of the row in use, which shows beneath them.
+#[derive(Default)]
+struct Rows {
+    waits: Vec<Setting>,
+    /// The help of the row under the pointer, else of the one that has the
+    /// focus, else none.
+    help: &'static str,
+    pointed: bool,
+}
+
+impl Rows {
+    /// A row: `label` at the left, and the control that `control` draws,
+    /// from the right.
+    fn row(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: &str,
+        help: &'static str,
+        setting: Option<Setting>,
+        control: impl FnOnce(&mut egui::Ui),
+    ) {
+        let note = self.note(setting);
+        self.framed(ui, help, |ui| {
+            ui.horizontal(|ui| {
+                ui.set_min_height(theme::CONTROL);
+                ui.label(label);
+                if let Some(note) = note {
+                    ui.label(theme::quiet(note));
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), control);
+            });
+        });
+    }
+
+    /// A row whose control is too large to stand beside its label.
+    fn block(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: &str,
+        help: &'static str,
+        setting: Option<Setting>,
+        control: impl FnOnce(&mut egui::Ui),
+    ) {
+        let note = self.note(setting);
+        self.framed(ui, help, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.set_min_height(theme::CONTROL);
+                ui.label(label);
+                if let Some(note) = note {
+                    ui.label(theme::quiet(note));
+                }
+            });
+            control(ui);
+            ui.add_space(8.0);
+        });
+    }
+
+    /// When `setting` applies, if it was changed and waits (#163).
+    fn note(&self, setting: Option<Setting>) -> Option<&'static str> {
+        setting
+            .filter(|setting| self.waits.contains(setting))
+            .and_then(|setting| setting.effect().note())
+    }
+
+    fn framed(
+        &mut self,
+        ui: &mut egui::Ui,
+        help: &'static str,
+        contents: impl FnOnce(&mut egui::Ui),
+    ) {
+        let row = egui::Frame::new()
+            .fill(theme::SURFACE)
+            .corner_radius(theme::BUTTON_CORNER)
+            .inner_margin(egui::Margin::symmetric(18, 6))
+            .show(ui, contents)
+            .response;
+        if row.contains_pointer() {
+            self.help = help;
+            self.pointed = true;
+        } else if !self.pointed && has_focus_inside(ui, row.rect) {
+            self.help = help;
+        }
+    }
+}
+
+/// The buttons beneath a view, from the right.
+fn buttons_row(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), buttons);
+    });
+}
+
+/// The height that a button takes.
+fn button_height(ui: &egui::Ui) -> f32 {
+    let spacing = ui.spacing();
+    spacing
+        .interact_size
+        .y
+        .max(ui.text_style_height(&egui::TextStyle::Button) + 2.0 * spacing.button_padding.y)
+}
+
+/// Whether the control that has the focus is in `rect`.
+fn has_focus_inside(ui: &egui::Ui, rect: egui::Rect) -> bool {
+    ui.memory(|memory| memory.focused())
+        .and_then(|id| ui.ctx().read_response(id))
+        .is_some_and(|control| rect.contains(control.rect.center()))
+}
+
 /// A row that picks a backend by name, or "Automatic".
 fn backend_row(
     ui: &mut egui::Ui,
@@ -1433,7 +1766,6 @@ fn backend_row(
     chosen: &mut Option<String>,
     names: &[&'static str],
 ) {
-    ui.label(label);
     let shown = chosen.clone().unwrap_or_else(|| "Automatic".to_owned());
     egui::ComboBox::from_id_salt(label)
         .width(VALUE_WIDTH)
@@ -1475,25 +1807,25 @@ fn scaling_filter_text(filter: ScalingFilterSetting) -> &'static str {
 
 fn catch_up_text(catch_up: CatchUpSetting) -> &'static str {
     match catch_up {
-        CatchUpSetting::Drop => "Drop Late Audio",
-        CatchUpSetting::SpeedUp => "Speed Up Audio",
+        CatchUpSetting::Drop => "Drop late audio",
+        CatchUpSetting::SpeedUp => "Speed up audio",
     }
 }
 
 fn session_start_text(start: SessionStart) -> &'static str {
     match start {
-        SessionStart::OnlyConsole => "Auto Start with Single Console",
-        SessionStart::LastConsole => "Auto Start Last Connected Console",
+        SessionStart::OnlyConsole => "Auto start with single console",
+        SessionStart::LastConsole => "Auto start last connected console",
         SessionStart::Never => "Off",
     }
 }
 
 fn present_mode_text(mode: PresentModeSetting) -> &'static str {
     match mode {
-        PresentModeSetting::NoTearing => "No tearing: the newest picture at the next refresh",
-        PresentModeSetting::Vsync => "Vsync: every picture in turn",
-        PresentModeSetting::Mailbox => "Mailbox: the newest picture; older ones dropped",
-        PresentModeSetting::Immediate => "Immediate: at once; the picture can tear",
+        PresentModeSetting::NoTearing => "No tearing, newest picture",
+        PresentModeSetting::Vsync => "Vsync, every picture",
+        PresentModeSetting::Mailbox => "Mailbox, newest picture",
+        PresentModeSetting::Immediate => "Immediate, can tear",
     }
 }
 
@@ -1534,7 +1866,7 @@ pub(crate) mod tests {
         height: f32,
         mut draw: impl FnMut(&mut egui::Ui),
     ) -> Vec<(String, egui::Rect)> {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let mut texts = Vec::new();
         for _ in 0..10 {
             let input = egui::RawInput {
@@ -1582,17 +1914,6 @@ pub(crate) mod tests {
         let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
         assert!(window.contains_rect(rect), "{wanted:?} at {rect:?}");
         rect
-    }
-
-    /// How far below the lowest other text `wanted` is drawn.
-    pub(crate) fn gap_above(texts: &[(String, egui::Rect)], wanted: &str) -> f32 {
-        let rect = texts.iter().find(|(text, _)| text == wanted).unwrap().1;
-        let above = texts
-            .iter()
-            .filter(|(_, other)| other.bottom() <= rect.top())
-            .map(|(_, other)| other.bottom())
-            .fold(f32::MIN, f32::max);
-        rect.top() - above
     }
 
     /// A whole path on this platform, as text that needs no escaping in TOML.
@@ -1653,39 +1974,67 @@ pub(crate) mod tests {
         }
     }
 
-    /// The texts drawn by `draft` in a 1280 by 720 window.
+    /// The texts drawn by every section of `draft`, or by its remapping, in
+    /// a 1280 by 720 window.
     fn drawn_texts(draft: &mut SettingsDraft) -> Vec<String> {
-        let context = egui::Context::default();
-        let input = || egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1280.0, 720.0),
-            )),
-            ..egui::RawInput::default()
-        };
-        let mut shapes = Vec::new();
-        // The second frame, once egui knows every widget's size.
-        for _ in 0..2 {
-            let mut output = context.run_ui(input(), |ui| {
-                egui::CentralPanel::default().show(ui, |ui| draft.show(ui));
-            });
-            // No painter takes the textures in a test.
-            output.textures_delta.clear();
-            shapes = output
-                .shapes
-                .into_iter()
-                .map(|clipped| clipped.shape)
-                .collect();
-        }
+        let context = theme::new_context();
         let mut texts = Vec::new();
-        while let Some(shape) = shapes.pop() {
-            match shape {
-                egui::Shape::Vec(inner) => shapes.extend(inner),
-                egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
-                _ => {}
+        for section in Section::ALL {
+            draft.section = section;
+            for last in [false, true] {
+                let drawn =
+                    theme::testing::frame(&context, egui::vec2(1280.0, 720.0), Vec::new(), |ui| {
+                        egui::CentralPanel::default().show(ui, |ui| draft.show(ui));
+                    });
+                // The second frame, once egui knows every widget's size.
+                if last {
+                    texts.extend(drawn.into_iter().map(|(text, _)| text));
+                }
             }
         }
         texts
+    }
+
+    #[test]
+    fn a_change_is_known_until_it_is_undone() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        assert!(!draft.changed());
+
+        draft.volume = 10;
+        assert!(draft.changed());
+        draft.volume = 60;
+        assert!(!draft.changed());
+        draft.window_mode = WindowMode::Windowed;
+        assert!(draft.changed());
+    }
+
+    #[test]
+    fn choosing_a_section_shows_its_rows_only() {
+        let context = theme::new_context();
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        let mut frame = |events| {
+            theme::testing::frame(&context, egui::vec2(1280.0, 720.0), events, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| draft.show(ui));
+            })
+        };
+        let texts = frame(Vec::new());
+        let has = |texts: &[(String, egui::Rect)], wanted: &str| {
+            texts.iter().any(|(text, _)| text == wanted)
+        };
+        assert!(has(&texts, "Decoder") && !has(&texts, "Receive buffer"));
+
+        frame(theme::testing::click_on(&texts, "Network"));
+        let texts = frame(Vec::new());
+        assert!(has(&texts, "Receive buffer") && !has(&texts, "Decoder"));
+    }
+
+    #[test]
+    fn the_account_offers_to_sign_out_but_not_in_a_session() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        assert!(drawn_texts(&mut draft).contains(&"Sign out".to_owned()));
+
+        draft.session = Some(stored());
+        assert!(!drawn_texts(&mut draft).contains(&"Sign out".to_owned()));
     }
 
     /// Runs one frame of `draft` with the key `key` pressed, and a popup
@@ -1717,7 +2066,7 @@ pub(crate) mod tests {
 
     #[test]
     fn escape_cancels_the_settings_but_not_while_a_popup_is_open() {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let mut draft = SettingsDraft::new(&stored(), offered());
         frame_with_key(&context, &mut draft, None, false);
 
@@ -1735,7 +2084,7 @@ pub(crate) mod tests {
 
     #[test]
     fn escape_stops_a_remap_wait_then_leaves_the_outline() {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let mut draft = SettingsDraft::new(&stored(), offered());
         draft.open_remap();
         draft.remap.as_mut().unwrap().waiting = Some(Target::Nothing);
@@ -1975,11 +2324,11 @@ pub(crate) mod tests {
         let texts = drawn_texts(&mut draft);
 
         assert!(
-            texts.iter().any(|text| text == "Instant Replay"),
+            texts.iter().any(|text| text == "Instant replay"),
             "{texts:?}"
         );
         // The value and its suffix are drawn as two texts.
-        assert!(texts.iter().any(|text| text == "90"), "{texts:?}");
+        assert!(texts.iter().any(|text| text.starts_with("90")), "{texts:?}");
     }
 
     #[test]
@@ -2056,7 +2405,7 @@ pub(crate) mod tests {
     fn the_catch_ups_are_listed_with_the_owners_names() {
         let names: Vec<&str> = CatchUpSetting::ALL.into_iter().map(catch_up_text).collect();
 
-        assert_eq!(names, ["Drop Late Audio", "Speed Up Audio"]);
+        assert_eq!(names, ["Drop late audio", "Speed up audio"]);
     }
 
     #[test]
@@ -2185,7 +2534,9 @@ pub(crate) mod tests {
             "{texts:?}"
         );
         assert!(
-            texts.iter().any(|text| text == "Turn the console off"),
+            texts
+                .iter()
+                .any(|text| text == "Turn the console off after a session"),
             "{texts:?}"
         );
         for button in ALL_BUTTONS {
@@ -2462,8 +2813,9 @@ pub(crate) mod tests {
 
     #[test]
     fn clear_library_asks_once_and_says_it_was_cleared() {
-        let context = egui::Context::default();
+        let context = crate::theme::new_context();
         let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.section = Section::Account;
         let frame = |draft: &mut SettingsDraft, events: Vec<egui::Event>| {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(

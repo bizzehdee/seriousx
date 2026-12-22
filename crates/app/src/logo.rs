@@ -53,7 +53,7 @@ fn shapes(rect: Rect) -> Vec<Shape> {
 
 /// The points of the left half of the circle at `centre` with `radius`,
 /// from the bottom, round the left, to the top.
-fn left_half(centre: (f32, f32), radius: f32) -> Vec<(f32, f32)> {
+pub(crate) fn left_half(centre: (f32, f32), radius: f32) -> Vec<(f32, f32)> {
     (0..=HALF_CIRCLE_STEPS)
         .map(|step| {
             let angle = std::f32::consts::FRAC_PI_2

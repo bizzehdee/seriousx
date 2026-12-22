@@ -48,6 +48,7 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 | [References](docs/references.md) | The open-source projects used as sources of truth. |
 | [Decisions](docs/decisions/) | One short file per verified assumption. |
 | [Design](docs/design/logo.md) | The logo: its reference SVG, shapes and colours. |
+| [Interface](docs/design/interface.md) | How the client's screens look: colours, type, sizes and the rules for them. |
 | [Tasks](https://github.com/bizzehdee/seriousx/milestones?state=all) | Delivery phases as GitHub milestones, and tasks and bugs as GitHub issues. |
 
 ## Open questions

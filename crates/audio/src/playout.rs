@@ -20,7 +20,7 @@ const RATE_GAIN: f64 = 0.5;
 const CATCH_UP_LEVEL: usize = SAMPLE_RATE as usize / 10;
 /// Speeding up stops when no more than this waits: 45 ms.
 const CAUGHT_UP_LEVEL: usize = START_LEVEL + SAMPLE_RATE as usize / 200;
-/// The rate of "Speed Up Audio": 5 % fast, so that 135 ms too much plays
+/// The rate of "Speed up audio": 5 % fast, so that 135 ms too much plays
 /// away in about 3 seconds.
 const CATCH_UP_RATE: f64 = 1.05;
 /// The time over which the level is smoothed, so that the gaps between
@@ -75,7 +75,7 @@ pub struct Playout {
     /// How far playing is between the first two waiting frames, from 0 to 1.
     position: f64,
     catch_up: CatchUp,
-    /// Whether "Speed Up Audio" is playing fast.
+    /// Whether "Speed up audio" is playing fast.
     speeding: bool,
     catch_ups: u64,
     /// The gain each sample is played at, from 0 to 1 (#215).
