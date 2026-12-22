@@ -83,6 +83,7 @@ impl UiDraw {
             .native_pixels_per_point = Some(scale);
         let mut output = self.context.run_ui(input, |ui| {
             draw(ui);
+            theme::show_press(ui.ctx());
             theme::show_focus(ui.ctx());
         });
         self.repaint_at = output

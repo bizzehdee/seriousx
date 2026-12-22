@@ -185,6 +185,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-22 | Changed | User interface: a control looks pressed as soon as it is pressed ([#242](https://github.com/bizzehdee/seriousx/issues/242)). |
 | 2026-12-22 | Changed | Settings window: it opens at once, and lists the connected controllers when they have been found ([#241](https://github.com/bizzehdee/seriousx/issues/241)). |
 | 2026-12-22 | Changed | My library: the art of games that Xbox Live's title service has none for comes from Microsoft's public store catalogue ([#240](https://github.com/bizzehdee/seriousx/issues/240)). |
 | 2026-12-22 | Changed | Controller combination in a session: how long it is held to end the session is a setting, 2 to 10 s, and the settings always say it ([#239](https://github.com/bizzehdee/seriousx/issues/239)). |

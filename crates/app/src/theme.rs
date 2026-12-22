@@ -53,6 +53,9 @@ pub(crate) const PANEL_CORNER: u8 = 14;
 const FOCUS_GAP: f32 = 3.0;
 const FOCUS_WIDTH: f32 = 3.0;
 
+/// How much of a pressed control's colour gives way to Quiet text's.
+const PRESS_WASH: f32 = 0.35;
+
 /// The height of a slider, whose handle is 0.8 of it.
 const SLIDER_HEIGHT: f32 = 28.0;
 
@@ -203,6 +206,65 @@ pub(crate) fn show_focus(context: &egui::Context) {
             Stroke::new(FOCUS_WIDTH, TEXT),
             egui::StrokeKind::Outside,
         );
+}
+
+fn own_press_id() -> egui::Id {
+    egui::Id::unique("own press")
+}
+
+/// Says that `control` shows a press on one of its parts, so that
+/// [`show_press`] leaves it alone.
+pub(crate) fn draws_own_press(control: &egui::Response) {
+    control
+        .ctx
+        .data_mut(|data| data.insert_temp(own_press_id(), control.id));
+}
+
+/// `fill` as it looks while pressed.
+pub(crate) fn pressed(fill: Color32) -> Color32 {
+    fill.lerp_to_gamma(QUIET, PRESS_WASH)
+}
+
+/// Draws a light wash over the control that the pointer is held on, so
+/// that every control answers a press at once (#242): it acts when the
+/// button is let go. The style cannot, as it does not tell a control that
+/// is pressed from one that has the focus, and a button with a fill of its
+/// own ignores it.
+pub(crate) fn show_press(context: &egui::Context) {
+    // Only what is pressed counts as pointed at while a button is down.
+    let pointed: Vec<egui::Id> =
+        context.interaction_snapshot(|now| now.hovered.iter().copied().collect());
+    let own = context.data(|data| data.get_temp::<egui::Id>(own_press_id()));
+    for control in pointed
+        .into_iter()
+        .filter(|id| own != Some(*id))
+        .filter_map(|id| context.read_response(id))
+    {
+        // What is dragged, such as a slider, moves with the pointer.
+        if !control.is_pointer_button_down_on()
+            || !control.enabled()
+            || !control.sense.senses_click()
+            || control.sense.senses_drag()
+            || !control.interact_rect.is_positive()
+        {
+            continue;
+        }
+        let corner = if control.interact_rect.height() > 2.0 * CONTROL {
+            PANEL_CORNER
+        } else {
+            BUTTON_CORNER
+        };
+        context
+            .layer_painter(egui::LayerId::new(
+                egui::Order::Tooltip,
+                egui::Id::unique("press wash"),
+            ))
+            .rect_filled(
+                control.interact_rect,
+                corner,
+                QUIET.gamma_multiply(PRESS_WASH),
+            );
+    }
 }
 
 /// The button of the main thing a screen does.
@@ -411,6 +473,87 @@ mod tests {
         ] {
             let contrast = contrast(text, background);
             assert!(contrast >= 4.5, "{text:?} on {background:?}: {contrast}");
+        }
+    }
+
+    /// Whether a frame of `draw` with `events` washes a pressed control.
+    fn washed(
+        context: &egui::Context,
+        events: Vec<egui::Event>,
+        mut draw: impl FnMut(&mut egui::Ui),
+    ) -> bool {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                vec2(400.0, 300.0),
+            )),
+            events,
+            ..egui::RawInput::default()
+        };
+        let mut output = context.run_ui(input, |ui| {
+            draw(ui);
+            show_press(ui.ctx());
+        });
+        output.textures_delta.clear();
+        output.shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Rect(rect)
+                if rect.fill == QUIET.gamma_multiply(PRESS_WASH))
+        })
+    }
+
+    #[test]
+    fn a_control_answers_the_press_and_not_only_the_release() {
+        type Control = fn(&mut egui::Ui) -> egui::Response;
+        let controls: [(&str, Control, bool); 5] = [
+            ("plain", |ui| ui.button("Play"), true),
+            ("main", |ui| ui.add(main_button("Play")), true),
+            ("danger", |ui| ui.add(danger_button("Play")), true),
+            (
+                "disabled",
+                |ui| ui.add_enabled(false, main_button("Play")),
+                false,
+            ),
+            (
+                "own",
+                |ui| {
+                    let response = ui.button("Play");
+                    draws_own_press(&response);
+                    response
+                },
+                false,
+            ),
+        ];
+        for (name, control, answers) in controls {
+            let context = new_context();
+            let mut at = egui::Pos2::ZERO;
+            let mut clicked = false;
+            let mut frame = |events| {
+                let washed = washed(&context, events, |ui| {
+                    let response = control(ui);
+                    at = response.rect.center();
+                    clicked = response.clicked();
+                });
+                (washed, at, clicked)
+            };
+            let (_, at, _) = frame(Vec::new());
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+
+            let (pointed, ..) = frame(vec![egui::Event::PointerMoved(at)]);
+            let (pressed, _, early) = frame(vec![button(true)]);
+            let (released, _, clicked) = frame(vec![button(false)]);
+
+            assert_eq!(
+                (pointed, pressed, released),
+                (false, answers, false),
+                "{name}"
+            );
+            assert!(!early, "{name} acts on the release");
+            assert_eq!(clicked, name != "disabled", "{name}");
         }
     }
 

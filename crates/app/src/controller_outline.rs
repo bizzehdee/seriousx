@@ -348,6 +348,7 @@ fn draw(
         Sense::hover()
     };
     let (rect, response) = ui.allocate_exact_size(size, sense);
+    theme::draws_own_press(&response);
     let scale = rect.width() / LAYOUT.x;
     let to_screen = |(x, y): (f32, f32)| rect.min + vec2(x, y) * scale;
     let to_layout = |point: Pos2| {
@@ -369,7 +370,11 @@ fn draw(
         } else if part.waiting {
             accent
         } else if hovered == Some(index) {
-            theme::POINTED
+            if response.is_pointer_button_down_on() {
+                theme::pressed(theme::POINTED)
+            } else {
+                theme::POINTED
+            }
         } else {
             theme::RAISED
         }
@@ -740,6 +745,64 @@ mod tests {
                 .count();
             assert_eq!(others, 0, "{button:?}");
         }
+    }
+
+    #[test]
+    fn a_press_shows_on_the_pressed_part_alone() {
+        let context = theme::new_context();
+        let map = ButtonMap::default();
+        let mut origin = Pos2::ZERO;
+        let mut scale = 1.0;
+        let mut pressed_parts = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0))),
+                events,
+                ..egui::RawInput::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                let room = ui.available_size();
+                origin = ui.next_widget_position();
+                scale = room.x.min(room.y * LAYOUT.x / LAYOUT.y).min(MAX_WIDTH) / LAYOUT.x;
+                show(
+                    ui,
+                    &Shown {
+                        map: &map,
+                        waiting: None,
+                        lit: None,
+                        enabled: true,
+                    },
+                );
+                theme::show_press(ui.ctx());
+            });
+            output.textures_delta.clear();
+            let wash = output
+                .shapes
+                .iter()
+                .filter(|clipped| matches!(&clipped.shape, Shape::Rect(_)))
+                .filter(|clipped| clipped.shape.visual_bounding_rect().width() > 500.0 * scale)
+                .count();
+            let parts = output
+                .shapes
+                .iter()
+                .filter(|clipped| {
+                    matches!(&clipped.shape, Shape::Circle(circle)
+                        if circle.fill == theme::pressed(theme::POINTED))
+                })
+                .count();
+            let (x, y) = centre(Button::A);
+            ((parts, wash), origin + vec2(x, y) * scale)
+        };
+        let (_, at) = pressed_parts(Vec::new());
+
+        let (pointed, _) = pressed_parts(vec![egui::Event::PointerMoved(at)]);
+        let (pressed, _) = pressed_parts(vec![egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+
+        assert_eq!((pointed, pressed), ((0, 0), (1, 0)));
     }
 
     fn pad_centre(target: PadTarget) -> (f32, f32) {
