@@ -42,6 +42,12 @@ Open Sans, Regular and SemiBold, built into the program. The delay overlay keeps
 
 The margin at the window's sides is 56 points, and 24 on a window narrower than 900. A button is 44 high with corners of 8; a panel's corners are 14; a game's tile is a square with corners of 10. The focus outline is 3 wide, 3 outside its control.
 
+## The controller
+
+The controller buttons view shows a controller drawn by the client (`crates/app/src/controller_outline.rs`), not a picture file. The left half is laid out and the right half mirrors it. The body is Surface and its buttons are Raised, with lines 2 wide in Text, or in Quiet text for what nothing drives. The triggers and bumpers rise from behind the body, and the D-pad is one cross.
+
+## Pictures
+
 To see every screen after a change, run the ignored test `pictures` as `crates/app/src/interface_pictures.rs` says; it writes one picture for each, with made-up consoles and games.
 
 ## Open questions
@@ -53,3 +59,4 @@ None.
 | Date | Change | Summary |
 |---|---|---|
 | 2026-12-22 | Added | The design the owner chose (#221). |
+| 2026-12-22 | Added | The controller of the controller buttons view (#232). |

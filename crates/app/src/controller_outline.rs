@@ -1,9 +1,9 @@
-//! An outline of an Xbox One controller, drawn with lines, whose buttons
-//! are clicked to change what the controller's buttons send. No picture
-//! and no logo: the body, the buttons, the triggers and the sticks are
-//! shapes of the client's own.
+//! An outline of an Xbox controller, whose buttons are clicked to change
+//! what the controller's buttons send. No picture and no logo: the body,
+//! the buttons, the triggers and the sticks are shapes of the client's own.
+//! The left half is laid out and the right half mirrors it.
 
-use egui::{Color32, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, vec2};
+use egui::{Color32, CornerRadius, Mesh, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, vec2};
 use seriousx_input::{
     ALL_BUTTONS, ALL_TARGETS, Button, ButtonMap, Direction, MouseButton, PadInput, PadMap,
     PadTarget, Stick,
@@ -24,41 +24,67 @@ const MAX_WIDTH: f32 = 1000.0;
 /// points.
 const NOTE_INSIDE: f32 = 11.0;
 
-/// The body's outline, through which a smooth closed curve is drawn.
-const BODY: [(f32, f32); 20] = [
-    (230.0, 95.0),
-    (500.0, 118.0),
-    (770.0, 95.0),
-    (880.0, 130.0),
-    (940.0, 260.0),
-    (975.0, 430.0),
-    (985.0, 540.0),
-    (950.0, 610.0),
-    (880.0, 620.0),
-    (800.0, 575.0),
-    (720.0, 500.0),
-    (640.0, 468.0),
-    (360.0, 468.0),
-    (280.0, 500.0),
-    (200.0, 575.0),
-    (120.0, 620.0),
-    (50.0, 610.0),
-    (15.0, 540.0),
-    (25.0, 430.0),
-    (60.0, 260.0),
+/// How thick the outline's lines are, in points.
+const LINE: f32 = 2.0;
+
+/// Where the left half of the body starts: the middle of its top edge.
+const BODY_TOP: Point = (500.0, 108.0);
+
+/// The left half of the body, from the middle of its top edge around the
+/// grip to the middle of its bottom edge, as cubic curves: two control
+/// points and the end of each.
+const LEFT_BODY: [[Point; 3]; 7] = [
+    [(460.0, 108.0), (420.0, 108.0), (390.0, 104.0)],
+    [(360.0, 100.0), (335.0, 92.0), (300.0, 92.0)],
+    [(230.0, 92.0), (165.0, 100.0), (130.0, 160.0)],
+    [(80.0, 246.0), (40.0, 400.0), (30.0, 500.0)],
+    [(21.0, 590.0), (60.0, 628.0), (105.0, 628.0)],
+    [(160.0, 628.0), (190.0, 590.0), (225.0, 540.0)],
+    [(255.0, 497.0), (290.0, 474.0), (345.0, 474.0)],
 ];
 
-/// The triggers, drawn and not clickable but on the virtual pad's outline.
-const TRIGGERS: [(Point, Point, &str); 2] = [
-    ((200.0, 8.0), (330.0, 48.0), "LT"),
-    ((670.0, 8.0), (800.0, 48.0), "RT"),
-];
+/// The left trigger and bumper, whose lower edges are behind what is
+/// beneath them.
+const LEFT_TRIGGER: (Point, Point) = ((205.0, 6.0), (325.0, 48.0));
+const LEFT_BUMPER: (Point, Point) = ((165.0, 52.0), (365.0, 92.0));
+
+/// How far a trigger or a bumper reaches behind what is beneath it, and
+/// how round its upper corners are.
+const TUCK: f32 = 40.0;
+const TAB_CORNER: f32 = 20.0;
+
+/// The middle of the D-pad, half the width of an arm, and how far an arm
+/// reaches from the middle.
+const DPAD: Point = (385.0, 360.0);
+const DPAD_HALF: f32 = 21.0;
+const DPAD_REACH: f32 = 68.0;
 
 /// The place of a clickable button in the layout.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Place {
-    Circle { centre: (f32, f32), radius: f32 },
-    Box { min: (f32, f32), max: (f32, f32) },
+    Circle {
+        centre: (f32, f32),
+        radius: f32,
+    },
+    Box {
+        min: (f32, f32),
+        max: (f32, f32),
+    },
+    /// A trigger or a bumper, which rises from behind the body.
+    Tab {
+        min: (f32, f32),
+        max: (f32, f32),
+    },
+    /// An arm of the D-pad's cross.
+    Arm {
+        min: (f32, f32),
+        max: (f32, f32),
+    },
+}
+
+/// The place opposite `(min, max)`, on the right half.
+fn mirrored((min, max): (Point, Point)) -> (Point, Point) {
+    ((LAYOUT.x - max.0, min.1), (LAYOUT.x - min.0, max.1))
 }
 
 /// Where each button is, in the layout.
@@ -71,28 +97,40 @@ fn place(button: Button) -> Place {
         min: (x - w / 2.0, y - h / 2.0),
         max: (x + w / 2.0, y + h / 2.0),
     };
+    let tab = |(min, max)| Place::Tab { min, max };
+    let arm = |(x0, y0): Point, (x1, y1): Point| Place::Arm {
+        min: (DPAD.0 + x0, DPAD.1 + y0),
+        max: (DPAD.0 + x1, DPAD.1 + y1),
+    };
+    const HALF: f32 = DPAD_HALF;
+    const REACH: f32 = DPAD_REACH;
     match button {
-        Button::A => circle(715.0, 290.0, 28.0),
-        Button::B => circle(770.0, 235.0, 28.0),
-        Button::X => circle(660.0, 235.0, 28.0),
-        Button::Y => circle(715.0, 180.0, 28.0),
-        Button::LeftShoulder => Place::Box {
-            min: (170.0, 58.0),
-            max: (360.0, 90.0),
-        },
-        Button::RightShoulder => Place::Box {
-            min: (640.0, 58.0),
-            max: (830.0, 90.0),
-        },
-        Button::View => boxed(440.0, 235.0, 76.0, 40.0),
-        Button::Menu => boxed(560.0, 235.0, 76.0, 40.0),
-        Button::Nexus => circle(500.0, 168.0, 38.0),
-        Button::LeftThumb => circle(285.0, 235.0, 50.0),
-        Button::RightThumb => circle(620.0, 355.0, 50.0),
-        Button::DPadUp => boxed(380.0, 308.0, 36.0, 48.0),
-        Button::DPadDown => boxed(380.0, 398.0, 36.0, 48.0),
-        Button::DPadLeft => boxed(335.0, 353.0, 48.0, 36.0),
-        Button::DPadRight => boxed(425.0, 353.0, 48.0, 36.0),
+        Button::A => circle(730.0, 283.0, 29.0),
+        Button::B => circle(788.0, 225.0, 29.0),
+        Button::X => circle(672.0, 225.0, 29.0),
+        Button::Y => circle(730.0, 167.0, 29.0),
+        Button::LeftShoulder => tab(LEFT_BUMPER),
+        Button::RightShoulder => tab(mirrored(LEFT_BUMPER)),
+        Button::View => boxed(442.0, 235.0, 76.0, 40.0),
+        Button::Menu => boxed(558.0, 235.0, 76.0, 40.0),
+        Button::Nexus => circle(500.0, 166.0, 38.0),
+        Button::LeftThumb => circle(270.0, 225.0, 50.0),
+        Button::RightThumb => circle(615.0, 360.0, 50.0),
+        Button::DPadUp => arm((-HALF, -REACH), (HALF, -HALF)),
+        Button::DPadDown => arm((-HALF, HALF), (HALF, REACH)),
+        Button::DPadLeft => arm((-REACH, -HALF), (-HALF, HALF)),
+        Button::DPadRight => arm((HALF, -HALF), (REACH, HALF)),
+    }
+}
+
+/// The arrow on an arm of the D-pad.
+fn dpad_arrow(button: Button) -> Option<Direction> {
+    match button {
+        Button::DPadUp => Some(Direction::Up),
+        Button::DPadDown => Some(Direction::Down),
+        Button::DPadLeft => Some(Direction::Left),
+        Button::DPadRight => Some(Direction::Right),
+        _ => None,
     }
 }
 
@@ -125,28 +163,77 @@ fn hit(point: (f32, f32)) -> Option<Button> {
         .find(|&button| contains(place(button), point))
 }
 
-/// A smooth closed curve through `points` (Catmull-Rom), as a line.
-fn smooth_closed(points: &[Pos2]) -> Vec<Pos2> {
-    const STEPS: usize = 8;
-    let count = points.len();
-    let mut curve = Vec::with_capacity(count * STEPS);
-    for index in 0..count {
-        let p0 = points[(index + count - 1) % count].to_vec2();
-        let p1 = points[index].to_vec2();
-        let p2 = points[(index + 1) % count].to_vec2();
-        let p3 = points[(index + 2) % count].to_vec2();
-        for step in 0..STEPS {
+/// The left half of the body as a line, from the middle of its top edge
+/// around the grip to the middle of its bottom edge.
+fn left_body() -> Vec<Point> {
+    const STEPS: usize = 16;
+    let mut from = BODY_TOP;
+    let mut line = vec![from];
+    for [a, b, to] in LEFT_BODY {
+        for step in 1..=STEPS {
             let t = step as f32 / STEPS as f32;
-            let (t2, t3) = (t * t, t * t * t);
-            let point = 0.5
-                * ((2.0 * p1)
-                    + (p2 - p0) * t
-                    + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
-                    + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3);
-            curve.push(point.to_pos2());
+            let u = 1.0 - t;
+            let along = |p0: f32, p1: f32, p2: f32, p3: f32| {
+                u * u * u * p0 + 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t * p3
+            };
+            line.push((along(from.0, a.0, b.0, to.0), along(from.1, a.1, b.1, to.1)));
+        }
+        from = to;
+    }
+    line.push((LAYOUT.x / 2.0, from.1));
+    line
+}
+
+/// The whole body as a closed line: the left half, then its mirror.
+fn body() -> Vec<Point> {
+    let left = left_body();
+    let right = left[1..left.len() - 1]
+        .iter()
+        .rev()
+        .map(|&(x, y)| (LAYOUT.x - x, y));
+    left.iter().copied().chain(right).collect()
+}
+
+/// The body filled with `colour`. The shape is not convex, so it is cut
+/// into columns between its upper and its lower edge.
+fn body_fill(colour: Color32, to_screen: impl Fn(Point) -> Pos2) -> Mesh {
+    let left = left_body();
+    let widest = (0..left.len())
+        .min_by(|&a, &b| left[a].0.total_cmp(&left[b].0))
+        .unwrap_or_default();
+    // The upper and the lower edge, each from the grip to the middle.
+    let upper: Vec<Point> = left[..=widest].iter().rev().copied().collect();
+    let lower = &left[widest..];
+    let mut across: Vec<f32> = left.iter().map(|point| point.0).collect();
+    across.sort_by(f32::total_cmp);
+
+    let mut mesh = Mesh::default();
+    for mirror in [false, true] {
+        let first = mesh.vertices.len() as u32;
+        for &x in &across {
+            for edge in [upper.as_slice(), lower] {
+                let at = if mirror { LAYOUT.x - x } else { x };
+                mesh.colored_vertex(to_screen((at, height(edge, x))), colour);
+            }
+        }
+        for column in 0..across.len() as u32 - 1 {
+            let at = first + 2 * column;
+            mesh.add_triangle(at, at + 1, at + 2);
+            mesh.add_triangle(at + 1, at + 2, at + 3);
         }
     }
-    curve
+    mesh
+}
+
+/// How far down `edge`, whose points go from left to right, is at `x`.
+fn height(edge: &[Point], x: f32) -> f32 {
+    let after = edge.partition_point(|point| point.0 < x);
+    let to = edge[after.min(edge.len() - 1)];
+    let from = edge[after.saturating_sub(1)];
+    if to.0 - from.0 <= f32::EPSILON {
+        return to.1;
+    }
+    from.1 + (to.1 - from.1) * ((x - from.0) / (to.0 - from.0)).clamp(0.0, 1.0)
 }
 
 /// What the outline highlights and says, as the settings screen gives it.
@@ -202,7 +289,7 @@ pub(crate) fn show(ui: &mut egui::Ui, shown: &Shown<'_>) -> Option<Button> {
             Part {
                 place: place(button),
                 text: short_label(button),
-                arrow: None,
+                arrow: dpad_arrow(button),
                 used: !senders.is_empty(),
                 note: (senders != [button] && !senders.is_empty())
                     .then(|| format!("from {}", names.join("+"))),
@@ -224,7 +311,7 @@ pub(crate) fn show_pad(ui: &mut egui::Ui, shown: &PadShown<'_>) -> Option<PadTar
             let inputs = shown.map.inputs_of(target);
             let names: Vec<_> = inputs.iter().map(input_short_label).collect();
             let (text, arrow) = match target {
-                PadTarget::Button(button) => (short_label(button), None),
+                PadTarget::Button(button) => (short_label(button), dpad_arrow(button)),
                 PadTarget::LeftTrigger => ("LT", None),
                 PadTarget::RightTrigger => ("RT", None),
                 PadTarget::Stick(_, direction) => ("", Some(direction)),
@@ -272,19 +359,40 @@ fn draw(
         parts.iter().position(|part| contains(part.place, point))
     });
     let visuals = ui.visuals();
-    let line = Stroke::new(1.5, visuals.text_color());
-    let faint = Stroke::new(1.0, visuals.weak_text_color());
+    let line = Stroke::new(LINE, visuals.text_color());
+    let faint = Stroke::new(LINE, visuals.weak_text_color());
     let accent = visuals.selection.bg_fill;
     let painter = ui.painter_at(rect);
+    let fill_of = |index: usize, part: &Part| {
+        if part.lit {
+            visuals.warn_fg_color.gamma_multiply(0.6)
+        } else if part.waiting {
+            accent
+        } else if hovered == Some(index) {
+            theme::POINTED
+        } else {
+            theme::RAISED
+        }
+    };
+    let area_of = |min, max| Rect::from_min_max(to_screen(min), to_screen(max));
+    let draw_tab = |min: Point, max: Point, fill, stroke| {
+        let corner = (TAB_CORNER * scale) as u8;
+        let corners = CornerRadius {
+            nw: corner,
+            ne: corner,
+            sw: 0,
+            se: 0,
+        };
+        let area = area_of(min, (max.0, max.1 + TUCK));
+        painter.rect(area, corners, fill, stroke, StrokeKind::Inside);
+    };
 
-    let body: Vec<Pos2> = BODY.iter().map(|&point| to_screen(point)).collect();
-    painter.add(Shape::closed_line(smooth_closed(&body), line));
+    // What is behind first: the triggers, the bumpers, then the body.
     if !triggers_are_parts {
-        for (min, max, text) in TRIGGERS {
-            let area = Rect::from_min_max(to_screen(min), to_screen(max));
-            painter.rect_stroke(area, 6.0 * scale, faint, StrokeKind::Inside);
+        for ((min, max), text) in [(LEFT_TRIGGER, "LT"), (mirrored(LEFT_TRIGGER), "RT")] {
+            draw_tab(min, max, theme::SURFACE, faint);
             painter.text(
-                area.center(),
+                area_of(min, max).center(),
                 egui::Align2::CENTER_CENTER,
                 text,
                 egui::FontId::proportional(theme::SMALL),
@@ -292,24 +400,45 @@ fn draw(
             );
         }
     }
+    let mut tabs: Vec<_> = parts
+        .iter()
+        .enumerate()
+        .filter_map(|(index, part)| match part.place {
+            Place::Tab { min, max } => Some((index, part, min, max)),
+            _ => None,
+        })
+        .collect();
+    tabs.sort_by(|a, b| a.2.1.total_cmp(&b.2.1));
+    for (index, part, min, max) in tabs {
+        let stroke = if part.used { line } else { faint };
+        draw_tab(min, max, fill_of(index, part), stroke);
+    }
+    painter.add(Shape::mesh(body_fill(theme::SURFACE, to_screen)));
+    let outline: Vec<Pos2> = body().into_iter().map(to_screen).collect();
+    painter.add(Shape::closed_line(outline, line));
+
     // The sticks' rims, around their clickable caps.
     for button in [Button::LeftThumb, Button::RightThumb] {
         if let Place::Circle { centre, radius } = place(button) {
-            painter.circle_stroke(to_screen(centre), (radius + 12.0) * scale, faint);
+            let rim = (radius + 12.0) * scale;
+            painter.circle(to_screen(centre), rim, theme::GROUND, faint);
         }
+    }
+    // The D-pad's cross: both bars with their line, then both without it,
+    // which leaves the line around the cross alone.
+    let bars = [(DPAD_HALF, DPAD_REACH), (DPAD_REACH, DPAD_HALF)]
+        .map(|(x, y)| Rect::from_center_size(to_screen(DPAD), vec2(x, y) * 2.0 * scale));
+    let corner = 6.0 * scale;
+    for bar in bars {
+        painter.rect(bar, corner, theme::RAISED, line, StrokeKind::Inside);
+    }
+    for bar in bars {
+        painter.rect_filled(bar.shrink(LINE), corner - LINE / 2.0, theme::RAISED);
     }
 
     for (index, part) in parts.iter().enumerate() {
         let stroke = if part.used { line } else { faint };
-        let fill = if part.lit {
-            visuals.warn_fg_color.gamma_multiply(0.6)
-        } else if part.waiting {
-            accent
-        } else if hovered == Some(index) {
-            visuals.widgets.hovered.bg_fill
-        } else {
-            Color32::TRANSPARENT
-        };
+        let fill = fill_of(index, part);
         let text_color = if part.used {
             visuals.text_color()
         } else {
@@ -321,8 +450,15 @@ fn draw(
                 Rect::from_center_size(to_screen(centre), Vec2::splat(2.0 * radius * scale))
             }
             Place::Box { min, max } => {
-                let area = Rect::from_min_max(to_screen(min), to_screen(max));
-                painter.rect(area, 4.0 * scale, fill, stroke, StrokeKind::Inside);
+                let area = area_of(min, max);
+                painter.rect(area, 8.0 * scale, fill, stroke, StrokeKind::Inside);
+                area
+            }
+            // Drawn above, behind the body.
+            Place::Tab { min, max } => area_of(min, max),
+            Place::Arm { min, max } => {
+                let area = area_of(min, max);
+                painter.rect_filled(area.shrink(LINE), corner - LINE / 2.0, fill);
                 area
             }
         };
@@ -385,9 +521,10 @@ fn draw(
     response.clicked().then_some(hovered).flatten()
 }
 
-/// A triangle inside `area` pointing in `direction`.
+/// A triangle in the middle of `area` pointing in `direction`.
 fn arrow(area: Rect, direction: Direction) -> Vec<Pos2> {
-    let area = area.shrink(area.width() * 0.25);
+    let side = area.width().min(area.height()) * 0.5;
+    let area = Rect::from_center_size(area.center(), Vec2::splat(side));
     let (top, bottom) = (area.center_top(), area.center_bottom());
     let (left, right) = (area.left_center(), area.right_center());
     match direction {
@@ -405,14 +542,11 @@ const ARROW_SIZE: f32 = 26.0;
 
 /// Where each part of the virtual pad is, in the layout.
 fn pad_place(target: PadTarget) -> Place {
-    let trigger = |index: usize| {
-        let (min, max, _) = TRIGGERS[index];
-        Place::Box { min, max }
-    };
+    let tab = |(min, max)| Place::Tab { min, max };
     match target {
         PadTarget::Button(button) => place(button),
-        PadTarget::LeftTrigger => trigger(0),
-        PadTarget::RightTrigger => trigger(1),
+        PadTarget::LeftTrigger => tab(LEFT_TRIGGER),
+        PadTarget::RightTrigger => tab(mirrored(LEFT_TRIGGER)),
         PadTarget::Stick(stick, direction) => {
             let cap = match stick {
                 Stick::Left => Button::LeftThumb,
@@ -463,7 +597,7 @@ fn contains(place: Place, point: (f32, f32)) -> bool {
             let (dx, dy) = (point.0 - centre.0, point.1 - centre.1);
             dx * dx + dy * dy <= radius * radius
         }
-        Place::Box { min, max } => {
+        Place::Box { min, max } | Place::Tab { min, max } | Place::Arm { min, max } => {
             (min.0..=max.0).contains(&point.0) && (min.1..=max.1).contains(&point.1)
         }
     }
@@ -577,7 +711,9 @@ mod tests {
     fn centre(button: Button) -> (f32, f32) {
         match place(button) {
             Place::Circle { centre, .. } => centre,
-            Place::Box { min, max } => ((min.0 + max.0) / 2.0, (min.1 + max.1) / 2.0),
+            Place::Box { min, max } | Place::Tab { min, max } | Place::Arm { min, max } => {
+                ((min.0 + max.0) / 2.0, (min.1 + max.1) / 2.0)
+            }
         }
     }
 
@@ -609,7 +745,9 @@ mod tests {
     fn pad_centre(target: PadTarget) -> (f32, f32) {
         match pad_place(target) {
             Place::Circle { centre, .. } => centre,
-            Place::Box { min, max } => ((min.0 + max.0) / 2.0, (min.1 + max.1) / 2.0),
+            Place::Box { min, max } | Place::Tab { min, max } | Place::Arm { min, max } => {
+                ((min.0 + max.0) / 2.0, (min.1 + max.1) / 2.0)
+            }
         }
     }
 
@@ -629,7 +767,7 @@ mod tests {
     fn no_arrow_of_the_pad_overlaps_another_part() {
         let corners = |place: Place| match place {
             Place::Box { min, max } => vec![min, max, (min.0, max.1), (max.0, min.1)],
-            Place::Circle { .. } => vec![],
+            _ => vec![],
         };
         for stick in [Stick::Left, Stick::Right] {
             for direction in [
@@ -669,11 +807,42 @@ mod tests {
     }
 
     #[test]
-    fn the_curve_has_points_through_the_whole_body() {
-        let points: Vec<Pos2> = BODY.iter().map(|&(x, y)| pos2(x, y)).collect();
-        let curve = smooth_closed(&points);
+    fn the_right_half_mirrors_the_left() {
+        let body = body();
+        for &(x, y) in &body {
+            let opposite = (LAYOUT.x - x, y);
+            assert!(
+                body.iter()
+                    .any(|p| (p.0 - opposite.0).abs() < 0.01 && (p.1 - opposite.1).abs() < 0.01),
+                "nothing opposite {x}, {y}"
+            );
+        }
 
-        assert_eq!(curve.len(), BODY.len() * 8);
-        assert!(curve.iter().all(|p| p.x.is_finite() && p.y.is_finite()));
+        let mirror = |button| {
+            let (x, y) = centre(button);
+            (LAYOUT.x - x, y)
+        };
+        assert_eq!(mirror(Button::LeftShoulder), centre(Button::RightShoulder));
+        assert_eq!(mirror(Button::View), centre(Button::Menu));
+        assert_eq!(centre(Button::Nexus).0, LAYOUT.x / 2.0);
+        // The left stick is opposite the middle of A, B, X and Y, and the
+        // right stick opposite the D-pad.
+        let buttons = (centre(Button::Y).0, centre(Button::X).1);
+        assert_eq!(mirror(Button::LeftThumb), buttons);
+        assert_eq!(mirror(Button::RightThumb), DPAD);
+        let (x, y) = pad_centre(PadTarget::LeftTrigger);
+        assert_eq!((LAYOUT.x - x, y), pad_centre(PadTarget::RightTrigger));
+    }
+
+    #[test]
+    fn the_body_is_inside_the_layout_and_its_fill_inside_the_body() {
+        let body = body();
+        let layout = Rect::from_min_size(Pos2::ZERO, LAYOUT);
+        assert!(body.iter().all(|&(x, y)| layout.contains(pos2(x, y))));
+
+        let bounds = Rect::from_points(&body.iter().map(|&(x, y)| pos2(x, y)).collect::<Vec<_>>());
+        let fill = body_fill(Color32::WHITE, |(x, y)| pos2(x, y));
+        assert!(fill.is_valid());
+        assert_eq!(fill.calc_bounds(), bounds);
     }
 }
