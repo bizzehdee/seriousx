@@ -252,6 +252,8 @@ async fn pictures() {
     }
     let mut remap = draft();
     remap.open_remap();
+    // The longest line beneath the rumble test.
+    remap.remap.as_mut().unwrap().reach = Some(seriousx_input::RumbleReach::Body);
     settings.push(("settings-remap".to_owned(), remap));
     let mut remap = draft();
     remap.open_remap();

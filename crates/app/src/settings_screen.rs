@@ -9,11 +9,13 @@ use std::{
 use seriousx_input::DeviceChoice;
 
 use seriousx_input::{
-    ALL_BUTTONS, Button, ButtonMap, ButtonMaps, MouseButton, PadInput, PadMap, PadTarget, Stick,
+    ALL_BUTTONS, Button, ButtonMap, ButtonMaps, Motor, MouseButton, PadInput, PadMap, PadTarget,
+    RumbleReach, Stick,
 };
 use seriousx_transport::ReceiveBuffer;
 
 use crate::{
+    button_reader::Told,
     config::{
         CatchUpSetting, EndCombination, EndCombinationError, EndHold, PresentModeSetting, Profile,
         Profiles, RelayPort, ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart,
@@ -314,6 +316,9 @@ pub(crate) struct Remap {
     /// The controller button pressed last, and when, which the outline
     /// shows for a moment.
     pub(crate) last_press: Option<(Button, Instant)>,
+    /// The motors of the controller that a test reaches, once its reader
+    /// has told; none while it is not connected (#230).
+    pub(crate) reach: Option<RumbleReach>,
     /// Whether the virtual pad is shown in place of a controller (#202).
     pub(crate) pad: bool,
     /// The part of the virtual pad that the next key or mouse button
@@ -332,6 +337,8 @@ pub(crate) enum SettingsAction {
     /// Choose a folder in the system's folder chooser, for the field
     /// [`SettingsDraft::picking`] names.
     PickFolder,
+    /// Run this motor of the controller that the remapping shows (#230).
+    TestMotor(Motor),
     /// Set the binding of this action by pressing it.
     CaptureKey(ClientAction),
     /// Delete the library's kept games and art, at once (#212).
@@ -601,6 +608,7 @@ impl SettingsDraft {
             controller,
             waiting: None,
             last_press: None,
+            reach: None,
             pad: self.input == InputPick::VirtualPad,
             pad_waiting: None,
         });
@@ -665,6 +673,25 @@ impl SettingsDraft {
             .is_some_and(|(_, at)| now.duration_since(at) < PRESS_SHOWN)
     }
 
+    /// Takes what the reader of the controller told at `now`; none means
+    /// that the controllers could not be read.
+    pub(crate) fn take_told(&mut self, told: Option<Told>, now: Instant) {
+        match told {
+            Some(Told::Pressed(button)) => self.take_press(Some(button), now),
+            Some(Told::Reach(reach)) => {
+                if let Some(remap) = &mut self.remap {
+                    remap.reach = reach;
+                }
+            }
+            None => {
+                if let Some(remap) = &mut self.remap {
+                    remap.reach = None;
+                }
+                self.take_press(None, now);
+            }
+        }
+    }
+
     /// Takes a controller button pressed at `now`: the outline shows it,
     /// and, while a press is waited for, it is set to what was clicked.
     /// None means the controllers could not be read.
@@ -726,6 +753,7 @@ impl SettingsDraft {
             None => self.show_pad_outline(ui),
         });
         let before = pick.clone();
+        let mut tested = None;
         ui.scope_builder(egui::UiBuilder::new().max_rect(side), |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("remap rows")
@@ -737,6 +765,7 @@ impl SettingsDraft {
                     match &before {
                         Some(controller) => {
                             self.controller_remap_rows(ui, controller.as_deref(), &remap);
+                            tested = self.rumble_test(ui, controller.as_deref(), remap.reach);
                         }
                         None => self.pad_remap_rows(ui),
                     }
@@ -751,6 +780,7 @@ impl SettingsDraft {
             }
             shown.waiting = None;
             shown.last_press = None;
+            shown.reach = None;
             shown.pad_waiting = None;
         }
         ui.advance_cursor_after_rect(area);
@@ -760,6 +790,7 @@ impl SettingsDraft {
             Some(controller) => self.controller_remap_buttons(ui, controller),
             None => self.pad_remap_buttons(ui),
         }
+        .or(tested.map(SettingsAction::TestMotor))
     }
 
     /// The list of what can be remapped: the controllers `listed` and the
@@ -882,6 +913,48 @@ impl SettingsDraft {
                 .collect();
             ui.label(lines.join(", "));
         }
+    }
+
+    /// The test of the motors of the controller `controller`, of which
+    /// `reach` can be reached (#230). Gives the motor to run.
+    fn rumble_test(
+        &self,
+        ui: &mut egui::Ui,
+        controller: Option<&str>,
+        reach: Option<RumbleReach>,
+    ) -> Option<Motor> {
+        let mut tested = None;
+        ui.add_space(12.0);
+        ui.label(theme::semibold("Rumble test", theme::BODY));
+        let body = !matches!(reach, None | Some(RumbleReach::Nothing));
+        let triggers = reach == Some(RumbleReach::BodyAndTriggers);
+        let width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+        for (motors, enabled) in [
+            ([(Motor::Strong, "Strong"), (Motor::Weak, "Weak")], body),
+            (
+                [
+                    (Motor::LeftTrigger, "Left trigger"),
+                    (Motor::RightTrigger, "Right trigger"),
+                ],
+                triggers,
+            ),
+        ] {
+            ui.horizontal(|ui| {
+                for (motor, text) in motors {
+                    let button =
+                        egui::Button::new(text).min_size(egui::vec2(width, theme::CONTROL));
+                    if ui.add_enabled(enabled, button).clicked() {
+                        tested = Some(motor);
+                    }
+                }
+            });
+        }
+        let connected =
+            controller.is_some_and(|name| self.controllers.iter().any(|known| known == name));
+        if let Some(line) = rumble_line(connected, reach) {
+            ui.label(theme::quiet(line));
+        }
+        tested
     }
 
     /// The buttons beneath the remapping of the controller `controller`.
@@ -1615,6 +1688,20 @@ fn remap_line(controller: Option<&str>, waiting: Option<Target>, connected: bool
         (Some(_), None) => {
             "Click a button, then press the controller button that should send it.".to_owned()
         }
+    }
+}
+
+/// The line beneath the rumble test: why a motor cannot be tested. Nothing
+/// until the reader has told what it reaches.
+fn rumble_line(connected: bool, reach: Option<RumbleReach>) -> Option<&'static str> {
+    match reach {
+        None if connected => None,
+        None => Some("Connect the controller to test its rumble."),
+        Some(RumbleReach::Nothing) => Some("This controller's motors cannot be reached."),
+        Some(RumbleReach::Body) => Some(
+            "The trigger motors cannot be reached. In games, the weak motor plays their rumble.",
+        ),
+        Some(RumbleReach::BodyAndTriggers) => None,
     }
 }
 
@@ -2826,6 +2913,89 @@ pub(crate) mod tests {
             pad_changes_line(&map.changes()),
             "Changed: Menu: nothing, Guide: Middle click"
         );
+    }
+
+    /// The remapping of Pad A, whose reader told of `reach`, drawn; then
+    /// what a click on each button of the rumble test asks for.
+    fn rumble_tests(reach: Option<RumbleReach>) -> (Vec<String>, Vec<Option<Motor>>) {
+        use crate::theme::testing::{click_on, frame};
+
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.input = InputPick::FirstController;
+        draft.open_remap();
+        draft.take_told(Some(Told::Reach(reach)), Instant::now());
+        let size = egui::vec2(1280.0, 720.0);
+        let context = theme::new_context();
+        let mut draw = |events| {
+            let mut action = None;
+            let texts = frame(&context, size, events, |ui| action = draft.show(ui));
+            (action, texts)
+        };
+        for _ in 0..3 {
+            draw(Vec::new());
+        }
+        let (_, texts) = draw(Vec::new());
+        let asked = ["Strong", "Weak", "Left trigger", "Right trigger"]
+            .into_iter()
+            .map(|text| match draw(click_on(&texts, text)).0 {
+                Some(SettingsAction::TestMotor(motor)) => Some(motor),
+                None => None,
+                other => panic!("{text}: {other:?}"),
+            })
+            .collect();
+        (texts.into_iter().map(|(text, _)| text).collect(), asked)
+    }
+
+    #[test]
+    fn the_rumble_test_offers_the_motors_that_can_be_reached() {
+        let body = [Some(Motor::Strong), Some(Motor::Weak)];
+        let all = [
+            body[0],
+            body[1],
+            Some(Motor::LeftTrigger),
+            Some(Motor::RightTrigger),
+        ];
+        for (reach, asked) in [
+            (Some(RumbleReach::BodyAndTriggers), all),
+            (Some(RumbleReach::Body), [body[0], body[1], None, None]),
+            (Some(RumbleReach::Nothing), [None; 4]),
+            (None, [None; 4]),
+        ] {
+            assert_eq!(rumble_tests(reach).1, asked, "{reach:?}");
+        }
+    }
+
+    #[test]
+    fn the_rumble_test_says_why_a_motor_cannot_be_tested() {
+        let (texts, _) = rumble_tests(Some(RumbleReach::Body));
+        assert!(
+            texts
+                .iter()
+                .any(|text| text.starts_with("The trigger motors cannot")),
+            "{texts:?}"
+        );
+
+        assert_eq!(rumble_line(true, None), None, "until the reader has told");
+        assert_eq!(
+            rumble_line(false, None),
+            Some("Connect the controller to test its rumble.")
+        );
+        assert_eq!(rumble_line(true, Some(RumbleReach::BodyAndTriggers)), None);
+        assert!(rumble_line(true, Some(RumbleReach::Nothing)).is_some());
+    }
+
+    #[test]
+    fn a_failed_read_ends_the_rumble_test() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.input = InputPick::FirstController;
+        draft.open_remap();
+        let now = Instant::now();
+        draft.take_told(Some(Told::Reach(Some(RumbleReach::Body))), now);
+
+        draft.take_told(None, now);
+
+        assert_eq!(draft.remap.as_ref().unwrap().reach, None);
+        assert_eq!(draft.failure, Some("The controllers could not be read."));
     }
 
     #[test]

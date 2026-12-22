@@ -9,7 +9,7 @@ use std::{
 
 use seriousx_controllers_native::{
     Battery, Buttons, Controller, ControllerId, Event, Motors, NativeControllers, Reading,
-    Rumble as NativeRumble,
+    Rumble as NativeRumble, RumbleReach,
 };
 
 use crate::{
@@ -208,6 +208,17 @@ impl Gamepads {
         battery_in(self.followed, &self.native.controllers())
     }
 
+    /// The motors of the followed gamepad that a rumble reaches; none when
+    /// no gamepad is followed (#230).
+    pub fn rumble_reach(&self) -> Option<RumbleReach> {
+        let followed = self.followed?;
+        self.native
+            .controllers()
+            .iter()
+            .find(|controller| controller.id == followed)
+            .map(|controller| controller.reach)
+    }
+
     /// Plays `rumble` on the followed gamepad, in place of the one playing.
     pub fn rumble(&mut self, rumble: &Rumble) {
         if let Some(id) = self.followed {
@@ -325,11 +336,13 @@ mod tests {
     fn the_battery_is_the_followed_controllers() {
         let listed = [
             Controller {
+                reach: RumbleReach::default(),
                 id: ControllerId(1),
                 name: "Pad A".to_owned(),
                 battery: Some(Battery::Percent(80)),
             },
             Controller {
+                reach: RumbleReach::default(),
                 id: ControllerId(2),
                 name: "Pad B".to_owned(),
                 battery: None,

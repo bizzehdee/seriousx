@@ -1,8 +1,9 @@
 //! The screens that the window shows before a session, and the steps that
 //! lead from one to the next.
 
-use seriousx_input::{Button, PadInput};
+use seriousx_input::PadInput;
 
+use crate::button_reader::Told;
 use crate::key_bindings::Binding;
 use crate::settings_screen::{SettingsAction, SettingsDraft, Target};
 use std::time::{Duration, Instant, SystemTime};
@@ -498,10 +499,10 @@ pub(crate) fn after_capture(screen: &UiScreen, binding: Option<Binding>) -> UiSc
     }
 }
 
-/// The screen after the controller button `pressed` was read for the
+/// The screen after the reader of the controller `told` something for the
 /// remapping on `screen`; none when the controllers could not be read.
 /// Any other screen stays.
-pub(crate) fn after_press(screen: &UiScreen, pressed: Option<Button>, now: Instant) -> UiScreen {
+pub(crate) fn after_told(screen: &UiScreen, told: Option<Told>, now: Instant) -> UiScreen {
     match screen {
         UiScreen::Settings {
             draft,
@@ -509,7 +510,7 @@ pub(crate) fn after_press(screen: &UiScreen, pressed: Option<Button>, now: Insta
             stage,
         } => {
             let mut draft = draft.clone();
-            draft.take_press(pressed, now);
+            draft.take_told(told, now);
             UiScreen::Settings {
                 draft,
                 ended: ended.clone(),

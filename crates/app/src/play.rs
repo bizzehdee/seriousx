@@ -53,7 +53,7 @@ use winit::{
 use crate::{
     app_icon,
     battery::{self, BatteryCell, BatteryFollow, LowNotice},
-    button_reader::{self, ButtonReader, next_press, read_buttons},
+    button_reader::{self, ButtonReader, next_told, read_buttons},
     combo_watch::{self, ComboEvent, ComboWatch, ControllerMode},
     config::{
         self, EndCombination, EndHold, Profiles, RelayPort, ReplaySeconds, SessionStart, Volume,
@@ -2349,6 +2349,12 @@ async fn run_screens(
                     shown.clone(),
                     open_library(&shown, &mut library_view, Some(server_id)),
                 ),
+                Action::Settings(SettingsAction::TestMotor(motor)) => {
+                    if let Some(reader) = &button_reader {
+                        reader.test(motor);
+                    }
+                    (shown.clone(), None)
+                }
                 Action::Settings(SettingsAction::ClearLibrary) => {
                     library::clear_kept();
                     library_view.cleared();
@@ -2453,9 +2459,9 @@ async fn run_screens(
                     screen.ui.add_events(ui_pad::events(step, focused));
                 }
             }
-            pressed = next_press(&mut button_reader) => {
-                button_reader::log_press(pressed, screens::waiting(&shown));
-                shown = screens::after_press(&shown, pressed, Instant::now());
+            told = next_told(&mut button_reader) => {
+                button_reader::log_told(told, screens::waiting(&shown));
+                shown = screens::after_told(&shown, told, Instant::now());
             }
             picked = next_pick(&mut folder_pick) => {
                 folder_pick = None;

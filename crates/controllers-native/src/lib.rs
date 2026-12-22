@@ -34,6 +34,20 @@ pub struct Controller {
     /// Its battery, when the system reports one (#217). A connection event
     /// gives none: the backend's list has it once read.
     pub battery: Option<Battery>,
+    /// The motors that a rumble reaches (#230).
+    pub reach: RumbleReach,
+}
+
+/// The motors of a controller that the system lets a rumble reach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RumbleReach {
+    #[default]
+    Nothing,
+    /// The two motors in the body.
+    Body,
+    /// Those, and the motor in each trigger, if the controller has them:
+    /// Windows does not say.
+    BodyAndTriggers,
 }
 
 /// The pressed buttons, in the Xbox controller's layout.

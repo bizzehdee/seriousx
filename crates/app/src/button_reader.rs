@@ -1,23 +1,36 @@
 //! The thread that reads one controller's button presses for the
-//! remapping of its buttons on the settings screen.
+//! remapping of its buttons on the settings screen, and plays the test of
+//! its motors there (#230).
 
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
 
-use seriousx_input::{Button, ButtonMaps, DeviceChoice, Gamepads};
+use seriousx_input::{Button, ButtonMaps, DeviceChoice, Gamepads, Motor, Rumble, RumbleReach};
 use tokio::sync::mpsc;
 
 use crate::{play::GAMEPAD_POLL, settings_screen::Target};
+
+/// What the thread tells of its controller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Told {
+    /// A button was pressed.
+    Pressed(Button),
+    /// The motors that a rumble reaches; none while the controller is not
+    /// connected.
+    Reach(Option<RumbleReach>),
+}
 
 /// A thread that reads one controller's button presses while the remapping
 /// of its buttons is shown. Dropping it stops the thread within a poll.
 pub(crate) struct ButtonReader {
     pub(crate) controller: String,
     stop: Arc<AtomicBool>,
-    /// Each button pressed; none when the controllers could not be read.
-    presses: mpsc::UnboundedReceiver<Option<Button>>,
+    /// What it tells; none when the controllers could not be read.
+    told: mpsc::UnboundedReceiver<Option<Told>>,
+    /// The motors to test.
+    tests: std::sync::mpsc::Sender<Motor>,
     /// Set once the reading failed, so that it is neither waited on nor
     /// started again for the same controller.
     failed: bool,
@@ -32,7 +45,8 @@ impl Drop for ButtonReader {
 /// Starts reading the button presses of `controller`.
 pub(crate) fn read_buttons(controller: String) -> ButtonReader {
     let stop = Arc::new(AtomicBool::new(false));
-    let (sender, presses) = mpsc::unbounded_channel();
+    let (sender, told) = mpsc::unbounded_channel();
+    let (tests, tested) = std::sync::mpsc::channel();
     let choice = DeviceChoice::Named(controller.clone());
     let stopped = Arc::clone(&stop);
     let started = std::thread::Builder::new()
@@ -46,11 +60,21 @@ pub(crate) fn read_buttons(controller: String) -> ButtonReader {
                     return;
                 }
             };
+            let mut reach = None;
             while !stopped.load(Ordering::Relaxed) {
+                // The view that waits for these has gone when a send fails.
                 if let Some(button) = gamepads.next_press(Some(GAMEPAD_POLL))
-                    && sender.send(Some(button)).is_err()
+                    && sender.send(Some(Told::Pressed(button))).is_err()
                 {
                     return;
+                }
+                let now = gamepads.rumble_reach();
+                if now != reach && sender.send(Some(Told::Reach(now))).is_err() {
+                    return;
+                }
+                reach = now;
+                while let Ok(motor) = tested.try_recv() {
+                    gamepads.rumble(&Rumble::test(motor));
                 }
             }
         });
@@ -62,46 +86,63 @@ pub(crate) fn read_buttons(controller: String) -> ButtonReader {
     ButtonReader {
         controller,
         stop,
-        presses,
+        told,
+        tests,
         failed: false,
     }
 }
 
-/// The next button press of `reader`, if one reads; never ends otherwise.
+/// What `reader` tells next, if one reads; never ends otherwise.
 /// A thread that ended is a failed read.
-pub(crate) async fn next_press(reader: &mut Option<ButtonReader>) -> Option<Button> {
+pub(crate) async fn next_told(reader: &mut Option<ButtonReader>) -> Option<Told> {
     match reader {
         Some(reader) if !reader.failed => {
-            let pressed = reader.presses.recv().await.flatten();
-            reader.failed = pressed.is_none();
-            pressed
+            let told = reader.told.recv().await.flatten();
+            reader.failed = told.is_none();
+            told
         }
         _ => std::future::pending().await,
     }
 }
 
 impl ButtonReader {
-    /// The next button press that has arrived, without waiting: the
-    /// button, or none, once, when the controllers could not be read.
-    /// Nothing when no press waits, or after a failed read.
-    pub(crate) fn try_press(&mut self) -> Option<Option<Button>> {
+    /// Runs `motor` alone for a moment, in place of a test still running.
+    pub(crate) fn test(&self, motor: Motor) {
+        tracing::info!(?motor, "a motor of the controller is tested");
+        // The thread has gone after a failed read, which the view shows.
+        let _ = self.tests.send(motor);
+    }
+
+    /// What has been told next, without waiting; none, once, when the
+    /// controllers could not be read. Nothing when nothing waits, or after
+    /// a failed read.
+    pub(crate) fn try_told(&mut self) -> Option<Option<Told>> {
         if self.failed {
             return None;
         }
-        let pressed = match self.presses.try_recv() {
-            Ok(pressed) => pressed,
+        let told = match self.told.try_recv() {
+            Ok(told) => told,
             Err(mpsc::error::TryRecvError::Empty) => return None,
             // The thread ended: a failed read.
             Err(mpsc::error::TryRecvError::Disconnected) => None,
         };
-        self.failed = pressed.is_none();
-        Some(pressed)
+        self.failed = told.is_none();
+        Some(told)
     }
 }
 
-/// Logs a press read for the remapping, as set to `waiting` or only shown;
-/// none is a failed read. Button names only, never the controller's name.
-pub(crate) fn log_press(pressed: Option<Button>, waiting: Option<Target>) {
+/// Logs what was told for the remapping, a press as set to `waiting` or
+/// only shown; none is a failed read. Button names only, never the
+/// controller's name.
+pub(crate) fn log_told(told: Option<Told>, waiting: Option<Target>) {
+    let pressed = match told {
+        Some(Told::Reach(reach)) => {
+            tracing::info!(?reach, "the motors that the test reaches");
+            return;
+        }
+        Some(Told::Pressed(button)) => Some(button),
+        None => None,
+    };
     match (pressed, waiting) {
         (None, _) => tracing::warn!("the controller's buttons stopped being read"),
         (Some(button), Some(Target::Sends(sent))) => tracing::info!(

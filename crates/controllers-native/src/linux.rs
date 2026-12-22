@@ -28,7 +28,7 @@ pub(crate) mod press_watch;
 
 use crate::{
     Battery, Controller, ControllerId, Database, Event, Guid, Mapping, Motors, NativeError,
-    RawState, Reading, Rumble,
+    RawState, Reading, Rumble, RumbleReach,
     battery::{BATTERY_EVERY, battery_of},
     rumble_is_on,
 };
@@ -64,6 +64,7 @@ const SYN_REPORT: u16 = 0;
 const SYN_DROPPED: u16 = 3;
 const FF_RUMBLE: u16 = 0x50;
 
+const FF_MAX: u16 = 0x7f;
 const KEY_MAX: u16 = 0x2ff;
 const ABS_MAX: u16 = 0x3f;
 const BTN_JOYSTICK: u16 = 0x120;
@@ -197,6 +198,16 @@ fn trigger_report(motors: &Motors) -> [u8; 9] {
         0,
         0,
     ]
+}
+
+/// The motors reached by a device with the rumble report's node open, or
+/// that takes `FF_RUMBLE`.
+fn rumble_reach(report: bool, body: bool) -> RumbleReach {
+    match (report, body) {
+        (true, _) => RumbleReach::BodyAndTriggers,
+        (false, true) => RumbleReach::Body,
+        (false, false) => RumbleReach::Nothing,
+    }
 }
 
 /// The strong and weak magnitudes of `FF_RUMBLE` for `motors`: the body's
@@ -583,6 +594,8 @@ struct Device {
     file: File,
     controls: Controls,
     can_rumble: bool,
+    /// Whether the kernel says that it takes `FF_RUMBLE`.
+    has_rumble: bool,
     effect: Option<i16>,
     rumble: Option<(Rumble, Instant)>,
     motors: Motors,
@@ -622,6 +635,7 @@ impl Device {
         if !is_gamepad(&keys) {
             return None;
         }
+        let has_rumble = bits(&file, EV_FF, FF_MAX)[usize::from(FF_RUMBLE)];
         let axis_bits = bits(&file, EV_ABS, ABS_MAX);
         let mut axes = HashMap::new();
         for code in (0..ABS_MAX).filter(|code| axis_bits[usize::from(*code)]) {
@@ -709,6 +723,7 @@ impl Device {
             file,
             controls,
             can_rumble,
+            has_rumble,
             effect: None,
             rumble: None,
             motors: Motors::default(),
@@ -720,6 +735,14 @@ impl Device {
         };
         tracing::info!(battery = ?device.battery, "a native controller's battery was read");
         Some((device, name))
+    }
+
+    /// The motors that a rumble reaches (#230).
+    fn reach(&self) -> RumbleReach {
+        rumble_reach(
+            self.report_node.is_some(),
+            self.can_rumble && self.has_rumble,
+        )
     }
 
     /// Reads every waiting event; the reading after each report that
@@ -1092,6 +1115,7 @@ impl Reader {
                         id,
                         name,
                         battery: None,
+                        reach: device.reach(),
                     }));
                     let _ = self.events.send(Event::Changed(id, device.controls.last));
                     self.devices.push(device);
@@ -1115,6 +1139,7 @@ impl Reader {
                 id: device.id,
                 name: device.name.clone(),
                 battery: device.battery,
+                reach: device.reach(),
             })
             .collect();
     }
@@ -1487,6 +1512,14 @@ mod tests {
             controls.apply((EV_SYN, SYN_REPORT, 0)),
             Applied::Changed(reading) if !reading.buttons.contains(Buttons::A)
         ));
+    }
+
+    #[test]
+    fn the_triggers_are_reached_only_through_the_rumble_report() {
+        assert_eq!(rumble_reach(true, true), RumbleReach::BodyAndTriggers);
+        assert_eq!(rumble_reach(true, false), RumbleReach::BodyAndTriggers);
+        assert_eq!(rumble_reach(false, true), RumbleReach::Body);
+        assert_eq!(rumble_reach(false, false), RumbleReach::Nothing);
     }
 
     #[test]

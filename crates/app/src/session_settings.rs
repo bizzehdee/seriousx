@@ -94,9 +94,9 @@ impl SessionSettings {
             self.reader = wanted.map(|controller| read_buttons(controller.to_owned()));
         }
         if let Some(reader) = &mut self.reader {
-            while let Some(pressed) = reader.try_press() {
-                button_reader::log_press(pressed, self.draft.waiting());
-                self.draft.take_press(pressed, now);
+            while let Some(told) = reader.try_told() {
+                button_reader::log_told(told, self.draft.waiting());
+                self.draft.take_told(told, now);
             }
         }
     }
@@ -157,6 +157,11 @@ impl SessionSettings {
                 self.chosen = Some(chosen);
             }
             SettingsAction::PickFolder => {}
+            SettingsAction::TestMotor(motor) => {
+                if let Some(reader) = &self.reader {
+                    reader.test(motor);
+                }
+            }
             SettingsAction::CaptureKey(action) => self.draft.capturing = Some(action),
             SettingsAction::ClearLibrary => crate::library::clear_kept(),
             // Not offered in a session, which runs on the account.

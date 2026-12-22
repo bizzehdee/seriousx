@@ -7,7 +7,21 @@ use std::time::Duration;
 const VIBRATION_REPORT: u8 = 128;
 const VIBRATION_BYTES: usize = 13;
 
-/// One rumble that the console asks for.
+/// How long the test of a motor runs it.
+const TEST: Duration = Duration::from_secs(1);
+
+/// One motor of a controller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Motor {
+    /// The body's strong, low motor.
+    Strong,
+    /// The body's weak, high motor.
+    Weak,
+    LeftTrigger,
+    RightTrigger,
+}
+
+/// One rumble that the console asks for, or that a test plays.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rumble {
     pub gamepad_index: u8,
@@ -24,6 +38,22 @@ pub struct Rumble {
 }
 
 impl Rumble {
+    /// The test of `motor`: it alone, at full strength, for a second
+    /// (#230).
+    pub fn test(motor: Motor) -> Self {
+        let strength = |tested| if motor == tested { 1.0 } else { 0.0 };
+        Self {
+            gamepad_index: 0,
+            left_motor: strength(Motor::Strong),
+            right_motor: strength(Motor::Weak),
+            left_trigger_motor: strength(Motor::LeftTrigger),
+            right_trigger_motor: strength(Motor::RightTrigger),
+            duration: TEST,
+            delay: Duration::ZERO,
+            repeat: 0,
+        }
+    }
+
     /// The rumble in a message of the input channel, if it holds one.
     pub fn parse(data: &[u8]) -> Option<Self> {
         if data.len() < VIBRATION_BYTES || data[0] != VIBRATION_REPORT {
@@ -75,6 +105,31 @@ mod tests {
                 repeat: 2,
             })
         );
+    }
+
+    #[test]
+    fn a_test_runs_one_motor_alone_at_full_strength_for_a_second() {
+        for (motor, motors) in [
+            (Motor::Strong, [1.0, 0.0, 0.0, 0.0]),
+            (Motor::Weak, [0.0, 1.0, 0.0, 0.0]),
+            (Motor::LeftTrigger, [0.0, 0.0, 1.0, 0.0]),
+            (Motor::RightTrigger, [0.0, 0.0, 0.0, 1.0]),
+        ] {
+            let test = Rumble::test(motor);
+            let played = crate::native::native_rumble(&test);
+
+            assert_eq!(
+                [
+                    played.motors.left,
+                    played.motors.right,
+                    played.motors.left_trigger,
+                    played.motors.right_trigger,
+                ],
+                motors,
+                "{motor:?}"
+            );
+            assert_eq!((played.on, played.times), (Duration::from_secs(1), 1));
+        }
     }
 
     #[test]

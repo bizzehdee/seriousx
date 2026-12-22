@@ -31,7 +31,7 @@ pub(crate) mod press_watch;
 
 use crate::{
     Battery, Buttons, Controller, ControllerId, Database, Event, Guid, Mapping, Motors,
-    NativeError, RawState, Reading, Rumble,
+    NativeError, RawState, Reading, Rumble, RumbleReach,
     battery::{BATTERY_EVERY, percent_of},
     rumble_is_on,
 };
@@ -264,6 +264,15 @@ impl Pad {
         }
     }
 
+    /// The motors that a rumble reaches (#230). Windows does not say
+    /// whether a gamepad has trigger motors.
+    fn reach(&self) -> RumbleReach {
+        match self.kind {
+            Kind::Gamepad(_) => RumbleReach::BodyAndTriggers,
+            Kind::Mapped(_) => RumbleReach::Nothing,
+        }
+    }
+
     /// Sets the motors that the rumble wants now, when they change.
     fn play(&mut self, now: Instant) {
         let wanted = match self.rumble {
@@ -406,7 +415,7 @@ impl Reader {
             let battery = battery_of(&raw);
             tracing::info!(?battery, "a native controller's battery was read");
             self.ids.insert(key, id);
-            self.pads.push(Pad {
+            let pad = Pad {
                 id,
                 raw,
                 kind,
@@ -416,12 +425,14 @@ impl Reader {
                 motors: Motors::default(),
                 battery,
                 battery_read: Instant::now(),
-            });
+            };
             let _ = self.events.send(Event::Connected(Controller {
                 id,
                 name,
                 battery: None,
+                reach: pad.reach(),
             }));
+            self.pads.push(pad);
         }
         let now = Instant::now();
         for pad in &mut self.pads {
@@ -444,6 +455,7 @@ impl Reader {
                     .map(|name| name.to_string())
                     .unwrap_or_default(),
                 battery: pad.battery,
+                reach: pad.reach(),
             })
             .collect();
     }
