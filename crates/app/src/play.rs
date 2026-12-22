@@ -2411,6 +2411,7 @@ async fn run_screens(
                 && work.is_none()
                 && screens::shows_consoles(&shown) =>
             {
+                shown = screens::before_relist(&shown);
                 relisting = Some(Box::pin(signed_in.client.consoles()));
             }
             listed = next_list(&mut relisting) => {

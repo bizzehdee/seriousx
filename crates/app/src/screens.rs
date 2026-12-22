@@ -240,6 +240,19 @@ pub(crate) fn shows_consoles(screen: &UiScreen) -> bool {
     )
 }
 
+/// The screen as the consoles are about to be asked for again: without the
+/// line that a console was asked to turn off, which has been read by then.
+/// A line that says why something failed stays.
+pub(crate) fn before_relist(screen: &UiScreen) -> UiScreen {
+    match screen {
+        UiScreen::Consoles {
+            ended: Some(Ended::Told(console_power::ASKED)),
+            stage,
+        } => picker(None, stage.clone()),
+        _ => screen.clone(),
+    }
+}
+
 /// The screen once the consoles shown on `screen` were asked for again and
 /// are now `entries` (#227). It starts nothing, and an empty list changes
 /// nothing, nor does any list on another screen.
@@ -949,6 +962,19 @@ mod tests {
         ] {
             assert!(!shows_consoles(&screen), "{screen:?}");
             assert_eq!(after_relist(&screen, vec![entry("Loft")]), screen);
+        }
+    }
+
+    #[test]
+    fn asking_again_drops_the_turn_off_line_but_not_a_failure() {
+        let choosing = PickerStage::Choosing(vec![entry("Loft")]);
+        let asked = picker(Some(Ended::Told(console_power::ASKED)), choosing.clone());
+        assert_eq!(before_relist(&asked), picker(None, choosing.clone()));
+
+        let refused = CommandError::RemoteOff.turn_off_line();
+        for ended in [Ended::Told(refused), LOST] {
+            let shown = picker(Some(ended), choosing.clone());
+            assert_eq!(before_relist(&shown), shown);
         }
     }
 
