@@ -139,33 +139,33 @@ fn is_chosen(choice: &DeviceChoice, name: &str) -> bool {
     }
 }
 
-/// Reads the controllers through the native backend and follows the one
-/// that a [`DeviceChoice`] names.
-pub struct Gamepads {
-    native: NativeControllers,
+/// Which controller is followed, and its state, from the backend's events
+/// alone.
+struct Following {
     choice: DeviceChoice,
     /// The connected controllers' names, in the order they connected.
     names: Vec<(ControllerId, String)>,
     readings: HashMap<ControllerId, Reading>,
     followed: Option<ControllerId>,
+    /// The name of the followed controller that disconnected, until it is
+    /// back or a button is pressed on the one followed in its place (#245).
+    /// By name, as a controller that connects again has a new ID.
+    left: Option<String>,
     maps: ButtonMaps,
     map: ButtonMap,
 }
 
-impl Gamepads {
-    /// Follows the controller that `choice` names, with its mapping in
-    /// `maps`.
-    pub fn new(choice: DeviceChoice, maps: ButtonMaps) -> Result<Self, GamepadError> {
-        let native = NativeControllers::new().map_err(|error| GamepadError(error.to_string()))?;
-        Ok(Self {
-            native,
+impl Following {
+    fn new(choice: DeviceChoice, maps: ButtonMaps) -> Self {
+        Self {
             choice,
             names: Vec::new(),
             readings: HashMap::new(),
             followed: None,
+            left: None,
             maps,
             map: ButtonMap::default(),
-        })
+        }
     }
 
     fn follow(&mut self, id: Option<ControllerId>) {
@@ -183,35 +183,124 @@ impl Gamepads {
         }
     }
 
-    /// Follows the mappings `maps` from now on, as a game's profile asks
-    /// (#214). Gives the followed gamepad's state through its new mapping.
-    pub fn set_maps(&mut self, maps: ButtonMaps) -> Option<GamepadState> {
-        self.maps = maps;
-        self.follow(self.followed);
-        self.state()
-    }
-
-    /// Whether a gamepad is followed now.
-    pub fn is_connected(&self) -> bool {
-        self.followed.is_some()
-    }
-
-    /// The followed gamepad's state now.
-    pub fn state(&self) -> Option<GamepadState> {
+    fn state(&self) -> Option<GamepadState> {
         let id = self.followed?;
         let reading = self.readings.get(&id).copied().unwrap_or_default();
         Some(state_of(&reading, &self.map))
     }
 
+    /// Takes one event and gives what it changed for the followed controller,
+    /// with the reading before it. A move from one controller to another
+    /// gives the new one's state, so that nothing held on the first stays
+    /// held on the console (#245).
+    fn take(&mut self, event: Event) -> (Option<GamepadChange>, Option<(Reading, Reading)>) {
+        match event {
+            Event::Connected(controller) => {
+                let chosen = is_chosen(&self.choice, &controller.name);
+                let back = self.left.as_ref() == Some(&controller.name);
+                self.names.push((controller.id, controller.name));
+                if !chosen || (self.followed.is_some() && !back) {
+                    return (None, None);
+                }
+                if back {
+                    self.left = None;
+                }
+                let moved = self.followed.is_some();
+                self.follow(Some(controller.id));
+                let change = if moved {
+                    self.state().map(GamepadChange::State)
+                } else {
+                    Some(GamepadChange::Connected)
+                };
+                (change, None)
+            }
+            Event::Disconnected(id) => {
+                let name = self
+                    .names
+                    .iter()
+                    .position(|(known, _)| *known == id)
+                    .map(|at| self.names.remove(at).1);
+                self.readings.remove(&id);
+                if self.followed != Some(id) {
+                    return (None, None);
+                }
+                tracing::info!("gamepad disconnected");
+                // One that left before and is still awaited comes first.
+                self.left = self.left.take().or(name);
+                let next = self
+                    .names
+                    .iter()
+                    .find(|(_, name)| is_chosen(&self.choice, name))
+                    .map(|(id, _)| *id);
+                self.follow(next);
+                let change = self
+                    .state()
+                    .map_or(GamepadChange::Disconnected, GamepadChange::State);
+                (Some(change), None)
+            }
+            Event::Changed(id, reading) => {
+                let before = self.readings.insert(id, reading).unwrap_or_default();
+                if self.followed != Some(id) {
+                    return (None, None);
+                }
+                // A press, and not a stick's drift, says that it is in use.
+                if first_press(&before, &reading).is_some() {
+                    self.left = None;
+                }
+                (
+                    self.state().map(GamepadChange::State),
+                    Some((before, reading)),
+                )
+            }
+        }
+    }
+}
+
+/// Reads the controllers through the native backend and follows the one
+/// that a [`DeviceChoice`] names.
+pub struct Gamepads {
+    native: NativeControllers,
+    following: Following,
+}
+
+impl Gamepads {
+    /// Follows the controller that `choice` names, with its mapping in
+    /// `maps`.
+    pub fn new(choice: DeviceChoice, maps: ButtonMaps) -> Result<Self, GamepadError> {
+        let native = NativeControllers::new().map_err(|error| GamepadError(error.to_string()))?;
+        Ok(Self {
+            native,
+            following: Following::new(choice, maps),
+        })
+    }
+
+    /// Follows the mappings `maps` from now on, as a game's profile asks
+    /// (#214). Gives the followed gamepad's state through its new mapping.
+    pub fn set_maps(&mut self, maps: ButtonMaps) -> Option<GamepadState> {
+        self.following.maps = maps;
+        self.following.follow(self.following.followed);
+        self.state()
+    }
+
+    /// Whether a gamepad is followed now.
+    pub fn is_connected(&self) -> bool {
+        self.following.followed.is_some()
+    }
+
+    /// The followed gamepad's state now.
+    pub fn state(&self) -> Option<GamepadState> {
+        self.following.state()
+    }
+
     /// The followed gamepad's battery, when the system reports one (#217).
     pub fn battery(&self) -> Option<Battery> {
-        battery_in(self.followed, &self.native.controllers())
+        battery_in(self.following.followed, &self.native.controllers())
     }
 
     /// The motors of the followed gamepad that a rumble reaches; none when
     /// no gamepad is followed (#230).
     pub fn rumble_reach(&self) -> Option<RumbleReach> {
-        let followed = self.followed?;
+        let followed = self.following.followed?;
         self.native
             .controllers()
             .iter()
@@ -221,53 +310,8 @@ impl Gamepads {
 
     /// Plays `rumble` on the followed gamepad, in place of the one playing.
     pub fn rumble(&mut self, rumble: &Rumble) {
-        if let Some(id) = self.followed {
+        if let Some(id) = self.following.followed {
             self.native.rumble(id, native_rumble(rumble));
-        }
-    }
-
-    /// Takes one event and gives what it changed for the followed controller,
-    /// with the reading before it.
-    fn take(&mut self, event: Event) -> (Option<GamepadChange>, Option<(Reading, Reading)>) {
-        match event {
-            Event::Connected(controller) => {
-                let chosen = is_chosen(&self.choice, &controller.name);
-                self.names.push((controller.id, controller.name));
-                if self.followed.is_none() && chosen {
-                    self.follow(Some(controller.id));
-                    return (Some(GamepadChange::Connected), None);
-                }
-                (None, None)
-            }
-            Event::Disconnected(id) => {
-                self.names.retain(|(known, _)| *known != id);
-                self.readings.remove(&id);
-                if self.followed != Some(id) {
-                    return (None, None);
-                }
-                tracing::info!("gamepad disconnected");
-                let next = self
-                    .names
-                    .iter()
-                    .find(|(_, name)| is_chosen(&self.choice, name))
-                    .map(|(id, _)| *id);
-                self.follow(next);
-                let change = match self.followed {
-                    Some(_) => GamepadChange::Connected,
-                    None => GamepadChange::Disconnected,
-                };
-                (Some(change), None)
-            }
-            Event::Changed(id, reading) => {
-                let before = self.readings.insert(id, reading).unwrap_or_default();
-                if self.followed != Some(id) {
-                    return (None, None);
-                }
-                (
-                    self.state().map(GamepadChange::State),
-                    Some((before, reading)),
-                )
-            }
         }
     }
 
@@ -275,14 +319,14 @@ impl Gamepads {
     /// the followed gamepad.
     pub fn next_change(&mut self, timeout: Option<Duration>) -> Option<GamepadChange> {
         let event = self.native.next_event(timeout)?;
-        self.take(event).0
+        self.following.take(event).0
     }
 
     /// Waits up to `timeout` for an event, and gives the controller button
     /// that it pressed on the followed controller, before any mapping.
     pub fn next_press(&mut self, timeout: Option<Duration>) -> Option<Button> {
         let event = self.native.next_event(timeout)?;
-        let (_, readings) = self.take(event);
+        let (_, readings) = self.following.take(event);
         readings.and_then(|(before, after)| first_press(&before, &after))
     }
 }
@@ -446,5 +490,90 @@ mod tests {
         assert!(!is_chosen(&DeviceChoice::Named("Pad".to_owned()), "Other"));
         assert!(!is_chosen(&DeviceChoice::KeyboardMouse, "Pad"));
         assert!(!is_chosen(&DeviceChoice::VirtualPad, "Pad"));
+    }
+
+    fn connected(id: u64, name: &str) -> Event {
+        Event::Connected(Controller {
+            id: ControllerId(id),
+            name: name.to_owned(),
+            battery: None,
+            reach: RumbleReach::default(),
+        })
+    }
+
+    fn at_rest() -> Option<GamepadChange> {
+        Some(GamepadChange::State(GamepadState::default()))
+    }
+
+    /// Following "Pad A" (1), held forward, with "Pad B" (2) idle.
+    fn two_pads(choice: DeviceChoice) -> Following {
+        let mut following = Following::new(choice, ButtonMaps::new());
+        assert_eq!(
+            following.take(connected(1, "Pad A")).0,
+            Some(GamepadChange::Connected)
+        );
+        assert_eq!(following.take(connected(2, "Pad B")).0, None);
+        let mut forward = reading(&[]);
+        forward.left_stick = (0.0, 1.0);
+        following.take(Event::Changed(ControllerId(1), forward));
+        following
+    }
+
+    #[test]
+    fn a_controller_that_comes_back_is_followed_again_over_an_idle_one() {
+        let mut following = two_pads(DeviceChoice::FirstController);
+
+        // The stick that was held is let go of, though Pad B says nothing.
+        let left = following.take(Event::Disconnected(ControllerId(1))).0;
+        assert_eq!(left, at_rest());
+        assert_eq!(following.followed, Some(ControllerId(2)));
+        // A stick that drifts is not a use of Pad B.
+        let mut drift = reading(&[]);
+        drift.left_stick = (0.3, 0.0);
+        following.take(Event::Changed(ControllerId(2), drift));
+
+        assert_eq!(following.take(connected(3, "Pad A")).0, at_rest());
+        assert_eq!(following.followed, Some(ControllerId(3)));
+    }
+
+    #[test]
+    fn a_controller_taken_up_in_the_meantime_is_kept() {
+        let mut following = two_pads(DeviceChoice::FirstController);
+        following.take(Event::Disconnected(ControllerId(1)));
+        following.take(Event::Changed(ControllerId(2), reading(&[Buttons::A])));
+
+        assert_eq!(following.take(connected(3, "Pad A")).0, None);
+        assert_eq!(following.followed, Some(ControllerId(2)));
+    }
+
+    #[test]
+    fn the_controller_in_use_is_awaited_while_idle_ones_come_and_go() {
+        let mut following = two_pads(DeviceChoice::FirstController);
+        following.take(Event::Disconnected(ControllerId(1)));
+
+        let gone = following.take(Event::Disconnected(ControllerId(2))).0;
+        assert_eq!(gone, Some(GamepadChange::Disconnected));
+        assert_eq!(
+            following.take(connected(3, "Pad B")).0,
+            Some(GamepadChange::Connected)
+        );
+        following.take(connected(4, "Pad A"));
+
+        assert_eq!(following.followed, Some(ControllerId(4)));
+        // Pad A is back, so a second one of its name changes nothing.
+        assert_eq!(following.take(connected(5, "Pad A")).0, None);
+    }
+
+    #[test]
+    fn a_named_controller_is_waited_for_and_no_other_is_followed() {
+        let mut following = two_pads(DeviceChoice::Named("Pad A".to_owned()));
+
+        let left = following.take(Event::Disconnected(ControllerId(1))).0;
+        assert_eq!(left, Some(GamepadChange::Disconnected));
+        assert_eq!(
+            following.take(connected(3, "Pad A")).0,
+            Some(GamepadChange::Connected)
+        );
+        assert_eq!(following.followed, Some(ControllerId(3)));
     }
 }
