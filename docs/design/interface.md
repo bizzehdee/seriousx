@@ -19,7 +19,7 @@ How the client's own screens look, chosen by the owner on 2026-12-22 from mock-u
 | Surface | `#1D2126` | Panels, cards and rows |
 | Raised | `#2A3037` | Buttons, lists and the open section |
 | Raised, pointed at | `#38404A` | The same, under the pointer |
-| Pressed | The control's own colours, 35% of the way to Quiet text | A control while the pointer is held on it; it acts when the button is let go |
+| Pressed | The control's own colours, 35% of the way to Quiet text | A control while the pointer is held on it; it acts when the button is let go. Never a background |
 | Text | `#F3F5F7` | Text, the focus, and the main button's fill |
 | Quiet text | `#A9B2BC` | Second lines, help and hints |
 | Danger | `#B51C31` | Buttons that end something |

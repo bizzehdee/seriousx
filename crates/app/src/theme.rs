@@ -240,8 +240,12 @@ pub(crate) fn show_press(context: &egui::Context) {
         .filter(|id| own != Some(*id))
         .filter_map(|id| context.read_response(id))
     {
+        // The background of a floating panel or a list takes clicks too, to
+        // come to the front; egui gives it this ID.
+        let background = control.layer_id.id.with("move");
         // What is dragged, such as a slider, moves with the pointer.
-        if !control.is_pointer_button_down_on()
+        if control.id == background
+            || !control.is_pointer_button_down_on()
             || !control.enabled()
             || !control.sense.senses_click()
             || control.sense.senses_drag()
@@ -265,6 +269,20 @@ pub(crate) fn show_press(context: &egui::Context) {
                 QUIET.gamma_multiply(PRESS_WASH),
             );
     }
+}
+
+/// The washes among `shapes`.
+#[cfg(test)]
+fn washes(shapes: &[egui::epaint::ClippedShape]) -> Vec<egui::Rect> {
+    shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(shape) if shape.fill == QUIET.gamma_multiply(PRESS_WASH) => {
+                Some(shape.rect)
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// The button of the main thing a screen does.
@@ -417,6 +435,66 @@ pub(crate) mod testing {
         texts
     }
 
+    /// Presses the pointer, in turn, on points all over a window of `size`
+    /// with `draw`, and checks that controls look pressed and nothing that
+    /// holds other controls does. Each press is let go outside the window,
+    /// so that nothing is clicked.
+    pub(crate) fn only_controls_look_pressed(
+        size: egui::Vec2,
+        mut draw: impl FnMut(&mut egui::Ui),
+    ) {
+        const STEP: egui::Vec2 = egui::vec2(48.0, 24.0);
+        let context = super::new_context();
+        let mut frame = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events,
+                ..egui::RawInput::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                draw(ui);
+                super::show_press(ui.ctx());
+            });
+            output.textures_delta.clear();
+            super::washes(&output.shapes)
+        };
+        // The first frames size the areas.
+        for _ in 0..5 {
+            frame(Vec::new());
+        }
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let outside = egui::pos2(-100.0, -100.0);
+        let mut found: Vec<egui::Rect> = Vec::new();
+        for row in 0..(size.y / STEP.y) as usize {
+            for column in 0..(size.x / STEP.x) as usize {
+                let at = egui::pos2((column as f32 + 0.5) * STEP.x, (row as f32 + 0.5) * STEP.y);
+                for rect in frame(vec![egui::Event::PointerMoved(at), button(at, true)]) {
+                    if !found.contains(&rect) {
+                        found.push(rect);
+                    }
+                }
+                frame(vec![
+                    egui::Event::PointerMoved(outside),
+                    button(outside, false),
+                ]);
+            }
+        }
+        assert!(found.len() > 1, "the controls answer: {found:?}");
+        for outer in &found {
+            assert!(
+                !found
+                    .iter()
+                    .any(|inner| inner != outer && outer.contains_rect(*inner)),
+                "{outer:?} is no control"
+            );
+        }
+    }
+
     /// A click on the first of `texts` that reads `wanted`.
     pub(crate) fn click_on(texts: &[(String, egui::Rect)], wanted: &str) -> Vec<egui::Event> {
         let at = texts
@@ -495,10 +573,7 @@ mod tests {
             show_press(ui.ctx());
         });
         output.textures_delta.clear();
-        output.shapes.iter().any(|clipped| {
-            matches!(&clipped.shape, egui::Shape::Rect(rect)
-                if rect.fill == QUIET.gamma_multiply(PRESS_WASH))
-        })
+        !washes(&output.shapes).is_empty()
     }
 
     #[test]

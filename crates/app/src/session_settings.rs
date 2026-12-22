@@ -275,6 +275,16 @@ mod tests {
         assert!(save.top() > 2400.0 * 0.8, "{save:?}");
     }
 
+    #[test]
+    fn a_press_on_the_background_shows_nothing() {
+        let size = egui::vec2(1280.0, 720.0);
+        let mut window = SessionSettings::new(draft(), None);
+
+        theme::testing::only_controls_look_pressed(size, |ui| {
+            window.show(ui);
+        });
+    }
+
     fn no_chooser(_: Option<PathBuf>) -> FolderPick {
         unreachable!("no folder chooser is opened")
     }

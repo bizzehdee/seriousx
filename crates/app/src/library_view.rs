@@ -497,6 +497,22 @@ mod tests {
     }
 
     #[test]
+    fn a_press_on_the_background_over_the_video_shows_nothing() {
+        let game = |name: &str| Game {
+            product_id: name.to_owned(),
+            title_id: 1,
+            name: name.to_owned(),
+            last_played: None,
+            package: None,
+        };
+        let mut view = view_with(vec![game("One"), game("Two")]);
+
+        theme::testing::only_controls_look_pressed(egui::vec2(1280.0, 720.0), |ui| {
+            view.show_overlay(ui);
+        });
+    }
+
+    #[test]
     fn the_games_show_in_order_and_a_tile_launches_its_game_on_the_console() {
         let context = theme::new_context();
         let entries = [entry("Den", "CONSOLE1")];

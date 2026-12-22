@@ -343,6 +343,21 @@ mod tests {
     }
 
     #[test]
+    fn a_press_on_the_bars_background_shows_nothing() {
+        let mut bar = StreamBar::default();
+        // The bar stays while the settings are open.
+        let state = BarState {
+            settings_open: true,
+            ..BarState::default()
+        };
+        let now = Instant::now();
+
+        crate::theme::testing::only_controls_look_pressed(egui::vec2(1280.0, 720.0), |ui| {
+            bar.show(ui, now, state, String::new);
+        });
+    }
+
+    #[test]
     fn the_settings_button_asks_for_the_settings() {
         let context = crate::theme::new_context();
         let mut bar = StreamBar::default();

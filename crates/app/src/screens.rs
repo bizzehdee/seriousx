@@ -1619,6 +1619,27 @@ mod tests {
     }
 
     #[test]
+    fn a_press_on_the_settings_background_shows_nothing() {
+        let check = |section| {
+            let mut shown = settings_over(None, PickerStage::Choosing(vec![entry("Lounge")]));
+            if let UiScreen::Settings { draft, .. } = &mut shown {
+                draft.section = section;
+            }
+            let mut library = LibraryView::default();
+            let size = egui::vec2(1280.0, 720.0);
+            crate::theme::testing::only_controls_look_pressed(size, |ui| {
+                show(ui, &mut shown, &AuthState::SignedOut, None, &mut library);
+            });
+        };
+        // Side by side, as each takes a second or two.
+        std::thread::scope(|scope| {
+            for section in crate::settings_screen::Section::ALL {
+                scope.spawn(move || check(section));
+            }
+        });
+    }
+
+    #[test]
     fn the_settings_open_from_the_picker_but_not_while_a_session_starts() {
         let choosing = picker(Some(LOST), PickerStage::Choosing(vec![entry("Lounge")]));
         let starting = picker(None, PickerStage::Starting(entry("Lounge")));
