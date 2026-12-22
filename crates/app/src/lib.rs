@@ -17,6 +17,7 @@ pub mod console_prompt;
 mod console_view;
 pub mod consoles;
 mod controller_hold;
+mod controller_list;
 mod controller_outline;
 pub mod controllers;
 mod decode_thread;

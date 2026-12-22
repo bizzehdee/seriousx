@@ -191,7 +191,7 @@ pub(crate) struct SettingsDraft {
     /// The settings and the window mode as the screen opened with them.
     pub(crate) opened: Option<Box<(Settings, WindowMode)>>,
     pub(crate) input: InputPick,
-    /// The controllers connected when the screen opened.
+    /// The connected controllers, as listed last.
     pub(crate) controllers: Vec<String>,
     pub(crate) window_mode: WindowMode,
     pub(crate) exclusive_offered: bool,
@@ -564,8 +564,8 @@ impl SettingsDraft {
             .unwrap_or_default()
     }
 
-    /// The controllers whose mapping can be shown: those connected when the
-    /// screen opened, then those with a stored mapping.
+    /// The controllers whose mapping can be shown: those connected,
+    /// then those with a stored mapping.
     pub(crate) fn remap_controllers(&self) -> Vec<String> {
         let mut names = self.controllers.clone();
         for name in self.button_maps.keys() {
@@ -574,6 +574,19 @@ impl SettingsDraft {
             }
         }
         names
+    }
+
+    /// Takes the names of the connected controllers, which are listed while
+    /// the screen is open (#241). A remapping that had no controller to
+    /// show takes the first.
+    pub(crate) fn take_controllers(&mut self, names: Vec<String>) {
+        self.controllers = names;
+        let first = self.remap_controllers().into_iter().next();
+        if let Some(remap) = &mut self.remap
+            && remap.controller.is_none()
+        {
+            remap.controller = first;
+        }
     }
 
     /// Shows the remapping: of the input device's controller when it names
@@ -2681,6 +2694,28 @@ pub(crate) mod tests {
         draft.open_remap();
         draft.remap.as_mut().unwrap().pad_waiting = Some(target);
         draft
+    }
+
+    #[test]
+    fn controllers_listed_after_the_screen_opened_are_offered() {
+        let mut draft = SettingsDraft::new(
+            &Settings::default(),
+            Offered {
+                controllers: Vec::new(),
+                ..offered()
+            },
+        );
+        draft.open_remap();
+        assert_eq!(draft.read_controller(), None);
+
+        draft.take_controllers(vec!["Pad A".to_owned(), "Pad B".to_owned()]);
+
+        assert_eq!(draft.remap_controllers(), ["Pad A", "Pad B"]);
+        assert_eq!(draft.read_controller(), Some("Pad A"));
+        assert!(!draft.changed());
+        // A later list does not take the controller shown away.
+        draft.take_controllers(vec!["Pad B".to_owned()]);
+        assert_eq!(draft.read_controller(), Some("Pad A"));
     }
 
     #[test]

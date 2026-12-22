@@ -57,6 +57,11 @@ impl SessionSettings {
         }
     }
 
+    /// Takes the names of the controllers listed last (#241).
+    pub(crate) fn take_controllers(&mut self, names: Vec<String>) {
+        self.draft.take_controllers(names);
+    }
+
     /// Takes what arrived since the last frame, at `now`: how the setting
     /// of a key ended, the folder chosen, and the controller buttons
     /// pressed. Reads the buttons of the controller that the remapping

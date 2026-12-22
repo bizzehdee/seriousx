@@ -64,6 +64,7 @@ use crate::{
     console_library::Game,
     console_power,
     controller_hold::ControllerHold,
+    controller_list::ControllerList,
     decode_thread::{DecodeThread, Outcome},
     delay_overlay,
     folder_chooser::{FolderPick, next_pick, pick_folder},
@@ -938,6 +939,8 @@ struct Screen {
     /// The controller's steps in the controller mode, from the session's
     /// controller thread.
     controller_steps: Option<std::sync::mpsc::Receiver<Nav>>,
+    /// The controllers that the settings list (#241).
+    controllers: ControllerList,
     /// The line beneath "Loading" while a session starts.
     loading_detail: Option<String>,
     /// Whether the session has shown a picture, which ends the loading
@@ -1049,6 +1052,7 @@ impl Screen {
             pad_maps: None,
             controller_mode: Arc::default(),
             controller_steps: None,
+            controllers: ControllerList::new(),
             loading_detail: None,
             picture_shown: false,
             picture_at: None,
@@ -1126,10 +1130,12 @@ impl Screen {
                     Arc::clone(&self.window),
                     Arc::clone(&self.controller_held),
                 );
+                let controllers = self.controllers.clone();
                 let links = BarLinks {
                     state: &state,
                     window: &window,
                     controller_held: &controller_held,
+                    controllers: &controllers,
                 };
                 let mut saved = None;
                 let started = Instant::now();
@@ -1821,6 +1827,7 @@ struct BarLinks<'a> {
     window: &'a Window,
     /// Holds the session's controller back from the console.
     controller_held: &'a AtomicBool,
+    controllers: &'a ControllerList,
 }
 
 impl SessionBar {
@@ -1926,7 +1933,7 @@ impl SessionBar {
             }
             Some(BarAction::OpenSettings) => {
                 tracing::info!("the settings opened in a session");
-                let mut draft = settings_draft(links.state);
+                let mut draft = settings_draft(links.state, links.controllers);
                 draft.session = Some(self.running.clone());
                 if let Some(title) = &self.title {
                     draft.in_game(title);
@@ -1978,6 +1985,7 @@ impl SessionBar {
         let settings = self.settings.as_mut()?;
         // Before the window says whether it sets a binding, so that an end
         // already given is not started again.
+        settings.take_controllers(links.controllers.names());
         settings.take_arrivals(links.state.take_capture(), now);
         settings.take_pad_arrival(links.state.take_pad_capture());
         let closed = settings
@@ -2110,6 +2118,8 @@ async fn run_screens(
     let options = &mut options;
     let mut folder_pick: Option<FolderPick> = None;
     let mut button_reader: Option<ButtonReader> = None;
+    let controllers = screen.controllers.clone();
+    controllers.refresh();
     // The controller drives the screens, but not a session (#209).
     let mut ui_pad = Some(UiPad::start(Arc::clone(&screen.picker_battery)));
     let mut shown = UiScreen::Checking;
@@ -2313,13 +2323,16 @@ async fn run_screens(
         if let Some(input) = screen.state.take_pad_capture() {
             shown = screens::after_pad_capture(&shown, input);
         }
+        if let UiScreen::Settings { draft, .. } = &mut shown {
+            draft.take_controllers(controllers.names());
+        }
         let mut action = screen
             .draw_screen(&mut shown, &manager.state(), &mut library_view)
             .map_err(StreamFault::from)?;
         while let Some(done) = action {
             (shown, next_job) = match done {
                 Action::ShowTab(Tab::Settings) => (
-                    screens::open_settings(&shown, settings_draft(&screen.state)),
+                    screens::open_settings(&shown, settings_draft(&screen.state, &controllers)),
                     None,
                 ),
                 Action::ShowTab(tab) => match screens::leave_settings(&shown) {
@@ -2454,6 +2467,7 @@ async fn run_screens(
             }
             () = screen.next_input() => {}
             () = repaint_due(repaint_at) => {}
+            () = controllers.changed() => {}
             _ = redraw.tick(), if matches!(shown, UiScreen::SignIn { stage: SignInStage::Waiting, .. }) => {}
             // The loading screen's spinner moves, and a press shown on the
             // controller's outline fades.
@@ -2496,7 +2510,7 @@ async fn wait_to_reconnect(
 
 /// The settings screen's draft: the stored options, the window's mode,
 /// and the controllers and backends there are to choose.
-fn settings_draft(state: &WindowState) -> SettingsDraft {
+fn settings_draft(state: &WindowState, controllers: &ControllerList) -> SettingsDraft {
     let (settings, failure) = match config::load_default() {
         Ok(config) => (Settings::of(&config), None),
         Err(error) => {
@@ -2504,14 +2518,12 @@ fn settings_draft(state: &WindowState) -> SettingsDraft {
             (Settings::default(), Some(SaveError::Unreadable.line()))
         }
     };
-    let controllers = seriousx_input::controller_names().unwrap_or_else(|error| {
-        tracing::info!(%error, "no controllers are listed in the settings");
-        Vec::new()
-    });
+    // Those known now; the open settings take what this finds (#241).
+    controllers.refresh();
     let mut draft = SettingsDraft::new(
         &settings,
         Offered {
-            controllers,
+            controllers: controllers.names(),
             window_mode: state.mode(),
             exclusive_offered: state.exclusive_offered.load(Ordering::Relaxed),
             decoders: seriousx_pipeline::decoder_names(),
