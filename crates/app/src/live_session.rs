@@ -5,6 +5,7 @@
 use std::{
     future::Future,
     io::{self, Write},
+    pin::Pin,
     time::{Duration, Instant},
 };
 
@@ -453,6 +454,8 @@ async fn stream<T: Transport, S: FrameSink>(
         tokio::time::interval_at(start + options.keyframe_interval, options.keyframe_interval);
     let mut figures =
         tokio::time::interval_at(start + options.figures_interval, options.figures_interval);
+    // The keepalive under way, if any.
+    let mut asking = None;
     let mut announced = false;
     // The sink redraws while it waits for its first picture.
     let mut redraw = tokio::time::interval(crate::loading::REDRAW);
@@ -464,18 +467,13 @@ async fn stream<T: Transport, S: FrameSink>(
             event = transport.next_event() => stream.on_event(transport, event?)?,
             wants = stream.sink.decoded() => stream.on_wants(transport, wants)?,
             () = &mut until => break,
-            _ = keepalive.tick() => {
-                // The transport is read while the request runs, so that no
-                // video packet waits in the socket for the round trip.
-                let call = client.send_keepalive(session);
-                tokio::pin!(call);
-                let outcome = loop {
-                    tokio::select! {
-                        outcome = &mut call => break outcome,
-                        event = transport.next_event() => stream.on_event(transport, event?)?,
-                        wants = stream.sink.decoded() => stream.on_wants(transport, wants)?,
-                    }
-                };
+            // The request runs beside everything else, so that a slow answer
+            // holds back neither the video, the input nor the end (#225).
+            _ = keepalive.tick(), if asking.is_none() => {
+                asking = Some(Box::pin(client.send_keepalive(session)));
+            }
+            outcome = answered(&mut asking) => {
+                asking = None;
                 if outcome.map_err(LiveError::Signalling)? == Keepalive::Ended {
                     writeln!(out, "The streaming service ended the session.")?;
                     stream.received.ending = Ending::ByService;
@@ -535,6 +533,14 @@ async fn next_change(
             Some(change) => Some(change),
             None => std::future::pending().await,
         },
+        None => std::future::pending().await,
+    }
+}
+
+/// The outcome of the request `asking`, or never when none is under way.
+async fn answered<F: Future>(asking: &mut Option<Pin<Box<F>>>) -> F::Output {
+    match asking {
+        Some(request) => request.as_mut().await,
         None => std::future::pending().await,
     }
 }

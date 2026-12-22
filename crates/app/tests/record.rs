@@ -1056,6 +1056,86 @@ async fn a_gamepad_is_announced_and_its_state_sent_once_the_handshake_is_complet
     assert_eq!(reports[0][16..18], (Button::A as u16).to_le_bytes());
 }
 
+/// A keepalive that the service does not answer must hold back neither the
+/// controller nor the end of the session (#225).
+#[tokio::test]
+async fn a_slow_keepalive_holds_back_neither_the_gamepad_nor_the_end() {
+    let server = MockServer::start().await;
+    mount_session(&server).await;
+    mount_negotiation(&server).await;
+    mount_keepalive(&server, ResponseTemplate::new(200).set_delay(LONG)).await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let mut transport = Scripted::new(stream(), false);
+    let mut sink = Collecting {
+        frames: Vec::new(),
+        fails_at: None,
+        asks: false,
+    };
+    let (sender, changes) = tokio::sync::mpsc::unbounded_channel();
+    let (rumble, _rumbles) = std::sync::mpsc::channel();
+    let mut channel = GamepadChannel {
+        changes,
+        rumble,
+        keyboard_mouse: None,
+        virtual_pad: None,
+        pad_maps: None,
+        input_delay: None,
+    };
+    // The press comes once the keepalive is under way, then the end.
+    let until = async {
+        while !server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .any(|request| request.url.path() == KEEPALIVE_PATH)
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let mut pressed = GamepadState::default();
+        pressed.press(Button::A, true);
+        sender.send(GamepadChange::Connected).unwrap();
+        sender.send(GamepadChange::State(pressed)).unwrap();
+        tokio::time::sleep(SHORT).await;
+    };
+    // The waiting itself runs apart, so that it goes on whatever the
+    // session's loop serves.
+    let (end, ended) = tokio::sync::oneshot::channel();
+
+    let options = LiveOptions {
+        keepalive_interval: SHORT,
+        ..live_options()
+    };
+    let mut out = Vec::new();
+    let session = run_live(
+        &client,
+        &mut transport,
+        &options,
+        &mut sink,
+        Some(&mut channel),
+        async {
+            let _ = ended.await;
+        },
+        &mut out,
+    );
+    let (received, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(session, async {
+            until.await;
+            let _ = end.send(());
+        })
+    })
+    .await
+    .expect("the session ends while the keepalive is unanswered");
+
+    assert_eq!(received.unwrap().ending, Ending::Stopped);
+    let reports = transport
+        .sent_on(Channel::Input)
+        .into_iter()
+        .filter(|packet| packet[0..2] == [2, 0])
+        .count();
+    assert_eq!(reports, 1);
+}
+
 #[tokio::test]
 async fn keyboard_and_mouse_are_attached_at_index_1_and_their_changes_sent() {
     let transport = session_with_input(

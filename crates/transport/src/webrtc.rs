@@ -55,6 +55,8 @@ pub struct WebRtcTransport {
     /// When the newest packet arrived.
     received_at: Instant,
     closed: bool,
+    /// Whether the data channels refused the last message, their buffer full.
+    refusing: bool,
     /// With `play --measure`: the socket's figures (T154).
     measure: Option<SocketMeasure>,
     /// The video's latest statistics (#216).
@@ -101,6 +103,7 @@ impl WebRtcTransport {
             buffer: vec![0; RECEIVE_BUFFER_BYTES],
             received_at: now,
             closed: false,
+            refusing: false,
             measure: None,
             figures: None,
         })
@@ -327,7 +330,16 @@ impl Transport for WebRtcTransport {
             .channel(id)
             .ok_or(TransportError::ChannelNotOpen(channel))?;
         // Every message is binary, as in the reference.
-        open.write(true, data).map_err(connection)?;
+        let accepted = open.write(true, data).map_err(connection)?;
+        // A full buffer takes no message, and the message is lost: said
+        // once each time it starts (#225).
+        if !accepted && !self.refusing {
+            tracing::warn!(
+                ?channel,
+                "the data channels are full: messages are being lost"
+            );
+        }
+        self.refusing = !accepted;
         Ok(())
     }
 
