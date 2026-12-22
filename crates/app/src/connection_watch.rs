@@ -25,6 +25,10 @@ const ROUND_TRIP_LIMIT: Duration = Duration::from_millis(150);
 /// The share of the stream's rate under which the frame rate is poor.
 const RATE_SHARE: f64 = 0.75;
 
+/// How many periods in a row must hold a frame rate before it counts as the
+/// stream's rate: frames held up by a stall arrive in a burst (#226).
+const RATE_HELD_FOR: usize = 3;
+
 /// Why the connection is poor.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Reason {
@@ -73,9 +77,13 @@ pub(crate) fn judge(
 pub(crate) struct ConnectionWatch {
     /// The transport's latest figures.
     figures: ConnectionFigures,
-    /// The highest frame rate of any period of the session: the client is
-    /// not told the stream's rate.
+    /// The highest frame rate that the stream has held for
+    /// [`RATE_HELD_FOR`] periods; 0 before that. The client is not told the
+    /// stream's rate.
     stream_rate: f64,
+    /// The frame rates of the latest periods, the oldest first; 0 for one
+    /// not yet run.
+    latest_rates: [f64; RATE_HELD_FOR],
     /// The first of an unbroken run of poor judgements.
     poor_since: Option<Instant>,
     /// The first of an unbroken run of good judgements while the warning
@@ -99,7 +107,10 @@ impl ConnectionWatch {
     /// Judges the connection at the end of a period, at `now`, with the
     /// period's `frames_per_second`.
     pub(crate) fn period(&mut self, frames_per_second: f64, now: Instant) {
-        self.stream_rate = self.stream_rate.max(frames_per_second);
+        self.latest_rates.rotate_left(1);
+        self.latest_rates[RATE_HELD_FOR - 1] = frames_per_second;
+        let held = self.latest_rates.into_iter().fold(f64::INFINITY, f64::min);
+        self.stream_rate = self.stream_rate.max(held);
         match judge(self.figures, frames_per_second, self.stream_rate) {
             Some(reason) => {
                 self.good_since = None;
@@ -107,7 +118,12 @@ impl ConnectionWatch {
                 if self.shown.is_some() {
                     self.shown = Some(reason);
                 } else if now.saturating_duration_since(since) >= POOR_FOR {
-                    tracing::warn!(?reason, "the poor connection warning shows");
+                    tracing::warn!(
+                        ?reason,
+                        frames_per_second,
+                        stream_rate = self.stream_rate,
+                        "the poor connection warning shows"
+                    );
                     self.shown = Some(reason);
                 }
             }
@@ -277,17 +293,20 @@ mod tests {
     }
 
     #[test]
-    fn the_streams_rate_is_the_highest_seen() {
+    fn the_streams_rate_is_the_highest_held_for_three_periods() {
         let (mut watch, start) = running();
-        watch.period(30.0, at(start, 1));
-        watch.period(30.0, at(start, 2));
-        watch.period(30.0, at(start, 3));
-        watch.period(30.0, at(start, 4));
+        watch.period(60.0, at(start, 1));
+        watch.period(60.0, at(start, 2));
+        for second in 3..=5 {
+            watch.period(30.0, at(start, second));
+            assert_eq!(watch.warning(), None, "at {second} s");
+        }
+        watch.period(30.0, at(start, 6));
 
         assert_eq!(
             watch.warning().as_deref(),
             Some("Poor connection: low frame rate"),
-            "30 is under three quarters of the 60 seen first"
+            "30 is under three quarters of the 60 held first"
         );
     }
 
@@ -300,5 +319,19 @@ mod tests {
         }
 
         assert_eq!(watch.warning(), None);
+    }
+
+    #[test]
+    fn a_burst_of_frames_does_not_raise_the_streams_rate() {
+        let (mut watch, start) = running();
+        watch.period(61.0, at(start, 1));
+        // Frames held up by a stall, presented together (#226).
+        watch.period(100.0, at(start, 2));
+        watch.period(90.0, at(start, 3));
+
+        for second in 4..=10 {
+            watch.period(61.0, at(start, second));
+            assert_eq!(watch.warning(), None, "at {second} s");
+        }
     }
 }
