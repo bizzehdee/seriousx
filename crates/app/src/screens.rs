@@ -231,6 +231,31 @@ pub(crate) fn after_list<E>(
     }
 }
 
+/// Whether `screen` shows the consoles, whose states are then asked for
+/// again from time to time (#227).
+pub(crate) fn shows_consoles(screen: &UiScreen) -> bool {
+    matches!(
+        screen,
+        UiScreen::Consoles {
+            stage: PickerStage::Choosing(_),
+            ..
+        }
+    )
+}
+
+/// The screen once the consoles shown on `screen` were asked for again and
+/// are now `entries` (#227). It starts nothing, and an empty list changes
+/// nothing, nor does any list on another screen.
+pub(crate) fn after_relist(screen: &UiScreen, entries: Vec<ConsoleEntry>) -> UiScreen {
+    match screen {
+        UiScreen::Consoles {
+            ended,
+            stage: PickerStage::Choosing(_),
+        } if !entries.is_empty() => picker(ended.clone(), PickerStage::Choosing(entries)),
+        _ => screen.clone(),
+    }
+}
+
 /// The screen and the job after a session ended with the window open, as
 /// `ended`.
 pub(crate) fn after_session(ended: Ended) -> (UiScreen, Option<Job>) {
@@ -929,6 +954,36 @@ mod tests {
 
         assert_eq!(action, None);
         assert_eq!(context.data(|data| data.get_temp::<String>(asked)), None);
+    }
+
+    #[test]
+    fn a_new_list_replaces_the_one_shown_and_keeps_the_line() {
+        let told = Some(Ended::Told("The console was asked to turn off."));
+        let shown = picker(
+            told.clone(),
+            PickerStage::Choosing(vec![powered("Den", "On")]),
+        );
+        let off = vec![powered("Den", "ConnectedStandby")];
+
+        assert!(shows_consoles(&shown));
+        assert_eq!(
+            after_relist(&shown, off.clone()),
+            picker(told, PickerStage::Choosing(off))
+        );
+        assert_eq!(after_relist(&shown, Vec::new()), shown);
+    }
+
+    #[test]
+    fn a_new_list_changes_no_other_screen() {
+        for screen in [
+            picker(None, PickerStage::Listing),
+            picker(None, PickerStage::Starting(entry("Den"))),
+            picker(None, PickerStage::TurningOff(entry("Den"))),
+            settings_over(None, PickerStage::Choosing(vec![entry("Den")])),
+        ] {
+            assert!(!shows_consoles(&screen), "{screen:?}");
+            assert_eq!(after_relist(&screen, vec![entry("Loft")]), screen);
+        }
     }
 
     #[test]

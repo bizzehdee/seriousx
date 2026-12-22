@@ -2057,6 +2057,10 @@ impl Sound {
 /// left of a sign-in code stay right.
 const SCREEN_REDRAW: Duration = Duration::from_secs(10);
 
+/// How often the picker asks for the consoles again while it shows them
+/// (#227).
+const RELIST_EVERY: Duration = Duration::from_secs(10);
+
 /// The end of one job of the screens.
 enum Step {
     Checked(Result<(), StoredSignInError>),
@@ -2116,9 +2120,17 @@ async fn run_screens(
     let mut library_view = LibraryView::new(LibraryStore::in_state_folder());
     let mut redraw = tokio::time::interval(SCREEN_REDRAW);
     let mut spinner = tokio::time::interval(loading::REDRAW);
+    // The consoles being asked for again, for their states (#227).
+    let mut relisting = None;
+    let mut relist = tokio::time::interval(RELIST_EVERY);
+    relist.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     tokio::pin!(stopped);
     loop {
         if let Some(job) = next_job.take() {
+            // Dropped before anything else is asked: left waiting during a
+            // session, it could hold the lock on the tokens.
+            relisting = None;
+            relist.reset();
             let session = match job {
                 Job::StartSession(console) => Some((console, None)),
                 Job::StartGame(console, game) => Some((console, Some(game))),
@@ -2370,6 +2382,21 @@ async fn run_screens(
                     }
                     Step::ArtFetched => library_view.art_updated(),
                     step => (shown, next_job, code) = after_step(&shown, step, session_start),
+                }
+            }
+            _ = relist.tick(), if relisting.is_none()
+                && work.is_none()
+                && screens::shows_consoles(&shown) =>
+            {
+                relisting = Some(Box::pin(signed_in.client.consoles()));
+            }
+            listed = next_list(&mut relisting) => {
+                relisting = None;
+                match listed {
+                    Ok(list) => shown = screens::after_relist(&shown, screens::entries(&list)),
+                    Err(error) => {
+                        tracing::info!(%error, "the consoles' states could not be updated");
+                    }
                 }
             }
             // None when only the controller's battery changed: the loop
@@ -2751,6 +2778,15 @@ async fn turn_off(manager: &TokenManager, server_id: &str) -> Result<(), Command
 async fn next_step(work: &mut Option<Work<'_>>) -> Step {
     match work {
         Some(work) => work.await,
+        None => std::future::pending().await,
+    }
+}
+
+/// The consoles asked for again, or never when they are not being asked for
+/// (#227).
+async fn next_list<F: Future>(relisting: &mut Option<Pin<Box<F>>>) -> F::Output {
+    match relisting {
+        Some(list) => list.as_mut().await,
         None => std::future::pending().await,
     }
 }
