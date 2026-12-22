@@ -1,6 +1,6 @@
 //! The controller combination of a session (#210): held for 1 s it opens
-//! the stream bar under the controller's focus, held on to 3 s it ends the
-//! session. Until 1 s every button still goes to the console, so nothing
+//! the stream bar under the controller's focus, held on for the time set, 3 s
+//! by default, it ends the session. Until 1 s every button still goes to the console, so nothing
 //! is delayed.
 
 use std::{
@@ -14,15 +14,13 @@ use crate::ui_pad::Nav;
 
 /// How long the combination is held before the controller mode starts.
 pub(crate) const OPEN_AFTER: Duration = Duration::from_secs(1);
-/// How long it is held before the session ends.
-pub(crate) const END_AFTER: Duration = Duration::from_secs(3);
 
 /// What a hold of the combination reached.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ComboEvent {
     /// Held for [`OPEN_AFTER`]: the controller mode starts.
     Open,
-    /// Held for [`END_AFTER`]: the session ends.
+    /// Held for the time set: the session ends.
     End,
 }
 
@@ -32,6 +30,8 @@ pub(crate) enum ComboEvent {
 pub(crate) struct ComboWatch {
     /// The combination, as the bits of its buttons.
     buttons: u16,
+    /// How long it is held before the session ends.
+    end_after: Duration,
     /// Since when it is held, if it is.
     since: Option<Instant>,
     opened: bool,
@@ -39,9 +39,10 @@ pub(crate) struct ComboWatch {
 }
 
 impl ComboWatch {
-    pub(crate) fn new(buttons: u16) -> Self {
+    pub(crate) fn new(buttons: u16, end_after: Duration) -> Self {
         Self {
             buttons,
+            end_after,
             since: None,
             opened: false,
             ended: false,
@@ -69,7 +70,7 @@ impl ComboWatch {
     /// What the hold reached at `now`, once each.
     pub(crate) fn tick(&mut self, now: Instant) -> Option<ComboEvent> {
         let held = now.saturating_duration_since(self.since?);
-        if held >= END_AFTER && !self.ended {
+        if held >= self.end_after && !self.ended {
             self.ended = true;
             self.opened = true;
             return Some(ComboEvent::End);
@@ -85,7 +86,7 @@ impl ComboWatch {
     /// held past [`OPEN_AFTER`].
     pub(crate) fn left(&self, now: Instant) -> Option<Duration> {
         let held = now.saturating_duration_since(self.since?);
-        (held >= OPEN_AFTER && held < END_AFTER).then(|| END_AFTER - held)
+        (held >= OPEN_AFTER && held < self.end_after).then(|| self.end_after - held)
     }
 }
 
@@ -170,6 +171,7 @@ mod tests {
 
     use super::*;
 
+    const END_AFTER: Duration = Duration::from_secs(3);
     const COMBO: u16 = Button::View as u16 | Button::LeftShoulder as u16;
 
     fn held(extra: u16) -> GamepadState {
@@ -186,7 +188,7 @@ mod tests {
     #[test]
     fn a_hold_opens_at_one_second_and_ends_at_three_once_each() {
         let start = Instant::now();
-        let mut watch = ComboWatch::new(COMBO);
+        let mut watch = ComboWatch::new(COMBO, END_AFTER);
         watch.state(&held(0), start);
 
         assert_eq!(watch.tick(at(start, 900)), None);
@@ -203,9 +205,21 @@ mod tests {
     }
 
     #[test]
+    fn a_longer_hold_opens_at_one_second_too_and_counts_down_to_its_own_end() {
+        let start = Instant::now();
+        let mut watch = ComboWatch::new(COMBO, Duration::from_secs(5));
+        watch.state(&held(0), start);
+
+        assert_eq!(watch.tick(at(start, 1000)), Some(ComboEvent::Open));
+        assert_eq!(watch.left(at(start, 1000)), Some(Duration::from_secs(4)));
+        assert_eq!(watch.tick(at(start, 4900)), None);
+        assert_eq!(watch.tick(at(start, 5000)), Some(ComboEvent::End));
+    }
+
+    #[test]
     fn a_release_and_a_new_hold_start_from_zero() {
         let start = Instant::now();
-        let mut watch = ComboWatch::new(COMBO);
+        let mut watch = ComboWatch::new(COMBO, END_AFTER);
         watch.state(&held(0), start);
         watch.tick(at(start, 1000));
 
@@ -220,8 +234,8 @@ mod tests {
     #[test]
     fn other_buttons_pressed_too_still_count_but_part_of_it_does_not() {
         let start = Instant::now();
-        let mut with_extra = ComboWatch::new(COMBO);
-        let mut part = ComboWatch::new(COMBO);
+        let mut with_extra = ComboWatch::new(COMBO, END_AFTER);
+        let mut part = ComboWatch::new(COMBO, END_AFTER);
 
         with_extra.state(&held(Button::A as u16), start);
         part.state(
@@ -239,7 +253,7 @@ mod tests {
     #[test]
     fn a_reset_ends_the_hold() {
         let start = Instant::now();
-        let mut watch = ComboWatch::new(COMBO);
+        let mut watch = ComboWatch::new(COMBO, END_AFTER);
         watch.state(&held(0), start);
 
         watch.reset();

@@ -837,6 +837,7 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
             .as_ref()
             .map(|folder| folder.path().to_owned()),
         end_combination: config.controller.end_session.unwrap_or_default(),
+        end_hold: config.controller.end_session_hold.unwrap_or_default(),
         turn_off_after: config.session.turn_off_after,
         volume: config.audio.volume.unwrap_or_default(),
         mute_unfocused: config.audio.mute_unfocused,

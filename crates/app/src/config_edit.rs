@@ -16,9 +16,9 @@ use toml_edit::{Array, DocumentMut, Item, Table, value};
 
 use crate::{
     config::{
-        CatchUpSetting, Config, EndCombination, PresentModeSetting, Profile, Profiles, RelayPort,
-        ReplaySeconds, ResolutionSetting, SENDS_NOTHING, ScalingFilterSetting, SessionStart,
-        Volume,
+        CatchUpSetting, Config, EndCombination, EndHold, PresentModeSetting, Profile, Profiles,
+        RelayPort, ReplaySeconds, ResolutionSetting, SENDS_NOTHING, ScalingFilterSetting,
+        SessionStart, Volume,
     },
     key_bindings::{ClientAction, KeyBindings},
 };
@@ -62,6 +62,8 @@ pub(crate) struct Settings {
     pub(crate) screenshots_folder: Option<PathBuf>,
     /// The end-session combination; `None` for the default (#210).
     pub(crate) end_combination: Option<EndCombination>,
+    /// How long it is held; `None` for the default (#239).
+    pub(crate) end_hold: Option<EndHold>,
     /// Whether the console is turned off after a session the user ended
     /// (#211).
     pub(crate) turn_off_after: bool,
@@ -118,6 +120,7 @@ impl Settings {
                 .as_ref()
                 .map(|folder| folder.path().to_owned()),
             end_combination: config.controller.end_session,
+            end_hold: config.controller.end_session_hold,
             turn_off_after: config.session.turn_off_after,
             volume: config.audio.volume,
             mute_unfocused: config.audio.mute_unfocused,
@@ -264,6 +267,15 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
                     .map(Button::name)
                     .collect::<Array>()
             }),
+    );
+    set(
+        document,
+        "controller",
+        "end_session_hold",
+        settings
+            .end_hold
+            .filter(|hold| *hold != EndHold::default())
+            .map(|hold| i64::from(hold.seconds())),
     );
     set(document, "relay", "enabled", settings.relay.then_some(true));
     set(
@@ -566,6 +578,7 @@ mod tests {
             replay_seconds: ReplaySeconds::new(120),
             screenshots_folder: Some(PathBuf::from(SHOTS)),
             end_combination: EndCombination::new(&[Button::Menu, Button::A]).ok(),
+            end_hold: EndHold::new(5),
             turn_off_after: true,
             volume: Volume::new(40),
             mute_unfocused: true,

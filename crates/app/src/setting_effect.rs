@@ -42,6 +42,8 @@ pub(crate) enum Setting {
     ScreenshotsFolder,
     /// The end-session combination (#210).
     EndCombination,
+    /// How long it is held (#239).
+    EndHold,
     /// Turning the console off after a session the user ended (#211).
     TurnOffAfter,
     /// The volume (#215).
@@ -75,7 +77,8 @@ impl Setting {
             | Self::VirtualPad
             | Self::Relay
             | Self::Replay
-            | Self::EndCombination => Effect::NextSession,
+            | Self::EndCombination
+            | Self::EndHold => Effect::NextSession,
             // The picker starts a session by itself only before the first.
             Self::Decoder
             | Self::Renderer
@@ -122,6 +125,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         replay_seconds,
         screenshots_folder,
         end_combination,
+        end_hold,
         turn_off_after,
         volume,
         mute_unfocused,
@@ -148,6 +152,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         replay_seconds: running_replay_seconds,
         screenshots_folder: running_screenshots_folder,
         end_combination: running_end_combination,
+        end_hold: running_end_hold,
         turn_off_after: running_turn_off_after,
         volume: running_volume,
         mute_unfocused: running_mute_unfocused,
@@ -216,6 +221,10 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             end_combination.unwrap_or_default() != running_end_combination.unwrap_or_default(),
         ),
         (
+            Setting::EndHold,
+            end_hold.unwrap_or_default() != running_end_hold.unwrap_or_default(),
+        ),
+        (
             Setting::TurnOffAfter,
             turn_off_after != running_turn_off_after,
         ),
@@ -272,6 +281,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         replay_seconds,
         screenshots_folder,
         end_combination,
+        end_hold,
         turn_off_after,
         volume,
         mute_unfocused,
@@ -298,6 +308,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         replay_seconds,
         screenshots_folder,
         end_combination,
+        end_hold,
         turn_off_after,
         volume,
         mute_unfocused,
@@ -324,8 +335,9 @@ mod tests {
     use super::*;
     use crate::{
         config::{
-            CatchUpSetting, EndCombination, PresentModeSetting, Profile, Profiles, RelayPort,
-            ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart, Volume,
+            CatchUpSetting, EndCombination, EndHold, PresentModeSetting, Profile, Profiles,
+            RelayPort, ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart,
+            Volume,
         },
         key_bindings::{Binding, ClientAction},
     };
@@ -465,6 +477,13 @@ mod tests {
                 },
             ),
             (
+                Setting::EndHold,
+                Settings {
+                    end_hold: EndHold::new(5),
+                    ..base.clone()
+                },
+            ),
+            (
                 Setting::TurnOffAfter,
                 Settings {
                     turn_off_after: true,
@@ -529,6 +548,7 @@ mod tests {
                 (Setting::Replay, Effect::NextSession),
                 (Setting::ScreenshotsFolder, Effect::AtOnce),
                 (Setting::EndCombination, Effect::NextSession),
+                (Setting::EndHold, Effect::NextSession),
                 (Setting::TurnOffAfter, Effect::AtOnce),
                 (Setting::Volume, Effect::AtOnce),
                 (Setting::MuteUnfocused, Effect::AtOnce),
@@ -564,6 +584,7 @@ mod tests {
             button_maps: [("Pad".to_owned(), ButtonMap::default())].into(),
             relay_port: Some(RelayPort::default()),
             replay_seconds: Some(ReplaySeconds::default()),
+            end_hold: Some(EndHold::default()),
             ..Settings::default()
         };
 

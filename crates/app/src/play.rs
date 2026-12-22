@@ -55,7 +55,9 @@ use crate::{
     battery::{self, BatteryCell, BatteryFollow, LowNotice},
     button_reader::{self, ButtonReader, next_press, read_buttons},
     combo_watch::{self, ComboEvent, ComboWatch, ControllerMode},
-    config::{self, EndCombination, Profiles, RelayPort, ReplaySeconds, SessionStart, Volume},
+    config::{
+        self, EndCombination, EndHold, Profiles, RelayPort, ReplaySeconds, SessionStart, Volume,
+    },
     config_edit::{self, SaveError, Settings},
     connection_watch::ConnectionWatch,
     console_command::{CommandError, ConsoleCommands},
@@ -181,6 +183,8 @@ pub struct PlayOptions {
     /// The controller combination that opens the stream bar for the
     /// controller and then ends a session started from the UI (#210).
     pub end_combination: EndCombination,
+    /// How long the combination is held before the session ends (#239).
+    pub end_hold: EndHold,
     /// Whether a console is turned off after a session that the user ended
     /// (#211).
     pub turn_off_after: bool,
@@ -2620,6 +2624,7 @@ fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.recordings_folder = settings.recordings_folder.clone();
     options.screenshots_folder = settings.screenshots_folder.clone();
     options.end_combination = settings.end_combination.unwrap_or_default();
+    options.end_hold = settings.end_hold.unwrap_or_default();
     options.turn_off_after = settings.turn_off_after;
     options.volume = settings.volume.unwrap_or_default();
     options.mute_unfocused = settings.mute_unfocused;
@@ -2938,6 +2943,7 @@ async fn stream_console(
         screen.controller_steps = Some(received);
         Combination {
             buttons: options.end_combination,
+            hold: options.end_hold,
             mode: Arc::clone(&screen.controller_mode),
             steps,
         }
@@ -3285,6 +3291,7 @@ pub(crate) const GAMEPAD_POLL: Duration = Duration::from_millis(10);
 /// The end-session combination of a session's controller thread (#210).
 struct Combination {
     buttons: EndCombination,
+    hold: EndHold,
     mode: Arc<ControllerMode>,
     /// Where the controller's steps go in the controller mode.
     steps: std::sync::mpsc::Sender<Nav>,
@@ -3362,11 +3369,12 @@ fn gamepad_reader(
                 let _ = sender.send(GamepadChange::State(state));
             }
             let mut hold = ControllerHold::default();
-            let mut watch = ComboWatch::new(
-                combination
-                    .as_ref()
-                    .map_or(0, |combination| combination.buttons.bits()),
-            );
+            let (buttons, end_hold) = combination
+                .as_ref()
+                .map_or((0, EndHold::default()), |combination| {
+                    (combination.buttons.bits(), combination.hold)
+                });
+            let mut watch = ComboWatch::new(buttons, end_hold.duration());
             let mut repeat = NavRepeat::default();
             let mut follow = BatteryFollow::default();
             'read: while !sender.is_closed() {

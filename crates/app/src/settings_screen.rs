@@ -15,8 +15,9 @@ use seriousx_transport::ReceiveBuffer;
 
 use crate::{
     config::{
-        CatchUpSetting, EndCombination, EndCombinationError, PresentModeSetting, Profile, Profiles,
-        RelayPort, ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart, Volume,
+        CatchUpSetting, EndCombination, EndCombinationError, EndHold, PresentModeSetting, Profile,
+        Profiles, RelayPort, ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart,
+        Volume,
     },
     config_edit::Settings,
     controller_outline,
@@ -86,7 +87,9 @@ const CLEAR_LIBRARY_HELP: &str = "Deletes the list of each console's games and t
 pub(crate) const LIBRARY_CLEARED: &str = "Library cleared";
 
 /// The help beside the end-session combination (#210).
-const END_COMBINATION_HELP: &str = "In a session, hold these controller buttons together for 1 second to open the stream bar for the controller, and on to 3 seconds to end the session. Until 1 second the buttons still reach the game. Applies from the next session.";
+const END_COMBINATION_HELP: &str = "In a session, hold these controller buttons together for 1 second to open the stream bar for the controller, and keep holding to end the session. Until 1 second the buttons still reach the game. Applies from the next session.";
+/// The help beside the time the combination is held (#239).
+const END_HOLD_HELP: &str = "How long the end session combination is held before the session ends, from 2 to 10 seconds; 3 by default. A countdown shows the time left. Applies from the next session.";
 /// The receive buffer row's help (#194).
 const RECEIVE_BUFFER_HELP: &str = "The network socket's receive buffer for the stream, from 256 to 16384 KiB; 2048 by default. A larger one loses fewer packets when SeriousX stalls. The system may give less: Linux caps it at net.core.rmem_max. Applies from the next session.";
 
@@ -233,6 +236,8 @@ pub(crate) struct SettingsDraft {
     /// The buttons of the end-session combination as toggled, as bits of
     /// `Button`, checked on Save (#210).
     pub(crate) end_buttons: u16,
+    /// How long the combination is held, in seconds (#239).
+    pub(crate) end_hold: u8,
     /// Whether the console is turned off after a session the user ended
     /// (#211).
     pub(crate) turn_off_after: bool,
@@ -387,6 +392,7 @@ impl SettingsDraft {
                 .unwrap_or_default(),
             picking: FolderField::default(),
             end_buttons: settings.end_combination.unwrap_or_default().bits(),
+            end_hold: settings.end_hold.unwrap_or_default().seconds(),
             turn_off_after: settings.turn_off_after,
             keys: settings.keys,
             capturing: None,
@@ -522,6 +528,7 @@ impl SettingsDraft {
             end_combination: EndCombination::new(&buttons_of(self.end_buttons))
                 .ok()
                 .filter(|combination| *combination != EndCombination::default()),
+            end_hold: EndHold::new(self.end_hold).filter(|hold| *hold != EndHold::default()),
             turn_off_after: self.turn_off_after,
             max_resolution: (self.max_resolution != ResolutionSetting::default())
                 .then_some(self.max_resolution),
@@ -1252,6 +1259,15 @@ impl SettingsDraft {
             Some(Setting::EndCombination),
             |ui| self.end_combination_row(ui),
         );
+        rows.row(
+            ui,
+            "Hold time to end session",
+            END_HOLD_HELP,
+            Some(Setting::EndHold),
+            |ui| {
+                theme::slider(ui, &mut self.end_hold, EndHold::LIMITS, 1.0, " s");
+            },
+        );
     }
 
     fn key_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) -> Option<SettingsAction> {
@@ -1505,8 +1521,15 @@ impl SettingsDraft {
             });
     }
 
-    /// A toggle for each controller button but the guide button.
+    /// What the combination does and how long it is held, above a toggle
+    /// for each controller button but the guide button.
     fn end_combination_row(&mut self, ui: &mut egui::Ui) {
+        let line = format!(
+            "Hold these together for {} seconds to end the session. After 1 second they open the stream bar.",
+            self.end_hold
+        );
+        ui.add(egui::Label::new(theme::quiet(&line)).wrap());
+        ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
             for button in ALL_BUTTONS
                 .into_iter()
@@ -1966,6 +1989,7 @@ pub(crate) mod tests {
             replay_seconds: ReplaySeconds::new(90),
             screenshots_folder: Some(PathBuf::from(SHOTS)),
             end_combination: EndCombination::new(&[Button::Menu, Button::A]).ok(),
+            end_hold: EndHold::new(7),
             turn_off_after: true,
             volume: Volume::new(60),
             mute_unfocused: true,
@@ -2521,6 +2545,24 @@ pub(crate) mod tests {
             draft.settings(|_| true).unwrap().end_combination,
             EndCombination::new(&[Button::A, Button::Menu]).ok()
         );
+    }
+
+    #[test]
+    fn the_end_session_rows_say_how_long_to_hold_and_store_only_a_change() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        let texts = drawn_texts(&mut draft);
+        for text in [
+            "Hold these together for 7 seconds to end the session. After 1 second they open the stream bar.",
+            "Hold time to end session",
+        ] {
+            assert!(texts.iter().any(|drawn| drawn == text), "{text}: {texts:?}");
+        }
+
+        let mut draft = SettingsDraft::new(&Settings::default(), offered());
+        assert_eq!(draft.end_hold, 3);
+        assert_eq!(draft.settings(|_| true).unwrap().end_hold, None);
+        draft.end_hold = 5;
+        assert_eq!(draft.settings(|_| true).unwrap().end_hold, EndHold::new(5));
     }
 
     #[test]

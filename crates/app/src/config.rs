@@ -935,6 +935,60 @@ pub struct ControllerSection {
     /// session. Without it, [`EndCombination::default`].
     #[serde(default)]
     pub end_session: Option<EndCombination>,
+    /// How long it is held before the session ends. Without it,
+    /// [`EndHold::DEFAULT`] (#239).
+    #[serde(default, deserialize_with = "end_hold")]
+    pub end_session_hold: Option<EndHold>,
+}
+
+/// How long the end-session combination is held before the session ends,
+/// in seconds within [`EndHold::LIMITS`] (#239).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EndHold(u8);
+
+impl EndHold {
+    /// From 2, since the stream bar opens at 1.
+    pub const LIMITS: std::ops::RangeInclusive<u8> = 2..=10;
+    pub const DEFAULT: Self = Self(3);
+
+    /// A hold of `seconds`; none outside [`Self::LIMITS`].
+    pub fn new(seconds: u8) -> Option<Self> {
+        Self::LIMITS.contains(&seconds).then_some(Self(seconds))
+    }
+
+    pub fn seconds(self) -> u8 {
+        self.0
+    }
+
+    pub fn duration(self) -> std::time::Duration {
+        std::time::Duration::from_secs(u64::from(self.0))
+    }
+}
+
+impl Default for EndHold {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// `end_session_hold` of `[controller]`: a whole number within
+/// [`EndHold::LIMITS`].
+fn end_hold<'de, D>(deserializer: D) -> Result<Option<EndHold>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let number = <i64 as Deserialize>::deserialize(deserializer)?;
+    u8::try_from(number)
+        .ok()
+        .and_then(EndHold::new)
+        .map(Some)
+        .ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "the end-session hold must be a whole number of seconds from {} to {}, not {number}",
+                EndHold::LIMITS.start(),
+                EndHold::LIMITS.end()
+            ))
+        })
 }
 
 /// The buttons of the end-session combination (#210): two or more, never
@@ -1474,6 +1528,26 @@ mod tests {
         assert!(
             toml_edit::de::from_str::<Config>("[session]\nturn_off_after = \"yes\"\n").is_err()
         );
+    }
+
+    #[test]
+    fn loads_the_end_session_hold_within_its_limits() {
+        let load = |value: &str| {
+            toml_edit::de::from_str::<Config>(&format!(
+                "[controller]\nend_session_hold = {value}\n"
+            ))
+            .map(|config| config.controller.end_session_hold)
+        };
+
+        assert_eq!(Config::default().controller.end_session_hold, None);
+        assert_eq!(EndHold::default().seconds(), 3);
+        for seconds in [2, 5, 10] {
+            assert_eq!(load(&seconds.to_string()).unwrap(), EndHold::new(seconds));
+        }
+        for bad in ["1", "11", "-3", "300"] {
+            let error = load(bad).unwrap_err().to_string();
+            assert!(error.contains("from 2 to 10"), "{bad}: {error}");
+        }
     }
 
     #[test]
