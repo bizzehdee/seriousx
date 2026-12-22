@@ -1568,6 +1568,42 @@ mod tests {
         }
     }
 
+    /// The settings over the picker, drawn in the main window `width` by
+    /// `height`, with the remap view open when `remap`.
+    fn settings_texts(width: f32, height: f32, remap: bool) -> Vec<(String, egui::Rect)> {
+        let mut draft = draft();
+        if remap {
+            draft.open_remap();
+        }
+        let mut screen = UiScreen::Settings {
+            draft: Box::new(draft),
+            ended: None,
+            stage: PickerStage::Choosing(vec![entry("Den")]),
+        };
+        let mut library = LibraryView::default();
+        crate::settings_screen::tests::texts_in_window(width, height, |ui| {
+            show(ui, &mut screen, &AuthState::SignedOut, None, &mut library);
+        })
+    }
+
+    #[test]
+    fn the_settings_buttons_show_in_the_default_window() {
+        use crate::settings_screen::tests::drawn_inside;
+
+        let texts = settings_texts(1280.0, 720.0, false);
+        drawn_inside(&texts, "Save", 1280.0, 720.0);
+        drawn_inside(&texts, "Cancel", 1280.0, 720.0);
+        let texts = settings_texts(1280.0, 720.0, true);
+        drawn_inside(&texts, "Back", 1280.0, 720.0);
+    }
+
+    #[test]
+    fn the_settings_buttons_follow_the_rows_in_a_tall_window() {
+        let texts = settings_texts(1280.0, 2400.0, false);
+        let gap = crate::settings_screen::tests::gap_above(&texts, "Save");
+        assert!(gap < 60.0, "{gap}");
+    }
+
     #[test]
     fn the_settings_open_from_the_picker_but_not_while_a_session_starts() {
         let choosing = picker(Some(LOST), PickerStage::Choosing(vec![entry("Lounge")]));

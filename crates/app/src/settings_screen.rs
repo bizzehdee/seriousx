@@ -28,6 +28,12 @@ use crate::{
 
 /// The widest a value's list is drawn, in points.
 const VALUE_WIDTH: f32 = 320.0;
+/// The least height of the scrolling rows, however small the window.
+const MIN_ROWS_HEIGHT: f32 = 120.0;
+/// The space above the buttons beneath the rows.
+const BUTTONS_SPACE: f32 = 12.0;
+/// The space above a failure beneath the rows.
+const FAILURE_SPACE: f32 = 8.0;
 
 /// How long the outline shows a controller button pressed.
 const PRESS_SHOWN: Duration = Duration::from_millis(1200);
@@ -633,9 +639,31 @@ impl SettingsDraft {
             shown.last_press = None;
             shown.pad_waiting = None;
         }
-        let Some(controller) = pick else {
-            return self.show_pad_remap(ui);
-        };
+        // The view scrolls; the failure and the buttons stay beneath (#223).
+        let rows_height = (ui.available_height() - self.footer_height(ui)).max(MIN_ROWS_HEIGHT);
+        egui::ScrollArea::vertical()
+            .id_salt("remap rows")
+            .max_height(rows_height)
+            .show(ui, |ui| match &pick {
+                Some(controller) => self.controller_remap_rows(ui, controller.clone(), &remap),
+                None => self.pad_remap_rows(ui),
+            });
+        self.show_failure(ui);
+        ui.add_space(BUTTONS_SPACE);
+        match pick {
+            Some(controller) => self.controller_remap_buttons(ui, controller),
+            None => self.pad_remap_buttons(ui),
+        }
+    }
+
+    /// The remapping of the controller `controller`, none when no
+    /// controller is listed, as `remap` was when the frame began.
+    fn controller_remap_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        controller: Option<String>,
+        remap: &Remap,
+    ) {
         let waiting = self.remap.as_ref().and_then(|remap| remap.waiting);
         ui.label(remap_line(
             controller.as_deref(),
@@ -712,11 +740,16 @@ impl SettingsDraft {
                 .collect();
             ui.label(lines.join(", "));
         }
-        if let Some(failure) = self.failure {
-            ui.add_space(8.0);
-            ui.label(failure);
-        }
-        ui.add_space(12.0);
+    }
+
+    /// The buttons beneath the remapping of the controller `controller`.
+    /// Gives what the user asked.
+    fn controller_remap_buttons(
+        &mut self,
+        ui: &mut egui::Ui,
+        controller: Option<String>,
+    ) -> Option<SettingsAction> {
+        let waiting = self.remap.as_ref().and_then(|remap| remap.waiting);
         let mut action = None;
         ui.horizontal(|ui| {
             if ui.button("Save").clicked() {
@@ -748,7 +781,7 @@ impl SettingsDraft {
     /// The virtual pad's part of the remapping (#202): click a part, then
     /// press a key or mouse button; a left click, which the screen takes
     /// itself, is a button while waiting.
-    fn show_pad_remap(&mut self, ui: &mut egui::Ui) -> Option<SettingsAction> {
+    fn pad_remap_rows(&mut self, ui: &mut egui::Ui) {
         let waiting = self.remap.as_ref().and_then(|remap| remap.pad_waiting);
         ui.label(pad_remap_line(waiting));
         ui.add_space(8.0);
@@ -826,11 +859,12 @@ impl SettingsDraft {
                 self.virtual_pad.set_sensitivity(sensitivity);
                 ui.end_row();
             });
-        if let Some(failure) = self.failure {
-            ui.add_space(8.0);
-            ui.label(failure);
-        }
-        ui.add_space(12.0);
+    }
+
+    /// The buttons beneath the virtual pad's remapping. Gives what the
+    /// user asked.
+    fn pad_remap_buttons(&mut self, ui: &mut egui::Ui) -> Option<SettingsAction> {
+        let waiting = self.remap.as_ref().and_then(|remap| remap.pad_waiting);
         let mut action = None;
         ui.horizontal(|ui| {
             if ui.button("Save").clicked() {
@@ -922,6 +956,57 @@ impl SettingsDraft {
         }
         ui.heading("Settings");
         ui.add_space(12.0);
+        // The rows scroll; the failure and the buttons stay beneath (#223).
+        let rows_height = (ui.available_height() - self.footer_height(ui)).max(MIN_ROWS_HEIGHT);
+        let mut action = egui::ScrollArea::vertical()
+            .id_salt("settings rows")
+            .max_height(rows_height)
+            .show(ui, |ui| self.show_rows(ui))
+            .inner;
+        self.show_failure(ui);
+        ui.add_space(BUTTONS_SPACE);
+        ui.horizontal(|ui| {
+            if ui.button("Save").clicked() {
+                action = Some(self.save_action());
+            }
+            if ui.button("Cancel").clicked() {
+                action = Some(SettingsAction::Cancel);
+            }
+        });
+        action
+    }
+
+    /// The height of what is drawn beneath the rows: the failure, if any,
+    /// and the buttons.
+    fn footer_height(&self, ui: &egui::Ui) -> f32 {
+        let spacing = ui.spacing();
+        let button = spacing
+            .interact_size
+            .y
+            .max(ui.text_style_height(&egui::TextStyle::Button) + 2.0 * spacing.button_padding.y);
+        let mut height = 2.0 * spacing.item_spacing.y + BUTTONS_SPACE + button;
+        if let Some(failure) = self.failure {
+            let galley = egui::WidgetText::from(failure).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Wrap),
+                ui.available_width(),
+                egui::TextStyle::Body,
+            );
+            height += spacing.item_spacing.y + FAILURE_SPACE + galley.size().y;
+        }
+        height
+    }
+
+    /// The failure of the last save, beneath the rows.
+    fn show_failure(&self, ui: &mut egui::Ui) {
+        if let Some(failure) = self.failure {
+            ui.add_space(FAILURE_SPACE);
+            ui.label(failure);
+        }
+    }
+
+    /// Draws the rows of settings and keys. Gives what the user asked.
+    fn show_rows(&mut self, ui: &mut egui::Ui) -> Option<SettingsAction> {
         let mut picked = false;
         let mut clear_library = false;
         let waits = self.waits();
@@ -1053,24 +1138,10 @@ impl SettingsDraft {
             });
         ui.add_space(8.0);
         ui.label(egui::RichText::new(AT_NEXT_START).small());
-        if let Some(failure) = self.failure {
-            ui.add_space(8.0);
-            ui.label(failure);
-        }
-        ui.add_space(12.0);
-        let mut action = picked
+        picked
             .then_some(SettingsAction::PickFolder)
             .or(capture.map(SettingsAction::CaptureKey))
-            .or(clear_library.then_some(SettingsAction::ClearLibrary));
-        ui.horizontal(|ui| {
-            if ui.button("Save").clicked() {
-                action = Some(self.save_action());
-            }
-            if ui.button("Cancel").clicked() {
-                action = Some(SettingsAction::Cancel);
-            }
-        });
-        action
+            .or(clear_library.then_some(SettingsAction::ClearLibrary))
     }
 
     fn input_row(&mut self, ui: &mut egui::Ui) {
@@ -1452,8 +1523,77 @@ fn typed(folder: &str) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// The texts drawn, with their rectangles, by the last of a few frames
+    /// of `draw` in a window `width` by `height`: the first frames size the
+    /// areas.
+    pub(crate) fn texts_in_window(
+        width: f32,
+        height: f32,
+        mut draw: impl FnMut(&mut egui::Ui),
+    ) -> Vec<(String, egui::Rect)> {
+        let context = egui::Context::default();
+        let mut texts = Vec::new();
+        for _ in 0..10 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, height),
+                )),
+                ..egui::RawInput::default()
+            };
+            let mut output = context.run_ui(input, &mut draw);
+            output.textures_delta.clear();
+            let mut shapes: Vec<egui::Shape> = output
+                .shapes
+                .into_iter()
+                .map(|clipped| clipped.shape)
+                .collect();
+            texts.clear();
+            while let Some(shape) = shapes.pop() {
+                match shape {
+                    egui::Shape::Vec(inner) => shapes.extend(inner),
+                    egui::Shape::Text(text) => {
+                        let rect = text.galley.rect.translate(text.pos.to_vec2());
+                        texts.push((text.galley.text().to_owned(), rect));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        texts
+    }
+
+    /// The rectangle of the text `wanted` among `texts`, which must be
+    /// drawn inside a window `width` by `height`.
+    pub(crate) fn drawn_inside(
+        texts: &[(String, egui::Rect)],
+        wanted: &str,
+        width: f32,
+        height: f32,
+    ) -> egui::Rect {
+        let rect = texts
+            .iter()
+            .find(|(text, _)| text == wanted)
+            .unwrap_or_else(|| panic!("{wanted:?} is not drawn"))
+            .1;
+        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+        assert!(window.contains_rect(rect), "{wanted:?} at {rect:?}");
+        rect
+    }
+
+    /// How far below the lowest other text `wanted` is drawn.
+    pub(crate) fn gap_above(texts: &[(String, egui::Rect)], wanted: &str) -> f32 {
+        let rect = texts.iter().find(|(text, _)| text == wanted).unwrap().1;
+        let above = texts
+            .iter()
+            .filter(|(_, other)| other.bottom() <= rect.top())
+            .map(|(_, other)| other.bottom())
+            .fold(f32::MIN, f32::max);
+        rect.top() - above
+    }
 
     /// A whole path on this platform, as text that needs no escaping in TOML.
     const CLIPS: &str = if cfg!(windows) {

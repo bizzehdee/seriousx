@@ -109,10 +109,10 @@ impl SessionSettings {
                     .inner_margin(PANEL_MARGIN)
                     .corner_radius(4)
                     .show(ui, |ui| {
-                        egui::ScrollArea::vertical()
-                            .max_height(height)
-                            .show(ui, |ui| self.draft.show(ui))
-                            .inner
+                        // The draft scrolls its rows within this, above its
+                        // buttons (#223).
+                        ui.set_max_height(height);
+                        self.draft.show(ui)
                     })
                     .inner
             })
@@ -201,16 +201,66 @@ mod tests {
     };
 
     fn draft() -> SettingsDraft {
-        SettingsDraft::new(
-            &Settings::default(),
-            Offered {
-                controllers: Vec::new(),
-                window_mode: WindowMode::Windowed,
-                exclusive_offered: false,
-                decoders: Vec::new(),
-                renderers: Vec::new(),
+        SettingsDraft::new(&Settings::default(), draft_offer())
+    }
+
+    fn draft_offer() -> Offered {
+        Offered {
+            controllers: Vec::new(),
+            window_mode: WindowMode::Windowed,
+            exclusive_offered: false,
+            decoders: Vec::new(),
+            renderers: Vec::new(),
+        }
+    }
+
+    /// The settings window over the video, drawn in a window `width` by
+    /// `height`, with the remap view open when `remap`.
+    fn window_texts(width: f32, height: f32, remap: bool) -> Vec<(String, egui::Rect)> {
+        window_texts_of(draft(), width, height, remap)
+    }
+
+    fn window_texts_of(
+        mut draft: SettingsDraft,
+        width: f32,
+        height: f32,
+        remap: bool,
+    ) -> Vec<(String, egui::Rect)> {
+        if remap {
+            draft.open_remap();
+        }
+        let mut window = SessionSettings::new(draft, None);
+        crate::settings_screen::tests::texts_in_window(width, height, |ui| {
+            window.show(ui);
+        })
+    }
+
+    #[test]
+    fn the_buttons_show_in_the_default_window() {
+        use crate::settings_screen::tests::drawn_inside;
+
+        let texts = window_texts(1280.0, 720.0, false);
+        drawn_inside(&texts, "Save", 1280.0, 720.0);
+        drawn_inside(&texts, "Cancel", 1280.0, 720.0);
+        let texts = window_texts(1280.0, 720.0, true);
+        drawn_inside(&texts, "Back", 1280.0, 720.0);
+        let pad = SettingsDraft::new(
+            &Settings {
+                input_device: Some(seriousx_input::DeviceChoice::VIRTUAL_PAD_NAME.to_owned()),
+                ..Settings::default()
             },
-        )
+            draft_offer(),
+        );
+        let texts = window_texts_of(pad, 1280.0, 720.0, true);
+        drawn_inside(&texts, "Mouse sensitivity", 1280.0, 720.0);
+        drawn_inside(&texts, "Back", 1280.0, 720.0);
+    }
+
+    #[test]
+    fn the_buttons_follow_the_rows_in_a_tall_window() {
+        let texts = window_texts(1280.0, 2400.0, false);
+        let gap = crate::settings_screen::tests::gap_above(&texts, "Save");
+        assert!(gap < 60.0, "{gap}");
     }
 
     fn no_chooser(_: Option<PathBuf>) -> FolderPick {
