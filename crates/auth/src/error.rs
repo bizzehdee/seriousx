@@ -26,6 +26,9 @@ pub enum Service {
     XboxConsoleCommands,
     /// Microsoft's store image server, which has the games' art (#212).
     XboxStoreImages,
+    /// Microsoft's public store catalogue, which names the art of games that
+    /// the title service has none for (#240).
+    MicrosoftStoreCatalog,
 }
 
 impl fmt::Display for Service {
@@ -39,6 +42,7 @@ impl fmt::Display for Service {
             Service::XboxTitleHub => "the Xbox title service",
             Service::XboxConsoleCommands => "the Xbox console command service",
             Service::XboxStoreImages => "the Microsoft store image service",
+            Service::MicrosoftStoreCatalog => "the Microsoft store catalogue",
         })
     }
 }

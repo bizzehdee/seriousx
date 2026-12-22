@@ -36,6 +36,10 @@ The owner asked for a "My library" section: the client lists the user's games, a
 
 On 2026-12-21 the list came back on the owner's account with this client's token, and the library showed no games ([#222](https://github.com/bizzehdee/seriousx/issues/222)). A probe that printed only the answer's shape found 33 entries, all of which read, and none with an `isGame` field. `contentType` named each one: 14 "Game", 7 "App" and 12 "Dlc". The 12 add-ons had a `parentId` and no `titleId` or `aumid`. All 14 games had a valid product ID, a title ID, a name and an `aumid`, and 13 had a `lastActiveTime`. TitleHub gave art for 8 of the 14 games, the same 8 on a second try.
 
+## A second source of art
+
+The title service gives no art for 6 of the owner's 14 games ([#240](https://github.com/bizzehdee/seriousx/issues/240)). On 2026-12-22 Microsoft's public store catalogue, `GET https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=<product IDs>&market=US&languages=en-US`, had box art for all 6, on the same image server, and each picture passed the client's rules. With `fieldsTemplate=Browse` an answer was 4 to 24 KB for each product in place of 42 to 112 KB. So the client asks it, 20 products at a time, for the games still without art: `BoxArt`, else `Poster`, else `Tile`. The request has no token. The catalogue sees the product IDs and the network address, as the image server already does from the pictures. Microsoft does not document this use; a failure leaves the tile with the game's initials, as before.
+
 ## Not verified
 
 - That the console command service accepts the launch with this client's token, on the owner's account.

@@ -66,6 +66,7 @@ mod sound_level;
 mod stall_watch;
 mod startup_error;
 pub mod store;
+mod store_catalog;
 pub mod stored_sign_in;
 mod stream_bar;
 mod system_font;

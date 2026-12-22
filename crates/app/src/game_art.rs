@@ -2,17 +2,25 @@
 //! [record](../../../docs/decisions/library.md)): fetched from Microsoft's
 //! store image server, as a small PNG, and kept in the library's folder.
 //!
-//! An art URL comes from TitleHub's answer, so it is used only when it
+//! An art URL comes from the answer of TitleHub, or of the store catalogue
+//! for a game that TitleHub has none for (#240), so it is used only when it
 //! points at the image server's images, and the request is always made
 //! over HTTPS with the client's own query and no token. Nothing of a URL
 //! or a picture is logged beyond counts.
 
-use std::{collections::HashSet, fs, io::Cursor};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::Cursor,
+};
 
 use reqwest::Url;
 use seriousx_auth::{AuthError, Endpoints, Http, Service, XboxToken};
 
-use crate::{console_library::Game, library_store::LibraryStore, title_hub::TitleHub};
+use crate::{
+    console_library::Game, library_store::LibraryStore, store_catalog::StoreCatalog,
+    title_hub::TitleHub,
+};
 
 const SERVICE: Service = Service::XboxStoreImages;
 /// The only host whose art is fetched.
@@ -138,11 +146,13 @@ pub(crate) fn decode(png: &[u8]) -> Option<Picture> {
 }
 
 /// Fetches and keeps the art of each of `games` that has none kept, and
-/// deletes the art of games no longer kept for any console. Gives how
+/// deletes the art of games no longer kept for any console. The store
+/// catalogue is asked only for the games that TitleHub gave none for. Gives how
 /// many pictures were kept. A failure leaves that game with no art.
 pub(crate) async fn update_art(
     store: &LibraryStore,
     title_hub: &TitleHub,
+    catalog: &StoreCatalog,
     art: &GameArt,
     token: &XboxToken,
     games: &[Game],
@@ -150,10 +160,9 @@ pub(crate) async fn update_art(
     let missing: Vec<&Game> = games
         .iter()
         .filter(|game| {
-            game.package.is_some()
-                && store
-                    .art_path(&game.product_id)
-                    .is_some_and(|path| !path.exists())
+            store
+                .art_path(&game.product_id)
+                .is_some_and(|path| !path.exists())
         })
         .collect();
     let mut kept = 0;
@@ -162,17 +171,30 @@ pub(crate) async fn update_art(
             .iter()
             .filter_map(|game| game.package.clone())
             .collect();
-        let urls = title_hub.images(token, &packages).await;
+        let by_package = title_hub.images(token, &packages).await;
+        let mut paths: HashMap<&str, String> = missing
+            .iter()
+            .filter_map(|game| {
+                let url = by_package.get(game.package.as_ref()?)?;
+                Some((game.product_id.as_str(), image_path(url)?))
+            })
+            .collect();
+        let without: Vec<&str> = missing
+            .iter()
+            .map(|game| game.product_id.as_str())
+            .filter(|id| !paths.contains_key(id))
+            .collect();
+        let by_product = catalog.images(&without).await;
+        for id in without {
+            if let Some(path) = by_product.get(id).and_then(|url| image_path(url)) {
+                paths.insert(id, path);
+            }
+        }
         for game in missing {
-            let Some(path) = game
-                .package
-                .as_ref()
-                .and_then(|package| urls.get(package))
-                .and_then(|url| image_path(url))
-            else {
+            let Some(path) = paths.get(game.product_id.as_str()) else {
                 continue;
             };
-            let Some(png) = art.fetch(&path).await else {
+            let Some(png) = art.fetch(path).await else {
                 continue;
             };
             match store.save_art(&game.product_id, &png) {
@@ -321,16 +343,33 @@ mod tests {
             .mount(&server)
             .await;
         Mock::given(method("GET"))
-            .and(path("/image/apps.1"))
-            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_of(
-                2,
-                2,
-                png::ColorType::Rgba,
-                4,
-            )))
+            .and(path("/v7.0/products"))
+            .and(query_param("bigIds", "NOHUBART,NOPACKAGE"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "Products": [{
+                    "ProductId": "NOHUBART",
+                    "LocalizedProperties": [{ "Images": [{
+                        "ImagePurpose": "BoxArt",
+                        "Uri": "//store-images.s-microsoft.com/image/apps.2"
+                    }] }]
+                }]
+            })))
             .expect(1)
             .mount(&server)
             .await;
+        for image in ["/image/apps.1", "/image/apps.2"] {
+            Mock::given(method("GET"))
+                .and(path(image))
+                .respond_with(ResponseTemplate::new(200).set_body_bytes(png_of(
+                    2,
+                    2,
+                    png::ColorType::Rgba,
+                    4,
+                )))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
         let folder =
             std::env::temp_dir().join(format!("seriousx-game-art-{}-update", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
@@ -347,7 +386,12 @@ mod tests {
             package: None,
             ..with_art.clone()
         };
-        let games = [with_art, without_package];
+        let without_hub_art = Game {
+            product_id: "NOHUBART".to_owned(),
+            package: Some("Contoso.Other_8wekyb3d8bbwe".to_owned()),
+            ..with_art.clone()
+        };
+        let games = [with_art, without_hub_art, without_package];
         store.save_games("CONSOLE1", &games).unwrap();
         let hub = TitleHub::new()
             .unwrap()
@@ -357,12 +401,17 @@ mod tests {
             .unwrap()
             .with_base_url(&server.uri())
             .unwrap();
+        let catalog = StoreCatalog::new()
+            .unwrap()
+            .with_base_url(&server.uri())
+            .unwrap();
         let token = crate::console_command::tests::token();
 
-        let first = update_art(&store, &hub, &art, &token, &games).await;
-        let second = update_art(&store, &hub, &art, &token, &games).await;
+        let first = update_art(&store, &hub, &catalog, &art, &token, &games).await;
+        let second = update_art(&store, &hub, &catalog, &art, &token, &games[..2]).await;
 
-        assert_eq!((first, second), (1, 0));
+        assert_eq!((first, second), (2, 0));
+        assert!(store.art_path("NOHUBART").unwrap().exists());
         assert!(store.art_path("WITHART").unwrap().exists());
         assert!(!store.art_path("NOPACKAGE").unwrap().exists());
         let _ = fs::remove_dir_all(&folder);

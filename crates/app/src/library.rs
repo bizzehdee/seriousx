@@ -12,6 +12,7 @@ use crate::{
     console_library::{self, Game, is_product_id},
     game_art::{self, GameArt},
     library_store::LibraryStore,
+    store_catalog::StoreCatalog,
     title_hub::TitleHub,
 };
 
@@ -38,6 +39,7 @@ pub enum LibraryError {
 pub(crate) struct Library {
     commands: ConsoleCommands,
     title_hub: TitleHub,
+    catalog: StoreCatalog,
     art: GameArt,
     store: Option<LibraryStore>,
 }
@@ -49,6 +51,7 @@ impl Library {
         Ok(Self {
             commands: ConsoleCommands::new()?,
             title_hub: TitleHub::new()?,
+            catalog: StoreCatalog::new()?,
             art: GameArt::new()?,
             store: LibraryStore::in_state_folder(),
         })
@@ -75,7 +78,15 @@ impl Library {
     pub(crate) async fn update_art(&self, token: &XboxToken, games: &[Game]) -> usize {
         match &self.store {
             Some(store) => {
-                game_art::update_art(store, &self.title_hub, &self.art, token, games).await
+                game_art::update_art(
+                    store,
+                    &self.title_hub,
+                    &self.catalog,
+                    &self.art,
+                    token,
+                    games,
+                )
+                .await
             }
             None => 0,
         }
