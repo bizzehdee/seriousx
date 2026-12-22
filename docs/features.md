@@ -185,6 +185,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-21 | Changed | My library: every tile has the same size, art or not, and the tiles of a row align at their tops, so the grid lines up ([#224](https://github.com/bizzehdee/seriousx/issues/224)). |
 | 2026-12-21 | Changed | Settings window: the options scroll above "Save" and "Cancel", which always show, in the main window and in a session; they no longer fit the default window size ([#223](https://github.com/bizzehdee/seriousx/issues/223)). |
 | 2026-12-21 | Changed | My library: a title is a game when its `contentType` is "Game", as the owner's console lists it; the library had shown none ([#222](https://github.com/bizzehdee/seriousx/issues/222)). |
 | 2026-12-20 | Changed | Volume and mute are done: the owner checked them on Linux and Windows ([#215](https://github.com/bizzehdee/seriousx/issues/215)). |

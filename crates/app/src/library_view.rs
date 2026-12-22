@@ -171,7 +171,9 @@ impl LibraryView {
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
+                // Tiles align at their tops, not centred in the row (#224).
+                let rows = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
+                ui.with_layout(rows, |ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(16.0, 16.0);
                     for game in &games {
                         if self.tile(ui, game) {
@@ -237,31 +239,37 @@ impl LibraryView {
     /// name beneath. True when chosen.
     fn tile(&mut self, ui: &mut egui::Ui, game: &Game) -> bool {
         let texture = self.texture(ui.ctx(), &game.product_id);
-        ui.allocate_ui(
-            egui::vec2(
-                TILE,
-                TILE + 2.0 * ui.text_style_height(&egui::TextStyle::Body),
-            ),
-            |ui| {
-                ui.vertical(|ui| {
-                    ui.set_max_width(TILE);
-                    let size = egui::vec2(TILE, TILE);
-                    let response = match &texture {
-                        Some(texture) => ui.add(egui::Button::image(
-                            egui::Image::new(texture).fit_to_exact_size(size),
-                        )),
-                        None => ui.add(
-                            egui::Button::new(egui::RichText::new(&game.name).strong())
-                                .wrap()
-                                .min_size(size),
-                        ),
-                    };
-                    ui.add(egui::Label::new(&game.name).truncate());
-                    response.on_hover_text(&game.name).clicked()
-                })
-                .inner
-            },
-        )
+        // Every tile is the same size, art or not, so the grid lines up
+        // (#224).
+        let size = egui::vec2(
+            TILE,
+            TILE + 2.0 * ui.text_style_height(&egui::TextStyle::Body),
+        );
+        ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.set_min_size(size);
+            ui.set_max_width(TILE);
+            let square = egui::vec2(TILE, TILE);
+            let response = match &texture {
+                Some(texture) => {
+                    ui.scope(|ui| {
+                        // The art fills the square, as a tile without
+                        // art does.
+                        ui.spacing_mut().button_padding = egui::Vec2::ZERO;
+                        ui.add(egui::Button::image(
+                            egui::Image::new(texture).fit_to_exact_size(square),
+                        ))
+                    })
+                    .inner
+                }
+                None => ui.add(
+                    egui::Button::new(egui::RichText::new(&game.name).strong())
+                        .wrap()
+                        .min_size(square),
+                ),
+            };
+            ui.add(egui::Label::new(&game.name).truncate());
+            response.on_hover_text(&game.name).clicked()
+        })
         .inner
     }
 
@@ -554,5 +562,48 @@ mod tests {
             crate::ui_pad::events_for_key(egui::Key::Escape),
         );
         assert_eq!(outcome, Overlay::Closed);
+    }
+
+    #[test]
+    fn tiles_with_and_without_art_line_up() {
+        let context = egui::Context::default();
+        let entries = [entry("Den", "CONSOLE1")];
+        let names = ["Short", "A much longer game name", "Mid", "X", "Five"];
+        let mut view = view_with(
+            names
+                .iter()
+                .enumerate()
+                .map(|(index, name)| game(&format!("P{index}"), name))
+                .collect(),
+        );
+        for index in [0, 2, 3] {
+            let image = egui::ColorImage::from_rgba_unmultiplied([2, 2], &[255; 16]);
+            let texture =
+                context.load_texture(format!("art {index}"), image, egui::TextureOptions::LINEAR);
+            view.art.insert(format!("P{index}"), Some(texture));
+        }
+
+        frame(&context, &mut view, &entries, Vec::new());
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        // The name beneath each tile: the lowest text with its name, as a
+        // tile without art also shows its name on the tile.
+        let labels: Vec<egui::Rect> = names
+            .iter()
+            .map(|name| {
+                texts
+                    .iter()
+                    .filter(|(text, _)| text == name)
+                    .map(|(_, rect)| *rect)
+                    .max_by(|a, b| a.top().total_cmp(&b.top()))
+                    .unwrap()
+            })
+            .collect();
+        let tops: Vec<f32> = labels.iter().map(|rect| rect.top()).collect();
+        assert!(tops.iter().all(|top| *top == tops[0]), "{tops:?}");
+        let steps: Vec<f32> = labels
+            .windows(2)
+            .map(|pair| pair[1].left() - pair[0].left())
+            .collect();
+        assert!(steps.iter().all(|step| *step == steps[0]), "{steps:?}");
     }
 }
