@@ -1983,14 +1983,16 @@ fn has_focus_inside(ui: &egui::Ui, rect: egui::Rect) -> bool {
 fn backend_row(ui: &mut egui::Ui, id: &str, chosen: &mut Option<String>, names: &[&'static str]) {
     let shown = chosen
         .clone()
-        .unwrap_or_else(|| text::settings_automatic().to_owned());
+        .map_or(text::settings_automatic().to_owned(), |name| {
+            backend_text(&name).to_owned()
+        });
     egui::ComboBox::from_id_salt(id)
         .width(VALUE_WIDTH)
         .selected_text(shown)
         .show_ui(ui, |ui| {
             ui.selectable_value(chosen, None, text::settings_automatic());
             for name in names {
-                ui.selectable_value(chosen, Some((*name).to_owned()), *name);
+                ui.selectable_value(chosen, Some((*name).to_owned()), backend_text(name));
             }
             // A stored name that this build does not hold stays choosable.
             if let Some(stored) = chosen.clone()
@@ -1999,6 +2001,19 @@ fn backend_row(ui: &mut egui::Ui, id: &str, chosen: &mut Option<String>, names: 
                 ui.selectable_value(chosen, Some(stored.clone()), stored);
             }
         });
+}
+
+/// The name on the screen of the decoder or renderer that the configuration
+/// file and the command line call `name` (#248); `name` itself when the
+/// client has none for it.
+fn backend_text(name: &str) -> &str {
+    match name {
+        GPU_DECODER => text::settings_decoder_internal(),
+        "ffmpeg" => text::settings_decoder_ffmpeg(),
+        "wgpu" => text::settings_renderer_hardware(),
+        "software" => text::settings_renderer_software(),
+        name => name,
+    }
 }
 
 /// A present mode as the screen names it, with what `--present-mode` says
@@ -2572,6 +2587,27 @@ pub(crate) mod tests {
 
         assert!(saved.replay);
         assert_eq!(saved.replay_seconds, None);
+    }
+
+    #[test]
+    fn the_decoders_and_renderers_have_plain_names_and_are_stored_by_their_own() {
+        for name in seriousx_pipeline::decoder_names()
+            .into_iter()
+            .chain(seriousx_pipeline::renderer_choices())
+        {
+            assert_ne!(backend_text(name), name, "{name} has a plain name");
+        }
+        assert_eq!(backend_text("something-else"), "something-else");
+
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        draft.renderer = Some("wgpu".to_owned());
+        let texts = drawn_texts(&mut draft);
+        for shown in ["Internal", "Hardware"] {
+            assert!(texts.iter().any(|text| text == shown), "{texts:?}");
+        }
+        let saved = draft.settings(|_| true).unwrap();
+        assert_eq!(saved.decoder.as_deref(), Some("gpu-video"));
+        assert_eq!(saved.renderer.as_deref(), Some("wgpu"));
     }
 
     #[test]

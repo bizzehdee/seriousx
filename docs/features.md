@@ -73,7 +73,7 @@ The input device "Virtual pad" (`input_device = "virtual pad"`, or `--input-devi
 Status: built ([#202](https://github.com/bizzehdee/seriousx/issues/202)); the owner's check in a controller-only game, which sets the mouse's full-tilt speed, is to come. Linux is untested. Games that ignore small stick tilts may ignore slow mouse movement; that is unchecked.
 
 ### Backend selection and manual override
-At startup the client selects one decoder and one renderer from a candidate list. `decoder` and `renderer` in the `[video]` table of `seriousx.toml`, which the settings window sets, override the selection, and `--decoder=<name>` and `--renderer=<name>` override the file. Design: [Architecture](architecture.md).
+At startup the client selects one decoder and one renderer from a candidate list. The settings window calls the decoders `gpu-video` and `ffmpeg` "Internal" and "FFmpeg", and the renderers `wgpu` and `software` "Hardware" and "Software" (#248); the file, the command line and the log keep the names here. `decoder` and `renderer` in the `[video]` table of `seriousx.toml`, which the settings window sets, override the selection, and `--decoder=<name>` and `--renderer=<name>` override the file. Design: [Architecture](architecture.md).
 Status: done (M4, T111): the selection, the options and the file's keys, the `gpu-video` decoder and the renderer for both kinds of picture exist, and the live stream uses them. The renderer `software` (T131) draws on `wgpu`'s software adapter, WARP on Windows and llvmpipe on Linux, and is taken only when named; it needs a decoder that gives pictures in memory, so the settings window refuses it with `gpu-video` ([record](decisions/m9-software-rendering.md)). The decoder `ffmpeg` (T129) decodes on the CPU with the user's installed FFmpeg 4.4 to 9.1: the client loads its libraries at run time, on Windows from the folders of `PATH` and on Linux through the system's library search, and lists the decoder, in the selection and the settings window, only where they load; an FFmpeg built for another processor, such as a 32-bit one on Windows, is refused with a warning in the log that says what to install; FFmpeg is never needed to build the client or shipped with it. Choosing it forces software decoding, and with `software` it gives a stream drawn in software ([record](decisions/m9-ffmpeg-decoder.md)).
 
 ### Test-pattern decoder
@@ -212,6 +212,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Changed | The settings window has plain names for the decoders and renderers (#248). |
 | 2026-12-26 | Changed | My library: a split library has a game that is on both in both groups (#246). |
 | 2026-12-26 | Added | My library: the filter and the order (#247). |
 | 2026-12-26 | Added | My library: the setting that shows, splits or hides the cloud games (#246). |
