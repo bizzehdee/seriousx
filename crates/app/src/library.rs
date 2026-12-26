@@ -13,6 +13,7 @@ use crate::{
     console_command::{CommandError, ConsoleCommands},
     console_install::{self, Download},
     console_library::{self, Game},
+    console_uninstall::{self, UninstallError},
     game_art::{self, GameArt},
     game_catalog::GameCatalog,
     library_store::LibraryStore,
@@ -116,6 +117,16 @@ impl Library {
         product_id: &str,
     ) -> Result<(), CommandError> {
         console_install::install(&self.commands, token, server_id, product_id).await
+    }
+
+    /// Uninstalls the game `product_id` from the console `server_id` (#253).
+    pub(crate) async fn uninstall(
+        &self,
+        token: &XboxToken,
+        server_id: &str,
+        product_id: &str,
+    ) -> Result<(), UninstallError> {
+        console_uninstall::uninstall(&self.commands, token, server_id, product_id).await
     }
 
     /// The downloads of the console `server_id` (#252).
@@ -223,6 +234,7 @@ mod tests {
             name: name.to_owned(),
             last_played: None,
             package: None,
+            size: None,
         }
     }
 

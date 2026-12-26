@@ -7,9 +7,11 @@ use egui::{Align, Align2, FontId, Layout, Sense, vec2};
 use crate::{
     cloud_library::CloudGame,
     console_install::InstallState,
+    console_uninstall::UninstallState,
     game_progress::{Achievement, AchievementState, GameProgress},
     remote_pictures::RemotePictures,
     row_list, settings_screen, text, theme,
+    uninstall_question::UninstallQuestion,
     xbox_api::ApiError,
 };
 
@@ -35,16 +37,21 @@ pub(crate) struct PageGame {
     /// The product ID that starts it on the console shown, when it is
     /// installed there.
     pub(crate) installed: Option<String>,
+    /// Its size there, in bytes, when it is known (#253).
+    pub(crate) size: Option<u64>,
     /// Whether the account owns it and it is not installed there (#252).
     pub(crate) to_install: bool,
     /// The game in the cloud, when it can be started there from here.
     pub(crate) cloud: Option<CloudGame>,
 }
 
-/// How the install of the page's game stands on the console.
+/// How the page's game stands on the console.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct InstallOnPage {
-    pub(crate) state: Option<InstallState>,
+pub(crate) struct OnConsoleNow {
+    /// How its install goes.
+    pub(crate) install: Option<InstallState>,
+    /// How its uninstall goes, or went wrong (#253).
+    pub(crate) uninstall: Option<UninstallState>,
     /// Whether the console is in standby.
     pub(crate) standby: bool,
 }
@@ -64,6 +71,8 @@ enum Progress {
 pub(crate) enum PageAnswer {
     OnConsole,
     Install,
+    /// Confirmed that it is to be uninstalled.
+    Uninstall,
     InCloud,
     Back,
 }
@@ -76,8 +85,10 @@ pub(crate) struct GamePage {
     /// Whether the first button that plays still has to take the focus, for
     /// the controller.
     focus: bool,
-    /// Whether the install went on in the last frame.
-    installing: bool,
+    /// Whether an install or uninstall went on in the last frame.
+    changing: bool,
+    /// The question before an uninstall, while it shows.
+    question: Option<UninstallQuestion>,
     /// The achievement that the list last scrolled to, as it took the
     /// focus.
     scrolled_to: Option<usize>,
@@ -92,7 +103,8 @@ impl GamePage {
             },
             game,
             focus: true,
-            installing: false,
+            changing: false,
+            question: None,
             scrolled_to: None,
         }
     }
@@ -125,25 +137,41 @@ impl GamePage {
         ui: &mut egui::Ui,
         console: &str,
         art: Option<&egui::TextureHandle>,
-        install: InstallOnPage,
+        now: OnConsoleNow,
         pictures: &mut RemotePictures,
     ) -> Option<PageAnswer> {
         pictures.start_frame();
-        let mut answer = settings_screen::back_pressed(ui).then_some(PageAnswer::Back);
-        let back = ui.button(text::button_back());
+        let asking = self.question.is_some();
+        let mut answer = (!asking && settings_screen::back_pressed(ui)).then_some(PageAnswer::Back);
+        let uninstalling = now.uninstall == Some(UninstallState::Running);
+        let back = ui
+            .horizontal(|ui| {
+                let back = ui.button(text::button_back());
+                // Away from the button that plays.
+                if self.game.installed.is_some() && !uninstalling {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.button(text::uninstall_do()).clicked() {
+                            self.question = Some(UninstallQuestion::new());
+                            ui.ctx().request_repaint();
+                        }
+                    });
+                }
+                back
+            })
+            .inner;
         if back.clicked() {
             answer = Some(PageAnswer::Back);
         }
         // The button that installs is never focused first: a second press of
-        // A would change the console. It goes while an install runs, and
-        // the focus with it.
-        let installing = install.state.is_some_and(InstallState::goes_on);
+        // A would change the console. The buttons go while an install or
+        // uninstall runs, and the focus with them.
+        let changing = uninstalling || now.install.is_some_and(InstallState::goes_on);
         let only_installs =
             self.game.to_install && self.game.cloud.is_none() && std::mem::take(&mut self.focus);
-        if only_installs || (installing && !std::mem::replace(&mut self.installing, installing)) {
+        if only_installs || (changing && !std::mem::replace(&mut self.changing, changing)) {
             back.request_focus();
         }
-        self.installing = installing;
+        self.changing = changing;
         ui.add_space(14.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 24.0;
@@ -161,17 +189,34 @@ impl GamePage {
                 ui.add(egui::Label::new(theme::semibold(&self.game.name, theme::TITLE)).truncate());
                 self.facts(ui);
                 ui.add_space(12.0);
-                answer = answer.or(self.buttons(ui, console, install));
+                answer = answer.or(self.buttons(ui, console, now));
             });
         });
         ui.add_space(20.0);
         self.achievements(ui, pictures);
-        answer
+        answer.or(self.ask(ui, console))
     }
 
-    /// When the game was played, for how long, and the gamerscore.
+    /// Draws the question before an uninstall, while it shows.
+    fn ask(&mut self, ui: &egui::Ui, console: &str) -> Option<PageAnswer> {
+        // The game may have gone from the console meanwhile.
+        if self.game.installed.is_none() {
+            self.question = None;
+        }
+        let size = self.game.size.map(size_text);
+        let question = self.question.as_mut()?;
+        let answer = question.show(ui, &self.game.name, console, size.as_deref())?;
+        self.question = None;
+        // Back to the button that plays.
+        self.focus = !answer;
+        ui.ctx().request_repaint();
+        answer.then_some(PageAnswer::Uninstall)
+    }
+
+    /// When the game was played, for how long, the gamerscore, and its size
+    /// on the console.
     fn facts(&self, ui: &mut egui::Ui) {
-        let facts = match &self.progress {
+        let mut facts = match &self.progress {
             Progress::Wanted | Progress::Asked => vec![text::game_loading().to_owned()],
             Progress::Failed(error) => vec![failure(*error).to_owned()],
             Progress::Known(progress) => {
@@ -189,6 +234,7 @@ impl GamePage {
                 facts
             }
         };
+        facts.extend(self.game.size.map(size_text));
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 28.0;
             for fact in facts {
@@ -201,19 +247,20 @@ impl GamePage {
         &mut self,
         ui: &mut egui::Ui,
         console: &str,
-        install: InstallOnPage,
+        now: OnConsoleNow,
     ) -> Option<PageAnswer> {
+        let uninstalling = now.uninstall == Some(UninstallState::Running);
         let mut answer = None;
         ui.horizontal_wrapped(|ui| {
             let mut main = true;
             for (offered, text, chosen) in [
                 (
-                    self.game.installed.is_some(),
+                    self.game.installed.is_some() && !uninstalling,
                     text::library_play_on(console),
                     PageAnswer::OnConsole,
                 ),
                 (
-                    self.game.to_install && !self.installing,
+                    self.game.to_install && !self.changing,
                     text::install_on(console),
                     PageAnswer::Install,
                 ),
@@ -243,16 +290,23 @@ impl GamePage {
             ui.label(theme::quiet(text::library_uses_playtime()));
         }
         if self.game.to_install {
-            let line = match install.state {
+            let line = match now.install {
                 Some(state) => state.line(),
                 None => text::install_hint().to_owned(),
+            };
+            ui.add(egui::Label::new(theme::quiet(line)).wrap());
+        }
+        if let Some(state) = now.uninstall {
+            let line = match state {
+                UninstallState::Running => text::uninstall_running(),
+                UninstallState::Failed(error) => error.line(),
             };
             ui.add(egui::Label::new(theme::quiet(line)).wrap());
         }
         if let Some(InstallState::Running {
             percent,
             slow: is_slow,
-        }) = install.state
+        }) = now.install
         {
             let (bar, _) = ui
                 .allocate_exact_size(vec2(BAR.x.min(ui.available_width()), BAR.y), Sense::hover());
@@ -261,7 +315,7 @@ impl GamePage {
             let done = bar.width() * f32::from(percent) / 100.0;
             let done = egui::Rect::from_min_size(bar.min, vec2(done.max(BAR.y), BAR.y));
             ui.painter().rect_filled(done, corner, theme::TEXT);
-            if is_slow && install.standby {
+            if is_slow && now.standby {
                 ui.add(egui::Label::new(theme::quiet(text::install_slow_standby())).wrap());
             }
         }
@@ -302,6 +356,20 @@ impl GamePage {
             |ui, index, rect| show_achievement(ui, rect, index, &achievements[index], pictures),
         );
     }
+}
+
+/// `bytes` as the console's own menus write a size.
+fn size_text(bytes: u64) -> String {
+    let tenths = (bytes + 50_000_000) / 100_000_000;
+    if tenths < 10 {
+        return text::game_size_mb(bytes.div_ceil(1_000_000));
+    }
+    let point = if text::language().tag() == "en" {
+        '.'
+    } else {
+        ','
+    };
+    text::game_size_gb(format!("{}{point}{}", tenths / 10, tenths % 10))
 }
 
 fn failure(error: ApiError) -> &'static str {
@@ -411,7 +479,7 @@ fn show_achievement(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{theme::testing, ui_pad::events_for_key};
+    use crate::{console_uninstall::UninstallError, theme::testing, ui_pad::events_for_key};
 
     const WINDOW: egui::Vec2 = vec2(1280.0, 720.0);
 
@@ -420,6 +488,7 @@ mod tests {
             name: "Contoso Racing".to_owned(),
             title_id: Some(7),
             installed: installed.then(|| "AAA1".to_owned()),
+            size: installed.then_some(2_497_540_096),
             to_install: false,
             cloud: cloud.then(|| CloudGame {
                 title_id: "T".to_owned(),
@@ -445,19 +514,19 @@ mod tests {
         page: &mut GamePage,
         events: Vec<egui::Event>,
     ) -> (Option<PageAnswer>, Vec<String>) {
-        frame_with(context, page, InstallOnPage::default(), events)
+        frame_with(context, page, OnConsoleNow::default(), events)
     }
 
     fn frame_with(
         context: &egui::Context,
         page: &mut GamePage,
-        install: InstallOnPage,
+        now: OnConsoleNow,
         events: Vec<egui::Event>,
     ) -> (Option<PageAnswer>, Vec<String>) {
         let mut answer = None;
         let texts = testing::frame(context, WINDOW, events, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
-                answer = page.show(ui, "Den", None, install, &mut RemotePictures::default());
+                answer = page.show(ui, "Den", None, now, &mut RemotePictures::default());
             });
         });
         (answer, texts.into_iter().map(|(text, _)| text).collect())
@@ -504,9 +573,10 @@ mod tests {
         page.game.to_install = true;
         frame(&context, &mut page, Vec::new());
         let mut shown = |state, standby| {
-            let install = InstallOnPage {
-                state: Some(state),
+            let install = OnConsoleNow {
+                install: Some(state),
                 standby,
+                ..OnConsoleNow::default()
             };
             frame_with(&context, &mut page, install, Vec::new()).1
         };
@@ -527,14 +597,106 @@ mod tests {
         frame_with(
             &context,
             &mut page,
-            InstallOnPage {
-                state: Some(InstallState::Starting),
-                standby: false,
+            OnConsoleNow {
+                install: Some(InstallState::Starting),
+                ..OnConsoleNow::default()
             },
             Vec::new(),
         );
         let (answer, _) = frame(&context, &mut page, events_for_key(egui::Key::Enter));
         assert_eq!(answer, Some(PageAnswer::Back), "the focus went to Back");
+    }
+
+    #[test]
+    fn an_uninstall_is_asked_about_and_only_a_yes_starts_it() {
+        let has = |texts: &[String], wanted: &str| texts.iter().any(|text| text == wanted);
+        let context = theme::new_context();
+        let click = |page: &mut GamePage, button: &str| {
+            let mut texts = Vec::new();
+            for _ in 0..3 {
+                texts = testing::frame(&context, WINDOW, Vec::new(), |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        let now = OnConsoleNow::default();
+                        page.show(ui, "Den", None, now, &mut RemotePictures::default());
+                    });
+                });
+            }
+            frame(&context, page, testing::click_on(&texts, button)).0
+        };
+        let mut page = page(true, false);
+        let (_, texts) = frame(&context, &mut page, Vec::new());
+        assert!(has(&texts, "2.5 GB"), "{texts:?}");
+
+        // A, and Escape, on the question: neither uninstalls nor leaves.
+        for key in [egui::Key::Enter, egui::Key::Escape] {
+            assert_eq!(click(&mut page, "Uninstall"), None);
+            for _ in 0..3 {
+                frame(&context, &mut page, Vec::new());
+            }
+            let (_, texts) = frame(&context, &mut page, Vec::new());
+            assert!(has(&texts, "Uninstall Contoso Racing?"), "{texts:?}");
+            assert!(
+                texts
+                    .iter()
+                    .any(|t| t.contains("Den") && t.contains("2.5 GB")),
+                "{texts:?}"
+            );
+            let (answer, _) = frame(&context, &mut page, events_for_key(key));
+            assert_eq!((answer, &page.question), (None, &None), "{key:?}");
+        }
+        // The focus is on the button that plays again.
+        frame(&context, &mut page, Vec::new());
+        let (answer, _) = frame(&context, &mut page, events_for_key(egui::Key::Enter));
+        assert_eq!(answer, Some(PageAnswer::OnConsole));
+
+        click(&mut page, "Uninstall");
+        for _ in 0..3 {
+            frame(&context, &mut page, Vec::new());
+        }
+        // From "Cancel" to the button beside it.
+        frame(&context, &mut page, events_for_key(egui::Key::ArrowRight));
+        frame(&context, &mut page, Vec::new());
+        let (answer, _) = frame(&context, &mut page, events_for_key(egui::Key::Enter));
+        assert_eq!(answer, Some(PageAnswer::Uninstall));
+    }
+
+    #[test]
+    fn an_uninstall_that_runs_leaves_no_button_and_a_failure_says_why() {
+        let has = |texts: &[String], wanted: &str| texts.iter().any(|text| text == wanted);
+        let context = theme::new_context();
+        let mut installed = page(true, false);
+        for (state, line, buttons) in [
+            (UninstallState::Running, text::uninstall_running(), false),
+            (
+                UninstallState::Failed(UninstallError::WhichCopy),
+                text::uninstall_which_copy(),
+                true,
+            ),
+        ] {
+            let now = OnConsoleNow {
+                uninstall: Some(state),
+                ..OnConsoleNow::default()
+            };
+            let (_, texts) = frame_with(&context, &mut installed, now, Vec::new());
+            assert!(has(&texts, line), "{texts:?}");
+            assert_eq!(has(&texts, "Uninstall"), buttons);
+            assert_eq!(has(&texts, "Play on Den"), buttons);
+        }
+        let mut in_cloud = page(false, true);
+        let (_, texts) = frame(&context, &mut in_cloud, Vec::new());
+        assert!(!has(&texts, "Uninstall"), "it is not installed");
+    }
+
+    #[test]
+    fn a_size_is_told_in_the_unit_that_fits() {
+        for (bytes, shown) in [
+            (1_000, "1 MB"),
+            (540_200_000, "541 MB"),
+            (2_497_540_096, "2.5 GB"),
+            (120_000_000_000, "120.0 GB"),
+        ] {
+            assert_eq!(size_text(bytes), shown);
+        }
     }
 
     #[test]

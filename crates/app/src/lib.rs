@@ -20,6 +20,7 @@ mod console_install;
 mod console_library;
 mod console_power;
 pub mod console_prompt;
+mod console_uninstall;
 mod console_view;
 pub mod consoles;
 mod controller_hold;
@@ -100,6 +101,7 @@ mod transport_stream;
 mod ui_draw;
 mod ui_pad;
 mod ui_painter;
+mod uninstall_question;
 // The build script's own modules, compiled here for their tests.
 #[cfg(test)]
 #[path = "../build/icon_resource.rs"]

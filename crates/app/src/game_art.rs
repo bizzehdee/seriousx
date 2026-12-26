@@ -387,15 +387,18 @@ mod tests {
             name: "With art".to_owned(),
             last_played: None,
             package: Some("Contoso.Game_8wekyb3d8bbwe".to_owned()),
+            size: None,
         };
         let without_package = Game {
             product_id: "NOPACKAGE".to_owned(),
             package: None,
+            size: None,
             ..with_art.clone()
         };
         let without_hub_art = Game {
             product_id: "NOHUBART".to_owned(),
             package: Some("Contoso.Other_8wekyb3d8bbwe".to_owned()),
+            size: None,
             ..with_art.clone()
         };
         let games = [with_art, without_hub_art, without_package];
@@ -436,6 +439,7 @@ mod tests {
             name: "Kept".to_owned(),
             last_played: None,
             package: None,
+            size: None,
         };
         store.save_games("CONSOLE1", &[game]).unwrap();
         store.save_art("KEEP", b"png").unwrap();

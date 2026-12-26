@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// The console command service's list of installed titles.
-const INSTALLED_LIST: &str = "installedApps";
+pub(crate) const INSTALLED_LIST: &str = "installedApps";
 /// The `contentType` of a game, as against an app or an add-on.
 const GAME_CONTENT: &str = "Game";
 /// The longest package family name kept, in characters.
@@ -34,14 +34,17 @@ pub(crate) struct Game {
     pub(crate) last_played: Option<String>,
     /// Its package family name, which finds its art; none for some titles.
     pub(crate) package: Option<String>,
+    /// Its size on the console, in bytes (#253).
+    #[serde(default)]
+    pub(crate) size: Option<u64>,
 }
 
 /// The list's answer: entries are read one by one, so one that cannot be
 /// read is left out and the rest are kept.
 #[derive(Deserialize)]
-struct Installed {
+pub(crate) struct Installed {
     #[serde(default)]
-    result: Option<Vec<Value>>,
+    pub(crate) result: Option<Vec<Value>>,
 }
 
 #[derive(Deserialize)]
@@ -55,6 +58,7 @@ struct Entry {
     #[serde(default)]
     is_game: bool,
     content_type: Option<String>,
+    size_in_bytes: Option<f64>,
     name: Option<String>,
 }
 
@@ -141,6 +145,10 @@ fn games_of(entries: Vec<Value>) -> Vec<Game> {
                     .last_active_time
                     .filter(|time| time_key(time).is_some()),
                 package: entry.aumid.as_deref().and_then(package_of),
+                size: entry
+                    .size_in_bytes
+                    .map(|size| size as u64)
+                    .filter(|size| *size > 0),
             })
         })
         .collect();

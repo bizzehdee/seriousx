@@ -6,6 +6,8 @@
 //! Nothing of a request or its answer is logged beyond the outcome's kind:
 //! they name the console, the user and what the user plays.
 
+use std::time::Duration;
+
 use reqwest::{RequestBuilder, header::AUTHORIZATION};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -17,6 +19,9 @@ const CONTRACT_HEADER: &str = "x-xbl-contract-version";
 const CONTRACT_VERSION: &str = "4";
 /// The contract of what became of a command.
 const OUTCOME_CONTRACT_VERSION: &str = "3";
+/// How often, and how many times, the outcome of a command is asked for.
+const OUTCOME_EVERY: Duration = Duration::from_secs(2);
+const OUTCOME_TRIES: usize = 15;
 const SKILL_HEADER: &str = "skillplatform";
 const SKILL: &str = "RemoteManagement";
 /// The source that the sources name for a command from a companion app.
@@ -115,8 +120,8 @@ impl ConsoleCommands {
 
     /// Sends the command `kind`/`command` with `parameters` to the console
     /// `server_id`, as the streaming service lists it, with `token`, a
-    /// token for the Xbox web API. Gives the ID that
-    /// [`ConsoleCommands::outcome_of`] takes, if any.
+    /// token for the Xbox web API. Gives the ID that names the command, if
+    /// any.
     pub(crate) async fn send(
         &self,
         token: &XboxToken,
@@ -147,9 +152,35 @@ impl ConsoleCommands {
         outcome.map(|()| answer.op_id)
     }
 
+    /// Sends the shell command `command` once, and gives whether the console
+    /// did it. One whose outcome is not known in time counts as done: what
+    /// the console lists tells the rest.
+    pub(crate) async fn send_and_wait(
+        &self,
+        token: &XboxToken,
+        server_id: &str,
+        command: &'static str,
+        parameters: Value,
+    ) -> Result<(), CommandError> {
+        let operation = self
+            .send(token, server_id, "Shell", command, parameters)
+            .await?;
+        let Some(operation) = operation else {
+            return Ok(());
+        };
+        for _ in 0..OUTCOME_TRIES {
+            // An outcome that cannot be had is no reason to send it again.
+            if let Ok(Some(outcome)) = self.outcome_of(token, server_id, &operation).await {
+                return outcome;
+            }
+            tokio::time::sleep(OUTCOME_EVERY).await;
+        }
+        Ok(())
+    }
+
     /// What became of the command `operation` that was sent to the console
     /// `server_id`; none while the console has not said.
-    pub(crate) async fn outcome_of(
+    async fn outcome_of(
         &self,
         token: &XboxToken,
         server_id: &str,

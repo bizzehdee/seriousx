@@ -25,6 +25,7 @@ use crate::{
     console_command::CommandError,
     console_install::tests::download,
     console_library::Game,
+    console_uninstall::UninstallError,
     delay_overlay,
     filter_panel::FilterPanel,
     friends_view::tests::friend,
@@ -44,6 +45,7 @@ use crate::{
     theme,
     ui_draw::UiDraw,
     ui_pad::events_for_key,
+    uninstall_question::UninstallQuestion,
     window_mode::WindowMode,
     xbox_api::ApiError,
 };
@@ -216,6 +218,7 @@ fn library(tab: Tab) -> LibraryView {
             name: name.to_owned(),
             last_played: None,
             package: None,
+            size: None,
         })
         .collect();
     let cloud = |product_id: &str, name: &str| CloudGame {
@@ -376,6 +379,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             name: "Quiet Harbour: The Complete Edition".to_owned(),
             title_id: Some(1),
             installed: installed.then(|| "SKYHOOK".to_owned()),
+            size: installed.then_some(2_497_540_096),
             to_install: false,
             cloud: Some(library(Tab::Library).cloud[0].clone()),
         });
@@ -416,6 +420,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             name: "Quiet Harbour: The Complete Edition".to_owned(),
             title_id: Some(1),
             installed: None,
+            size: None,
             to_install: true,
             cloud: Some(library(Tab::Library).cloud[0].clone()),
         });
@@ -427,6 +432,26 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             screens::show(ui, &mut screen, &signed_out, battery, &mut found);
         });
     }
+    let mut question = UninstallQuestion::new();
+    let mut found = library(Tab::Library);
+    let mut screen = choosing(&consoles);
+    // Alone, as it is drawn over the page.
+    take("uninstall-question", window, 0, &mut |ui| {
+        question.show(ui, "Night Circuit", "Living room", Some("2.5 GB"));
+    });
+    found.open_page(GamePage::new(PageGame {
+        name: "Night Circuit".to_owned(),
+        title_id: None,
+        installed: Some("NIGHTCIRCUIT".to_owned()),
+        size: Some(2_497_540_096),
+        to_install: false,
+        cloud: None,
+    }));
+    let failed = Err(UninstallError::Command(CommandError::RemoteOff));
+    found.uninstalled("Living room", "NIGHTCIRCUIT", failed, Instant::now());
+    take("game-not-uninstalled", window, 0, &mut |ui| {
+        screens::show(ui, &mut screen, &signed_out, battery, &mut found);
+    });
     let friends = || {
         vec![
             friend("TidalFox", true, Some("Paper Kings")),

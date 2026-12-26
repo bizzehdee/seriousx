@@ -18,9 +18,6 @@ use crate::{
     text,
 };
 
-/// How often, and how many times, the outcome of the command is asked for.
-const OUTCOME_EVERY: Duration = Duration::from_secs(2);
-const OUTCOME_TRIES: usize = 15;
 /// How often the downloads are asked for while one runs, and while one only
 /// waits.
 const RUNNING_EVERY: Duration = Duration::from_secs(5);
@@ -46,26 +43,14 @@ pub(crate) async fn install(
     if !is_product_id(product_id) {
         return Err(CommandError::Refused);
     }
-    let operation = commands
-        .send(
+    commands
+        .send_and_wait(
             token,
             server_id,
-            "Shell",
             "InstallPackages",
             json!([{ "bigCatIdList": product_id }]),
         )
-        .await?;
-    let Some(operation) = operation else {
-        return Ok(());
-    };
-    for _ in 0..OUTCOME_TRIES {
-        // An outcome that cannot be had is no reason to send it again.
-        if let Ok(Some(outcome)) = commands.outcome_of(token, server_id, &operation).await {
-            return outcome;
-        }
-        tokio::time::sleep(OUTCOME_EVERY).await;
-    }
-    Ok(())
+        .await
 }
 
 /// A download on a console, as it last reported it.

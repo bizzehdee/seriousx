@@ -69,6 +69,7 @@ use crate::{
     console_install::Download,
     console_library::Game,
     console_power::{self, AskedToTurnOff},
+    console_uninstall::UninstallError,
     controller_hold::ControllerHold,
     controller_list::ControllerList,
     decode_thread::{DecodeThread, Outcome},
@@ -2337,6 +2338,27 @@ fn ask_install<'a>(
     })
 }
 
+/// An uninstall that runs (#253): the server ID, the product ID, and what
+/// came of it.
+type UninstallAsk<'a> =
+    Pin<Box<dyn Future<Output = (String, String, Result<(), UninstallError>)> + 'a>>;
+
+fn ask_uninstall<'a>(
+    manager: &'a TokenManager,
+    library: Option<&'a Library>,
+    server_id: String,
+    product_id: String,
+) -> UninstallAsk<'a> {
+    Box::pin(async move {
+        let result = match (library, library::token(manager).await) {
+            (Some(library), Ok(token)) => library.uninstall(&token, &server_id, &product_id).await,
+            (None, _) => Err(CommandError::Unreachable.into()),
+            (_, Err(error)) => Err(error.into()),
+        };
+        (server_id, product_id, result)
+    })
+}
+
 /// The downloads of a console being asked for (#252), with its server ID.
 type DownloadsAsk<'a> =
     Pin<Box<dyn Future<Output = (String, Result<Vec<Download>, CommandError>)> + 'a>>;
@@ -2434,6 +2456,8 @@ async fn run_screens(
     // while it is asked, so later ones wait here.
     let mut installs_to_ask: VecDeque<(String, String)> = VecDeque::new();
     let mut asking_install: Option<InstallAsk<'_>> = None;
+    let mut uninstalls_to_ask: VecDeque<(String, String)> = VecDeque::new();
+    let mut uninstalling: Option<UninstallAsk<'_>> = None;
     let mut asking_downloads: Option<DownloadsAsk<'_>> = None;
     let mut art_fetch = GameArt::new()
         .ok()
@@ -2498,6 +2522,8 @@ async fn run_screens(
                         asking_progress = None;
                         installs_to_ask.clear();
                         asking_install = None;
+                        uninstalls_to_ask.clear();
+                        uninstalling = None;
                         asking_downloads = None;
                         if let Some(fetch) = &mut art_fetch {
                             fetch.forget();
@@ -2520,6 +2546,9 @@ async fn run_screens(
                     library_view.owned_given_up();
                     installs_to_ask.clear();
                     asking_install = None;
+                    uninstalls_to_ask.clear();
+                    uninstalling = None;
+                    library_view.uninstalls_given_up();
                     asking_downloads = None;
                     library_view.installs.given_up(Instant::now());
                     if let Place::Console(console) = &place {
@@ -2746,6 +2775,14 @@ async fn run_screens(
                     installs_to_ask.push_back((server_id, product_id));
                     (shown.clone(), None)
                 }
+                Action::Uninstall {
+                    server_id,
+                    product_id,
+                } => {
+                    tracing::info!("asking a console to uninstall a game");
+                    uninstalls_to_ask.push_back((server_id, product_id));
+                    (shown.clone(), None)
+                }
                 Action::Settings(SettingsAction::TestMotor(motor)) => {
                     if let Some(reader) = &button_reader {
                         reader.test(motor);
@@ -2815,7 +2852,7 @@ async fn run_screens(
         if next_job.is_none()
             && work.is_none()
             && let Some(server_id) = library_view.console.clone()
-            && library_view.installs.take_relist()
+            && library_view.take_relist()
         {
             next_job = Some(Job::ListGames(server_id));
         }
@@ -2835,6 +2872,16 @@ async fn run_screens(
                 Some(api) => asking_progress = Some(ask_progress(manager, api, title_id)),
                 None => library_view.progress_answered(title_id, Err(ApiError::Unreachable)),
             }
+        }
+        if uninstalling.is_none()
+            && let Some((server_id, product_id)) = uninstalls_to_ask.pop_front()
+        {
+            uninstalling = Some(ask_uninstall(
+                manager,
+                library.as_ref(),
+                server_id,
+                product_id,
+            ));
         }
         if asking_install.is_none()
             && let Some((server_id, product_id)) = installs_to_ask.pop_front()
@@ -2949,6 +2996,11 @@ async fn run_screens(
             owned = next_list(&mut owned_list) => {
                 owned_list = None;
                 library_view.owned_listed(owned);
+            }
+            (server_id, product_id, result) = next_list(&mut uninstalling) => {
+                uninstalling = None;
+                tracing::info!(done = result.is_ok(), "an uninstall ended");
+                library_view.uninstalled(&server_id, &product_id, result, Instant::now());
             }
             (server_id, product_id, result) = next_list(&mut asking_install) => {
                 asking_install = None;

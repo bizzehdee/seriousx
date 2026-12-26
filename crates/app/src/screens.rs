@@ -210,6 +210,12 @@ pub(crate) enum Action {
         server_id: String,
         product_id: String,
     },
+    /// Confirmed that the game of this product ID is uninstalled from the
+    /// console of this server ID (#253).
+    Uninstall {
+        server_id: String,
+        product_id: String,
+    },
     /// Did this on the settings screen.
     Settings(SettingsAction),
 }

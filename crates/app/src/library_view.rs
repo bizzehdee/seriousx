@@ -20,12 +20,13 @@ use crate::{
     console_command::CommandError,
     console_install::{Download, InstallState, Installs},
     console_library::Game,
+    console_uninstall::{UninstallError, UninstallState},
     console_view::TURN_OFF_KEY,
     filter_panel::FilterPanel,
     friends_view::FriendsView,
     game_art,
     game_details::{GameDetails, Genre},
-    game_page::{GamePage, InstallOnPage, PageAnswer, PageGame},
+    game_page::{GamePage, OnConsoleNow, PageAnswer, PageGame},
     game_progress::GameProgress,
     install_icon,
     library_filter::{Filter, Order},
@@ -181,6 +182,11 @@ pub(crate) struct LibraryView {
     owned_failed: bool,
     /// The installs on the console shown.
     pub(crate) installs: Installs,
+    /// The uninstalls there that go on or failed, by product ID in capitals
+    /// (#253).
+    uninstalls: HashMap<String, UninstallState>,
+    /// Whether the console's games are to be listed again.
+    relist: bool,
     /// How the cloud's games show; none are held while they are hidden
     /// (#246).
     cloud_games: CloudGames,
@@ -266,6 +272,7 @@ impl LibraryView {
     pub(crate) fn open(&mut self, server_id: &str) {
         if self.console.as_deref() != Some(server_id) {
             self.games.clear();
+            self.uninstalls.clear();
         }
         self.console = Some(server_id.to_owned());
         if let Some(store) = &self.store {
@@ -327,7 +334,67 @@ impl LibraryView {
             tile.product_id = game.product_id.clone();
             page.game.to_install = false;
             page.game.installed = Some(game.product_id.clone());
+            page.game.size = game.size;
         }
+    }
+
+    /// Takes what came of the uninstall of the game `product_id` from the
+    /// console `server_id`. Its page then has what the game offers without
+    /// the console, and closes when that is nothing.
+    pub(crate) fn uninstalled(
+        &mut self,
+        server_id: &str,
+        product_id: &str,
+        result: Result<(), UninstallError>,
+        now: Instant,
+    ) {
+        if self.console.as_deref() != Some(server_id) {
+            return;
+        }
+        let id = product_id.to_ascii_uppercase();
+        // Whatever came of it, the console's own list is right.
+        self.relist = true;
+        if let Err(error) = result {
+            self.uninstalls.insert(id, UninstallState::Failed(error));
+            return;
+        }
+        self.uninstalls.remove(&id);
+        self.games
+            .retain(|game| !game.product_id.eq_ignore_ascii_case(product_id));
+        // The downloads still tell of its install: a new one has to be told
+        // from it.
+        self.installs.open(server_id, now);
+        let Some((mut tile, mut page)) = self
+            .page
+            .take_if(|(tile, _)| tile.product_id.eq_ignore_ascii_case(product_id))
+        else {
+            return;
+        };
+        let owned = self.owned.iter().find(|game| game.product_id == id);
+        if owned.is_none() && tile.cloud.is_none() {
+            return;
+        }
+        let in_cloud = tile.cloud.as_ref().and_then(|game| game.art.clone());
+        tile.art = owned.and_then(|game| game.art.clone()).or(in_cloud);
+        tile.installed = false;
+        tile.to_install = owned.is_some();
+        page.game.installed = None;
+        page.game.size = None;
+        page.game.to_install = tile.to_install;
+        self.page = Some((tile, page));
+    }
+
+    /// The uninstalls were given up, as a session starts: the console's list
+    /// tells what became of them.
+    pub(crate) fn uninstalls_given_up(&mut self) {
+        self.uninstalls.clear();
+    }
+
+    /// Whether the console's games are to be listed again, once.
+    pub(crate) fn take_relist(&mut self) -> bool {
+        // Both, so that one listing serves both.
+        let installed = self.installs.take_relist();
+        std::mem::take(&mut self.relist) || installed
     }
 
     /// Whether there are owned games.
@@ -498,6 +565,8 @@ impl LibraryView {
         self.cloud.clear();
         self.owned.clear();
         self.installs = Installs::default();
+        self.uninstalls.clear();
+        self.relist = false;
         self.art.clear();
         self.details.clear();
         self.page = None;
@@ -701,16 +770,17 @@ impl LibraryView {
         }
         if let Some(tile) = chosen {
             let id = tile.product_id.to_ascii_uppercase();
-            // The console's own title ID first.
             let on_console = self
                 .games
                 .iter()
-                .find(|game| tile.installed && game.product_id == tile.product_id)
-                .map(|game| game.title_id);
+                .find(|game| tile.installed && game.product_id == tile.product_id);
+            let title_id = on_console.map(|game| game.title_id);
             let known = self.details.get(&id).and_then(|details| details.title_id);
             let page = GamePage::new(PageGame {
                 name: tile.name.clone(),
-                title_id: on_console.filter(|id| *id != 0).or(known),
+                // The console's own first.
+                title_id: title_id.filter(|id| *id != 0).or(known),
+                size: on_console.and_then(|game| game.size),
                 installed: tile.installed.then(|| tile.product_id.clone()),
                 to_install: tile.to_install,
                 cloud: tile.cloud.clone(),
@@ -728,11 +798,16 @@ impl LibraryView {
         let (tile, mut page) = self.page.take()?;
         let art = self.texture(ui.ctx(), &tile);
         let name = console.map_or("", |entry| entry.name.as_str());
-        let install = InstallOnPage {
-            state: self
+        let install = OnConsoleNow {
+            install: self
                 .installs
                 .state(&tile.product_id, Instant::now())
                 .filter(|_| tile.to_install),
+            uninstall: self
+                .uninstalls
+                .get(&tile.product_id.to_ascii_uppercase())
+                .copied()
+                .filter(|_| tile.installed),
             standby: console.is_some_and(|entry| entry.power_state == STANDBY),
         };
         let answer = page.show(ui, name, art.as_ref(), install, &mut self.pictures);
@@ -751,6 +826,15 @@ impl LibraryView {
                         let server_id = console?.server_id.clone();
                         self.installs.ask(&product_id);
                         Some(Action::Install {
+                            server_id,
+                            product_id,
+                        })
+                    }
+                    PageAnswer::Uninstall => {
+                        let server_id = console?.server_id.clone();
+                        let id = product_id.to_ascii_uppercase();
+                        self.uninstalls.insert(id, UninstallState::Running);
+                        Some(Action::Uninstall {
                             server_id,
                             product_id,
                         })
@@ -1194,6 +1278,7 @@ mod tests {
             name: name.to_owned(),
             last_played: None,
             package: None,
+            size: None,
         }
     }
 
@@ -1328,6 +1413,7 @@ mod tests {
             name: name.to_owned(),
             last_played: None,
             package: None,
+            size: None,
         };
         let mut view = view_with(vec![game("One"), game("Two")]);
 
@@ -1812,6 +1898,45 @@ mod tests {
             press_button(&context, &mut view, &entries, &texts, "Play on Den"),
             launch("AAA1")
         );
+    }
+
+    #[test]
+    fn a_game_is_uninstalled_from_its_page_and_then_offered_again() {
+        let context = theme::new_context();
+        let entries = [entry("Den", "CONSOLE1")];
+        let now = Instant::now();
+        let start = |view: &mut LibraryView, name: &str| {
+            open_game(&context, view, &entries, name);
+            let (_, page) = view.page.as_ref().unwrap();
+            assert!(page.game.installed.is_some());
+        };
+        let mut view = view_with(vec![game("AAA1", "Owned"), game("BBB2", "On a disc")]);
+        view.owned = vec![owned_game("AAA1", "Owned")];
+
+        start(&mut view, "Owned");
+        view.uninstalls
+            .insert("AAA1".to_owned(), UninstallState::Running);
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        assert!(shows(&texts, text::uninstall_running()), "{texts:?}");
+        let failed = Err(UninstallError::WhichCopy);
+        view.uninstalled("CONSOLE1", "AAA1", failed, now);
+        assert!(view.take_relist() && !view.take_relist(), "once");
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        assert!(shows(&texts, text::uninstall_which_copy()), "{texts:?}");
+        view.uninstalled("OTHER", "AAA1", Ok(()), now);
+        assert_eq!(view.games.len(), 2, "another console's");
+
+        view.uninstalled("CONSOLE1", "AAA1", Ok(()), now);
+        assert!(view.take_relist());
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        assert!(shows(&texts, "Install on Den"), "{texts:?}");
+        assert!(!shows(&texts, "Uninstall"), "{texts:?}");
+        view.page = None;
+
+        start(&mut view, "On a disc");
+        view.uninstalled("CONSOLE1", "BBB2", Ok(()), now);
+        assert!(!view.page_open(), "nothing is left to do with it");
+        assert!(view.games.is_empty());
     }
 
     #[test]

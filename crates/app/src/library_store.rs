@@ -159,6 +159,7 @@ mod tests {
             name: name.to_owned(),
             last_played: Some("2024-06-01T10:00:00Z".to_owned()),
             package: Some("Contoso.Game_8wekyb3d8bbwe".to_owned()),
+            size: None,
         }
     }
 
