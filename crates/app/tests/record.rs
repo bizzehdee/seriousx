@@ -1208,14 +1208,16 @@ async fn a_new_mapping_of_the_virtual_pad_applies_mid_session() {
     let mut swapped = PadMap::default();
     swapped.set(PadInput::key("Space"), PadTarget::Button(Button::B));
     maps.send(swapped).unwrap();
-    // The key comes once the session has taken the mapping.
-    tokio::spawn(async move {
+    // `until` first runs once the session streams, however long its start
+    // took, so the key always comes after the session has the mapping.
+    let until = async move {
         tokio::time::sleep(SHORT / 4).await;
         let _ = keys.send(WindowInput::Pad(PadEvent::Input(
             PadInput::key("Space"),
             true,
         )));
-    });
+        tokio::time::sleep(SHORT / 4).await;
+    };
     let mut channel = GamepadChannel {
         changes: changes_receiver,
         rumble,
@@ -1231,7 +1233,7 @@ async fn a_new_mapping_of_the_virtual_pad_applies_mid_session() {
         &live_options(),
         &mut sink,
         Some(&mut channel),
-        tokio::time::sleep(SHORT),
+        until,
         &mut Vec::new(),
     )
     .await
