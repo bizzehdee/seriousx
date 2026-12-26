@@ -8,7 +8,7 @@ use std::{sync::Arc, time::Duration};
 use serde_json::{Value, json};
 use seriousx_auth::{AuthError, AuthState, TokenManager};
 use seriousx_core::IceCandidate;
-use seriousx_signalling::{Keepalive, SignallingClient, SignallingError};
+use seriousx_signalling::{Keepalive, Queue, Session, SignallingClient, SignallingError};
 use support::{
     TestTime,
     auth::{
@@ -223,4 +223,124 @@ async fn a_cloud_request_rejected_twice_keeps_the_sign_in() {
         "{error:?}"
     );
     assert_eq!(manager.state(), AuthState::SignedIn);
+}
+
+/// Mounts the state `name`, given `times` times, before those mounted next.
+async fn mount_state(server: &MockServer, name: &str, times: u64) {
+    Mock::given(method("GET"))
+        .and(path(format!("{SESSION}/state")))
+        .respond_with(ok(state(name)))
+        .up_to_n_times(times)
+        .expect(times)
+        .mount(server)
+        .await;
+}
+
+async fn mount_wait_time(server: &MockServer, response: ResponseTemplate) {
+    mount_once(server, "GET", &format!("/v1/waittime/{TITLE_ID}"), response).await;
+}
+
+async fn started_session(server: &MockServer, client: &SignallingClient) -> Session {
+    mount_once(server, "POST", PLAY_PATH, started()).await;
+    client.start_cloud_session(TITLE_ID).await.unwrap()
+}
+
+/// Waits for `session` with a limit of [`TIMEOUT`]. Gives what was told.
+async fn wait(
+    client: &SignallingClient,
+    session: &Session,
+    time: &TestTime,
+) -> (Result<(), SignallingError>, Vec<Queue>) {
+    let mut told = Vec::new();
+    let result = client
+        .wait_for_server(
+            session,
+            TITLE_ID,
+            TIMEOUT,
+            |duration| time.sleep(duration),
+            || time.now(),
+            |queue| told.push(queue),
+        )
+        .await;
+    (result, told)
+}
+
+#[tokio::test]
+async fn the_queue_is_told_once_with_its_time_and_the_limit_does_not_run_in_it() {
+    let server = MockServer::start().await;
+    let (client, _) = cloud_client(&server, 1).await;
+    let session = started_session(&server, &client).await;
+    let estimate = json!({ "estimatedTotalWaitTimeInSeconds": 240 });
+    mount_wait_time(&server, ok(estimate)).await;
+    // Two minutes in the queue, and then 59.5 s of the limit of 60 s.
+    mount_state(&server, "WaitingForResources", 24).await;
+    mount_state(&server, "Provisioning", 119).await;
+    mount_state(&server, "Provisioned", 1).await;
+    let time = TestTime::new();
+
+    let (result, told) = wait(&client, &session, &time).await;
+
+    result.unwrap();
+    assert_eq!(
+        told,
+        [Queue::Waiting(Some(Duration::from_secs(240))), Queue::Over]
+    );
+    assert_eq!(time.slept(), Duration::from_millis(120_000 + 59_500));
+}
+
+#[tokio::test]
+async fn the_limit_runs_once_the_queue_is_over() {
+    let server = MockServer::start().await;
+    let (client, _) = cloud_client(&server, 1).await;
+    let session = started_session(&server, &client).await;
+    mount_wait_time(&server, ResponseTemplate::new(500)).await;
+    mount_state(&server, "WaitingForResources", 2).await;
+    mount_state(&server, "Provisioning", 121).await;
+
+    let (result, _) = wait(&client, &session, &TestTime::new()).await;
+
+    assert!(
+        matches!(result, Err(SignallingError::SessionTimedOut { .. })),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_wait_goes_on_when_no_time_is_known() {
+    for response in [
+        ResponseTemplate::new(500),
+        ok(json!({})),
+        ok(json!({ "estimatedTotalWaitTimeInSeconds": -1 })),
+        ok(json!({ "estimatedTotalWaitTimeInSeconds": 86_401 })),
+    ] {
+        let server = MockServer::start().await;
+        let (client, _) = cloud_client(&server, 1).await;
+        let session = started_session(&server, &client).await;
+        mount_wait_time(&server, response).await;
+        mount_state(&server, "WaitingForResources", 1).await;
+        mount_state(&server, "Provisioned", 1).await;
+
+        let (result, told) = wait(&client, &session, &TestTime::new()).await;
+
+        result.unwrap();
+        assert_eq!(told, [Queue::Waiting(None), Queue::Over]);
+    }
+}
+
+#[tokio::test]
+async fn the_queue_ends_after_an_hour() {
+    let server = MockServer::start().await;
+    let (client, _) = cloud_client(&server, 1).await;
+    let session = started_session(&server, &client).await;
+    mount_wait_time(&server, ResponseTemplate::new(500)).await;
+    mount_state(&server, "WaitingForResources", 721).await;
+    let time = TestTime::new();
+
+    let (result, _) = wait(&client, &session, &time).await;
+
+    assert!(
+        matches!(result, Err(SignallingError::QueueTimedOut { .. })),
+        "{result:?}"
+    );
+    assert_eq!(time.slept(), Duration::from_secs(3600));
 }

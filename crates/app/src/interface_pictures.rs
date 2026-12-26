@@ -326,6 +326,15 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             loading::show(ui, Some(&loading::connecting_to("Living room")), &progress)
         });
     });
+    let queue = [
+        text::loading_queue().to_owned(),
+        text::loading_queue_minutes(4),
+    ];
+    take("loading-cloud", window, 0, &mut |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
+            loading::show_with_cancel(ui, Some(&loading::starting_in_cloud("Game One")), &queue)
+        });
+    });
 }
 
 #[tokio::test]

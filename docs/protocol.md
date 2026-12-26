@@ -25,6 +25,7 @@ Xbox Cloud Gaming uses the same flow, checked with one stream ([record](decision
 - The streaming token is that of the offering `xgpuweb`, or of `xgpuwebf2p`, the free games, when the first refuses the account. Each has a server of its own that issues it, and names the regions.
 - There is no console list. The "play" request goes to `/v5/sessions/cloud/play` with the game's `titleId` and an empty `serverId`.
 - Every later request uses the path that the answer gives.
+- The state can be `WaitingForResources` while there is no free server, after the references: no wait has been seen. The client then asks for the state every 5 seconds, and one time for `/v1/waittime/<titleId>`, whose `estimatedTotalWaitTimeInSeconds` is the time to show.
 
 ## Media
 
@@ -55,6 +56,7 @@ None. The unverified assumptions about the protocol (A4 to A6, A9, A10) are in [
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | The queue of a cloud session (#235). |
 | 2026-12-26 | Added | How a session of Xbox Cloud Gaming differs from one on a console (#234). |
 | 2026-12-10 | Changed | Step 8: the two messages that the console sends after the handshake. |
 | 2026-12-10 | Changed | Steps 5 and 6: the shape of the replies, from the recorded ones. |

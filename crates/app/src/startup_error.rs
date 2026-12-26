@@ -2,15 +2,20 @@
 //! could not run (T99): started from the Start menu or a launcher, standard
 //! error is seen by no one. Standard error keeps the whole error.
 
+use std::borrow::Cow;
+
 use seriousx_pipeline::{GraphicsError, SelectionError};
 
-use crate::{cli::CliError, library::LibraryError, play::PlayError, session_end, text};
+use crate::{
+    cli::CliError, cloud_error::cloud_line, library::LibraryError, play::PlayError, session_end,
+    text,
+};
 
 /// The sentence that says why the window's run ended with `error`.
 pub(crate) fn reason(error: &CliError) -> String {
     match error {
         CliError::Config(error) => text::error_config(error),
-        CliError::Play(error) => play_reason(error).to_owned(),
+        CliError::Play(error) => play_reason(error).into_owned(),
         CliError::StoredSignIn(_) => stored_sign_in_reason().to_owned(),
         _ => text::error_not_started().to_owned(),
     }
@@ -20,8 +25,9 @@ fn stored_sign_in_reason() -> &'static str {
     text::error_stored_sign_in()
 }
 
-fn play_reason(error: &PlayError) -> &'static str {
-    match error {
+fn play_reason(error: &PlayError) -> Cow<'static, str> {
+    let reason = match error {
+        PlayError::Cloud(error) => return cloud_line(error),
         PlayError::EventLoop(_) | PlayError::Window(_) => text::error_window(),
         PlayError::Surface(_) => text::error_surface(),
         PlayError::Graphics(GraphicsError::NoAdapter(_)) => text::error_no_gpu(),
@@ -43,7 +49,8 @@ fn play_reason(error: &PlayError) -> &'static str {
         PlayError::Transport(_) | PlayError::Stream(_) | PlayError::Live(_) => {
             session_end::reason(error)
         }
-    }
+    };
+    reason.into()
 }
 
 /// The message box's text for `error`.
@@ -132,6 +139,16 @@ mod tests {
         assert_eq!(
             text,
             "The video stopped unexpectedly.\n\nRun `seriousx --verbose` in a terminal for the details."
+        );
+    }
+
+    #[test]
+    fn a_cloud_session_that_failed_has_its_own_reason() {
+        assert_eq!(
+            play(PlayError::Cloud(Box::new(PlayError::Transport(
+                seriousx_core::TransportError::Connection("closed".to_owned())
+            )))),
+            "The cloud session could not start."
         );
     }
 }

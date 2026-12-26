@@ -526,6 +526,7 @@ fn live_options() -> LiveOptions<'static> {
     LiveOptions {
         console: None,
         ask_console: None,
+        cloud_title: None,
         timeout: Duration::from_secs(5),
         keepalive_interval: LONG,
         keyframe_interval: LONG,

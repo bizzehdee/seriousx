@@ -39,6 +39,12 @@
   "button.try_again": "Tentar de novo",
   "button.turn_off": "Desligar",
 
+  "cloud.failed": "Não foi possível iniciar a sessão na nuvem.",
+  "cloud.failed_code": "Não foi possível iniciar a sessão na nuvem ({code}).",
+  "cloud.no_server": "Nenhum servidor ficou livre em uma hora. Tente mais tarde.",
+  "cloud.not_offered": "Esta conta não tem jogos na nuvem, ou eles não são oferecidos na sua região.",
+  "cloud.unreachable": "Não foi possível contatar o Xbox Cloud Gaming.",
+
   "combination.guide": "O botão guia não pode estar na combinação que encerra a sessão.",
   "combination.too_few": "Escolha pelo menos dois botões para a combinação que encerra a sessão.",
   "combination.unknown": "A combinação que encerra a sessão tem um botão que não existe.",
@@ -209,8 +215,16 @@
   "library.unreachable": "A biblioteca não foi atualizada: não foi possível acessar o Xbox Live.",
   "library.updating": "Atualizando a biblioteca",
 
+  "loading.cloud": "Iniciando {game} na nuvem",
+
   "loading.connecting": "Conectando a {console}",
   "loading.loading": "Carregando",
+  "loading.queue": "Aguardando um servidor livre",
+  "loading.queue_minutes": {
+    "one": "Cerca de {count} minuto",
+    "other": "Cerca de {count} minutos"
+  },
+  "loading.queue_soon": "Menos de um minuto",
   "loading.reconnecting": "Reconectando a {console}, tentativa {number} de {tries}",
   "loading.signing_out": "Saindo",
 
@@ -240,6 +254,7 @@
 
   "progress.connected": "Conectado após {seconds} s",
   "progress.connecting": "Conectando ao console: {seconds} s",
+  "progress.connecting_cloud": "Conectando ao servidor: {seconds} s",
   "progress.first_picture": "Primeira imagem após {seconds} s",
   "progress.ready": "Sessão pronta após {seconds} s",
   "progress.starting": "Iniciando a sessão: {seconds} s",

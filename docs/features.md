@@ -10,6 +10,16 @@ Status: in progress (M1, UI in M7): `seriousx sign-in` and `seriousx sign-out`, 
 The client lists the consoles on the account and starts a Remote Play session on the selected console. When the account has more than one console, the user chooses one: in the terminal, or in the console picker of the UI. Design: [Protocol](protocol.md).
 Status: planned (M2).
 
+### Cloud gaming
+
+A session of a game in Xbox Cloud Gaming, beside those on a console ([record](decisions/cloud-gaming.md)). It uses the account's monthly playtime.
+
+- **The wait.** While Microsoft has no free server, the loading screen says "Waiting for a free server" and, when the service gives a time, about how many minutes are left. The time limit of a session's start does not run meanwhile. The client stops waiting after an hour.
+- **Leaving it.** "Cancel", Escape, B on the controller and closing the window each end the start of a cloud session at once, also while it waits. The session is stopped at the service, so that it keeps no place in the queue and uses no playtime.
+- **Why it did not start.** One plain line: the account has no cloud gaming, no server was free, the service could not be reached, or else the service's code.
+
+Status: the session (#234), the wait and the errors (#235) are done and tested against a local server. Nothing in the client starts one yet: the command is #236 and the library #237. The queue itself has not been seen, and neither have the codes for an account without playtime and for a game that is not available.
+
 ### Turning the console off
 On the console picker, a console that is on has "Turn off" in its row. It asks in the row, "Turn off <name>?", with "Turn off" and "Cancel"; Escape, or B on a controller, cancels. Confirming shows "Asking <name> to turn off" while the client asks Xbox Live's console command service, with the token it already holds for Xbox Live, to turn that console off ([record](decisions/console-power.md)). Then the picker lists the consoles again, with a line that says what happened: "The console was asked to turn off.", or "The console did not turn off:" and why (its remote features are off, with where to turn them on; Xbox Live does not know it as one of the account's consoles; it is not paired with the account; Xbox Live refused the request; Xbox Live could not be reached; the sign-in could not be used). "The console was asked to turn off." goes the next time the picker asks for the consoles again, within about 10 s; a line that says why it did not turn off stays until the user does something else ([#229](https://github.com/bizzehdee/seriousx/issues/229)). The service goes on reporting "On" for some minutes after it accepts the request, so until it reports another state the console shows "Turning off…" in place of "On", without "Turn off"; five minutes after the request it shows "Still reported as on", with "Turn off" again. A session on that console, or a restart of the client, ends this ([#228](https://github.com/bizzehdee/seriousx/issues/228)). After that line the picker does not start a session by itself. With "Turn the console off" under "After a session" in the [Settings window](#settings-window), or `[session] turn_off_after = true` in `seriousx.toml`, a session that the user ends with "End session" or the [controller combination](#controller-combination-in-a-session) is followed by the same request for that console; a lost connection, a reconnect or a closed window is not. The service has no separate sleep command: what the console does is taken to follow its own power mode, standby with "Sleep" and off with "Energy saving", which is not verified. The log gives the outcome's code and the HTTP status, never the console's ID or name.
 Status: in progress ([#211](https://github.com/bizzehdee/seriousx/issues/211)), as the owner asked on 2026-12-19. It is built and tested against a local server. Still to come: the owner's check on their account, from the picker and with the setting, and what the console does in each power mode.
@@ -190,6 +200,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | Cloud gaming: the wait for a free server, leaving it, and the reasons a session did not start (#235). |
 | 2026-12-26 | Added | Language: the window in English, French, Spanish and Brazilian Portuguese, with a setting ([#243](https://github.com/bizzehdee/seriousx/issues/243)). |
 | 2026-12-24 | Fixed | Turning the console off: the console shows "Turning off…" until the service reports a change, and "Still reported as on" after five minutes ([#228](https://github.com/bizzehdee/seriousx/issues/228)). |
 | 2026-12-22 | Fixed | Gamepad input: a controller that disconnects and comes back is followed again over an idle one, and what was held on it is let go of ([#245](https://github.com/bizzehdee/seriousx/issues/245)). |

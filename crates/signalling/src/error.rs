@@ -44,6 +44,13 @@ pub enum SignallingError {
         /// The last state that the service reported.
         last_state: String,
     },
+    /// Xbox Cloud Gaming had no free server within the time that the client
+    /// waits for one.
+    #[error("no cloud server was free within {} minutes", .limit.as_secs() / 60)]
+    QueueTimedOut {
+        /// The time limit.
+        limit: Duration,
+    },
     /// The body of a request could not be written.
     #[error("a request to the streaming service could not be written")]
     InvalidRequest,

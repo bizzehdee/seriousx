@@ -35,7 +35,7 @@ use seriousx_input::{
 use seriousx_pipeline::{
     DataRate, Decoded, DelayMeter, GraphicsError, RecoveringDecoder, RecoveryError, SelectionError,
 };
-use seriousx_signalling::{KEEPALIVE_INTERVAL, SignallingClient, SignallingError};
+use seriousx_signalling::{KEEPALIVE_INTERVAL, Queue, SignallingClient, SignallingError};
 use seriousx_transport::{KEYFRAME_INTERVAL, ReceiveBuffer, WebRtcTransport};
 use tokio::{
     runtime::Runtime,
@@ -98,7 +98,7 @@ use crate::{
     screenshot::Screenshots,
     session::{self, AskConsole, SessionError},
     session_end,
-    session_progress::Progress,
+    session_progress::{Progress, QueueWait},
     session_settings::{Closed, SessionSettings},
     setting_effect,
     settings_screen::{InputPick, Offered, SettingsAction, SettingsDraft},
@@ -138,6 +138,24 @@ const KEEP_AWAKE_REASON: &str = "Playing on an Xbox console";
 /// How long the notice of a game that did not start shows (#212).
 const LAUNCH_NOTICE_FOR: Duration = Duration::from_secs(5);
 
+/// A game to play in the cloud (#235).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudGame {
+    /// The ID that Xbox Cloud Gaming starts it by.
+    pub title_id: String,
+    pub name: String,
+}
+
+/// Where a session runs.
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    /// On the console of this name or server ID, or else on the account's
+    /// only one or as asked.
+    Console(Option<&'a str>, Option<AskConsole<'a>>),
+    /// In the cloud, with this game.
+    Cloud(&'a CloudGame),
+}
+
 /// What `play` shows and how.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PlayOptions {
@@ -172,6 +190,8 @@ pub struct PlayOptions {
     /// The name or the product ID of the game to launch once connected
     /// (#212).
     pub game: Option<String>,
+    /// The cloud game to play, in place of a session on a console (#235).
+    pub cloud_game: Option<CloudGame>,
     /// How long to wait for the session, and for each answer of the console
     /// while connecting.
     pub timeout: Duration,
@@ -216,6 +236,8 @@ pub struct PlayOptions {
 pub struct SignedIn {
     pub manager: Arc<TokenManager>,
     pub client: SignallingClient,
+    /// The client of Xbox Cloud Gaming (#234).
+    pub cloud: SignallingClient,
     pub runtime: Runtime,
 }
 
@@ -260,6 +282,9 @@ pub enum PlayError {
     Stream(#[from] StreamFault),
     #[error(transparent)]
     Live(#[from] LiveError<StreamFault>),
+    /// A session in the cloud failed (#235).
+    #[error("the cloud session failed")]
+    Cloud(#[source] Box<PlayError>),
     #[error("the video thread ended without a result")]
     StreamThreadLost,
     #[error(transparent)]
@@ -955,6 +980,13 @@ struct Screen {
     picture_at: Option<Instant>,
     /// The stages that the session's start has reached.
     progress: Progress,
+    /// Whether the session is one in the cloud, whose start can be left
+    /// (#235).
+    cloud: bool,
+    /// The wait of a cloud session for a free server, while it lasts.
+    queue: Option<QueueWait>,
+    /// Ends a session that has no bar, when its start is left.
+    leave: Option<oneshot::Sender<()>>,
     /// Where the console's titles go to be named, during a session.
     titles: Option<mpsc::UnboundedSender<TitleInfo>>,
     /// The server ID of the session's console, once it is chosen (#212).
@@ -1062,6 +1094,9 @@ impl Screen {
             picture_shown: false,
             picture_at: None,
             progress: Progress::default(),
+            cloud: false,
+            queue: None,
+            leave: None,
             titles: None,
             console_id: None,
             pending_launch: None,
@@ -1537,15 +1572,61 @@ impl Screen {
     fn draw_loading(&mut self) -> Result<(), RenderError> {
         let size = self.follow_size();
         let detail = self.loading_detail.clone();
-        let progress = self.progress.lines(Instant::now());
+        let now = Instant::now();
+        let progress = match &self.queue {
+            Some(queue) => queue.lines(now),
+            None => self.progress.lines(now),
+        };
+        let cloud = self.cloud;
+        if cloud {
+            self.follow_controller_while_waiting();
+        }
+        let mut left = false;
         self.run_ui(size, |ui, _| {
-            egui::CentralPanel::default()
-                .show(ui, |ui| loading::show(ui, detail.as_deref(), &progress));
+            egui::CentralPanel::default().show(ui, |ui| {
+                if cloud {
+                    left = loading::show_with_cancel(ui, detail.as_deref(), &progress);
+                } else {
+                    loading::show(ui, detail.as_deref(), &progress);
+                }
+            });
         });
+        if left {
+            self.leave_start();
+        }
         self.window.pre_present_notify();
         self.renderer.redraw(self.ui.painter())?;
         self.first_present();
         Ok(())
+    }
+
+    /// Gives the controller's steps to the UI while a cloud session starts,
+    /// and leaves the start when its combination was held to its end.
+    fn follow_controller_while_waiting(&mut self) {
+        if self.controller_mode.take_end() {
+            self.leave_start();
+        }
+        let steps: Vec<Nav> = self
+            .controller_steps
+            .as_ref()
+            .map(|steps| steps.try_iter().collect())
+            .unwrap_or_default();
+        for step in steps {
+            let focused = self.ui.focused();
+            self.ui.add_events(ui_pad::events(step, focused));
+        }
+    }
+
+    /// Ends the session whose start the user leaves.
+    fn leave_start(&mut self) {
+        tracing::info!("the start of the cloud session was left");
+        if let Some(bar) = &mut self.bar {
+            bar.end_session();
+        }
+        if let Some(leave) = self.leave.take() {
+            // The session has ended when its end is gone.
+            let _ = leave.send(());
+        }
     }
 
     /// After a present: the first shows the window, which Windows paints
@@ -1628,6 +1709,22 @@ impl FrameSink for Screen {
         }
     }
 
+    fn queue(&mut self, queue: Queue) {
+        let now = Instant::now();
+        self.queue = match queue {
+            Queue::Waiting(estimate) => Some(QueueWait {
+                since: now,
+                estimate,
+            }),
+            Queue::Over => {
+                // The time in the queue is not the server's.
+                self.progress = Progress::of_cloud();
+                self.progress.begin(Stage::Starting, now);
+                None
+            }
+        };
+    }
+
     fn connection(&mut self, figures: ConnectionFigures) {
         self.connection.figures(figures);
     }
@@ -1643,6 +1740,10 @@ impl FrameSink for Screen {
 
     fn waiting(&mut self) -> Result<bool, StreamFault> {
         if self.picture_shown {
+            if self.cloud {
+                // From here the controller is the game's.
+                self.controller_mode.set_on(false);
+            }
             return Ok(false);
         }
         self.draw_loading()?;
@@ -2219,8 +2320,7 @@ async fn run_screens(
                         let streamed = stream_console(
                             signed_in,
                             options,
-                            Some(&console.server_id),
-                            None,
+                            Target::Console(Some(&console.server_id), None),
                             screen,
                             async {
                                 tokio::select! {
@@ -2909,15 +3009,30 @@ fn show_console(
             }
             None => options.console.clone(),
         };
+        let target = match &options.cloud_game {
+            Some(game) => {
+                screen.loading_detail = Some(loading::starting_in_cloud(&game.name));
+                Target::Cloud(game)
+            }
+            None => Target::Console(
+                console.as_deref(),
+                Some(&crate::console_prompt::ask_in_terminal),
+            ),
+        };
+        let (leave, left) = oneshot::channel();
+        screen.leave = Some(leave);
         let received = stream_console(
             signed_in,
             options,
-            console.as_deref(),
-            Some(&crate::console_prompt::ask_in_terminal),
+            target,
             screen,
             async {
-                // A closed window, or a window thread that has gone.
-                let _ = stopped.await;
+                tokio::select! {
+                    // A closed window, or a window thread that has gone.
+                    _ = stopped => {}
+                    // "Cancel" while a cloud session starts.
+                    Ok(()) = left => {}
+                }
             },
             &mut keyboard_mouse,
         )
@@ -2933,7 +3048,7 @@ fn show_console(
     })
 }
 
-/// Starts a session on `console`, or as `ask` chooses, and shows it until
+/// Starts a session on `target` and shows it until
 /// `until` ends or the session does. The keyboard and mouse receiver is
 /// lent to the session and given back. Until the first picture, the screen
 /// shows the loading screen with the screen's `loading_detail`, which is
@@ -2941,8 +3056,7 @@ fn show_console(
 async fn stream_console(
     signed_in: &SignedIn,
     options: &PlayOptions,
-    console: Option<&str>,
-    ask: Option<AskConsole<'_>>,
+    target: Target<'_>,
     screen: &mut Screen,
     until: impl Future<Output = ()>,
     keyboard_mouse: &mut Option<mpsc::UnboundedReceiver<WindowInput>>,
@@ -2960,9 +3074,16 @@ async fn stream_console(
     screen.replay_folder = options.recordings_folder.clone();
     screen.state.save_screenshot.store(false, Ordering::Relaxed);
     screen.screenshots_folder = options.screenshots_folder.clone();
+    let (console, ask_console, cloud_title) = match target {
+        Target::Console(console, ask) => (console, ask, None),
+        Target::Cloud(game) => (None, None, Some(game.title_id.as_str())),
+    };
+    screen.cloud = cloud_title.is_some();
+    screen.queue = None;
     let live = LiveOptions {
         console,
-        ask_console: ask,
+        ask_console,
+        cloud_title,
         timeout: options.timeout,
         keepalive_interval: KEEPALIVE_INTERVAL,
         keyframe_interval: KEYFRAME_INTERVAL,
@@ -2980,14 +3101,25 @@ async fn stream_console(
     screen.connection_warning = !options.connection_warning_off;
     screen.picture_shown = false;
     screen.picture_at = None;
-    screen.progress = Progress::default();
-    // Only a session started from the UI has a bar to open and an end.
+    screen.progress = if screen.cloud {
+        Progress::of_cloud()
+    } else {
+        Progress::default()
+    };
     screen.controller_mode.clear();
-    let combination = screen.bar.is_some().then(|| {
+    // While a cloud session starts, the controller reaches "Cancel" (#235).
+    screen.controller_mode.set_on(screen.cloud);
+    // Only a session started from the UI has a bar to open and an end.
+    let with_bar = screen.bar.is_some();
+    let combination = (with_bar || screen.cloud).then(|| {
         let (steps, received) = std::sync::mpsc::channel();
         screen.controller_steps = Some(received);
         Combination {
-            buttons: options.end_combination,
+            buttons: if with_bar {
+                options.end_combination.bits()
+            } else {
+                0
+            },
             hold: options.end_hold,
             mode: Arc::clone(&screen.controller_mode),
             steps,
@@ -3040,7 +3172,11 @@ async fn stream_console(
     let naming = name_titles(signed_in, screen);
     let launching = start_launcher(signed_in, screen);
     let received = live_session::run_live(
-        &signed_in.client,
+        if screen.cloud {
+            &signed_in.cloud
+        } else {
+            &signed_in.client
+        },
         &mut transport,
         &live,
         screen,
@@ -3086,6 +3222,7 @@ async fn stream_console(
     // what it kept.
     screen.replay = None;
     screen.loading_detail = None;
+    screen.queue = None;
     screen.titles = None;
     if let Some(naming) = naming {
         naming.abort();
@@ -3098,7 +3235,15 @@ async fn stream_console(
     }
     // The window thread has gone when the window is closing.
     let _ = screen.proxy.send_event(ToWindow::Title(None));
-    Ok(received?)
+    let in_cloud = std::mem::take(&mut screen.cloud);
+    received.map_err(|error| {
+        let error = PlayError::from(error);
+        if in_cloud {
+            PlayError::Cloud(Box::new(error))
+        } else {
+            error
+        }
+    })
 }
 
 /// Asks the system to keep the screen on and not to sleep when idle while
@@ -3335,7 +3480,8 @@ pub(crate) const GAMEPAD_POLL: Duration = Duration::from_millis(10);
 /// the session gets nothing, with a warning.
 /// The end-session combination of a session's controller thread (#210).
 struct Combination {
-    buttons: EndCombination,
+    /// Its buttons, as bits; 0 for none.
+    buttons: u16,
     hold: EndHold,
     mode: Arc<ControllerMode>,
     /// Where the controller's steps go in the controller mode.
@@ -3417,7 +3563,7 @@ fn gamepad_reader(
             let (buttons, end_hold) = combination
                 .as_ref()
                 .map_or((0, EndHold::default()), |combination| {
-                    (combination.buttons.bits(), combination.hold)
+                    (combination.buttons, combination.hold)
                 });
             let mut watch = ComboWatch::new(buttons, end_hold.duration());
             let mut repeat = NavRepeat::default();

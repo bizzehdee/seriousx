@@ -1036,10 +1036,13 @@ pub fn run(cli: Cli) -> ExitCode {
                     )
                 },
                 Box::new(move || {
+                    let resolution = config.video.max_resolution.unwrap_or_default();
                     let (manager, client, runtime) = start_signed_in_with(config, None)?;
+                    let cloud = cloud_client(&manager, resolution)?;
                     Ok(SignedIn {
                         manager,
                         client,
+                        cloud,
                         runtime,
                     })
                 }),
@@ -1366,6 +1369,16 @@ fn start_signed_in_with(
     Ok((manager, client, runtime))
 }
 
+/// The client of Xbox Cloud Gaming, with the tokens of `manager` (#234).
+fn cloud_client(
+    manager: &Arc<TokenManager>,
+    resolution: ResolutionSetting,
+) -> Result<SignallingClient, CliError> {
+    Ok(SignallingClient::for_cloud(Arc::clone(manager))
+        .map_err(|error| CliError::Setup(Box::new(error)))?
+        .with_resolution(resolution.into()))
+}
+
 /// Opens the UI with the default configuration file, or the built-in
 /// settings without one.
 fn run_ui() -> Result<(), CliError> {
@@ -1378,10 +1391,13 @@ fn run_ui() -> Result<(), CliError> {
     play::open_ui(
         options,
         Box::new(move || {
+            let resolution = config.video.max_resolution.unwrap_or_default();
             let (manager, client, runtime) = start_signed_in_with(config, None)?;
+            let cloud = cloud_client(&manager, resolution)?;
             Ok(SignedIn {
                 manager,
                 client,
+                cloud,
                 runtime,
             })
         }),

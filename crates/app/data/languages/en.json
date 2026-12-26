@@ -39,6 +39,12 @@
   "button.try_again": "Try again",
   "button.turn_off": "Turn off",
 
+  "cloud.failed": "The cloud session could not start.",
+  "cloud.failed_code": "The cloud session could not start ({code}).",
+  "cloud.no_server": "No server was free within an hour. Try again later.",
+  "cloud.not_offered": "This account has no cloud gaming, or it is not offered in your region.",
+  "cloud.unreachable": "Xbox Cloud Gaming could not be reached.",
+
   "combination.guide": "The guide button cannot be in the end-session combination.",
   "combination.too_few": "Choose at least two buttons for the end-session combination.",
   "combination.unknown": "The end-session combination names a button that does not exist.",
@@ -221,8 +227,16 @@
   "library.unreachable": "The library was not updated: Xbox Live could not be reached.",
   "library.updating": "Updating the library",
 
+  "loading.cloud": "Starting {game} in the cloud",
+
   "loading.connecting": "Connecting to {console}",
   "loading.loading": "Loading",
+  "loading.queue": "Waiting for a free server",
+  "loading.queue_minutes": {
+    "one": "About {count} minute",
+    "other": "About {count} minutes"
+  },
+  "loading.queue_soon": "Less than a minute",
   "loading.reconnecting": "Reconnecting to {console}, try {number} of {tries}",
   "loading.signing_out": "Signing out",
 
@@ -252,6 +266,7 @@
 
   "progress.connected": "Connected after {seconds} s",
   "progress.connecting": "Connecting to the console: {seconds} s",
+  "progress.connecting_cloud": "Connecting to the server: {seconds} s",
   "progress.first_picture": "First picture after {seconds} s",
   "progress.ready": "Session ready after {seconds} s",
   "progress.starting": "Starting the session: {seconds} s",

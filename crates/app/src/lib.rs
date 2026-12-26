@@ -6,6 +6,7 @@ mod battery;
 mod button_reader;
 pub mod capture;
 pub mod cli;
+mod cloud_error;
 mod combo_watch;
 pub mod config;
 mod config_edit;

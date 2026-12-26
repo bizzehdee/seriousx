@@ -117,6 +117,7 @@ pub async fn run_record<T: Transport>(
     let live = LiveOptions {
         console: options.console,
         ask_console: options.ask_console,
+        cloud_title: None,
         timeout: options.timeout,
         keepalive_interval: options.keepalive_interval,
         keyframe_interval: options.keyframe_interval,

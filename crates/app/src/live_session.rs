@@ -1,8 +1,9 @@
-//! One live session with a console: the console's choice, the session's
+//! One live session with a console or in the cloud: the console's choice, the session's
 //! start and stop, the connection, and the stream of video frames until the
 //! caller ends it.
 
 use std::{
+    cell::Cell,
     future::Future,
     io::{self, Write},
     pin::Pin,
@@ -13,7 +14,7 @@ use seriousx_core::{
     Channel, ConnectionFigures, EncodedAudioPacket, EncodedVideoFrame, Transport, TransportError,
     TransportEvent,
 };
-use seriousx_signalling::{Keepalive, Session, SignallingClient, SignallingError};
+use seriousx_signalling::{Keepalive, Queue, Session, SignallingClient, SignallingError};
 use seriousx_transport::{Handshake, keyframe_request};
 
 use seriousx_input::{GamepadChange, PadMap, Rumble, WindowInput};
@@ -92,6 +93,12 @@ pub trait FrameSink {
         let _ = stage;
     }
 
+    /// Called when a cloud session starts to wait for a free server, and
+    /// when that is over (#235). A sink that shows no progress ignores it.
+    fn queue(&mut self, queue: Queue) {
+        let _ = queue;
+    }
+
     /// Called with the server ID of the console the session is started
     /// on, once it is chosen (#212). A sink that sends it nothing ignores
     /// it.
@@ -146,6 +153,33 @@ async fn while_waiting<S: FrameSink, O>(
     }
 }
 
+/// As `while_waiting`, for the wait for a cloud server: `sink` is also given
+/// what `told` last holds of the queue.
+async fn while_queued<S: FrameSink, O>(
+    sink: &mut S,
+    work: impl Future<Output = O>,
+    told: &Cell<Option<Queue>>,
+) -> Result<O, LiveError<S::Error>> {
+    tokio::pin!(work);
+    let mut redraw = tokio::time::interval(crate::loading::REDRAW);
+    let mut waiting = true;
+    loop {
+        let output = tokio::select! {
+            output = &mut work => Some(output),
+            _ = redraw.tick() => None,
+        };
+        if let Some(queue) = told.take() {
+            sink.queue(queue);
+        }
+        if let Some(output) = output {
+            return Ok(output);
+        }
+        if waiting {
+            waiting = sink.waiting().map_err(LiveError::Frames)?;
+        }
+    }
+}
+
 /// What the caller chooses for one session.
 #[derive(Clone, Copy)]
 pub struct LiveOptions<'a> {
@@ -154,6 +188,9 @@ pub struct LiveOptions<'a> {
     pub console: Option<&'a str>,
     /// Chooses among several consoles when none was named.
     pub ask_console: Option<AskConsole<'a>>,
+    /// The title ID of the cloud game to play, in place of a session on a
+    /// console. The client must then be one for the cloud (#234).
+    pub cloud_title: Option<&'a str>,
     /// How long to wait for the session, for the SDP answer and for the
     /// console's candidates, each.
     pub timeout: Duration,
@@ -330,11 +367,15 @@ impl<S: FrameSink> Stream<'_, S> {
     }
 }
 
-/// Starts a session on a console, connects, and gives each video frame to
-/// `sink` until `until` completes or the connection ends.
+/// Starts a session on a console or in the cloud, connects, and gives each
+/// video frame to `sink` until `until` completes or the connection ends.
 ///
 /// The session is stopped whatever happens after its start. `out` receives
 /// the progress, and no token, SDP or network address.
+///
+/// A console is ready within seconds, so `until` counts once it streams. A
+/// cloud session can wait long for a server, so there `until` ends the wait
+/// too (#235).
 pub async fn run_live<T: Transport, S: FrameSink>(
     client: &SignallingClient,
     transport: &mut T,
@@ -344,17 +385,27 @@ pub async fn run_live<T: Transport, S: FrameSink>(
     until: impl Future<Output = ()>,
     out: &mut impl Write,
 ) -> Result<Received, LiveError<S::Error>> {
-    let list = while_waiting(sink, client.consoles())
-        .await?
-        .map_err(SessionError::Consoles)?;
-    let console = session::choose_or_ask(&list.consoles, options.console, options.ask_console)?;
-    sink.console(console.server_id());
-    writeln!(out, "Starting a session on {}.", console.name())?;
-    out.flush()?;
-    sink.stage(Stage::Starting);
-    let session = while_waiting(sink, client.start_session(console))
-        .await?
-        .map_err(SessionError::Start)?;
+    let session = match options.cloud_title {
+        Some(title_id) => {
+            writeln!(out, "Starting a cloud session.")?;
+            out.flush()?;
+            sink.stage(Stage::Starting);
+            while_waiting(sink, client.start_cloud_session(title_id)).await?
+        }
+        None => {
+            let list = while_waiting(sink, client.consoles())
+                .await?
+                .map_err(SessionError::Consoles)?;
+            let console =
+                session::choose_or_ask(&list.consoles, options.console, options.ask_console)?;
+            sink.console(console.server_id());
+            writeln!(out, "Starting a session on {}.", console.name())?;
+            out.flush()?;
+            sink.stage(Stage::Starting);
+            while_waiting(sink, client.start_session(console)).await?
+        }
+    }
+    .map_err(SessionError::Start)?;
 
     let streamed = stream(
         &Call {
@@ -407,16 +458,42 @@ async fn stream<T: Transport, S: FrameSink>(
         session,
         options,
     } = *call;
-    while_waiting(
-        sink,
-        client.wait_until_ready(session, options.timeout, tokio::time::sleep, Instant::now),
-    )
-    .await?
-    .map_err(SessionError::NotReady)?;
-    writeln!(out, "The session is ready. Connecting to the console.")?;
+    tokio::pin!(until);
+    let ready = match options.cloud_title {
+        Some(title_id) => {
+            let told = Cell::new(None);
+            let wait = client.wait_for_server(
+                session,
+                title_id,
+                options.timeout,
+                tokio::time::sleep,
+                Instant::now,
+                |queue| told.set(Some(queue)),
+            );
+            tokio::select! {
+                ready = while_queued(sink, wait, &told) => ready?,
+                () = &mut until => return Ok(Received::default()),
+            }
+        }
+        None => {
+            let wait =
+                client.wait_until_ready(session, options.timeout, tokio::time::sleep, Instant::now);
+            while_waiting(sink, wait).await?
+        }
+    };
+    ready.map_err(SessionError::NotReady)?;
+    let peer = match options.cloud_title {
+        Some(_) => "server",
+        None => "console",
+    };
+    writeln!(out, "The session is ready. Connecting to the {peer}.")?;
     out.flush()?;
     sink.stage(Stage::Connecting);
-    while_waiting(sink, negotiate(client, transport, session, options.timeout)).await??;
+    let connecting = while_waiting(sink, negotiate(client, transport, session, options.timeout));
+    tokio::select! {
+        connected = connecting => connected??,
+        () = &mut until, if options.cloud_title.is_some() => return Ok(Received::default()),
+    }
 
     let started = Instant::now();
     let rumble = gamepad.as_ref().map(|channel| channel.rumble.clone());
@@ -445,7 +522,6 @@ async fn stream<T: Transport, S: FrameSink>(
         rumble,
     };
     let start = tokio::time::Instant::now();
-    tokio::pin!(until);
     let mut keepalive = tokio::time::interval_at(
         start + options.keepalive_interval,
         options.keepalive_interval,
