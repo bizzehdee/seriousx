@@ -116,6 +116,7 @@ use crate::{
     screens::{self, Action, ConsoleEntry, Ended, Job, PickerStage, SignInStage, UiScreen},
     screenshot::Screenshots,
     session::{self, AskConsole, SessionError},
+    session_achievements::SessionAchievements,
     session_end,
     session_progress::{Progress, QueueWait},
     session_settings::{Closed, SessionSettings},
@@ -157,6 +158,8 @@ const TEST_FRAME_INTERVAL: Duration = Duration::from_nanos(16_666_667);
 const KEEP_AWAKE_REASON: &str = "Playing on an Xbox console";
 /// How long the notice of a game that did not start shows (#212).
 const LAUNCH_NOTICE_FOR: Duration = Duration::from_secs(5);
+/// How long the notice of an unlocked achievement shows (#260).
+const ACHIEVEMENT_NOTICE_FOR: Duration = Duration::from_secs(8);
 
 /// Where a session runs.
 #[derive(Clone, Copy)]
@@ -230,6 +233,8 @@ pub struct PlayOptions {
     pub mute_unfocused: bool,
     /// Whether the poor connection warning is turned off (#216).
     pub connection_warning_off: bool,
+    /// Whether a notice tells of an unlocked achievement (#260).
+    pub achievement_notice: bool,
     /// The window's language; none for the system's (#243).
     pub(crate) language: Option<Language>,
     /// The client's own keys.
@@ -1011,6 +1016,8 @@ struct Screen {
     pending_launch: Option<String>,
     /// Where launches go during a session, and what came of them (#212).
     launcher: Option<Launcher>,
+    /// The achievements of the game that runs (#260).
+    achievements: Option<SessionAchievements>,
     /// Whether a frame has been presented, which shows the window.
     presented: bool,
     /// The notice that names the window mode after a switch.
@@ -1116,6 +1123,7 @@ impl Screen {
             console_id: None,
             pending_launch: None,
             launcher: None,
+            achievements: None,
             presented: false,
             mode_notice: ModeNotice::default(),
             _stall_watch: StallWatch::start(),
@@ -1198,6 +1206,7 @@ impl Screen {
                     .connection_warning
                     .then(|| self.connection.warning())
                     .flatten();
+                let mut achievements = self.achievements.take();
                 self.run_ui(size, |ui, lines| {
                     delay_overlay::show(ui, lines);
                     // The overlay has the figures (#216).
@@ -1214,12 +1223,13 @@ impl Screen {
                         );
                     }
                     if let Some(bar) = &mut bar {
-                        saved = bar.show(ui, Instant::now(), held, &links);
+                        saved = bar.show(ui, Instant::now(), held, achievements.as_mut(), &links);
                     }
                 });
                 let ui = started.elapsed();
                 note_slow_step("run the UI", started);
                 self.bar = bar;
+                self.achievements = achievements;
                 if let Some((settings, mode)) = saved {
                     self.apply_at_once(&settings, mode);
                 }
@@ -1228,6 +1238,7 @@ impl Screen {
                 self.follow_sound_level();
                 self.follow_bar_library();
                 self.follow_launches();
+                self.follow_achievements();
                 let started = Instant::now();
                 self.window.pre_present_notify();
                 let notify = started.elapsed();
@@ -1291,6 +1302,9 @@ impl Screen {
         self.sound_level.volume = settings.volume.unwrap_or_default();
         self.sound_level.mute_unfocused = settings.mute_unfocused;
         self.connection_warning = !settings.connection_warning_off;
+        if let Some(achievements) = &self.achievements {
+            achievements.watch(settings.achievement_notice);
+        }
         text::show_in(Language::wanted(settings.language));
         // The window thread has gone when the window is closing.
         let _ = self.proxy.send_event(ToWindow::SetMode(mode));
@@ -1385,6 +1399,24 @@ impl Screen {
         }
     }
 
+    /// Opens the achievements over the video when the bar asked for them, and
+    /// shows a notice of those just unlocked (#260).
+    fn follow_achievements(&mut self) {
+        let Some(achievements) = &mut self.achievements else {
+            return;
+        };
+        if let Some(bar) = &mut self.bar
+            && std::mem::take(&mut bar.achievements_wanted)
+        {
+            tracing::info!("the achievements opened in a session");
+            achievements.open();
+        }
+        if let Some(line) = achievements.follow(self.ui.context()) {
+            self.save_notice
+                .set_for(line, Instant::now(), ACHIEVEMENT_NOTICE_FOR);
+        }
+    }
+
     fn follow_replay(&mut self) {
         let now = Instant::now();
         let by_bar = self
@@ -1426,7 +1458,11 @@ impl Screen {
             .map(|steps| steps.try_iter().collect())
             .unwrap_or_default();
         if self.controller_mode.is_on() {
-            let (to_ui, leave) = combo_watch::route(steps, bar.settings.is_some());
+            let achievements = self.achievements.as_ref();
+            let window_open = bar.settings.is_some()
+                || bar.library.is_some()
+                || achievements.is_some_and(SessionAchievements::is_open);
+            let (to_ui, leave) = combo_watch::route(steps, window_open);
             for step in to_ui {
                 let focused = self.ui.focused();
                 self.ui.add_events(ui_pad::events(step, focused));
@@ -1748,6 +1784,9 @@ impl FrameSink for Screen {
     fn title(&mut self, title: TitleInfo) {
         self.title = Some(title.id.clone());
         self.follow_profile();
+        if let Some(achievements) = &mut self.achievements {
+            achievements.runs(&title);
+        }
         if let Some(titles) = &self.titles {
             // The task has gone only when the session ends.
             let _ = titles.send(title);
@@ -1955,6 +1994,8 @@ struct SessionBar {
     library_wanted: bool,
     /// The product ID of the game chosen in the library, to launch.
     library_choice: Option<String>,
+    /// Whether the bar's button asked for the achievements (#260).
+    achievements_wanted: bool,
 }
 
 /// What the session bar reads and sets beside the UI.
@@ -2003,6 +2044,7 @@ impl SessionBar {
             cloud: false,
             library_wanted: false,
             library_choice: None,
+            achievements_wanted: false,
         }
     }
 
@@ -2038,8 +2080,10 @@ impl SessionBar {
         ui: &egui::Ui,
         now: Instant,
         held: bool,
+        mut achievements: Option<&mut SessionAchievements>,
         links: &BarLinks<'_>,
     ) -> Option<(Settings, WindowMode)> {
+        let shows_achievements = achievements.as_ref().is_some_and(|one| one.is_open());
         if let Some(badge) = self.recorder.badge(now) {
             recording_badge::show(ui, &badge);
         }
@@ -2048,7 +2092,8 @@ impl SessionBar {
         let state = BarState {
             held,
             recording: self.recorder.is_recording(),
-            settings_open: self.settings.is_some() || self.library.is_some(),
+            settings_open: self.settings.is_some() || self.library.is_some() || shows_achievements,
+            game: achievements.as_ref().is_some_and(|one| one.has_game()),
             cloud: self.cloud,
             replay: self.replay_on,
             controller: self.controller_mode,
@@ -2085,6 +2130,7 @@ impl SessionBar {
                 self.settings = Some(SessionSettings::new(draft, config::default_path().ok()));
             }
             Some(BarAction::OpenLibrary) => self.library_wanted = true,
+            Some(BarAction::OpenAchievements) => self.achievements_wanted = true,
             None => {}
         }
         if let Some(view) = &mut self.library {
@@ -2097,6 +2143,9 @@ impl SessionBar {
                 }
             }
         }
+        if let Some(achievements) = &mut achievements {
+            achievements.show(ui);
+        }
         let saved = self.show_settings(ui, now, links);
         let open = self.settings.as_ref();
         links
@@ -2107,10 +2156,12 @@ impl SessionBar {
             .set_capturing_pad(open.is_some_and(SessionSettings::capturing_pad));
         // The library over the video holds the keys and clicks as the
         // settings window does (#212).
-        links
-            .state
-            .settings_open
-            .store(open.is_some() || self.library.is_some(), Ordering::Relaxed);
+        links.state.settings_open.store(
+            open.is_some()
+                || self.library.is_some()
+                || achievements.is_some_and(|one| one.is_open()),
+            Ordering::Relaxed,
+        );
         links.controller_held.store(
             open.is_some_and(SessionSettings::waits_for_press),
             Ordering::Relaxed,
@@ -3425,6 +3476,7 @@ fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.volume = settings.volume.unwrap_or_default();
     options.mute_unfocused = settings.mute_unfocused;
     options.connection_warning_off = settings.connection_warning_off;
+    options.achievement_notice = settings.achievement_notice;
     options.language = settings.language;
     options.button_maps = settings.button_maps.clone();
     options.virtual_pad = settings.virtual_pad.clone();
@@ -3841,6 +3893,8 @@ async fn stream_console(
     }
     let naming = name_titles(signed_in, screen);
     let launching = start_launcher(signed_in, screen);
+    screen.achievements =
+        SessionAchievements::start(Arc::clone(&signed_in.manager), options.achievement_notice);
     let received = live_session::run_live(
         if screen.cloud {
             &signed_in.cloud
@@ -3898,6 +3952,7 @@ async fn stream_console(
         naming.abort();
     }
     screen.launcher = None;
+    screen.achievements = None;
     screen.console_id = None;
     screen.pending_launch = None;
     if let Some(launching) = launching {

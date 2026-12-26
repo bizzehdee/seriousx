@@ -36,11 +36,12 @@ use crate::{
     game_progress::{Achievement, AchievementState, GameProgress},
     library_filter::Filter,
     library_view::{LibraryView, Tab},
-    loading,
+    loading, over_video,
     owned_library::OwnedGame,
     question::Question,
     recording_badge,
     release_check::{Releases, Version},
+    remote_pictures::RemotePictures,
     save_notice,
     screens::{self, ConsoleEntry, PickerStage, SignInStage, UiScreen},
     session_settings::SessionSettings,
@@ -426,6 +427,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             achievement(None, AchievementState::Locked(None)),
         ]),
     };
+    let achieved = known.clone();
     for (name, size, installed, progress) in [
         ("game-asking", window, false, None),
         ("game", window, true, Some(Ok(known.clone()))),
@@ -658,6 +660,17 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
         total: stage,
     });
     let mut in_session = library(Tab::Library);
+    let mut progress = GamePage::of_title(1);
+    progress.take_wanted();
+    progress.answered(1, Ok(achieved));
+    take("session-achievements", window, 0, &mut |ui| {
+        let heading = |ui: &mut egui::Ui| {
+            ui.heading(text::game_achievements());
+        };
+        over_video::show(ui, "session achievements", heading, |ui| {
+            progress.show_progress(ui, &mut RemotePictures::default());
+        });
+    });
     take("session-library", window, 1, &mut |ui| {
         in_session.show_overlay(ui);
     });
@@ -667,6 +680,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             let state = BarState {
                 recording: true,
                 replay: true,
+                game: true,
                 controller: true,
                 volume: 70,
                 battery,

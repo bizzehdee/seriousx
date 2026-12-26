@@ -9,6 +9,7 @@
   "badge.recording": "Recording {time}",
   "badge.recording_stopped": "The recording stopped: the file could not be written.",
 
+  "bar.achievements": "Achievements",
   "bar.library": "Library",
   "bar.mute": "Mute",
   "bar.record": "Record",
@@ -368,6 +369,12 @@
   "loading.reconnecting": "Reconnecting to {console}, try {number} of {tries}",
   "loading.signing_out": "Signing out",
 
+  "notice.achievement": "Achievement unlocked: {name}",
+  "notice.achievement_score": "Achievement unlocked: {name}, {score} G",
+  "notice.achievements": {
+    "one": "{count} achievement unlocked",
+    "other": "{count} achievements unlocked"
+  },
   "notice.friend_online": "{friend} is online",
   "notice.friends_online": {
     "one": "{friend} and {count} other friend are online",
@@ -409,6 +416,8 @@
 
   "settings.account": "Account",
   "settings.account_section": "Microsoft account",
+  "settings.achievement_notice": "Tell of unlocked achievements",
+  "settings.achievement_notice_help": "Shows a notice over the video when you unlock an achievement. It can come up to a minute late. The console can show its own as well.",
   "settings.automatic": "Automatic",
   "settings.catch_up": "Audio catch up",
   "settings.catch_up_drop": "Drop late audio",

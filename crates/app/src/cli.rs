@@ -921,6 +921,7 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
         volume: config.audio.volume.unwrap_or_default(),
         mute_unfocused: config.audio.mute_unfocused,
         connection_warning_off: !config.session.connection_warning,
+        achievement_notice: config.session.achievement_notice,
         language: config.interface.language(),
         keys: config.keys.bindings(),
         profiles: config.profiles.profiles(),

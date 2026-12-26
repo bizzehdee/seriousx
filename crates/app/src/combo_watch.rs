@@ -142,14 +142,14 @@ impl ControllerMode {
     }
 }
 
-/// Where the controller's steps go in the controller mode, with the
-/// settings window open or not: the steps for the UI, until B with the
-/// window closed, which leaves the mode and drops the rest. With the window
-/// open, B is the window's "Cancel" (#209).
-pub(crate) fn route(steps: impl IntoIterator<Item = Nav>, settings_open: bool) -> (Vec<Nav>, bool) {
+/// Where the controller's steps go in the controller mode, with a window
+/// over the video or not: the steps for the UI, until B without one, which
+/// leaves the mode and drops the rest. With one, B is its "Cancel" or
+/// "Close" (#209).
+pub(crate) fn route(steps: impl IntoIterator<Item = Nav>, window_open: bool) -> (Vec<Nav>, bool) {
     let mut to_ui = Vec::new();
     for step in steps {
-        if step == Nav::Back && !settings_open {
+        if step == Nav::Back && !window_open {
             return (to_ui, true);
         }
         to_ui.push(step);

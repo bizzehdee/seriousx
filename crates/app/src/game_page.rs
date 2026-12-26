@@ -145,6 +145,26 @@ impl GamePage {
         }
     }
 
+    /// The page of the title `title_id` alone, for a session (#260).
+    pub(crate) fn of_title(title_id: u32) -> Self {
+        Self::new(PageGame {
+            name: String::new(),
+            title_id: Some(title_id),
+            installed: None,
+            size: None,
+            to_install: false,
+            cloud: None,
+        })
+    }
+
+    /// Draws only what the user did in the game, and its achievements.
+    pub(crate) fn show_progress(&mut self, ui: &mut egui::Ui, pictures: &mut RemotePictures) {
+        pictures.start_frame();
+        self.facts(ui);
+        ui.add_space(14.0);
+        self.achievements(ui, pictures);
+    }
+
     /// The title ID to ask for the progress of, once.
     pub(crate) fn take_wanted(&mut self) -> Option<u32> {
         if self.progress != Progress::Wanted {

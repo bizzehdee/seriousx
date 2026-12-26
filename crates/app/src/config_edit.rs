@@ -78,6 +78,8 @@ pub(crate) struct Settings {
     pub(crate) mute_unfocused: bool,
     /// Whether the poor connection warning is turned off (#216).
     pub(crate) connection_warning_off: bool,
+    /// Whether a notice tells of an unlocked achievement (#260).
+    pub(crate) achievement_notice: bool,
     /// Whether the desktop is not told when an install ends (#258).
     pub(crate) notify_installs_off: bool,
     /// Whether it is told when a friend comes online (#258).
@@ -141,6 +143,7 @@ impl Settings {
             volume: config.audio.volume,
             mute_unfocused: config.audio.mute_unfocused,
             connection_warning_off: !config.session.connection_warning,
+            achievement_notice: config.session.achievement_notice,
             notify_installs_off: !config.notifications.installs,
             notify_friends: config.notifications.friends,
             check_releases: config.updates.check,
@@ -366,6 +369,12 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         "session",
         "connection_warning",
         settings.connection_warning_off.then_some(false),
+    );
+    set(
+        document,
+        "session",
+        "achievement_notice",
+        settings.achievement_notice.then_some(true),
     );
     set(
         document,
@@ -646,6 +655,7 @@ mod tests {
             volume: Volume::new(40),
             mute_unfocused: true,
             connection_warning_off: true,
+            achievement_notice: true,
             notify_installs_off: true,
             notify_friends: true,
             check_releases: Some(false),
@@ -727,6 +737,7 @@ mod tests {
         assert!(!text.contains("show_overlay") && !text.contains("save_replay"));
         assert!(!text.contains("save_screenshot") && !text.contains(SHOTS));
         assert!(!text.contains("end_session") && !text.contains("turn_off_after"));
+        assert!(!text.contains("achievement_notice"));
         assert!(!text.contains("[buttons"));
         assert!(!text.contains("[virtual_pad"));
         assert!(!text.contains("start ="));

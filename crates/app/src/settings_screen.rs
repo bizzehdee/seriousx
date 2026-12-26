@@ -168,6 +168,8 @@ pub(crate) struct SettingsDraft {
     pub(crate) mute_unfocused: bool,
     /// Whether the poor connection warning shows (#216).
     pub(crate) connection_warning: bool,
+    /// Whether a notice tells of an unlocked achievement (#260).
+    pub(crate) achievement_notice: bool,
     /// Whether the desktop is told when an install ends, and when a friend
     /// comes online (#258).
     pub(crate) notify_installs: bool,
@@ -356,6 +358,7 @@ impl SettingsDraft {
             volume: settings.volume.unwrap_or_default().percent(),
             mute_unfocused: settings.mute_unfocused,
             connection_warning: !settings.connection_warning_off,
+            achievement_notice: settings.achievement_notice,
             notify_installs: !settings.notify_installs_off,
             notify_friends: settings.notify_friends,
             check_releases: settings.check_releases.unwrap_or_default(),
@@ -532,6 +535,7 @@ impl SettingsDraft {
             volume: Volume::new(self.volume).filter(|volume| *volume != Volume::default()),
             mute_unfocused: self.mute_unfocused,
             connection_warning_off: !self.connection_warning,
+            achievement_notice: self.achievement_notice,
             notify_installs_off: !self.notify_installs,
             notify_friends: self.notify_friends,
             // Not asked yet stays so, unless the user chose here.
@@ -1569,6 +1573,12 @@ impl SettingsDraft {
         );
         for (setting, on, label, help) in [
             (
+                Setting::AchievementNotice,
+                &mut self.achievement_notice,
+                text::settings_achievement_notice(),
+                text::settings_achievement_notice_help(),
+            ),
+            (
                 Setting::NotifyInstalls,
                 &mut self.notify_installs,
                 text::settings_notify_installs(),
@@ -2304,6 +2314,7 @@ pub(crate) mod tests {
             volume: Volume::new(60),
             mute_unfocused: true,
             connection_warning_off: true,
+            achievement_notice: true,
             notify_installs_off: true,
             notify_friends: true,
             check_releases: Some(true),

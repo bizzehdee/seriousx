@@ -56,6 +56,8 @@ pub(crate) enum Setting {
     MuteUnfocused,
     /// The poor connection warning (#216).
     ConnectionWarning,
+    /// The notice of an unlocked achievement (#260).
+    AchievementNotice,
     /// The notification when an install ends (#258).
     NotifyInstalls,
     /// The notification when a friend comes online (#258).
@@ -79,6 +81,7 @@ impl Setting {
             | Self::Volume
             | Self::MuteUnfocused
             | Self::ConnectionWarning
+            | Self::AchievementNotice
             | Self::NotifyInstalls
             | Self::NotifyFriends
             | Self::CheckReleases
@@ -150,6 +153,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         volume,
         mute_unfocused,
         connection_warning_off,
+        achievement_notice,
         notify_installs_off,
         notify_friends,
         check_releases,
@@ -183,6 +187,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         volume: running_volume,
         mute_unfocused: running_mute_unfocused,
         connection_warning_off: running_connection_warning_off,
+        achievement_notice: running_achievement_notice,
         notify_installs_off: running_notify_installs_off,
         notify_friends: running_notify_friends,
         check_releases: running_check_releases,
@@ -273,6 +278,10 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             connection_warning_off != running_connection_warning_off,
         ),
         (
+            Setting::AchievementNotice,
+            achievement_notice != running_achievement_notice,
+        ),
+        (
             Setting::NotifyInstalls,
             notify_installs_off != running_notify_installs_off,
         ),
@@ -333,6 +342,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         volume,
         mute_unfocused,
         connection_warning_off,
+        achievement_notice,
         notify_installs_off,
         notify_friends,
         check_releases,
@@ -366,6 +376,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         volume,
         mute_unfocused,
         connection_warning_off,
+        achievement_notice,
         notify_installs_off,
         notify_friends,
         check_releases,
@@ -584,6 +595,13 @@ mod tests {
                 },
             ),
             (
+                Setting::AchievementNotice,
+                Settings {
+                    achievement_notice: true,
+                    ..base.clone()
+                },
+            ),
+            (
                 Setting::NotifyInstalls,
                 Settings {
                     notify_installs_off: true,
@@ -655,6 +673,7 @@ mod tests {
                 (Setting::Volume, Effect::AtOnce),
                 (Setting::MuteUnfocused, Effect::AtOnce),
                 (Setting::ConnectionWarning, Effect::AtOnce),
+                (Setting::AchievementNotice, Effect::AtOnce),
                 (Setting::NotifyInstalls, Effect::AtOnce),
                 (Setting::NotifyFriends, Effect::AtOnce),
                 (Setting::CheckReleases, Effect::AtOnce),

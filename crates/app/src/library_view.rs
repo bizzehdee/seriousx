@@ -35,6 +35,7 @@ use crate::{
     library_filter::{Filter, Order, SortedBy},
     library_marks::{Marked, Marks},
     library_store::LibraryStore,
+    over_video,
     owned_library::OwnedGame,
     play_history::{self, PlayHistory},
     remote_pictures::RemotePictures,
@@ -81,12 +82,6 @@ const TILE_NAME: f32 = 32.0;
 const GROUP_HEADING: f32 = 44.0;
 /// The space left at the right for the scroll bar.
 const SCROLL_BAR: f32 = 14.0;
-
-/// The share of the window's height that the overlay in a session takes
-/// at most.
-const OVERLAY_SHARE_OF_HEIGHT: f32 = 0.8;
-/// The share of the window's width that it takes.
-const OVERLAY_SHARE_OF_WIDTH: f32 = 0.8;
 
 /// What came of a frame of the library over the video.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1355,50 +1350,19 @@ impl LibraryView {
     /// Draws the library of the console shown over the video, in a
     /// session (#212). Gives what came of it.
     pub(crate) fn show_overlay(&mut self, ui: &egui::Ui) -> Overlay {
-        let context = ui.ctx().clone();
-        let window = context.content_rect().size();
-        let size = egui::vec2(
-            window.x * OVERLAY_SHARE_OF_WIDTH,
-            window.y * OVERLAY_SHARE_OF_HEIGHT,
-        );
-        egui::Area::new(egui::Id::unique("session library"))
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .show(&context, |ui| {
-                theme::over_video()
-                    .inner_margin(24)
-                    .show(ui, |ui| {
-                        // Escape, or B on a controller, closes it.
-                        let mut outcome = if crate::settings_screen::back_pressed(ui) {
-                            Overlay::Closed
-                        } else {
-                            Overlay::Open
-                        };
-                        ui.set_min_width(size.x);
-                        ui.set_max_size(size);
-                        ui.horizontal(|ui| {
-                            ui.heading(text::tab_library());
-                            if let Some(line) = self.state_line() {
-                                ui.add_space(12.0);
-                                ui.label(theme::quiet(line));
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.button(text::button_close()).clicked() {
-                                        outcome = Overlay::Closed;
-                                    }
-                                },
-                            );
-                        });
-                        ui.add_space(14.0);
-                        if let Some(tile) = self.grid(ui) {
-                            outcome = Overlay::Chosen(tile.product_id);
-                        }
-                        outcome
-                    })
-                    .inner
-            })
-            .inner
+        let line = self.state_line();
+        let heading = |ui: &mut egui::Ui| {
+            ui.heading(text::tab_library());
+            if let Some(line) = line {
+                ui.add_space(12.0);
+                ui.label(theme::quiet(line));
+            }
+        };
+        match over_video::show(ui, "session library", heading, |ui| self.grid(ui)) {
+            (Some(tile), _) => Overlay::Chosen(tile.product_id),
+            (None, true) => Overlay::Closed,
+            (None, false) => Overlay::Open,
+        }
     }
 
     /// One game's tile, `size` wide: its art, or its initials, with its

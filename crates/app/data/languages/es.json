@@ -9,6 +9,7 @@
   "badge.recording": "Grabando {time}",
   "badge.recording_stopped": "La grabación se detuvo: no se pudo escribir el archivo.",
 
+  "bar.achievements": "Logros",
   "bar.library": "Biblioteca",
   "bar.mute": "Silenciar",
   "bar.record": "Grabar",
@@ -356,6 +357,12 @@
   "loading.reconnecting": "Volviendo a conectar con {console}, intento {number} de {tries}",
   "loading.signing_out": "Cerrando sesión",
 
+  "notice.achievement": "Logro desbloqueado: {name}",
+  "notice.achievement_score": "Logro desbloqueado: {name}, {score} G",
+  "notice.achievements": {
+    "one": "{count} logro desbloqueado",
+    "other": "{count} logros desbloqueados"
+  },
   "notice.friend_online": "{friend} está en línea",
   "notice.friends_online": {
     "one": "{friend} y {count} amigo más están en línea",
@@ -397,6 +404,8 @@
 
   "settings.account": "Cuenta",
   "settings.account_section": "Cuenta Microsoft",
+  "settings.achievement_notice": "Avisar de los logros desbloqueados",
+  "settings.achievement_notice_help": "Muestra un aviso sobre el vídeo cuando desbloqueas un logro, hasta un minuto más tarde. La consola también puede mostrar el suyo.",
   "settings.automatic": "Automático",
   "settings.catch_up": "Recuperación del sonido",
   "settings.catch_up_drop": "Descartar el sonido tardío",

@@ -9,6 +9,7 @@
   "badge.recording": "Enregistrement {time}",
   "badge.recording_stopped": "L'enregistrement s'est arrêté : impossible d'écrire le fichier.",
 
+  "bar.achievements": "Succès",
   "bar.library": "Bibliothèque",
   "bar.mute": "Couper le son",
   "bar.record": "Enregistrer",
@@ -356,6 +357,12 @@
   "loading.reconnecting": "Reconnexion à {console}, tentative {number} sur {tries}",
   "loading.signing_out": "Déconnexion",
 
+  "notice.achievement": "Succès débloqué : {name}",
+  "notice.achievement_score": "Succès débloqué : {name}, {score} G",
+  "notice.achievements": {
+    "one": "{count} succès débloqué",
+    "other": "{count} succès débloqués"
+  },
   "notice.friend_online": "{friend} est en ligne",
   "notice.friends_online": {
     "one": "{friend} et {count} autre ami sont en ligne",
@@ -397,6 +404,8 @@
 
   "settings.account": "Compte",
   "settings.account_section": "Compte Microsoft",
+  "settings.achievement_notice": "Signaler les succès débloqués",
+  "settings.achievement_notice_help": "Affiche un message sur la vidéo quand vous débloquez un succès, avec jusqu'à une minute de retard. La console peut aussi afficher le sien.",
   "settings.automatic": "Automatique",
   "settings.catch_up": "Rattrapage du son",
   "settings.catch_up_drop": "Ignorer le son en retard",

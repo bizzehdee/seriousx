@@ -9,6 +9,7 @@
   "badge.recording": "Gravando {time}",
   "badge.recording_stopped": "A gravação parou: não foi possível gravar o arquivo.",
 
+  "bar.achievements": "Conquistas",
   "bar.library": "Biblioteca",
   "bar.mute": "Silenciar",
   "bar.record": "Gravar",
@@ -356,6 +357,12 @@
   "loading.reconnecting": "Reconectando a {console}, tentativa {number} de {tries}",
   "loading.signing_out": "Saindo",
 
+  "notice.achievement": "Conquista desbloqueada: {name}",
+  "notice.achievement_score": "Conquista desbloqueada: {name}, {score} G",
+  "notice.achievements": {
+    "one": "{count} conquista desbloqueada",
+    "other": "{count} conquistas desbloqueadas"
+  },
   "notice.friend_online": "{friend} está online",
   "notice.friends_online": {
     "one": "{friend} e mais {count} amigo estão online",
@@ -397,6 +404,8 @@
 
   "settings.account": "Conta",
   "settings.account_section": "Conta da Microsoft",
+  "settings.achievement_notice": "Avisar de conquistas desbloqueadas",
+  "settings.achievement_notice_help": "Mostra um aviso sobre o vídeo quando você desbloqueia uma conquista, com até um minuto de atraso. O console também pode mostrar o dele.",
   "settings.automatic": "Automático",
   "settings.catch_up": "Recuperação do som",
   "settings.catch_up_drop": "Descartar o som atrasado",

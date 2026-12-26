@@ -18,6 +18,7 @@ The client has no database. It holds these items.
 | Network receive buffer | The key `receive_buffer_kib` in the `[network]` table of `seriousx.toml`, optional: a whole number of KiB from 256 to 16384; without it, 2048. `--receive-buffer` of `play` replaces it. (#194) | Used only by the client's own socket; never sent. |
 | Cloud region | The key `region` in the `[cloud]` table of `seriousx.toml`, optional: the name of a region; without it, or empty, Microsoft's choice. `--cloud-region` of `cloud` and `play` replaces it. The names of the regions offered are in memory only. (#238) | Used only to choose which of Microsoft's servers the cloud's requests go to; the name is not sent. The name tells roughly where the user is, so it is never logged. |
 | Notifications | The keys `installs` and `friends` in the `[notifications]` table of `seriousx.toml`; on and off without them. (#258) | The desktop is given the name of a game or of a friend, which some systems show on the lock screen: friends are off by default. Neither is logged. Who is online is held in memory only. |
+| Tell of unlocked achievements | The key `achievement_notice` in the `[session]` table of `seriousx.toml`; without it, off. (#260) | The achievements are held in memory for the session, and never logged. |
 | Check for new versions | The key `check` in the `[updates]` table of `seriousx.toml`: `true` or `false`; without it the user has not been asked yet, and nothing is checked. (#218) | GitHub sees the network address of a computer that asks, so it is asked only after the user said yes. The answer is held in memory only. |
 | Cloud games in the library | The key `library` in the `[cloud]` table of `seriousx.toml`, optional: `show` (the default), `split` or `hide`. With `hide`, the list and the art kept before stay in the state folder until the library is cleared or the user signs out. (#246) | Used only by the window; never sent. |
 | Relay to OBS | The keys `enabled` (`true` or `false`, the default) and `port` (a whole number from 1024 to 65535; without it, 23550) in the `[relay]` table of `seriousx.toml`, optional. `--relay` of `play` replaces both for one run. (#206) | The port is used only to send the stream to `127.0.0.1`; never sent elsewhere. The stream itself is not stored. |
@@ -49,6 +50,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | Achievements during a session (#260). |
 | 2026-12-26 | Added | The orders "Last played" and "Most played", and the pick of a game (#259). |
 | 2026-12-26 | Added | Notifications of the desktop (#258). |
 | 2026-12-26 | Added | A shortcut that starts one game (#257). |

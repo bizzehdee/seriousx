@@ -877,6 +877,10 @@ pub struct SessionSection {
     /// Whether the poor connection warning shows (#216). On by default.
     #[serde(default = "on")]
     pub connection_warning: bool,
+    /// Whether a notice tells of an unlocked achievement (#260). Off by
+    /// default, as the console has its own.
+    #[serde(default)]
+    pub achievement_notice: bool,
 }
 
 /// A file without the table: the warning on (#216), as the field's own
@@ -887,6 +891,7 @@ impl Default for SessionSection {
             start: None,
             turn_off_after: false,
             connection_warning: on(),
+            achievement_notice: false,
         }
     }
 }
@@ -2064,6 +2069,18 @@ mod tests {
             error.to_string().contains("the language is one of: en"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn unlocked_achievements_are_told_of_only_when_the_file_says_so() {
+        let notice = |text: &str| {
+            let config = toml_edit::de::from_str::<Config>(text);
+            config.map(|config| config.session.achievement_notice)
+        };
+
+        assert!(!notice("").unwrap());
+        assert!(!notice("[session]\n").unwrap());
+        assert!(notice("[session]\nachievement_notice = true\n").unwrap());
     }
 
     #[test]

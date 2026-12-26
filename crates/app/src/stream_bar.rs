@@ -51,6 +51,8 @@ pub(crate) enum BarAction {
     OpenSettings,
     /// Open the library over the video (#212).
     OpenLibrary,
+    /// Open the achievements of the game over the video (#260).
+    OpenAchievements,
     /// Save the instant replay (#207).
     SaveReplay,
     /// Save a screenshot (#208).
@@ -74,6 +76,8 @@ pub(crate) struct BarState<'a> {
     /// Whether the session is in the cloud, where the bar has no "Library":
     /// it starts games on a console (#237).
     pub(crate) cloud: bool,
+    /// Whether a game runs, whose achievements can be shown (#260).
+    pub(crate) game: bool,
     /// Whether the session keeps an instant replay (#207).
     pub(crate) replay: bool,
     /// Whether the controller drives the bar, which then stays (#210).
@@ -129,6 +133,7 @@ impl StreamBar {
             recording,
             settings_open,
             cloud,
+            game,
             replay,
             controller,
             volume,
@@ -210,6 +215,16 @@ impl StreamBar {
                                 .clicked()
                         {
                             action = Some(BarAction::OpenLibrary);
+                        }
+                        if game
+                            && ui
+                                .add_enabled(
+                                    !settings_open,
+                                    egui::Button::new(text::bar_achievements()),
+                                )
+                                .clicked()
+                        {
+                            action = Some(BarAction::OpenAchievements);
                         }
                         if ui
                             .add_enabled(!settings_open, egui::Button::new(text::bar_settings()))
@@ -503,6 +518,7 @@ mod tests {
                     let state = BarState {
                         controller: true,
                         cloud,
+                        game: cloud,
                         ..BarState::default()
                     };
                     bar.show(ui, Instant::now(), state, String::new);
@@ -515,6 +531,11 @@ mod tests {
                 texts.iter().any(|(text, _)| text == "Library"),
                 !cloud,
                 "{texts:?}"
+            );
+            assert_eq!(
+                texts.iter().any(|(text, _)| text == "Achievements"),
+                cloud,
+                "only while a game runs: {texts:?}"
             );
         }
     }

@@ -92,6 +92,14 @@ struct Title {
     title_history: Option<History>,
 }
 
+impl Title {
+    /// Whether it is a game of the Xbox 360.
+    fn is_old(&self) -> bool {
+        let kind = self.media_item_type.as_deref();
+        kind.is_some_and(|kind| XBOX_360.contains(&kind))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Sums {
@@ -438,11 +446,7 @@ pub(crate) async fn ask(
     };
     let known = async {
         let title = asker.title().await;
-        let is_old = |title: &Title| {
-            let kind = title.media_item_type.as_deref();
-            kind.is_some_and(|kind| XBOX_360.contains(&kind))
-        };
-        let old = matches!(&title, Ok(Some(title)) if is_old(title));
+        let old = matches!(&title, Ok(Some(title)) if title.is_old());
         let achievements = if old {
             asker.old().await
         } else {
@@ -471,6 +475,38 @@ pub(crate) async fn ask(
             .map(|sums| (sums.current_gamerscore, sums.total_gamerscore)),
         achievements,
     })
+}
+
+/// Asks for the achievements of the game `title_id` alone (#260). `old` is
+/// whether it is an Xbox 360's, once that is known.
+pub(crate) async fn achievements(
+    api: &XboxApi,
+    token: &XboxToken,
+    language: &str,
+    title_id: u32,
+    old: &mut Option<bool>,
+) -> Result<Vec<Achievement>, ApiError> {
+    let asker = Asker {
+        api,
+        token,
+        language,
+        xuid: token.xuid.as_deref().ok_or(ApiError::NoToken)?,
+        title: title_id.to_string(),
+    };
+    let is_old = match *old {
+        Some(is_old) => is_old,
+        None => {
+            // One without a history yet is not that old.
+            let is_old = asker.title().await?.as_ref().is_some_and(Title::is_old);
+            *old = Some(is_old);
+            is_old
+        }
+    };
+    if is_old {
+        asker.old().await
+    } else {
+        asker.modern().await
+    }
 }
 
 #[cfg(test)]
