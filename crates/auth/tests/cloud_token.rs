@@ -209,6 +209,34 @@ async fn an_account_without_cloud_gaming_keeps_its_sign_in_and_its_consoles() {
 }
 
 #[tokio::test]
+async fn the_regions_of_the_last_cloud_token_are_known_until_the_sign_out() {
+    let servers = Servers::start().await;
+    servers.mount_sign_in(1, 1).await;
+    mount_login(&servers.cloud, "xgpuweb", token_with(CLOUD_TOKEN), 1).await;
+    let manager = servers
+        .manager(&MemoryStore::holding(REFRESH_ONE), &TestClock::at_start())
+        .await;
+
+    manager.streaming_token(Offering::Home).await.unwrap();
+    assert!(
+        manager.cloud_regions().is_empty(),
+        "the consoles' do not count"
+    );
+
+    let token = manager.streaming_token(Offering::Cloud).await.unwrap();
+    let names: Vec<String> = token
+        .regions
+        .into_iter()
+        .map(|region| region.name)
+        .collect();
+    assert!(!names.is_empty());
+    assert_eq!(manager.cloud_regions(), names);
+
+    manager.sign_out().await.unwrap();
+    assert!(manager.cloud_regions().is_empty());
+}
+
+#[tokio::test]
 async fn a_region_without_encryption_is_refused() {
     let servers = Servers::start().await;
     servers.mount_sign_in(1, 0).await;

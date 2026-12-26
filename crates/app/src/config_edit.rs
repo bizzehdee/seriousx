@@ -16,8 +16,8 @@ use toml_edit::{Array, DocumentMut, Item, Table, value};
 
 use crate::{
     config::{
-        CatchUpSetting, Config, EndCombination, EndHold, PresentModeSetting, Profile, Profiles,
-        RelayPort, ReplaySeconds, ResolutionSetting, SENDS_NOTHING, ScalingFilterSetting,
+        CatchUpSetting, CloudRegion, Config, EndCombination, EndHold, PresentModeSetting, Profile,
+        Profiles, RelayPort, ReplaySeconds, ResolutionSetting, SENDS_NOTHING, ScalingFilterSetting,
         SessionStart, Volume,
     },
     key_bindings::{ClientAction, KeyBindings},
@@ -43,6 +43,8 @@ pub(crate) struct Settings {
     pub(crate) audio_catch_up: Option<CatchUpSetting>,
     /// The socket's receive buffer; `None` for the default (#194).
     pub(crate) receive_buffer: Option<ReceiveBuffer>,
+    /// The region of the cloud servers (#238).
+    pub(crate) cloud_region: CloudRegion,
     pub(crate) recordings_folder: Option<PathBuf>,
     pub(crate) keys: KeyBindings,
     /// The controllers' mappings; a controller at the default has none.
@@ -104,6 +106,7 @@ impl Settings {
             scaling_filter: config.video.scaling_filter,
             audio_catch_up: config.audio.catch_up,
             receive_buffer: config.network.receive_buffer_kib,
+            cloud_region: config.cloud.region.clone(),
             recordings_folder: config
                 .recording
                 .folder
@@ -280,6 +283,12 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
             .end_hold
             .filter(|hold| *hold != EndHold::default())
             .map(|hold| i64::from(hold.seconds())),
+    );
+    set(
+        document,
+        "cloud",
+        "region",
+        settings.cloud_region.name().map(str::to_owned),
     );
     set(document, "relay", "enabled", settings.relay.then_some(true));
     set(
@@ -564,6 +573,7 @@ mod tests {
             scaling_filter: Some(ScalingFilterSetting::Fsr1Sharpened),
             audio_catch_up: Some(CatchUpSetting::SpeedUp),
             receive_buffer: ReceiveBuffer::from_kib(4096),
+            cloud_region: CloudRegion::new("RegionOne").unwrap(),
             recordings_folder: Some(PathBuf::from(CLIPS)),
             keys: KeyBindings {
                 window_mode: "Ctrl+KeyM".parse().unwrap(),
@@ -663,7 +673,7 @@ mod tests {
         assert!(!text.contains("catch_up"));
         assert!(!text.contains("volume") && !text.contains("mute"));
         assert!(!text.contains("connection_warning") && !text.contains("language ="));
-        assert!(!text.contains("receive_buffer_kib"));
+        assert!(!text.contains("receive_buffer_kib") && !text.contains("region ="));
         assert!(!text.contains("enabled =") && !text.contains("port ="));
         assert!(!text.contains("seconds ="));
         assert!(!text.contains("system ="));

@@ -29,6 +29,8 @@ pub(crate) enum Setting {
     ScalingFilter,
     AudioCatchUp,
     ReceiveBuffer,
+    /// The region of the cloud servers (#238).
+    CloudRegion,
     RecordingsFolder,
     Keys,
     ButtonMaps,
@@ -76,6 +78,7 @@ impl Setting {
             | Self::TurnOffAfter => Effect::AtOnce,
             Self::InputDevice
             | Self::ReceiveBuffer
+            | Self::CloudRegion
             | Self::ButtonMaps
             | Self::VirtualPad
             | Self::Relay
@@ -117,6 +120,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         scaling_filter,
         audio_catch_up,
         receive_buffer,
+        cloud_region,
         recordings_folder,
         keys,
         button_maps,
@@ -145,6 +149,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         scaling_filter: running_scaling_filter,
         audio_catch_up: running_audio_catch_up,
         receive_buffer: running_receive_buffer,
+        cloud_region: running_cloud_region,
         recordings_folder: running_recordings_folder,
         keys: running_keys,
         button_maps: running_button_maps,
@@ -193,6 +198,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             Setting::ReceiveBuffer,
             receive_buffer.unwrap_or_default() != running_receive_buffer.unwrap_or_default(),
         ),
+        (Setting::CloudRegion, cloud_region != running_cloud_region),
         (
             Setting::RecordingsFolder,
             recordings_folder != running_recordings_folder,
@@ -276,6 +282,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         scaling_filter,
         audio_catch_up,
         receive_buffer,
+        cloud_region,
         recordings_folder,
         keys,
         button_maps,
@@ -304,6 +311,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         scaling_filter,
         audio_catch_up,
         receive_buffer,
+        cloud_region,
         recordings_folder,
         keys,
         button_maps,
@@ -415,6 +423,13 @@ mod tests {
                 Setting::ReceiveBuffer,
                 Settings {
                     receive_buffer: ReceiveBuffer::from_kib(4096),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::CloudRegion,
+                Settings {
+                    cloud_region: crate::config::CloudRegion::new("RegionOne").unwrap(),
                     ..base.clone()
                 },
             ),
@@ -555,6 +570,7 @@ mod tests {
                 (Setting::ScalingFilter, Effect::AtOnce),
                 (Setting::AudioCatchUp, Effect::AtOnce),
                 (Setting::ReceiveBuffer, Effect::NextSession),
+                (Setting::CloudRegion, Effect::NextSession),
                 (Setting::RecordingsFolder, Effect::AtOnce),
                 (Setting::Keys, Effect::AtOnce),
                 (Setting::ButtonMaps, Effect::NextSession),

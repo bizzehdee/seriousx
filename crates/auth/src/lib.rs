@@ -33,6 +33,6 @@ pub use keyring_store::KeyringStore;
 pub use msal::MsalToken;
 pub use secret::{EmptySecret, Secret};
 pub use state::AuthState;
-pub use streaming::{Offering, Region, StreamingToken};
+pub use streaming::{Offering, Region, StreamingToken, is_region_name};
 pub use token_manager::{CallOutcome, Clock, TokenManager};
 pub use xbox::{RelyingParty, XboxToken};

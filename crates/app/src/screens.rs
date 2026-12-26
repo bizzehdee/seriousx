@@ -5,7 +5,7 @@ use seriousx_input::PadInput;
 
 use crate::button_reader::Told;
 use crate::key_bindings::Binding;
-use crate::settings_screen::{SettingsAction, SettingsDraft, Target};
+use crate::settings_screen::{Section, SettingsAction, SettingsDraft, Target};
 use std::{
     borrow::Cow,
     time::{Duration, Instant, SystemTime},
@@ -277,6 +277,12 @@ pub(crate) fn shows_consoles(screen: &UiScreen) -> bool {
             ..
         }
     )
+}
+
+/// Whether `screen` shows the settings' choice of the cloud's region, whose
+/// regions are then asked for (#238).
+pub(crate) fn shows_cloud_region(screen: &UiScreen) -> bool {
+    matches!(screen, UiScreen::Settings { draft, .. } if draft.section == Section::Network)
 }
 
 /// The screen as the consoles are about to be asked for again: without the
@@ -1710,6 +1716,7 @@ mod tests {
                 exclusive_offered: false,
                 decoders: Vec::new(),
                 renderers: Vec::new(),
+                cloud_regions: Vec::new(),
             },
         )
     }
@@ -1790,6 +1797,19 @@ mod tests {
                 scope.spawn(move || check(section));
             }
         });
+    }
+
+    #[test]
+    fn the_clouds_regions_are_asked_for_only_where_they_are_chosen() {
+        let stage = PickerStage::Choosing(vec![entry("Lounge")]);
+        assert!(!shows_cloud_region(&picker(None, stage.clone())));
+        for section in Section::ALL {
+            let mut settings = settings_over(None, stage.clone());
+            if let UiScreen::Settings { draft, .. } = &mut settings {
+                draft.section = section;
+            }
+            assert_eq!(shows_cloud_region(&settings), section == Section::Network);
+        }
     }
 
     #[test]

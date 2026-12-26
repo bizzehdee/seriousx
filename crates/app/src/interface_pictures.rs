@@ -20,6 +20,7 @@ use seriousx_pipeline::{DelaySummary, StageDelay};
 
 use crate::{
     cloud_library::CloudGame,
+    config::CloudRegion,
     config_edit::Settings,
     console_library::Game,
     delay_overlay,
@@ -173,6 +174,7 @@ fn draft() -> SettingsDraft {
             exclusive_offered: true,
             decoders: vec!["gpu-video"],
             renderers: vec!["wgpu"],
+            cloud_regions: Vec::new(),
         },
     )
 }
@@ -274,6 +276,9 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
     for section in Section::ALL {
         let mut draft = draft();
         draft.section = section;
+        if section == Section::Network {
+            draft.cloud_region = CloudRegion::new("MEXICOCENTRAL").unwrap();
+        }
         settings.push((format!("settings-{section:?}").to_lowercase(), draft));
     }
     let mut remap = draft();

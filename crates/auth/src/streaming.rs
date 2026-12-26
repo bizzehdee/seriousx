@@ -23,6 +23,13 @@ const CACHE_CONTROL_VALUE: &str = "no-store, must-revalidate, no-cache";
 
 const MAX_REGION_NAME_LENGTH: usize = 64;
 
+/// Whether `name` can be the name of a region: up to 64 printable ASCII
+/// characters.
+pub fn is_region_name(name: &str) -> bool {
+    (1..=MAX_REGION_NAME_LENGTH).contains(&name.len())
+        && name.bytes().all(|byte| (0x20..0x7f).contains(&byte))
+}
+
 /// What a streaming token gives access to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Offering {
@@ -124,8 +131,7 @@ impl StreamingToken {
             .regions
             .into_iter()
             .map(|region| {
-                let printable = region.name.bytes().all(|byte| (0x20..0x7f).contains(&byte));
-                if !(1..=MAX_REGION_NAME_LENGTH).contains(&region.name.len()) || !printable {
+                if !is_region_name(&region.name) {
                     return Err(invalid("offeringSettings.regions.name"));
                 }
                 // Later requests send the streaming token to this address,

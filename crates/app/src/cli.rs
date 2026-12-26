@@ -25,8 +25,8 @@ use crate::{
     capture::Capture,
     cloud_library::{self, CloudLibrary, CloudLibraryError},
     config::{
-        self, CatchUpSetting, Config, ConfigError, InputDeviceName, RelayPort, ReplaySeconds,
-        ResolutionSetting, ScalingFilterSetting,
+        self, CLOUD_REGION_RULE, CatchUpSetting, CloudRegion, Config, ConfigError, InputDeviceName,
+        RelayPort, ReplaySeconds, ResolutionSetting, ScalingFilterSetting,
     },
     console_prompt,
     consoles::{self, ConsolesError},
@@ -80,6 +80,7 @@ pub enum Command {
         config: Option<PathBuf>,
     },
     Cloud {
+        region: Option<CloudRegion>,
         config: Option<PathBuf>,
     },
     Session {
@@ -100,6 +101,7 @@ pub enum Command {
         console: Option<String>,
         game: Option<String>,
         cloud: Option<String>,
+        cloud_region: Option<CloudRegion>,
         timeout: u64,
         decoder: Option<String>,
         renderer: Option<String>,
@@ -117,6 +119,16 @@ pub enum Command {
         config: Option<PathBuf>,
     },
 }
+
+const CLOUD_REGION: OptSpec = OptSpec {
+    name: "cloud-region",
+    value: Some("NAME"),
+    help: "The region of the Xbox Cloud Gaming servers, by Azure's name for it, such as `uksouth`, or empty for Microsoft's choice. Replaces `region` of `[cloud]` in the configuration file. A region that the service does not offer gives its default.",
+    default: None,
+    values: &[],
+    required: false,
+    hidden: false,
+};
 
 const CONFIG: OptSpec = OptSpec {
     name: "config",
@@ -331,7 +343,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
         CommandSpec {
             name: "cloud",
             help: "List the games that the account may play in Xbox Cloud Gaming, last played first and then by name.\n\nAsks Xbox Cloud Gaming, and keeps the list in the client's state folder. Uses the stored sign-in. Run `sign-in` first.",
-            options: &[CONFIG],
+            options: &[CLOUD_REGION, CONFIG],
         },
         CommandSpec {
             name: "session",
@@ -411,6 +423,7 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                     required: false,
                     hidden: false,
                 },
+                CLOUD_REGION,
                 CONNECT_TIMEOUT,
                 OptSpec {
                     name: "decoder",
@@ -517,6 +530,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
             config: values.path("config"),
         },
         "cloud" => Command::Cloud {
+            region: values.cloud_region()?,
             config: values.path("config"),
         },
         "session" => Command::Session {
@@ -545,6 +559,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
             console: values.text("console")?,
             game: values.text("game")?,
             cloud: values.cloud()?,
+            cloud_region: values.cloud_region_of_play()?,
             timeout: values.seconds(
                 "timeout",
                 DEFAULT_SESSION_TIMEOUT_SECS,
@@ -609,6 +624,31 @@ impl Values<'_> {
             }
         }
         Ok(cloud)
+    }
+
+    fn cloud_region(&self) -> Result<Option<CloudRegion>, ArgsError> {
+        self.text("cloud-region")?
+            .map(|name| {
+                CloudRegion::new(&name).ok_or_else(|| {
+                    let kind = ErrorKind::ValueValidation;
+                    self.invalid(kind, "cloud-region", &name, CLOUD_REGION_RULE)
+                })
+            })
+            .transpose()
+    }
+
+    /// A console has no region to choose, so `play` takes one only with a
+    /// cloud game.
+    fn cloud_region_of_play(&self) -> Result<Option<CloudRegion>, ArgsError> {
+        let region = self.cloud_region()?;
+        if region.is_some() && !self.matches.has("cloud") {
+            return Err(ArgsError::usage(
+                ErrorKind::MissingRequiredArgument,
+                "the argument '--cloud-region' needs '--cloud'",
+                Some(self.spec),
+            ));
+        }
+        Ok(region)
     }
 
     /// A number of seconds from 1 to `max`, else `default`.
@@ -997,7 +1037,7 @@ pub fn run(cli: Cli) -> ExitCode {
         Some(Command::Library { console, config }) => {
             run_library(console.as_deref(), config.as_deref())
         }
-        Some(Command::Cloud { config }) => run_cloud(config.as_deref()),
+        Some(Command::Cloud { region, config }) => run_cloud(region, config.as_deref()),
         Some(Command::Session {
             console,
             timeout,
@@ -1034,6 +1074,7 @@ pub fn run(cli: Cli) -> ExitCode {
             console,
             game,
             cloud,
+            cloud_region,
             timeout,
             decoder,
             renderer,
@@ -1053,6 +1094,9 @@ pub fn run(cli: Cli) -> ExitCode {
             let mut config = config;
             if max_resolution.is_some() {
                 config.video.max_resolution = max_resolution;
+            }
+            if let Some(region) = cloud_region {
+                config.cloud.region = region;
             }
             let input = input_choice(input_device, &config);
             play::play(
@@ -1081,8 +1125,9 @@ pub fn run(cli: Cli) -> ExitCode {
                 },
                 Box::new(move || {
                     let resolution = config.video.max_resolution.unwrap_or_default();
+                    let region = config.cloud.region.clone();
                     let (manager, client, runtime) = start_signed_in_with(config, None)?;
-                    let cloud = cloud_client(&manager, resolution)?;
+                    let cloud = cloud_client(&manager, resolution, &region)?;
                     Ok(SignedIn {
                         manager,
                         client,
@@ -1212,9 +1257,11 @@ fn run_library(console: Option<&str>, config_path: Option<&Path>) -> Result<(), 
 }
 
 /// Lists the account's cloud games and keeps them (#236).
-fn run_cloud(config_path: Option<&Path>) -> Result<(), CliError> {
-    let (manager, _, runtime) = start_signed_in(config_path, None, None)?;
-    let cloud = cloud_client(&manager, ResolutionSetting::default())?;
+fn run_cloud(region: Option<CloudRegion>, config_path: Option<&Path>) -> Result<(), CliError> {
+    let config = load_config(config_path)?;
+    let region = region.unwrap_or_else(|| config.cloud.region.clone());
+    let (manager, _, runtime) = start_signed_in_with(config, None)?;
+    let cloud = cloud_client(&manager, ResolutionSetting::default(), &region)?;
     runtime.block_on(async {
         stored_sign_in::use_stored_sign_in(&manager).await?;
         let games = CloudLibrary::new()?.refresh(&cloud).await?;
@@ -1429,10 +1476,12 @@ fn start_signed_in_with(
 fn cloud_client(
     manager: &Arc<TokenManager>,
     resolution: ResolutionSetting,
+    region: &CloudRegion,
 ) -> Result<SignallingClient, CliError> {
     Ok(SignallingClient::for_cloud(Arc::clone(manager))
         .map_err(|error| CliError::Setup(Box::new(error)))?
-        .with_resolution(resolution.into()))
+        .with_resolution(resolution.into())
+        .with_region(region.name()))
 }
 
 /// Opens the UI with the default configuration file, or the built-in
@@ -1448,8 +1497,9 @@ fn run_ui() -> Result<(), CliError> {
         options,
         Box::new(move || {
             let resolution = config.video.max_resolution.unwrap_or_default();
+            let region = config.cloud.region.clone();
             let (manager, client, runtime) = start_signed_in_with(config, None)?;
-            let cloud = cloud_client(&manager, resolution)?;
+            let cloud = cloud_client(&manager, resolution, &region)?;
             Ok(SignedIn {
                 manager,
                 client,
@@ -1547,6 +1597,7 @@ mod tests {
                 console: None,
                 game: None,
                 cloud: None,
+                cloud_region: None,
                 timeout: DEFAULT_SESSION_TIMEOUT_SECS,
                 decoder: Some("test-pattern".to_owned()),
                 renderer: Some("wgpu".to_owned()),
@@ -1586,6 +1637,7 @@ mod tests {
                 console: Some("Some console".to_owned()),
                 game: None,
                 cloud: None,
+                cloud_region: None,
                 timeout: 90,
                 decoder: None,
                 renderer: None,
@@ -1615,6 +1667,7 @@ mod tests {
                 console: None,
                 game: None,
                 cloud: None,
+                cloud_region: None,
                 timeout: DEFAULT_SESSION_TIMEOUT_SECS,
                 decoder: None,
                 renderer: None,
@@ -2024,6 +2077,7 @@ mod tests {
         assert_eq!(
             cli.command,
             Some(Command::Cloud {
+                region: None,
                 config: Some(PathBuf::from("some.toml"))
             })
         );
@@ -2038,6 +2092,38 @@ mod tests {
                 Cli::try_parse_from(["seriousx", "play", "--cloud", "A", other, "B"]).unwrap_err();
             assert_eq!(error.kind(), ErrorKind::ArgumentConflict, "{other}");
         }
+    }
+
+    #[test]
+    fn the_cloud_region_goes_with_a_cloud_game_or_the_list() {
+        let cli = Cli::try_parse_from(["seriousx", "cloud", "--cloud-region", "RegionOne"]);
+        let Some(Command::Cloud { region, .. }) = cli.unwrap().command else {
+            panic!("not cloud");
+        };
+        assert_eq!(region, CloudRegion::new("RegionOne"));
+
+        let play = |options: &[&str]| {
+            Cli::try_parse_from([&["seriousx", "play"], options].concat())
+                .map(|cli| match cli.command {
+                    Some(Command::Play { cloud_region, .. }) => cloud_region,
+                    other => panic!("not play: {other:?}"),
+                })
+                .map_err(|error| error.kind())
+        };
+        assert_eq!(play(&["--cloud", "A"]), Ok(None));
+        // An empty one replaces the file's by Microsoft's choice.
+        assert_eq!(
+            play(&["--cloud", "A", "--cloud-region", ""]),
+            Ok(Some(CloudRegion::AUTOMATIC))
+        );
+        assert_eq!(
+            play(&["--cloud", "A", "--cloud-region", "Régión"]),
+            Err(ErrorKind::ValueValidation)
+        );
+        assert_eq!(
+            play(&["--cloud-region", "RegionOne"]),
+            Err(ErrorKind::MissingRequiredArgument)
+        );
     }
 
     #[test]

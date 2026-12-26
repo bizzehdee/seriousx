@@ -3,7 +3,7 @@
 //! The headers and the choice of the address are ported from
 //! `xbox-xcloud-player` (see `NOTICE`).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use reqwest::{
     StatusCode, Url,
@@ -28,16 +28,27 @@ type ReplyCapture = Box<dyn Fn(&'static str, &[u8]) + Send + Sync>;
 /// Sends the requests to the streaming service of the account's consoles, or
 /// to that of Xbox Cloud Gaming.
 ///
-/// Every request carries the streaming token, and goes to the default
-/// region that the service named when it issued the token. Each request
+/// Every request carries the streaming token, and goes to the region chosen
+/// with [`SignallingClient::set_region`], else to the default region that
+/// the service named when it issued the token. Each request
 /// adds its method in its own module.
 pub struct SignallingClient {
     http: Http,
     tokens: Arc<TokenManager>,
     offering: Offering,
     base_url: Option<Url>,
+    region: Mutex<Wanted>,
     capture: Option<ReplyCapture>,
     resolution: StreamResolution,
+}
+
+/// The region that the requests are to go to (#238).
+#[derive(Default)]
+struct Wanted {
+    /// Its name; none for the service's default.
+    name: Option<String>,
+    /// Whether the log has said that the service does not offer it.
+    warned: bool,
 }
 
 /// One request, without the parts that every request shares.
@@ -86,6 +97,7 @@ impl SignallingClient {
             tokens,
             offering,
             base_url: None,
+            region: Mutex::default(),
             capture: None,
             resolution: StreamResolution::default(),
         })
@@ -99,7 +111,29 @@ impl SignallingClient {
         self
     }
 
-    /// Sends every request to `base_url` in place of the default region.
+    /// Sends every request to the region `name`, or with none to the
+    /// service's default (#238). A region that the service does not offer
+    /// gives the default too.
+    #[must_use]
+    pub fn with_region(self, name: Option<&str>) -> Self {
+        self.set_region(name);
+        self
+    }
+
+    /// As [`SignallingClient::with_region`]. Not for use during a session,
+    /// whose requests have to go to the region that it started in.
+    pub fn set_region(&self, name: Option<&str>) {
+        *self.wanted() = Wanted {
+            name: name.map(str::to_owned),
+            warned: false,
+        };
+    }
+
+    fn wanted(&self) -> std::sync::MutexGuard<'_, Wanted> {
+        self.region.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Sends every request to `base_url` in place of the region.
     ///
     /// A test uses this for the address of a local server. The URL must be
     /// an `https` URL, or an `http` URL on a loopback address.
@@ -208,22 +242,32 @@ impl SignallingClient {
     }
 
     fn url(&self, token: &StreamingToken, path: &str) -> Result<Url, SignallingError> {
-        request_url(self.base_url.as_ref(), token, path)
+        request_url(self.base_url.as_ref(), token, &mut self.wanted(), path)
     }
 }
 
 /// The address of a request: `path` on the replacement base URL, or on the
-/// base address of the default region of the token.
+/// base address of the region `wanted`, else of the default one.
 fn request_url(
     replacement: Option<&Url>,
     token: &StreamingToken,
+    wanted: &mut Wanted,
     path: &str,
 ) -> Result<Url, SignallingError> {
     let base = match replacement {
         Some(base) => base,
         None => {
-            &token
-                .default_region()
+            let chosen = wanted.name.as_deref().and_then(|name| {
+                let mut regions = token.regions.iter();
+                regions.find(|region| region.name.eq_ignore_ascii_case(name))
+            });
+            if chosen.is_none() && wanted.name.is_some() && !wanted.warned {
+                wanted.warned = true;
+                // Without the name, which tells where the user is.
+                tracing::warn!("the service does not offer the chosen region; using its default");
+            }
+            &chosen
+                .or_else(|| token.default_region())
                 .ok_or(SignallingError::NoDefaultRegion)?
                 .base_uri
         }
@@ -263,7 +307,7 @@ mod tests {
             ("RegionTwo", "https://two.example.test", true),
         ]);
 
-        let url = request_url(None, &token, "/v6/servers/home").unwrap();
+        let url = request_url(None, &token, &mut Wanted::default(), "/v6/servers/home").unwrap();
 
         assert_eq!(url.as_str(), "https://two.example.test/v6/servers/home");
     }
@@ -272,9 +316,35 @@ mod tests {
     fn a_token_without_a_default_region_gives_no_address() {
         let token = token(&[("RegionOne", "https://one.example.test", false)]);
 
-        let result = request_url(None, &token, "/v6/servers/home");
+        let result = request_url(None, &token, &mut Wanted::default(), "/v6/servers/home");
 
         assert!(matches!(result, Err(SignallingError::NoDefaultRegion)));
+    }
+
+    #[test]
+    fn a_request_goes_to_the_chosen_region_or_else_to_the_default() {
+        let token = token(&[
+            ("RegionOne", "https://one.example.test", false),
+            ("RegionTwo", "https://two.example.test", true),
+        ]);
+        let path = "/v5/sessions/cloud/play";
+        for (name, host, warned) in [
+            (None, "two", false),
+            (Some("RegionOne"), "one", false),
+            (Some("regionone"), "one", false),
+            (Some("RegionTwo"), "two", false),
+            (Some("RegionThree"), "two", true),
+        ] {
+            let mut wanted = Wanted {
+                name: name.map(str::to_owned),
+                warned: false,
+            };
+            for _ in 0..2 {
+                let url = request_url(None, &token, &mut wanted, path).unwrap();
+                assert_eq!(url.as_str(), format!("https://{host}.example.test{path}"));
+                assert_eq!(wanted.warned, warned, "{name:?}");
+            }
+        }
     }
 
     #[test]
@@ -282,7 +352,13 @@ mod tests {
         let token = token(&[("RegionOne", "https://one.example.test", true)]);
         let replacement = Url::parse("http://127.0.0.1:9000").unwrap();
 
-        let url = request_url(Some(&replacement), &token, "/v6/servers/home").unwrap();
+        let url = request_url(
+            Some(&replacement),
+            &token,
+            &mut Wanted::default(),
+            "/v6/servers/home",
+        )
+        .unwrap();
 
         assert_eq!(url.as_str(), "http://127.0.0.1:9000/v6/servers/home");
     }

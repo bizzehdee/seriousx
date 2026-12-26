@@ -226,6 +226,7 @@ mod tests {
             exclusive_offered: false,
             decoders: Vec::new(),
             renderers: Vec::new(),
+            cloud_regions: Vec::new(),
         }
     }
 

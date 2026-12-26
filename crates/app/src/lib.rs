@@ -10,6 +10,7 @@ mod cloud_art;
 mod cloud_error;
 mod cloud_icon;
 pub mod cloud_library;
+mod cloud_region_name;
 mod combo_watch;
 pub mod config;
 mod config_edit;

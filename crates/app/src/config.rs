@@ -9,7 +9,7 @@ use std::{
 
 use serde::{Deserialize, Deserializer, de::Error as _};
 use seriousx_audio::CatchUp;
-use seriousx_auth::ClientId;
+use seriousx_auth::{ClientId, is_region_name};
 use seriousx_core::{PresentMode, ScalingFilter};
 use seriousx_input::{
     ALL_BUTTONS, Button, ButtonMap, ButtonMaps, MouseButton, PadInput, PadMap, PadTarget, Stick,
@@ -73,6 +73,9 @@ pub struct Config {
     /// The `[network]` table (#194).
     #[serde(default)]
     pub network: NetworkSection,
+    /// The `[cloud]` table (#238).
+    #[serde(default)]
+    pub cloud: CloudSection,
     /// The `[relay]` table (#206).
     #[serde(default)]
     pub relay: RelaySection,
@@ -192,6 +195,50 @@ where
             ))
         })
 }
+
+/// The `[cloud]` table of the configuration file (#238).
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CloudSection {
+    /// The region of the cloud servers.
+    #[serde(default)]
+    pub region: CloudRegion,
+}
+
+/// The region of Xbox Cloud Gaming's servers: Microsoft's choice, which is
+/// the default, or one by its name (#238).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct CloudRegion(Option<String>);
+
+impl CloudRegion {
+    pub(crate) const AUTOMATIC: Self = Self(None);
+
+    /// The region `name`, in capitals as the service writes it, or
+    /// Microsoft's choice when it is empty; none when
+    /// no region can have the name.
+    pub fn new(name: &str) -> Option<Self> {
+        match name {
+            "" => Some(Self::AUTOMATIC),
+            name => is_region_name(name).then(|| Self(Some(name.to_ascii_uppercase()))),
+        }
+    }
+
+    /// The name; none for Microsoft's choice.
+    pub fn name(&self) -> Option<&str> {
+        self.0.as_deref()
+    }
+}
+
+impl<'de> Deserialize<'de> for CloudRegion {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        Self::new(&name).ok_or_else(|| D::Error::custom(CLOUD_REGION_RULE))
+    }
+}
+
+/// What a value for the cloud region has to be.
+pub(crate) const CLOUD_REGION_RULE: &str =
+    "a region is a name of up to 64 printable ASCII characters, or empty for Microsoft's choice";
 
 /// The `[relay]` table of the configuration file (#206).
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
@@ -1693,6 +1740,22 @@ mod tests {
             );
         }
         assert_eq!(Config::default().input.old_system, None);
+    }
+
+    #[test]
+    fn the_cloud_region_is_read_and_an_impossible_name_refused() {
+        let read = |region: &str| {
+            toml_edit::de::from_str::<Config>(&format!("[cloud]\nregion = \"{region}\"\n"))
+                .map(|config| config.cloud.region)
+        };
+
+        assert_eq!(Config::default().cloud.region.name(), None);
+        assert_eq!(read("").unwrap(), CloudRegion::AUTOMATIC);
+        assert_eq!(read("RegionOne").unwrap().name(), Some("REGIONONE"));
+        for refused in ["Régión", "a\\nb", &"a".repeat(65)] {
+            let error = read(refused).unwrap_err();
+            assert!(error.to_string().contains("up to 64"), "{error}");
+        }
     }
 
     #[test]

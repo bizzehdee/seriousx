@@ -42,6 +42,9 @@ pub struct TokenManager {
     /// same expired token cause one request.
     tokens: Mutex<Tokens>,
     state: StateLock<AuthState>,
+    /// The names of the regions of the last cloud token (#238). Apart from
+    /// the tokens, whose lock is held while one is requested.
+    cloud_regions: StateLock<Vec<String>>,
 }
 
 /// Every token is derived from the refresh token, along the chain
@@ -88,6 +91,7 @@ impl TokenManager {
             clock,
             tokens: Mutex::new(Tokens::default()),
             state: StateLock::new(AuthState::SignedOut),
+            cloud_regions: StateLock::default(),
         }
     }
 
@@ -165,6 +169,7 @@ impl TokenManager {
                 // A rejected sign-in is forgotten already. After another
                 // failure the token stays in the store only.
                 *tokens = Tokens::default();
+                self.set_cloud_regions(Vec::new());
                 self.set_state(AuthState::SignedOut);
                 Err(error)
             }
@@ -189,11 +194,32 @@ impl TokenManager {
 
         let gssv = self.xsts_token(&mut tokens, RelyingParty::Gssv).await?;
         let streaming = self.client.request_streaming_token(&gssv, offering).await?;
+        if offering == Offering::Cloud {
+            let names = streaming.regions.iter().map(|region| region.name.clone());
+            self.set_cloud_regions(names.collect());
+        }
         *tokens.streaming_mut(offering) = Some(Expiring {
             expires_at: self.expiry_after(streaming.expires_in),
             value: streaming.clone(),
         });
         Ok(streaming)
+    }
+
+    /// The names of the regions that Xbox Cloud Gaming offered with the last
+    /// token, in its order (#238). Empty before the first one, and after a
+    /// sign-out.
+    pub fn cloud_regions(&self) -> Vec<String> {
+        self.cloud_regions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set_cloud_regions(&self, names: Vec<String>) {
+        *self
+            .cloud_regions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = names;
     }
 
     /// Requests a new MSAL token. It is never held: it is short-lived and
@@ -219,6 +245,7 @@ impl TokenManager {
         // signed in at the next start.
         self.store.save(&microsoft.refresh_token)?;
         *tokens = Tokens::default();
+        self.set_cloud_regions(Vec::new());
         self.keep_microsoft_tokens(&mut tokens, microsoft);
         Ok(())
     }
@@ -305,6 +332,7 @@ impl TokenManager {
     /// refresh token. The first two happen even when the deletion fails.
     fn drop_sign_in(&self, tokens: &mut Tokens) -> Result<(), StoreError> {
         *tokens = Tokens::default();
+        self.set_cloud_regions(Vec::new());
         self.set_state(AuthState::SignedOut);
         self.store.delete()
     }

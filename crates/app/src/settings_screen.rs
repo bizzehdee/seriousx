@@ -17,9 +17,11 @@ use seriousx_transport::ReceiveBuffer;
 
 use crate::{
     button_reader::Told,
+    cloud_region_name,
     config::{
-        CatchUpSetting, EndCombination, EndHold, PresentModeSetting, Profile, Profiles, RelayPort,
-        ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart, Volume,
+        CatchUpSetting, CloudRegion, EndCombination, EndHold, PresentModeSetting, Profile,
+        Profiles, RelayPort, ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart,
+        Volume,
     },
     config_edit::Settings,
     controller_outline,
@@ -168,6 +170,10 @@ pub(crate) struct SettingsDraft {
     pub(crate) library_cleared: bool,
     /// The socket's receive buffer, in KiB (#194).
     pub(crate) receive_buffer_kib: u32,
+    /// The region of the cloud servers, and the names of those offered with
+    /// the last cloud token (#238).
+    pub(crate) cloud_region: CloudRegion,
+    pub(crate) cloud_regions: Vec<String>,
     /// Whether each session relays the stream to OBS, and to which port
     /// (#206).
     pub(crate) relay: bool,
@@ -307,6 +313,8 @@ pub(crate) struct Offered {
     pub(crate) exclusive_offered: bool,
     pub(crate) decoders: Vec<&'static str>,
     pub(crate) renderers: Vec<&'static str>,
+    /// The names of the cloud's regions (#238).
+    pub(crate) cloud_regions: Vec<String>,
 }
 
 impl SettingsDraft {
@@ -336,6 +344,8 @@ impl SettingsDraft {
             language: settings.language,
             library_cleared: false,
             receive_buffer_kib: settings.receive_buffer.unwrap_or_default().kib(),
+            cloud_region: settings.cloud_region.clone(),
+            cloud_regions: offered.cloud_regions,
             relay: settings.relay,
             relay_port: settings.relay_port.unwrap_or_default().number(),
             replay: settings.replay,
@@ -503,6 +513,7 @@ impl SettingsDraft {
             connection_warning_off: !self.connection_warning,
             language: self.language,
             profiles: self.profiles.clone(),
+            cloud_region: self.cloud_region.clone(),
             receive_buffer: ReceiveBuffer::from_kib(self.receive_buffer_kib)
                 .filter(|size| *size != ReceiveBuffer::default()),
             relay: self.relay,
@@ -1454,6 +1465,13 @@ impl SettingsDraft {
                 );
             },
         );
+        rows.row(
+            ui,
+            text::settings_cloud_region(),
+            text::settings_cloud_region_help(),
+            Some(Setting::CloudRegion),
+            |ui| self.cloud_region_row(ui),
+        );
     }
 
     fn session_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) {
@@ -1673,6 +1691,32 @@ impl SettingsDraft {
             });
     }
 
+    /// Microsoft's choice first, then each region that the service offered,
+    /// and the stored one, which it may not have, by their places (#238).
+    fn cloud_region_row(&mut self, ui: &mut egui::Ui) {
+        egui::ComboBox::from_id_salt("cloud region")
+            .width(VALUE_WIDTH)
+            .selected_text(region_text(&self.cloud_region).to_owned())
+            .show_ui(ui, |ui| {
+                for region in self.offered_regions() {
+                    let text = region_text(&region).to_owned();
+                    ui.selectable_value(&mut self.cloud_region, region, text);
+                }
+            });
+    }
+
+    fn offered_regions(&self) -> Vec<CloudRegion> {
+        let mut regions = vec![CloudRegion::AUTOMATIC];
+        let offered = self.cloud_regions.iter();
+        regions.extend(offered.filter_map(|name| CloudRegion::new(name)));
+        if !regions.contains(&self.cloud_region) {
+            regions.push(self.cloud_region.clone());
+        }
+        regions[1..]
+            .sort_by_cached_key(|region| cloud_region_name::by_country(region_text(region)));
+        regions
+    }
+
     /// The system's language first, then each by its own name.
     fn language_row(&mut self, ui: &mut egui::Ui) {
         egui::ComboBox::from_id_salt("language")
@@ -1700,6 +1744,13 @@ impl SettingsDraft {
 /// The name of the decoder that decodes on the GPU, which the software
 /// renderer cannot draw from.
 const GPU_DECODER: &str = "gpu-video";
+
+fn region_text(region: &CloudRegion) -> &str {
+    match region.name() {
+        Some(name) => cloud_region_name::place(name),
+        None => text::settings_cloud_region_automatic(),
+    }
+}
 
 fn language_text(language: Option<Language>) -> &'static str {
     language.map_or_else(text::settings_language_system, Language::name)
@@ -2081,6 +2132,7 @@ pub(crate) mod tests {
             exclusive_offered: false,
             decoders: vec!["gpu-video"],
             renderers: vec!["wgpu"],
+            cloud_regions: vec!["UKSOUTH".to_owned(), "CENTRALINDIA".to_owned()],
         }
     }
 
@@ -2113,6 +2165,7 @@ pub(crate) mod tests {
             screenshots_folder: Some(PathBuf::from(SHOTS)),
             end_combination: EndCombination::new(&[Button::Menu, Button::A]).ok(),
             end_hold: EndHold::new(7),
+            cloud_region: CloudRegion::new("CENTRALINDIA").unwrap(),
             turn_off_after: true,
             volume: Volume::new(60),
             mute_unfocused: true,
@@ -2808,6 +2861,42 @@ pub(crate) mod tests {
         draft.open_remap();
         draft.remap.as_mut().unwrap().pad_waiting = Some(target);
         draft
+    }
+
+    #[test]
+    fn the_regions_of_the_last_cloud_token_are_offered_after_automatic() {
+        let names = |draft: &SettingsDraft| -> Vec<Option<String>> {
+            let regions = draft.offered_regions().into_iter();
+            regions
+                .map(|region| region.name().map(str::to_owned))
+                .collect()
+        };
+        let mut settings = Settings::default();
+        let mut draft = SettingsDraft::new(&settings, offered());
+        let all = [
+            None,
+            // By country: India comes before the United Kingdom.
+            Some("CENTRALINDIA".to_owned()),
+            Some("UKSOUTH".to_owned()),
+        ];
+        assert_eq!(names(&draft), all);
+        assert_eq!(
+            draft.settings(|_| true).unwrap().cloud_region,
+            CloudRegion::AUTOMATIC
+        );
+
+        draft.cloud_region = CloudRegion::new("centralindia").unwrap();
+        settings = draft.settings(|_| true).unwrap();
+        assert_eq!(settings.cloud_region.name(), Some("CENTRALINDIA"));
+
+        // Before the first token: Automatic and the stored one.
+        let before = Offered {
+            cloud_regions: Vec::new(),
+            ..offered()
+        };
+        let draft = SettingsDraft::new(&settings, before);
+        assert_eq!(names(&draft), all[..2]);
+        assert!(!draft.changed());
     }
 
     #[test]

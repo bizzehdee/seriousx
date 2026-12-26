@@ -23,7 +23,7 @@ use std::{
 };
 
 use seriousx_audio::{AudioDecoder, AudioOutput, CatchUp};
-use seriousx_auth::{AuthError, AuthState, DeviceCode, TokenManager};
+use seriousx_auth::{AuthError, AuthState, DeviceCode, Offering, TokenManager};
 use seriousx_core::{
     ConnectionFigures, EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, PresentMode,
     RenderError, Renderer, SLOW_PRESENT_STEP, ScalingFilter, TransportError,
@@ -1901,6 +1901,8 @@ struct SessionBar {
     /// The settings the client runs with in this session, against which
     /// the settings window marks those that wait (#163).
     running: Settings,
+    /// Knows the regions that the settings offer (#238).
+    manager: Arc<TokenManager>,
     /// The settings window, while it is open.
     settings: Option<SessionSettings>,
     /// The settings last saved in this session, which apply in full after
@@ -1956,13 +1958,19 @@ impl SessionBar {
         }
     }
 
-    fn new(end: oneshot::Sender<()>, folder: Option<PathBuf>, running: Settings) -> Self {
+    fn new(
+        end: oneshot::Sender<()>,
+        folder: Option<PathBuf>,
+        running: Settings,
+        manager: Arc<TokenManager>,
+    ) -> Self {
         Self {
             folder,
             bar: StreamBar::default(),
             end: Some(end),
             recorder: Recorder::default(),
             running,
+            manager,
             settings: None,
             saved: None,
             replay_on: false,
@@ -2052,7 +2060,7 @@ impl SessionBar {
             }
             Some(BarAction::OpenSettings) => {
                 tracing::info!("the settings opened in a session");
-                let mut draft = settings_draft(links.state, links.controllers);
+                let mut draft = settings_draft(links.state, links.controllers, &self.manager);
                 draft.session = Some(self.running.clone());
                 if let Some(title) = &self.title {
                     draft.in_game(title);
@@ -2333,6 +2341,10 @@ async fn run_screens(
     let mut turning_off = AskedToTurnOff::default();
     // The consoles being asked for again, for their states (#227).
     let mut relisting = None;
+    // The cloud token being asked for, for the regions that come with it,
+    // and whether it was since the settings showed them (#238).
+    let mut asking_regions = None;
+    let mut regions_asked = false;
     let mut relist = tokio::time::interval(RELIST_EVERY);
     relist.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     tokio::pin!(stopped);
@@ -2341,6 +2353,7 @@ async fn run_screens(
             // Dropped before anything else is asked: left waiting during a
             // session, it could hold the lock on the tokens.
             relisting = None;
+            asking_regions = None;
             relist.reset();
             let session = match job {
                 Job::StartSession(console) => Some((Place::Console(console), None)),
@@ -2405,6 +2418,7 @@ async fn run_screens(
                             end,
                             options.recordings_folder.clone(),
                             running.clone(),
+                            Arc::clone(&signed_in.manager),
                         ));
                         let mut closed = false;
                         // The game starts once, on the first try (#212).
@@ -2434,6 +2448,7 @@ async fn run_screens(
                                     &mut running,
                                     &mut keyboard_mouse,
                                     &screen.proxy,
+                                    &signed_in.cloud,
                                 );
                             }
                         }
@@ -2539,6 +2554,7 @@ async fn run_screens(
         }
         if let UiScreen::Settings { draft, .. } = &mut shown {
             draft.take_controllers(controllers.names());
+            draft.cloud_regions = manager.cloud_regions();
         }
         let mut action = screen
             .draw_screen(&mut shown, &manager.state(), &mut library_view)
@@ -2546,7 +2562,10 @@ async fn run_screens(
         while let Some(done) = action {
             (shown, next_job) = match done {
                 Action::ShowTab(Tab::Settings) => (
-                    screens::open_settings(&shown, settings_draft(&screen.state, &controllers)),
+                    screens::open_settings(
+                        &shown,
+                        settings_draft(&screen.state, &controllers, manager),
+                    ),
                     None,
                 ),
                 Action::ShowTab(tab) => match screens::leave_settings(&shown) {
@@ -2606,6 +2625,7 @@ async fn run_screens(
                             &mut running,
                             &mut keyboard_mouse,
                             &screen.proxy,
+                            &signed_in.cloud,
                         );
                         // The window thread has gone when the window is closing.
                         let _ = screen.proxy.send_event(ToWindow::SetMode(mode));
@@ -2635,6 +2655,12 @@ async fn run_screens(
         }
         if let Some(fetch) = &mut art_fetch {
             fetch.want(library_view.take_wanted());
+        }
+        if !screens::shows_cloud_region(&shown) {
+            regions_asked = false;
+        } else if !regions_asked && manager.cloud_regions().is_empty() {
+            regions_asked = true;
+            asking_regions = Some(Box::pin(manager.streaming_token(Offering::Cloud)));
         }
         // A popup or a change that egui shows a frame after an input (B16).
         let repaint_at = screen.ui.repaint_at();
@@ -2698,6 +2724,13 @@ async fn run_screens(
             {
                 shown = screens::before_relist(&shown);
                 relisting = Some(Box::pin(signed_in.client.consoles()));
+            }
+            asked = next_list(&mut asking_regions) => {
+                asking_regions = None;
+                // The next frame takes the regions from the manager.
+                if let Err(error) = asked {
+                    tracing::info!(%error, "the cloud's regions could not be asked for");
+                }
             }
             listed = next_list(&mut relisting) => {
                 relisting = None;
@@ -2782,7 +2815,11 @@ async fn wait_to_reconnect(
 
 /// The settings screen's draft: the stored options, the window's mode,
 /// and the controllers and backends there are to choose.
-fn settings_draft(state: &WindowState, controllers: &ControllerList) -> SettingsDraft {
+fn settings_draft(
+    state: &WindowState,
+    controllers: &ControllerList,
+    manager: &TokenManager,
+) -> SettingsDraft {
     let (settings, failure) = match config::load_default() {
         Ok(config) => (Settings::of(&config), None),
         Err(error) => {
@@ -2803,6 +2840,7 @@ fn settings_draft(state: &WindowState, controllers: &ControllerList) -> Settings
             exclusive_offered: state.exclusive_offered.load(Ordering::Relaxed),
             decoders: seriousx_pipeline::decoder_names(),
             renderers: seriousx_pipeline::renderer_choices(),
+            cloud_regions: manager.cloud_regions(),
         },
     );
     draft.failure = failure;
@@ -2867,7 +2905,10 @@ fn adopt_saved(
     running: &mut Settings,
     keyboard_mouse: &mut Option<mpsc::UnboundedReceiver<WindowInput>>,
     proxy: &EventLoopProxy<ToWindow>,
+    cloud: &SignallingClient,
 ) -> SessionStart {
+    // No session runs, which would have to stay in its region (#238).
+    cloud.set_region(saved.cloud_region.name());
     let in_use = window_form(&options.input);
     apply_settings(saved, options);
     text::show_in(Language::wanted(saved.language));
@@ -3100,8 +3141,8 @@ async fn next_step(work: &mut Option<Work<'_>>) -> Step {
     }
 }
 
-/// The consoles asked for again, or never when they are not being asked for
-/// (#227).
+/// The answer of a request beside the screens, such as the consoles asked
+/// for again (#227), or never when there is none.
 async fn next_list<F: Future>(relisting: &mut Option<Pin<Box<F>>>) -> F::Output {
     match relisting {
         Some(list) => list.as_mut().await,
