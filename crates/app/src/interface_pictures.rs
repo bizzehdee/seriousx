@@ -321,7 +321,11 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             );
         });
     }
-    for (name, size) in [("library", window), ("library-1080p", (1920, 1080))] {
+    for (name, size) in [
+        ("library", window),
+        ("library-narrow", (800, 600)),
+        ("library-1080p", (1920, 1080)),
+    ] {
         let (mut screen, mut library) = (choosing(&consoles), library(Tab::Library));
         take(name, size, 6, &mut |ui| {
             screens::show(
@@ -442,6 +446,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             to_install: false,
             cloud: Some(library(Tab::Library).cloud[0].clone()),
         });
+        page.picked = name != "game";
         page.shortcut = Some(PageShortcut {
             exists: name != "game",
             done: (name != "game").then_some((ShortcutChange::Create, true)),

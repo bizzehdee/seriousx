@@ -176,7 +176,7 @@ fn package_of(aumid: &str) -> Option<String> {
 
 /// A key that orders the service's times, `2020-10-07T21:00:48.036Z`
 /// (the fraction optional), in time; none for any other text.
-fn time_key(time: &str) -> Option<(&str, u32)> {
+pub(crate) fn time_key(time: &str) -> Option<(&str, u32)> {
     let time = time.strip_suffix('Z')?;
     let (whole, fraction) = match time.split_once('.') {
         Some((whole, fraction)) => (whole, Some(fraction)),

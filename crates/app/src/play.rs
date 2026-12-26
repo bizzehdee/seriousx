@@ -102,6 +102,7 @@ use crate::{
     owned_library::{OwnedGame, OwnedLibrary},
     performance::{FrameFigures, PerformanceMeter, SoundReport},
     platform_output::{self, SystemClipboard},
+    play_history,
     profile::{self, GameSettings},
     question::Question,
     reconnect::{self, Reconnect},
@@ -2388,6 +2389,24 @@ fn ask_downloads<'a>(
 /// The friends being asked for (#250).
 type FriendsAsk<'a> = Pin<Box<dyn Future<Output = Result<Vec<Friend>, ApiError>> + 'a>>;
 
+/// A running request for when the library's games were played (#259).
+type HistoryAsk<'a> = Pin<Box<dyn Future<Output = Result<play_history::Answer, ApiError>> + 'a>>;
+
+/// Asks for what the library's order needs.
+fn ask_history<'a>(
+    manager: &'a TokenManager,
+    api: &'a XboxApi,
+    wanted: play_history::Wanted,
+) -> HistoryAsk<'a> {
+    let language = text::language().tag();
+    Box::pin(async move {
+        match &library::token(manager).await {
+            Ok(token) => play_history::ask(api, token, language, wanted).await,
+            Err(_) => Err(ApiError::NoToken),
+        }
+    })
+}
+
 /// Asks Xbox Live for the user's friends, in the window's language.
 fn ask_friends<'a>(manager: &'a TokenManager, api: &'a XboxApi) -> FriendsAsk<'a> {
     let language = text::language().tag();
@@ -2476,6 +2495,7 @@ async fn run_screens(
         .ok();
     let mut asking_progress: Option<ProgressAsk<'_>> = None;
     let mut asking_friends: Option<FriendsAsk<'_>> = None;
+    let mut asking_history: Option<HistoryAsk<'_>> = None;
     let mut work: Option<Work<'_>> = Some(Box::pin(async {
         Step::Checked(stored_sign_in::use_stored_sign_in(manager).await)
     }));
@@ -2553,6 +2573,7 @@ async fn run_screens(
                         asking_install = None;
                         uninstalls_to_ask.clear();
                         uninstalling = None;
+                        asking_history = None;
                         asking_downloads = None;
                         if let Some(fetch) = &mut art_fetch {
                             fetch.forget();
@@ -2578,6 +2599,8 @@ async fn run_screens(
                     uninstalls_to_ask.clear();
                     uninstalling = None;
                     library_view.uninstalls_given_up();
+                    asking_history = None;
+                    library_view.history_given_up();
                     asking_downloads = None;
                     library_view.installs.given_up(Instant::now());
                     if let Place::Console(console) = &place {
@@ -3015,6 +3038,15 @@ async fn run_screens(
                 }
             }
         }
+        if !shows_library {
+            asking_history = None;
+            library_view.history_given_up();
+        } else if let Some(wanted) = library_view.take_wanted_history() {
+            match &xbox_api {
+                Some(api) => asking_history = Some(ask_history(manager, api, wanted)),
+                None => library_view.history_answered(Err(ApiError::Unreachable)),
+            }
+        }
         let friends_at = if shows_friends {
             library_view.friends.next_due()
         } else {
@@ -3097,6 +3129,10 @@ async fn run_screens(
             (title_id, result) = next_list(&mut asking_progress) => {
                 asking_progress = None;
                 library_view.progress_answered(title_id, result);
+            }
+            answer = next_list(&mut asking_history) => {
+                asking_history = None;
+                library_view.history_answered(answer);
             }
             owned = next_list(&mut owned_list) => {
                 owned_list = None;

@@ -21,7 +21,7 @@ const MAX_PAGES: usize = 20;
 /// The longest description shown, in characters.
 const MAX_DESCRIPTION: usize = 300;
 /// The statistic that has the time played.
-const MINUTES_PLAYED: &str = "MinutesPlayed";
+pub(crate) const MINUTES_PLAYED: &str = "MinutesPlayed";
 /// The kinds of title that TitleHub gives for the games of an Xbox 360.
 const XBOX_360: [&str; 2] = ["Xbox360Game", "XboxArcadeGame"];
 

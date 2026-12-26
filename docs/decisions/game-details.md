@@ -28,9 +28,12 @@ Every request took the web token that the library uses, with no signature, and a
 - **Xbox 360.** `unlocked` is false for all in the full list, earned or not: only the list of those earned says which, joined by `id`. There is an `imageId` and no address of a picture.
 - **Pictures.** An achievement's icon is on `images-eds-ssl.xboxlive.com`, over HTTPS, not on the host of the library's art. It is a PNG of 1920 by 1080 pixels, of up to 4 MB. With `&w=208&h=208` it comes as a PNG of 208 by 117, about 30 KB. The server makes some sizes only (64, 100, 128, 150, 200, 208, 300 and 424 square worked; 80, 96 and 177 gave 400), and refuses `format=png` with a size.
 
+- **Many games at once** (#259, tried on 2026-12-26 in the same way). `GET …/titles/titlehistory/decoration/titlehistory` gives `lastTimePlayed` for every game ever played, at about 720 bytes each, without the achievements and pictures. The statistics service takes many entries in `stats`, and each in its answer has its `titleid`: 50 games took 3.5 seconds and all were answered; with 100 some were left out.
+
 ## Decision
 
-- Ask for one game at a time, never for the history: with a few hundred games it is about 1 MB, which is the HTTP layer's limit.
+- For a game's page, ask for one game at a time, never for the history: with the achievements of a few hundred games it is about 1 MB, which is the HTTP layer's limit.
+- For the library's order, ask for the history with the decoration `titlehistory` alone, read up to 8 MB, and for the minutes 50 games at a time, only of games played since they were last asked for (#259).
 - Keep the catalogue's `XboxTitleId` with a cloud game's details (#247).
 - Show the number of achievements from the list, and leave out the time played when it has no value.
 - Xbox 360: two lists, joined; no pictures.

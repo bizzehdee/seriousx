@@ -68,6 +68,7 @@ mod owned_library;
 pub mod performance;
 mod platform_output;
 pub mod play;
+mod play_history;
 mod profile;
 mod question;
 mod reconnect;

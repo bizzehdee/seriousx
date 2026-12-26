@@ -36,6 +36,7 @@ use crate::{
     library_marks::{Marked, Marks},
     library_store::LibraryStore,
     owned_library::OwnedGame,
+    play_history::{self, PlayHistory},
     remote_pictures::RemotePictures,
     row_list::rows_to_draw,
     screens::{Action, ConsoleEntry},
@@ -58,6 +59,8 @@ const STANDBY: &str = "ConnectedStandby";
 
 /// The width of the search field, in points.
 const SEARCH: f32 = 320.0;
+/// The room for what stands beside it.
+const BESIDE_SEARCH: f32 = 500.0;
 /// The width of the list of the games' orders, in points.
 const ORDER: f32 = 180.0;
 /// The most pictures read and decoded in one frame, so that scrolling past
@@ -112,6 +115,10 @@ struct Tile {
     art: Option<String>,
     /// Its size on the console, in bytes, when it is known.
     size: Option<u64>,
+    /// When it was last played, as far as the console's list says.
+    last_played: Option<String>,
+    /// How many minutes it was played, when the order asks for it.
+    minutes: Option<u64>,
 }
 
 /// Whether a tile is an installed game's, and its product ID: a split
@@ -206,6 +213,8 @@ pub(crate) struct LibraryView {
     order: Order,
     /// The user's favourite and hidden games (#256).
     marks: Marks,
+    /// When and for how long its games were played, for the order (#259).
+    history: PlayHistory,
     /// Makes shortcuts of games, where the system takes them (#257).
     pub(crate) shortcuts: Option<GameShortcuts>,
     /// The panel that sets the filter, while it shows.
@@ -298,6 +307,7 @@ impl LibraryView {
         self.line = None;
         self.page = None;
         self.owned_wanted = true;
+        self.history.opened();
         self.installs.open(server_id, Instant::now());
     }
 
@@ -347,6 +357,54 @@ impl LibraryView {
             }
         };
         self.drives.iter().map(line).collect()
+    }
+
+    /// What the order needs to know of when games were played, for the caller
+    /// to ask (#259).
+    pub(crate) fn take_wanted_history(&mut self) -> Option<play_history::Wanted> {
+        let minutes = match self.order {
+            Order::LastPlayed => false,
+            Order::MostPlayed => true,
+            _ => return None,
+        };
+        let titles: Vec<u32> = if minutes {
+            let console = self.games.iter().map(|game| &game.product_id);
+            let owned = self.owned.iter().map(|game| &game.product_id);
+            let cloud = self.cloud.iter().map(|game| &game.product_id);
+            let all = console.chain(owned).chain(cloud);
+            let on_console = self.console_titles();
+            all.filter_map(|id| self.title_of(&on_console, id))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        self.history.take_wanted(titles.into_iter(), minutes)
+    }
+
+    pub(crate) fn history_answered(&mut self, result: Result<play_history::Answer, ApiError>) {
+        self.history.answered(result);
+    }
+
+    /// The request for it was given up, as the library was left.
+    pub(crate) fn history_given_up(&mut self) {
+        self.history.given_up();
+    }
+
+    /// The title IDs of the console's games, by product ID in capitals.
+    fn console_titles(&self) -> HashMap<String, u32> {
+        self.games
+            .iter()
+            .filter(|game| game.title_id != 0)
+            .map(|game| (game.product_id.to_ascii_uppercase(), game.title_id))
+            .collect()
+    }
+
+    /// The title ID of the game `product_id`, when it is known: that of
+    /// `on_console`, [`LibraryView::console_titles`], first.
+    fn title_of(&self, on_console: &HashMap<String, u32>, product_id: &str) -> Option<u32> {
+        let id = product_id.to_ascii_uppercase();
+        let known = || self.details.get(&id)?.title_id;
+        on_console.get(&id).copied().or_else(known)
     }
 
     /// The product IDs of the console's games, in capitals.
@@ -630,6 +688,7 @@ impl LibraryView {
         self.relist = false;
         self.art.clear();
         self.details.clear();
+        self.history = PlayHistory::default();
         self.page = None;
         self.pictures.clear();
     }
@@ -666,6 +725,8 @@ impl LibraryView {
                     cloud: in_cloud.filter(|_| !split).cloned(),
                     art: None,
                     size: game.size,
+                    last_played: game.last_played.clone(),
+                    minutes: None,
                 });
             }
         }
@@ -689,6 +750,8 @@ impl LibraryView {
                     cloud: in_cloud.filter(|_| !split).cloned(),
                     art: game.art.clone(),
                     size: None,
+                    last_played: None,
+                    minutes: None,
                 });
             }
         }
@@ -709,11 +772,27 @@ impl LibraryView {
                     cloud: Some(game.clone()),
                     art: game.art.clone(),
                     size: None,
+                    last_played: None,
+                    minutes: None,
                 }),
         );
+        if matches!(self.order, Order::LastPlayed | Order::MostPlayed) {
+            let on_console = self.console_titles();
+            for tile in &mut tiles {
+                let Some(title) = self.title_of(&on_console, &tile.product_id) else {
+                    continue;
+                };
+                if let Some(time) = self.history.time(title) {
+                    tile.last_played = Some(time.to_owned());
+                }
+                tile.minutes = self.history.minutes(title);
+            }
+        }
         self.order.sort(&mut tiles, |tile| SortedBy {
             name: &tile.name,
             size: tile.size,
+            last_played: tile.last_played.as_deref(),
+            minutes: tile.minutes,
         });
         // Stable, so each part keeps the order.
         tiles.sort_by_cached_key(|tile| !self.marks.of(&tile.product_id).favourite);
@@ -773,11 +852,14 @@ impl LibraryView {
     /// [`LibraryView::state_line`] for the tab, which has the cloud's games
     /// too. `without_console` says why there is no console.
     fn tab_line(&self, without_console: Option<&'static str>) -> Option<&'static str> {
-        if self.updating || self.cloud_updating || self.owned_updating {
+        if self.updating || self.cloud_updating || self.owned_updating || self.history.asking {
             return Some(text::library_updating());
         }
         let owned_line = self.owned_failed.then(text::library_owned_not_listed);
-        self.line.or(self.cloud_line).or(owned_line).or_else(|| {
+        let ordered = matches!(self.order, Order::LastPlayed | Order::MostPlayed);
+        let history_line = (ordered && self.history.failed).then(text::library_no_history);
+        let line = self.line.or(self.cloud_line).or(owned_line);
+        line.or(history_line).or_else(|| {
             let empty = self.games.is_empty() && self.cloud.is_empty() && self.owned.is_empty();
             empty.then(|| without_console.unwrap_or(text::library_no_games()))
         })
@@ -820,10 +902,13 @@ impl LibraryView {
             }
         });
         ui.add_space(10.0);
+        let mut pick = false;
         ui.horizontal(|ui| {
             self.search_field(ui);
             self.order_list(ui);
             self.filter_button(ui);
+            // The panel covers it.
+            pick = ui.button(text::library_pick()).clicked() && self.filter_panel.is_none();
         });
         if !self.drives.is_empty() {
             ui.add_space(6.0);
@@ -848,32 +933,60 @@ impl LibraryView {
             }
             return None;
         }
+        if pick && self.pick(None, random()) {
+            ui.ctx().request_repaint();
+            return None;
+        }
         if let Some(tile) = chosen {
-            let id = tile.product_id.to_ascii_uppercase();
-            let on_console = self
-                .games
-                .iter()
-                .find(|game| tile.installed && game.product_id == tile.product_id);
-            let title_id = on_console.map(|game| game.title_id);
-            let known = self.details.get(&id).and_then(|details| details.title_id);
-            let mut page = GamePage::new(PageGame {
-                name: tile.name.clone(),
-                // The console's own first.
-                title_id: title_id.filter(|id| *id != 0).or(known),
-                size: on_console.and_then(|game| game.size),
-                installed: tile.installed.then(|| tile.product_id.clone()),
-                to_install: tile.to_install,
-                cloud: tile.cloud.clone(),
-            });
-            page.shortcut = self.shortcuts.as_ref().map(|shortcuts| PageShortcut {
-                exists: shortcuts.exists(&id, &tile.name),
-                done: None,
-            });
-            self.page = Some((tile, page));
+            self.open_tile(tile, false);
             ui.ctx().request_repaint();
             return None;
         }
         action
+    }
+
+    /// Opens the page of one of the games that the grid has and that can be
+    /// played now, by the number `random`: another than `last` when there is
+    /// one (#259). False when there is none.
+    fn pick(&mut self, last: Option<&ArtKey>, random: usize) -> bool {
+        let mut tiles = self.tiles();
+        tiles.retain(|tile| tile.installed || tile.cloud.is_some());
+        if tiles.len() > 1 {
+            tiles.retain(|tile| Some(&tile.art_key()) != last);
+        }
+        if tiles.is_empty() {
+            return false;
+        }
+        let tile = tiles.swap_remove(random % tiles.len());
+        self.open_tile(tile, true);
+        true
+    }
+
+    /// Opens the page of the game of `tile`; `picked` is whether the client
+    /// chose it.
+    fn open_tile(&mut self, tile: Tile, picked: bool) {
+        let id = tile.product_id.to_ascii_uppercase();
+        let on_console = self
+            .games
+            .iter()
+            .find(|game| tile.installed && game.product_id == tile.product_id);
+        let title_id = on_console.map(|game| game.title_id);
+        let known = self.details.get(&id).and_then(|details| details.title_id);
+        let mut page = GamePage::new(PageGame {
+            name: tile.name.clone(),
+            // The console's own first.
+            title_id: title_id.filter(|id| *id != 0).or(known),
+            size: on_console.and_then(|game| game.size),
+            installed: tile.installed.then(|| tile.product_id.clone()),
+            to_install: tile.to_install,
+            cloud: tile.cloud.clone(),
+        });
+        page.shortcut = self.shortcuts.as_ref().map(|shortcuts| PageShortcut {
+            exists: shortcuts.exists(&id, &tile.name),
+            done: None,
+        });
+        page.picked = picked;
+        self.page = Some((tile, page));
     }
 
     /// Makes the shortcut of `tile`'s game, which plays it `on`, or removes
@@ -971,6 +1084,13 @@ impl LibraryView {
                 ui.ctx().request_repaint();
                 None
             }
+            Some(PageAnswer::PickAnother) => {
+                let last = tile.art_key();
+                self.page = Some((tile, page));
+                self.pick(Some(&last), random());
+                ui.ctx().request_repaint();
+                None
+            }
             Some(PageAnswer::Shortcut(change)) => {
                 let on = match (&game.installed, console) {
                     (Some(_), Some(console)) => StartsOn::Console(&console.server_id),
@@ -1039,7 +1159,7 @@ impl LibraryView {
                 .id(search_id())
                 .hint_text(text::library_search())
                 .background_color(theme::RAISED)
-                .desired_width(SEARCH.min(ui.available_width())),
+                .desired_width((ui.available_width() - BESIDE_SEARCH).clamp(SEARCH / 2.0, SEARCH)),
         );
         field.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::TextInput, true, text::library_search())
@@ -1196,6 +1316,8 @@ impl LibraryView {
                 cloud: None,
                 art: None,
                 size: game.size,
+                last_played: None,
+                minutes: None,
             })
             .collect();
         self.row(ui, &tiles, size, 0.0).map(|tile| tile.product_id)
@@ -1412,12 +1534,19 @@ impl LibraryView {
     }
 }
 
+/// A number that nobody can foresee, for a game to play.
+fn random() -> usize {
+    uuid::Uuid::new_v4().as_u128() as usize
+}
+
 fn order_text(order: Order) -> &'static str {
     match order {
         Order::Default => text::library_order_default(),
         Order::AToZ => text::library_order_a_z(),
         Order::ZToA => text::library_order_z_a(),
         Order::Largest => text::library_order_largest(),
+        Order::LastPlayed => text::library_order_last_played(),
+        Order::MostPlayed => text::library_order_most_played(),
     }
 }
 
@@ -1725,6 +1854,92 @@ mod tests {
             let shortcuts = view.shortcuts.as_ref().unwrap();
             assert_eq!(shortcuts.exists("AAA1", "One"), there, "{button}");
         }
+    }
+
+    #[test]
+    fn the_last_and_the_longest_played_come_first_wherever_they_are() {
+        let on_console = |id: &str, title_id, last: Option<&str>| Game {
+            title_id,
+            last_played: last.map(str::to_owned),
+            ..game(id, id)
+        };
+        let mut view = view_with(vec![
+            on_console("A", 1, Some("2026-01-01T00:00:00Z")),
+            on_console("B", 2, None),
+            on_console("C", 0, Some("2026-03-01T00:00:00Z")),
+        ]);
+        view.cloud = vec![CloudGame {
+            title_id: "X".to_owned(),
+            product_id: "X".to_owned(),
+            name: "X".to_owned(),
+            art: None,
+        }];
+        let details = GameDetails {
+            title_id: Some(4),
+            ..GameDetails::default()
+        };
+        view.details.insert("X".to_owned(), details);
+        let names = |view: &LibraryView| {
+            let tiles = view.tiles().into_iter().map(|tile| tile.name);
+            tiles.collect::<String>()
+        };
+        assert_eq!(view.take_wanted_history(), None, "not for this order");
+
+        view.order = Order::LastPlayed;
+        assert_eq!(names(&view), "CABX", "as the console's list has it");
+        let wanted = view.take_wanted_history();
+        assert_eq!(wanted, Some(play_history::Wanted::Times));
+        let times = [(4, "2026-06-01T00:00:00Z"), (1, "2026-04-01T00:00:00Z")];
+        let times = times.map(|(title, time)| (title, time.to_owned()));
+        view.history_answered(Ok(play_history::Answer::Times(times.into())));
+        assert_eq!(names(&view), "XACB");
+        assert_eq!(view.take_wanted_history(), None);
+
+        view.order = Order::MostPlayed;
+        let wanted = view.take_wanted_history();
+        assert_eq!(wanted, Some(play_history::Wanted::Minutes(vec![1, 4])));
+        let minutes = [(1, Some(90)), (4, Some(5))].into();
+        view.history_answered(Ok(play_history::Answer::Minutes(minutes)));
+        assert_eq!(names(&view), "AXBC");
+    }
+
+    #[test]
+    fn a_pick_is_one_that_can_be_played_and_not_the_last_one_again() {
+        let mut view = view_with(vec![game("AAA1", "One"), game("BBB2", "Two")]);
+        view.open_owned(vec![OwnedGame {
+            product_id: "CCC3".to_owned(),
+            name: "Owned".to_owned(),
+            art: None,
+        }]);
+        let picked = |view: &LibraryView| view.page.as_ref().unwrap().0.name.clone();
+        let one = (true, "AAA1".to_owned());
+        for random in 0..6 {
+            assert!(view.pick(None, random));
+            assert_ne!(picked(&view), "Owned");
+            assert!(view.pick(Some(&one), random));
+            assert_eq!(picked(&view), "Two");
+        }
+        view.search = "One".to_owned();
+        assert!(view.pick(Some(&one), 3), "the only one there is");
+        assert_eq!(picked(&view), "One");
+        view.page = None;
+        view.search = "Owned".to_owned();
+        assert!(!view.pick(None, 0));
+        assert!(!view.page_open());
+    }
+
+    #[test]
+    fn the_button_picks_a_game_and_its_page_picks_another() {
+        let context = theme::new_context();
+        let entries = [entry("Den", "CONSOLE1")];
+        let mut view = view_with(vec![game("AAA1", "One"), game("BBB2", "Two")]);
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        press_button(&context, &mut view, &entries, &texts, "Pick a game");
+        let name = |view: &LibraryView| view.page.as_ref().unwrap().1.game.name.clone();
+        let first = name(&view);
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        press_button(&context, &mut view, &entries, &texts, "Pick another");
+        assert_ne!(name(&view), first);
     }
 
     #[test]

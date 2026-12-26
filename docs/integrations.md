@@ -32,6 +32,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Changed | TitleHub and the statistics service are also asked about all of the library's games, for its order (#259). |
 | 2026-12-26 | Changed | The console's downloads and the friends are also asked for, more slowly, for notifications (#258). |
 | 2026-12-26 | Changed | The console command service also gives the console's drives (#255). |
 | 2026-12-26 | Added | GitHub, for the latest release (#218). |

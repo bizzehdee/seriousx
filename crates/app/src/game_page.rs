@@ -86,6 +86,8 @@ pub(crate) enum PageAnswer {
     Mark(Marked),
     /// Wants its shortcut made, or removed (#257).
     Shortcut(ShortcutChange),
+    /// Wants another game picked (#259).
+    PickAnother,
     Back,
 }
 
@@ -119,6 +121,8 @@ pub(crate) struct GamePage {
     question: Option<UninstallQuestion>,
     /// Its shortcut; none where none can be made.
     pub(crate) shortcut: Option<PageShortcut>,
+    /// Whether the client picked the game (#259).
+    pub(crate) picked: bool,
     /// The achievement that the list last scrolled to, as it took the
     /// focus.
     scrolled_to: Option<usize>,
@@ -136,6 +140,7 @@ impl GamePage {
             changing: false,
             question: None,
             shortcut: None,
+            picked: false,
             scrolled_to: None,
         }
     }
@@ -178,6 +183,9 @@ impl GamePage {
         let back = ui
             .horizontal(|ui| {
                 let back = ui.button(text::button_back());
+                if self.picked && ui.button(text::game_pick_another()).clicked() {
+                    answer = Some(PageAnswer::PickAnother);
+                }
                 // Away from the button that plays.
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if self.game.installed.is_some()

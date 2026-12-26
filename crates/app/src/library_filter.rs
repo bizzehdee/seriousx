@@ -4,7 +4,10 @@ use std::{cmp::Reverse, collections::BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::game_details::{GameDetails, Genre, Players};
+use crate::{
+    console_library::time_key,
+    game_details::{GameDetails, Genre, Players},
+};
 
 /// The order of the games.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +21,11 @@ pub(crate) enum Order {
     /// The largest on the console first, then those without a size by name
     /// (#255).
     Largest,
+    /// The one played last first, wherever it was played, then those never
+    /// played by name (#259).
+    LastPlayed,
+    /// The one played longest first, then those without a time by name.
+    MostPlayed,
 }
 
 /// What a game is ordered by.
@@ -25,11 +33,21 @@ pub(crate) struct SortedBy<'a> {
     pub(crate) name: &'a str,
     /// Its size on the console, in bytes.
     pub(crate) size: Option<u64>,
+    /// When it was last played, as the services write it.
+    pub(crate) last_played: Option<&'a str>,
+    pub(crate) minutes: Option<u64>,
 }
 
 impl Order {
     /// Every value, in the order the list shows them.
-    pub(crate) const ALL: [Self; 4] = [Self::Default, Self::AToZ, Self::ZToA, Self::Largest];
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Default,
+        Self::LastPlayed,
+        Self::MostPlayed,
+        Self::AToZ,
+        Self::ZToA,
+        Self::Largest,
+    ];
 
     /// Puts `games`, each with what `by` gives, in this order; they come in
     /// the default one.
@@ -39,8 +57,18 @@ impl Order {
             Self::AToZ => games.sort_by_cached_key(|game| sort_key(by(game).name)),
             Self::ZToA => games.sort_by_cached_key(|game| Reverse(sort_key(by(game).name))),
             Self::Largest => games.sort_by_cached_key(|game| {
-                let SortedBy { name, size } = by(game);
+                let SortedBy { name, size, .. } = by(game);
                 (Reverse(size), sort_key(name))
+            }),
+            Self::LastPlayed => games.sort_by_cached_key(|game| {
+                let by = by(game);
+                let time = by.last_played.and_then(time_key);
+                let time = time.map(|(whole, nanos)| (whole.to_owned(), nanos));
+                (Reverse(time), sort_key(by.name))
+            }),
+            Self::MostPlayed => games.sort_by_cached_key(|game| {
+                let SortedBy { name, minutes, .. } = by(game);
+                (Reverse(minutes), sort_key(name))
             }),
         }
     }
@@ -141,6 +169,18 @@ impl Filter {
 mod tests {
     use super::*;
 
+    impl<'a> SortedBy<'a> {
+        /// A game of which only the name is known.
+        fn name(name: &'a str) -> Self {
+            Self {
+                name,
+                size: None,
+                last_played: None,
+                minutes: None,
+            }
+        }
+    }
+
     #[test]
     fn the_names_are_ordered_without_case_accents_and_signs() {
         let order = |order: Order| {
@@ -151,7 +191,7 @@ mod tests {
                 "Echo",
                 "7 Days",
             ];
-            order.sort(&mut names, |name| SortedBy { name, size: None });
+            order.sort(&mut names, |name| SortedBy::name(name));
             names
         };
         assert_eq!(order(Order::Default)[0], "zebra");
@@ -179,11 +219,58 @@ mod tests {
             ("Same, a", Some(5)),
             ("Large", Some(90)),
         ];
-        Order::Largest.sort(&mut games, |&(name, size)| SortedBy { name, size });
+        Order::Largest.sort(&mut games, |&(name, size)| SortedBy {
+            size,
+            ..SortedBy::name(name)
+        });
         let names: Vec<_> = games.iter().map(|game| game.0).collect();
         assert_eq!(
             names,
             ["Large", "Same, a", "Same, b", "Small", "Apple", "Zebra"]
+        );
+    }
+
+    #[test]
+    fn those_never_played_come_last_by_name() {
+        let games = [
+            ("Never b", None, None),
+            ("Long ago", Some("2020-01-01T00:00:00Z"), Some(900)),
+            ("Never a", None, None),
+            (
+                "Same second, later",
+                Some("2026-01-01T00:00:00.5Z"),
+                Some(5),
+            ),
+            ("Same second", Some("2026-01-01T00:00:00Z"), None),
+        ];
+        let order = |order: Order| {
+            let mut games = games;
+            order.sort(&mut games, |&(name, last_played, minutes)| SortedBy {
+                last_played,
+                minutes,
+                ..SortedBy::name(name)
+            });
+            games.map(|game| game.0)
+        };
+        assert_eq!(
+            order(Order::LastPlayed),
+            [
+                "Same second, later",
+                "Same second",
+                "Long ago",
+                "Never a",
+                "Never b"
+            ]
+        );
+        assert_eq!(
+            order(Order::MostPlayed),
+            [
+                "Long ago",
+                "Same second, later",
+                "Never a",
+                "Never b",
+                "Same second"
+            ]
         );
     }
 
