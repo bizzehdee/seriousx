@@ -24,23 +24,32 @@ pub(crate) struct FilterPanel {
     focus: bool,
 }
 
+/// What the panel has choices for.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Offered<'a> {
+    /// The genres of the library's games.
+    pub(crate) genres: &'a BTreeSet<Genre>,
+    /// Whether the cloud's games show.
+    pub(crate) cloud: bool,
+    /// Whether any games show that may not be installed.
+    pub(crate) others: bool,
+    /// Whether the user has hidden any games (#256).
+    pub(crate) hidden: bool,
+}
+
 impl FilterPanel {
     pub(crate) fn new() -> Self {
         Self { focus: true }
     }
 
-    /// Draws the panel over the window. `genres` are those of the library's
-    /// games, `cloud` is whether the cloud's games show, and `others` is
-    /// whether any games show that may not be installed. True when it
-    /// is to close: with "Close", Escape, or B on a controller. What is
+    /// Draws the panel over the window, with what is `offered`. True when
+    /// it is to close: with "Close", Escape, or B on a controller. What is
     /// chosen applies at once.
     pub(crate) fn show(
         &mut self,
         ui: &egui::Ui,
         filter: &mut Filter,
-        genres: &BTreeSet<Genre>,
-        cloud: bool,
-        others: bool,
+        offered: Offered<'_>,
     ) -> bool {
         let mut close = settings_screen::back_pressed(ui);
         let window = ui.ctx().content_rect().size();
@@ -54,7 +63,7 @@ impl FilterPanel {
                     .max_height((window.y - AROUND_CHOICES).max(theme::CONTROL))
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
-                        self.choices(ui, filter, genres, cloud, others);
+                        self.choices(ui, filter, offered);
                     });
                 ui.add_space(8.0);
                 ui.add(egui::Label::new(theme::quiet(text::filter_note())).wrap());
@@ -70,19 +79,12 @@ impl FilterPanel {
         close || modal.backdrop_response.clicked()
     }
 
-    fn choices(
-        &mut self,
-        ui: &mut egui::Ui,
-        filter: &mut Filter,
-        genres: &BTreeSet<Genre>,
-        cloud: bool,
-        others: bool,
-    ) {
-        if others {
+    fn choices(&mut self, ui: &mut egui::Ui, filter: &mut Filter, offered: Offered<'_>) {
+        if offered.others {
             let texts = [text::library_installed(), text::filter_not_installed()];
             self.either(ui, text::filter_console(), &mut filter.installed, texts);
         }
-        if cloud {
+        if offered.cloud {
             let texts = [text::filter_in_cloud(), text::filter_not_in_cloud()];
             self.either(ui, text::filter_cloud(), &mut filter.cloud, texts);
         }
@@ -104,13 +106,20 @@ impl FilterPanel {
             }
         });
         // A chosen one stays, to be turned off.
-        let offered: BTreeSet<Genre> = genres.union(&filter.genres).copied().collect();
-        if !offered.is_empty() {
+        let genres: BTreeSet<Genre> = offered.genres.union(&filter.genres).copied().collect();
+        if !genres.is_empty() {
             group(ui, text::filter_genre(), |ui| {
-                for genre in offered {
+                for genre in genres {
                     if self.choice(ui, filter.genres.contains(&genre), genre_text(genre)) {
                         toggle(&mut filter.genres, genre);
                     }
+                }
+            });
+        }
+        if offered.hidden || filter.hidden {
+            group(ui, text::filter_hidden(), |ui| {
+                if self.choice(ui, filter.hidden, text::filter_only_hidden()) {
+                    filter.hidden = !filter.hidden;
                 }
             });
         }

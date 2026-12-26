@@ -91,6 +91,8 @@ pub(crate) struct Filter {
     pub(crate) genres: BTreeSet<Genre>,
     /// Only the games played in any of these ways, when there are any.
     pub(crate) players: BTreeSet<Players>,
+    /// The hidden games alone, which show nowhere else (#256).
+    pub(crate) hidden: bool,
 }
 
 impl Filter {
@@ -103,6 +105,7 @@ impl Filter {
             self.xbox_one,
             !self.genres.is_empty(),
             !self.players.is_empty(),
+            self.hidden,
         ]
         .into_iter()
         .filter(|on| *on)

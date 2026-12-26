@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use seriousx_signalling::is_product_id;
 
 use crate::{
-    console_library::Game, game_details::DetailsStore, library_filter::Order, state_file,
-    user_dirs, window_mode,
+    console_library::Game, game_details::DetailsStore, library_filter::Order, library_marks::Marks,
+    state_file, user_dirs, window_mode,
 };
 
 /// The list's file name, in the client's state folder.
@@ -87,6 +87,21 @@ impl LibraryStore {
         if let Err(error) = state_file::save(&file, &View { order }) {
             tracing::info!(kind = ?error.kind(), "the library's order could not be kept");
         }
+    }
+
+    /// The user's marks on the games (#256).
+    pub(crate) fn marks(&self) -> Marks {
+        Marks::load(&self.folder)
+    }
+
+    /// Keeps `marks`. A failure is only logged.
+    pub(crate) fn save_marks(&self, marks: &Marks) {
+        marks.save(&self.folder);
+    }
+
+    /// Deletes the marks, as the user signs out.
+    pub(crate) fn delete_marks(&self) -> io::Result<()> {
+        Marks::delete(&self.folder)
     }
 
     /// The product IDs of every game kept, of any console.

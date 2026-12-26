@@ -156,6 +156,7 @@
   "filter.cloud": "Cloud",
   "filter.console": "On the console",
   "filter.genre": "Genre",
+  "filter.hidden": "Hidden games",
   "filter.in_cloud": "In the cloud",
   "filter.local_coop": "Local co-op",
   "filter.local_multiplayer": "Local multiplayer",
@@ -165,6 +166,7 @@
   "filter.note": "Microsoft gives no genre or players for some games. Choosing one of those leaves these games out.",
   "filter.online_coop": "Online co-op",
   "filter.online_multiplayer": "Online multiplayer",
+  "filter.only_hidden": "Show only these",
   "filter.optimised": "Optimised for Series X|S",
   "filter.players": "Players",
   "filter.single_player": "Single player",
@@ -184,6 +186,8 @@
   "game.achievements": "Achievements",
   "game.achievements_count": "{earned} of {all}",
   "game.achievements_missing": "The achievements could not be had from Xbox Live.",
+  "game.favourite": "Add to favourites",
+  "game.hide": "Hide",
   "game.hours": {
     "one": "{count} hour played",
     "other": "{count} hours played"
@@ -197,6 +201,7 @@
   },
   "game.no_achievements": "This game has no achievements.",
   "game.no_token": "Your progress is not known: the sign-in could not be used.",
+  "game.not_favourite": "Remove from favourites",
   "game.percent": "{percent} %",
   "game.points": "{score} G",
   "game.refused": "Xbox Live has no progress of yours for this game.",
@@ -205,6 +210,7 @@
   "game.secret_hint": "Unlock it to see what it is.",
   "game.size_gb": "{size} GB",
   "game.size_mb": "{size} MB",
+  "game.unhide": "Stop hiding",
   "game.unreachable": "Your progress is not known: Xbox Live could not be reached.",
 
   "genre.action_adventure": "Action & adventure",
@@ -315,6 +321,7 @@
 
   "library.cloud_game": "{name}, Cloud",
   "library.cloud_not_listed": "The cloud games could not be listed.",
+  "library.favourite_game": "{name}, Favourite",
   "library.filter": "Filter",
   "library.filter_on": "Filter ({count})",
   "library.free": "{free} free of {total}",

@@ -156,6 +156,7 @@
   "filter.cloud": "Nube",
   "filter.console": "En la consola",
   "filter.genre": "Género",
+  "filter.hidden": "Juegos ocultos",
   "filter.in_cloud": "En la nube",
   "filter.local_coop": "Cooperativo local",
   "filter.local_multiplayer": "Multijugador local",
@@ -165,6 +166,7 @@
   "filter.note": "Microsoft no indica el género o los jugadores de algunos juegos. Al elegir uno, esos juegos no se muestran.",
   "filter.online_coop": "Cooperativo en línea",
   "filter.online_multiplayer": "Multijugador en línea",
+  "filter.only_hidden": "Mostrar solo estos",
   "filter.optimised": "Optimizado para Series X|S",
   "filter.players": "Jugadores",
   "filter.single_player": "Un jugador",
@@ -184,6 +186,8 @@
   "game.achievements": "Logros",
   "game.achievements_count": "{earned} de {all}",
   "game.achievements_missing": "Xbox Live no dio los logros.",
+  "game.favourite": "Añadir a favoritos",
+  "game.hide": "Ocultar",
   "game.hours": {
     "one": "{count} hora de juego",
     "other": "{count} horas de juego"
@@ -197,6 +201,7 @@
   },
   "game.no_achievements": "Este juego no tiene logros.",
   "game.no_token": "No se conoce tu progreso: no se pudo usar el inicio de sesión.",
+  "game.not_favourite": "Quitar de favoritos",
   "game.percent": "{percent} %",
   "game.points": "{score} G",
   "game.refused": "Xbox Live no tiene progreso tuyo en este juego.",
@@ -205,6 +210,7 @@
   "game.secret_hint": "Desbloquéalo para ver qué es.",
   "game.size_gb": "{size} GB",
   "game.size_mb": "{size} MB",
+  "game.unhide": "Dejar de ocultar",
   "game.unreachable": "No se conoce tu progreso: no se pudo contactar con Xbox Live.",
 
   "genre.action_adventure": "Acción y aventura",
@@ -303,6 +309,7 @@
 
   "library.cloud_game": "{name}, nube",
   "library.cloud_not_listed": "No se pudo obtener la lista de juegos en la nube.",
+  "library.favourite_game": "{name}, Favorito",
   "library.filter": "Filtrar",
   "library.filter_on": "Filtrar ({count})",
   "library.free": "{free} libres de {total}",

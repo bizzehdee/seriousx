@@ -161,17 +161,28 @@ impl Library {
     }
 }
 
-/// Deletes the games that are the account's, the cloud's and those owned:
-/// when the user signs out.
-pub(crate) fn clear_account() {
+/// Deletes the games that are the account's, the cloud's and those owned.
+fn clear_account_games() {
     cloud_library::clear_kept();
     owned_library::clear_kept();
 }
 
+/// Deletes the games that are the account's, and the user's marks on games,
+/// when the user signs out.
+pub(crate) fn clear_account() {
+    clear_account_games();
+    if let Some(store) = LibraryStore::in_state_folder()
+        && let Err(error) = store.delete_marks()
+    {
+        tracing::warn!(kind = ?error.kind(), "the marks on the games could not be deleted");
+    }
+}
+
 /// Deletes the games, the cloud's and those owned too, and the art kept in the user's state
-/// folder; a failure is only logged.
+/// folder; a failure is only logged. The user's marks stay, as they cannot
+/// be asked for again (#256).
 pub(crate) fn clear_kept() {
-    clear_account();
+    clear_account_games();
     let Some(store) = LibraryStore::in_state_folder() else {
         return;
     };

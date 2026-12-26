@@ -156,6 +156,7 @@
   "filter.cloud": "Nuvem",
   "filter.console": "No console",
   "filter.genre": "Gênero",
+  "filter.hidden": "Jogos ocultos",
   "filter.in_cloud": "Na nuvem",
   "filter.local_coop": "Cooperativo local",
   "filter.local_multiplayer": "Multijogador local",
@@ -165,6 +166,7 @@
   "filter.note": "A Microsoft não informa o gênero ou os jogadores de alguns jogos. Escolher um deles deixa esses jogos de fora.",
   "filter.online_coop": "Cooperativo online",
   "filter.online_multiplayer": "Multijogador online",
+  "filter.only_hidden": "Mostrar só estes",
   "filter.optimised": "Otimizado para Series X|S",
   "filter.players": "Jogadores",
   "filter.single_player": "Um jogador",
@@ -184,6 +186,8 @@
   "game.achievements": "Conquistas",
   "game.achievements_count": "{earned} de {all}",
   "game.achievements_missing": "O Xbox Live não informou as conquistas.",
+  "game.favourite": "Adicionar aos favoritos",
+  "game.hide": "Ocultar",
   "game.hours": {
     "one": "{count} hora de jogo",
     "other": "{count} horas de jogo"
@@ -197,6 +201,7 @@
   },
   "game.no_achievements": "Este jogo não tem conquistas.",
   "game.no_token": "Seu progresso não é conhecido: não foi possível usar o login.",
+  "game.not_favourite": "Remover dos favoritos",
   "game.percent": "{percent} %",
   "game.points": "{score} G",
   "game.refused": "O Xbox Live não tem progresso seu neste jogo.",
@@ -205,6 +210,7 @@
   "game.secret_hint": "Desbloqueie para ver o que é.",
   "game.size_gb": "{size} GB",
   "game.size_mb": "{size} MB",
+  "game.unhide": "Deixar de ocultar",
   "game.unreachable": "Seu progresso não é conhecido: não foi possível acessar o Xbox Live.",
 
   "genre.action_adventure": "Ação e aventura",
@@ -303,6 +309,7 @@
 
   "library.cloud_game": "{name}, nuvem",
   "library.cloud_not_listed": "Não foi possível listar os jogos na nuvem.",
+  "library.favourite_game": "{name}, Favorito",
   "library.filter": "Filtrar",
   "library.filter_on": "Filtrar ({count})",
   "library.free": "{free} livres de {total}",

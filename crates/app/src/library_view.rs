@@ -23,14 +23,16 @@ use crate::{
     console_library::Game,
     console_uninstall::{UninstallError, UninstallState},
     console_view::TURN_OFF_KEY,
-    filter_panel::FilterPanel,
+    favourite_icon,
+    filter_panel::{FilterPanel, Offered},
     friends_view::FriendsView,
     game_art,
     game_details::{GameDetails, Genre},
-    game_page::{GamePage, OnConsoleNow, PageAnswer, PageGame},
+    game_page::{GameNow, GamePage, PageAnswer, PageGame},
     game_progress::GameProgress,
     install_icon,
     library_filter::{Filter, Order, SortedBy},
+    library_marks::{Marked, Marks},
     library_store::LibraryStore,
     owned_library::OwnedGame,
     remote_pictures::RemotePictures,
@@ -201,6 +203,8 @@ pub(crate) struct LibraryView {
     /// Which games show, and in what order (#247).
     pub(crate) filter: Filter,
     order: Order,
+    /// The user's favourite and hidden games (#256).
+    marks: Marks,
     /// The panel that sets the filter, while it shows.
     filter_panel: Option<FilterPanel>,
     /// What the filter knows of each game, by product ID in capitals.
@@ -251,6 +255,7 @@ impl LibraryView {
     /// games' art comes from `cloud_art`.
     pub(crate) fn new(store: Option<LibraryStore>, cloud_art: Option<CloudArtStore>) -> Self {
         Self {
+            marks: store.as_ref().map(LibraryStore::marks).unwrap_or_default(),
             store,
             cloud_art,
             ..Self::default()
@@ -588,6 +593,12 @@ impl LibraryView {
         self.art.remove(&(false, product_id.to_owned()));
     }
 
+    /// Forgets the games, the art and the marks, as the user signed out.
+    pub(crate) fn signed_out(&mut self) {
+        self.cleared();
+        self.marks = Marks::default();
+    }
+
     /// Forgets the games and the art, as the library was cleared.
     pub(crate) fn cleared(&mut self) {
         self.games.clear();
@@ -605,9 +616,9 @@ impl LibraryView {
 
     /// The games of the grid: the console's in their order, then those that
     /// the account owns by name, and then the cloud's, each without those
-    /// before it, or all in the order chosen; those that
-    /// match the filter and whose name has the text searched for, ignoring
-    /// case.
+    /// before it, or all in the order chosen, and the favourites before the
+    /// others; those that match the filter and whose name has the text
+    /// searched for, ignoring case.
     fn tiles(&self) -> Vec<Tile> {
         let mut cloud: HashMap<String, &CloudGame> = self
             .cloud
@@ -619,7 +630,8 @@ impl LibraryView {
         let search = self.search.trim().to_lowercase();
         let found = |name: &str| search.is_empty() || name.to_lowercase().contains(&search);
         let matches = |id: &str, installed, cloud| {
-            self.filter.matches(installed, cloud, self.details.get(id))
+            self.marks.of(id).hidden == self.filter.hidden
+                && self.filter.matches(installed, cloud, self.details.get(id))
         };
         let mut tiles: Vec<Tile> = Vec::with_capacity(self.games.len() + self.cloud.len());
         for game in &self.games {
@@ -683,6 +695,8 @@ impl LibraryView {
             name: &tile.name,
             size: tile.size,
         });
+        // Stable, so each part keeps the order.
+        tiles.sort_by_cached_key(|tile| !self.marks.of(&tile.product_id).favourite);
         tiles
     }
 
@@ -808,8 +822,13 @@ impl LibraryView {
             None => BTreeSet::new(),
         };
         if let Some(panel) = &mut self.filter_panel {
-            let others = cloud || !self.owned.is_empty();
-            if panel.show(ui, &mut self.filter, &genres, cloud, others) {
+            let offered = Offered {
+                genres: &genres,
+                cloud,
+                others: cloud || !self.owned.is_empty(),
+                hidden: self.marks.any_hidden(),
+            };
+            if panel.show(ui, &mut self.filter, offered) {
                 self.filter_panel = None;
             }
             return None;
@@ -838,13 +857,30 @@ impl LibraryView {
         action
     }
 
+    /// Gives the game `product_id` the marks `marked`, and keeps them.
+    fn mark(&mut self, product_id: &str, marked: Marked) {
+        self.marks.set(product_id, marked);
+        if let Some(store) = &self.store {
+            store.save_marks(&self.marks);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mark_favourite(&mut self, product_id: &str) {
+        let marked = Marked {
+            favourite: true,
+            ..Marked::default()
+        };
+        self.mark(product_id, marked);
+    }
+
     /// Draws the page of a game, whose console is `console`.
     fn show_page(&mut self, ui: &mut egui::Ui, console: Option<&ConsoleEntry>) -> Option<Action> {
         self.start_tiles();
         let (tile, mut page) = self.page.take()?;
         let art = self.texture(ui.ctx(), &tile);
         let name = console.map_or("", |entry| entry.name.as_str());
-        let install = OnConsoleNow {
+        let install = GameNow {
             install: self
                 .installs
                 .state(&tile.product_id, Instant::now())
@@ -854,6 +890,7 @@ impl LibraryView {
                 .get(&tile.product_id.to_ascii_uppercase())
                 .copied()
                 .filter(|_| tile.installed),
+            marked: self.marks.of(&tile.product_id),
             free: self.drives.first().filter(|_| tile.to_install).cloned(),
             standby: console.is_some_and(|entry| entry.power_state == STANDBY),
         };
@@ -861,7 +898,18 @@ impl LibraryView {
         let game = page.game.clone();
         match answer {
             Some(PageAnswer::Back) => {
-                self.back_to = Some(tile_id(&tile));
+                if self.marks.of(&tile.product_id).hidden == self.filter.hidden {
+                    self.back_to = Some(tile_id(&tile));
+                } else {
+                    // Its tile is no longer there.
+                    self.to_first = true;
+                }
+                ui.ctx().request_repaint();
+                None
+            }
+            Some(PageAnswer::Mark(marked)) => {
+                self.mark(&tile.product_id, marked);
+                self.page = Some((tile, page));
                 ui.ctx().request_repaint();
                 None
             }
@@ -1070,6 +1118,7 @@ impl LibraryView {
         let tiles: Vec<Tile> = self
             .games
             .iter()
+            .filter(|game| !self.marks.of(&game.product_id).hidden)
             .take(columns)
             .map(|game| Tile {
                 product_id: game.product_id.clone(),
@@ -1167,6 +1216,7 @@ impl LibraryView {
     /// the same size, so that the grid lines up (#224). True when chosen.
     fn tile(&mut self, ui: &mut egui::Ui, game: &Tile, size: f32, above: f32) -> bool {
         let texture = self.texture(ui.ctx(), game);
+        let favourite = self.marks.of(&game.product_id).favourite;
         ui.allocate_ui_with_layout(
             egui::vec2(size, size + TILE_NAME),
             egui::Layout::top_down(egui::Align::Min),
@@ -1182,6 +1232,9 @@ impl LibraryView {
                     }
                     if game.cloud.is_some() {
                         name = text::library_cloud_game(&name);
+                    }
+                    if favourite {
+                        name = text::library_favourite_game(&name);
                     }
                     egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name)
                 });
@@ -1210,6 +1263,9 @@ impl LibraryView {
                         let at = rect.center() - text.size() / 2.0;
                         ui.painter().galley(at, text, theme::QUIET);
                     }
+                }
+                if favourite {
+                    favourite_icon::paint(ui.painter(), rect);
                 }
                 if game.cloud.is_some() {
                     cloud_icon::paint(ui.painter(), rect);
@@ -1499,6 +1555,96 @@ mod tests {
         );
         view.open("CONSOLE2");
         assert_eq!(view.drive_lines(), [""; 0]);
+    }
+
+    #[test]
+    fn favourites_come_first_in_every_order_and_each_group() {
+        let favourite = Marked {
+            favourite: true,
+            hidden: false,
+        };
+        let cloud_game = |id: &str| CloudGame {
+            title_id: id.to_owned(),
+            product_id: id.to_owned(),
+            name: id.to_owned(),
+            art: None,
+        };
+        let mut view = view_with(vec![game("A", "A"), game("B", "B"), game("C", "C")]);
+        view.cloud = vec![cloud_game("X"), cloud_game("b"), cloud_game("Y")];
+        view.mark("B", favourite);
+        view.mark("Y", favourite);
+        let names = |view: &LibraryView| {
+            let groups = view.groups().into_iter();
+            groups
+                .map(|group| {
+                    let names = group.tiles.into_iter().map(|tile| tile.name);
+                    names.collect::<String>()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&view), ["BYACX"]);
+        view.order = Order::ZToA;
+        assert_eq!(names(&view), ["YBXCA"]);
+        view.order = Order::Default;
+        view.show_cloud_games(CloudGames::Split);
+        assert_eq!(names(&view), ["BAC", "bYX"]);
+    }
+
+    #[test]
+    fn a_hidden_game_shows_only_in_the_filter_for_them() {
+        let hidden = Marked {
+            favourite: false,
+            hidden: true,
+        };
+        let mut view = view_with(vec![game("AAA1", "One"), game("BBB2", "Two")]);
+        view.mark("AAA1", hidden);
+        let names = |view: &LibraryView| {
+            let tiles = view.tiles().into_iter();
+            tiles.map(|tile| tile.name).collect::<Vec<_>>()
+        };
+        assert_eq!(names(&view), ["Two"]);
+        let context = theme::new_context();
+        let drawn = theme::testing::frame(&context, egui::vec2(1280.0, 720.0), Vec::new(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| view.show_last_played(ui));
+        });
+        assert!(drawn.iter().any(|(text, _)| text == "Two"));
+        assert!(!drawn.iter().any(|(text, _)| text == "One"));
+
+        view.filter.hidden = true;
+        assert_eq!(names(&view), ["One"]);
+
+        view.cleared();
+        assert!(view.marks.any_hidden(), "clearing the library keeps them");
+        view.signed_out();
+        assert!(!view.marks.any_hidden());
+    }
+
+    #[test]
+    fn hiding_a_game_on_its_page_takes_its_tile_away_and_is_kept() {
+        let folder = crate::state_file::tests::NewFolder::new("view-marks");
+        let store = LibraryStore::in_folder(folder.0.clone());
+        let context = theme::new_context();
+        let entries = [entry("Den", "CONSOLE1")];
+        let mut view = LibraryView {
+            store: Some(store.clone()),
+            ..view_with(vec![game("AAA1", "One"), game("BBB2", "Two")])
+        };
+        let texts = open_game(&context, &mut view, &entries, "One");
+        assert_eq!(
+            press_button(&context, &mut view, &entries, &texts, "Hide"),
+            None
+        );
+        assert!(view.page_open());
+        frame(
+            &context,
+            &mut view,
+            &entries,
+            crate::ui_pad::events_for_key(egui::Key::Escape),
+        );
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        assert!(!texts.iter().any(|(text, _)| text == "One"), "{texts:?}");
+
+        assert!(LibraryView::new(Some(store), None).marks.of("AAA1").hidden);
     }
 
     #[test]

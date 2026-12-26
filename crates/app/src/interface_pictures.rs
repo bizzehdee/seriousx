@@ -28,7 +28,7 @@ use crate::{
     console_library::Game,
     console_uninstall::UninstallError,
     delay_overlay,
-    filter_panel::FilterPanel,
+    filter_panel::{self, FilterPanel},
     friends_view::tests::friend,
     game_details::Genre,
     game_page::{GamePage, PageGame},
@@ -389,7 +389,16 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             ..Filter::default()
         };
         take(name, size, 0, &mut |ui| {
-            panel.show(ui, &mut filter, &genres, true, true);
+            panel.show(
+                ui,
+                &mut filter,
+                filter_panel::Offered {
+                    genres: &genres,
+                    cloud: true,
+                    others: true,
+                    hidden: true,
+                },
+            );
         });
     }
     let unlocked = |day: &str| AchievementState::Unlocked(Some(day.to_owned()));
@@ -415,6 +424,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
     for (name, size, installed, progress) in [
         ("game-asking", window, false, None),
         ("game", window, true, Some(Ok(known.clone()))),
+        ("game-narrow", (800, 600), true, Some(Ok(known.clone()))),
         ("game-1080p", (1920, 1080), true, Some(Ok(known))),
         (
             "game-failed",
@@ -453,6 +463,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
     for (name, percent) in [("library-owned", None), ("library-installing", Some(42.0))] {
         let mut found = with_owned(percent);
         found.games.truncate(3);
+        found.mark_favourite("SKYHOOK");
         found.drives_listed("Bedroom", drives(212_000_000_000));
         let mut screen = choosing(&consoles);
         take(name, window, 0, &mut |ui| {

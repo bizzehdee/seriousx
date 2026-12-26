@@ -3012,7 +3012,7 @@ async fn run_screens(
                         }
                         let listed = matches!(step, Step::Listed(_));
                         if matches!(step, Step::SignedOut(_)) {
-                            library_view.cleared();
+                            library_view.signed_out();
                             library_view.friends = FriendsView::default();
                         }
                         (shown, next_job, code) = after_step(&shown, step, session_start);

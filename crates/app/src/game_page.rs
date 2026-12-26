@@ -10,6 +10,7 @@ use crate::{
     console_install::InstallState,
     console_uninstall::UninstallState,
     game_progress::{Achievement, AchievementState, GameProgress},
+    library_marks::Marked,
     remote_pictures::RemotePictures,
     row_list, settings_screen,
     size_text::{free_text, size_text},
@@ -48,9 +49,9 @@ pub(crate) struct PageGame {
     pub(crate) cloud: Option<CloudGame>,
 }
 
-/// How the page's game stands on the console.
+/// How the page's game stands on the console and in the library.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct OnConsoleNow {
+pub(crate) struct GameNow {
     /// How its install goes.
     pub(crate) install: Option<InstallState>,
     /// How its uninstall goes, or went wrong (#253).
@@ -59,6 +60,8 @@ pub(crate) struct OnConsoleNow {
     pub(crate) free: Option<Drive>,
     /// Whether the console is in standby.
     pub(crate) standby: bool,
+    /// The user's marks on it (#256).
+    pub(crate) marked: Marked,
 }
 
 /// What is known of the user's progress.
@@ -79,6 +82,8 @@ pub(crate) enum PageAnswer {
     /// Confirmed that it is to be uninstalled.
     Uninstall,
     InCloud,
+    /// Gave the game these marks (#256).
+    Mark(Marked),
     Back,
 }
 
@@ -142,7 +147,7 @@ impl GamePage {
         ui: &mut egui::Ui,
         console: &str,
         art: Option<&egui::TextureHandle>,
-        now: OnConsoleNow,
+        now: GameNow,
         pictures: &mut RemotePictures,
     ) -> Option<PageAnswer> {
         pictures.start_frame();
@@ -153,14 +158,18 @@ impl GamePage {
             .horizontal(|ui| {
                 let back = ui.button(text::button_back());
                 // Away from the button that plays.
-                if self.game.installed.is_some() && !uninstalling {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button(text::uninstall_do()).clicked() {
-                            self.question = Some(UninstallQuestion::new());
-                            ui.ctx().request_repaint();
-                        }
-                    });
-                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if self.game.installed.is_some()
+                        && !uninstalling
+                        && ui.button(text::uninstall_do()).clicked()
+                    {
+                        self.question = Some(UninstallQuestion::new());
+                        ui.ctx().request_repaint();
+                    }
+                    if let Some(marked) = mark_buttons(ui, now.marked) {
+                        answer = Some(PageAnswer::Mark(marked));
+                    }
+                });
                 back
             })
             .inner;
@@ -248,12 +257,7 @@ impl GamePage {
         });
     }
 
-    fn buttons(
-        &mut self,
-        ui: &mut egui::Ui,
-        console: &str,
-        now: &OnConsoleNow,
-    ) -> Option<PageAnswer> {
+    fn buttons(&mut self, ui: &mut egui::Ui, console: &str, now: &GameNow) -> Option<PageAnswer> {
         let uninstalling = now.uninstall == Some(UninstallState::Running);
         let mut answer = None;
         ui.horizontal_wrapped(|ui| {
@@ -369,6 +373,29 @@ impl GamePage {
             |ui, index, rect| show_achievement(ui, rect, index, &achievements[index], pictures),
         );
     }
+}
+
+/// The buttons that mark the game, from the right. Gives its new marks.
+fn mark_buttons(ui: &mut egui::Ui, now: Marked) -> Option<Marked> {
+    let hide = if now.hidden {
+        text::game_unhide()
+    } else {
+        text::game_hide()
+    };
+    let favourite = if now.favourite {
+        text::game_not_favourite()
+    } else {
+        text::game_favourite()
+    };
+    let hidden = ui.button(hide).clicked().then_some(Marked {
+        hidden: !now.hidden,
+        ..now
+    });
+    let favourite = ui.button(favourite).clicked().then_some(Marked {
+        favourite: !now.favourite,
+        ..now
+    });
+    hidden.or(favourite)
 }
 
 fn failure(error: ApiError) -> &'static str {
@@ -513,13 +540,13 @@ mod tests {
         page: &mut GamePage,
         events: Vec<egui::Event>,
     ) -> (Option<PageAnswer>, Vec<String>) {
-        frame_with(context, page, OnConsoleNow::default(), events)
+        frame_with(context, page, GameNow::default(), events)
     }
 
     fn frame_with(
         context: &egui::Context,
         page: &mut GamePage,
-        now: OnConsoleNow,
+        now: GameNow,
         events: Vec<egui::Event>,
     ) -> (Option<PageAnswer>, Vec<String>) {
         let mut answer = None;
@@ -573,10 +600,10 @@ mod tests {
         page.game.to_install = true;
         frame(&context, &mut page, Vec::new());
         let mut shown = |state, standby| {
-            let install = OnConsoleNow {
+            let install = GameNow {
                 install: Some(state),
                 standby,
-                ..OnConsoleNow::default()
+                ..GameNow::default()
             };
             frame_with(&context, &mut page, install, Vec::new()).1
         };
@@ -597,9 +624,9 @@ mod tests {
         frame_with(
             &context,
             &mut page,
-            OnConsoleNow {
+            GameNow {
                 install: Some(InstallState::Starting),
-                ..OnConsoleNow::default()
+                ..GameNow::default()
             },
             Vec::new(),
         );
@@ -613,7 +640,7 @@ mod tests {
         let mut page = page(false, false);
         page.game.to_install = true;
         let mut shown = |free, install| {
-            let now = OnConsoleNow {
+            let now = GameNow {
                 install,
                 free: Some(Drive {
                     name: "Internal".to_owned(),
@@ -621,7 +648,7 @@ mod tests {
                     free,
                     total: 800_000_000_000,
                 }),
-                ..OnConsoleNow::default()
+                ..GameNow::default()
             };
             frame_with(&context, &mut page, now, Vec::new()).1
         };
@@ -635,6 +662,37 @@ mod tests {
     }
 
     #[test]
+    fn the_marks_are_changed_one_at_a_time_and_never_have_the_focus_first() {
+        let context = theme::new_context();
+        let mut page = page(true, false);
+        for (favourite, hidden, button, wanted) in [
+            (false, false, "Add to favourites", (true, false)),
+            (true, false, "Remove from favourites", (false, false)),
+            (true, false, "Hide", (true, true)),
+            (false, true, "Stop hiding", (false, false)),
+        ] {
+            let now = GameNow {
+                marked: Marked { favourite, hidden },
+                ..GameNow::default()
+            };
+            let mut texts = Vec::new();
+            for _ in 0..2 {
+                texts = testing::frame(&context, WINDOW, Vec::new(), |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        let pictures = &mut RemotePictures::default();
+                        page.show(ui, "Den", None, now.clone(), pictures);
+                    });
+                });
+            }
+            let click = testing::click_on(&texts, button);
+            let (answer, _) = frame_with(&context, &mut page, now, click);
+            let (favourite, hidden) = wanted;
+            let marked = Marked { favourite, hidden };
+            assert_eq!(answer, Some(PageAnswer::Mark(marked)), "{button}");
+        }
+    }
+
+    #[test]
     fn an_uninstall_is_asked_about_and_only_a_yes_starts_it() {
         let has = |texts: &[String], wanted: &str| texts.iter().any(|text| text == wanted);
         let context = theme::new_context();
@@ -643,7 +701,7 @@ mod tests {
             for _ in 0..3 {
                 texts = testing::frame(&context, WINDOW, Vec::new(), |ui| {
                     egui::CentralPanel::default().show(ui, |ui| {
-                        let now = OnConsoleNow::default();
+                        let now = GameNow::default();
                         page.show(ui, "Den", None, now, &mut RemotePictures::default());
                     });
                 });
@@ -700,9 +758,9 @@ mod tests {
                 true,
             ),
         ] {
-            let now = OnConsoleNow {
+            let now = GameNow {
                 uninstall: Some(state),
-                ..OnConsoleNow::default()
+                ..GameNow::default()
             };
             let (_, texts) = frame_with(&context, &mut installed, now, Vec::new());
             assert!(has(&texts, line), "{texts:?}");
