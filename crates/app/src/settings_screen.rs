@@ -37,6 +37,9 @@ use crate::{
 const VALUE_WIDTH: f32 = 320.0;
 /// The width of the list of sections, in points.
 const SECTIONS_WIDTH: f32 = 200.0;
+
+/// The program and its version, beneath the list of sections (#254).
+pub(crate) const VERSION: &str = concat!("SeriousX ", env!("CARGO_PKG_VERSION"));
 /// The width of what stands beside the controller's outline, and the width
 /// from which it stands there.
 const REMAP_SIDE_WIDTH: f32 = 340.0;
@@ -1129,6 +1132,20 @@ impl SettingsDraft {
         let mut action = None;
         let area = ui.available_rect_before_wrap();
         let (sections, main) = area.split_left_right_at_x(area.left() + SECTIONS_WIDTH);
+        // On the line of the buttons, which have the room of the help beneath.
+        let line = sections.bottom() - help_beyond_buttons(ui) - ui.spacing().item_spacing.y;
+        let (sections, version) = sections
+            .with_max_y(line)
+            .split_top_bottom_at_y(line - button_height(ui));
+        ui.put(
+            version.with_min_x(version.left() + ui.spacing().button_padding.x),
+            |ui: &mut egui::Ui| {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(theme::quiet(VERSION)).selectable(true))
+                })
+                .inner
+            },
+        );
         ui.scope_builder(egui::UiBuilder::new().max_rect(sections), |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("settings sections")
@@ -1191,8 +1208,7 @@ impl SettingsDraft {
     /// The height of what is drawn beneath the rows: the failure, if any,
     /// and the buttons, with the help beside them, of up to three lines.
     fn footer_height(&self, ui: &egui::Ui) -> f32 {
-        let help = 3.0 * ui.text_style_height(&egui::TextStyle::Small);
-        self.beneath_height(ui) + (help - button_height(ui)).max(0.0)
+        self.beneath_height(ui) + help_beyond_buttons(ui)
     }
 
     /// The height of the failure, if any, and the buttons.
@@ -1963,6 +1979,12 @@ fn buttons_row(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
     });
 }
 
+/// How much higher three lines of help are than the buttons beside them.
+fn help_beyond_buttons(ui: &egui::Ui) -> f32 {
+    let help = 3.0 * ui.text_style_height(&egui::TextStyle::Small);
+    (help - button_height(ui)).max(0.0)
+}
+
 /// The height that a button takes.
 fn button_height(ui: &egui::Ui) -> f32 {
     let spacing = ui.spacing();
@@ -2273,6 +2295,16 @@ pub(crate) mod tests {
         frame(theme::testing::click_on(&texts, "Network"));
         let texts = frame(Vec::new());
         assert!(has(&texts, "Receive buffer") && !has(&texts, "Decoder"));
+    }
+
+    #[test]
+    fn every_section_shows_the_version_of_the_command_line() {
+        let wanted = format!("SeriousX {}", crate::cli::PROGRAM.version);
+        for section in Section::ALL {
+            let mut draft = SettingsDraft::new(&stored(), offered());
+            draft.section = section;
+            assert!(drawn_texts(&mut draft).contains(&wanted), "{section:?}");
+        }
     }
 
     #[test]
