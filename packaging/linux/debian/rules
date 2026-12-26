@@ -1,0 +1,39 @@
+#!/usr/bin/make -f
+# Builds SeriousX from the vendored crates, without a network (#219).
+
+# Ubuntu compiles C for link-time optimisation by GCC, which Rust's linking
+# of the C code in the crates does not do.
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all optimize=-lto
+export CARGO_HOME = $(CURDIR)/debian/cargo-home
+export CARGO_NET_OFFLINE = true
+export RUSTC ?= /usr/bin/rustc-1.97
+CARGO ?= /usr/bin/cargo-1.97
+
+APP = com.bizzeh.seriousx
+DEST = $(CURDIR)/debian/seriousx
+
+%:
+	dh $@
+
+override_dh_auto_clean:
+	rm -rf target debian/cargo-home
+
+# Cargo checks every vendored file, the *.orig ones too, which dh_clean would
+# delete.
+override_dh_clean:
+	dh_clean --exclude=.orig
+
+override_dh_auto_configure:
+
+override_dh_auto_build:
+	$(CARGO) build --release --locked -p seriousx-app
+
+# The tests run before a release, and need more than a builder has.
+override_dh_auto_test:
+
+override_dh_auto_install:
+	install -D -m 0755 target/release/seriousx $(DEST)/usr/bin/seriousx
+	install -D -m 0644 NOTICE $(DEST)/usr/share/doc/seriousx/NOTICE
+	install -D -m 0644 packaging/linux/$(APP).desktop $(DEST)/usr/share/applications/$(APP).desktop
+	install -D -m 0644 docs/design/logo.svg $(DEST)/usr/share/icons/hicolor/scalable/apps/$(APP).svg
+	install -D -m 0644 packaging/linux/70-seriousx-xbox-controllers.rules $(DEST)/usr/lib/udev/rules.d/70-seriousx-xbox-controllers.rules

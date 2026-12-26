@@ -1,0 +1,21 @@
+Source: seriousx
+Section: games
+Priority: optional
+Maintainer: Darren Horrocks <killallthehumans@gmail.com>
+Build-Depends: debhelper-compat (= 13),
+               cargo-1.97,
+               libasound2-dev,
+               pkgconf,
+               rustc-1.97,
+Standards-Version: 4.7.0
+Homepage: https://github.com/bizzehdee/seriousx
+Rules-Requires-Root: no
+
+Package: seriousx
+Architecture: amd64
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Recommends: mesa-vulkan-drivers | vulkan-icd,
+            gnome-keyring | kwalletmanager | keepassxc,
+Description: native Xbox Remote Play client
+ It streams games from the user's own Xbox console, with video, sound,
+ controller, keyboard and mouse.

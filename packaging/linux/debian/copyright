@@ -1,0 +1,15 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: SeriousX
+Source: https://github.com/bizzehdee/seriousx
+
+Files: *
+Copyright: SeriousX contributors
+License: GPL-3.0-or-later
+ On Debian systems, the text of the GNU General Public License version 3 is in
+ /usr/share/common-licenses/GPL-3.
+
+Files: vendor/*
+Copyright: the authors of each crate
+License: various
+ Each folder of vendor/ holds a crate with its own licence, named in its
+ Cargo.toml. NOTICE lists what the program contains.
