@@ -24,13 +24,22 @@ If you do not want to install anything, download the `.zip` file instead, unzip 
 
 ### Linux
 
-**Ubuntu, Debian and similar:** download the file that ends in `.deb`, then run:
+**Ubuntu 24.04, 26.04 and 26.10:** add the [SeriousX PPA](https://launchpad.net/~bizzehdee/+archive/ubuntu/seriousx), then install:
+
+```
+sudo add-apt-repository ppa:bizzehdee/seriousx
+sudo apt install seriousx
+```
+
+New versions then arrive with your system's other updates.
+
+If you do not want to add the PPA, download the file that ends in `.deb` instead. It needs Ubuntu 26.04 or later:
 
 ```
 sudo apt install ./seriousx_*_amd64.deb
 ```
 
-**Fedora and similar:** download the file that ends in `.rpm`, then run:
+**Fedora 44 or later:** download the file that ends in `.rpm`, then run:
 
 ```
 sudo dnf install ./seriousx-*.x86_64.rpm
