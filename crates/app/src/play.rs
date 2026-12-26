@@ -62,7 +62,7 @@ use crate::{
     connection_watch::ConnectionWatch,
     console_command::{CommandError, ConsoleCommands},
     console_library::Game,
-    console_power,
+    console_power::{self, AskedToTurnOff},
     controller_hold::ControllerHold,
     controller_list::ControllerList,
     decode_thread::{DecodeThread, Outcome},
@@ -2143,6 +2143,8 @@ async fn run_screens(
     let mut library_view = LibraryView::new(LibraryStore::in_state_folder());
     let mut redraw = tokio::time::interval(SCREEN_REDRAW);
     let mut spinner = tokio::time::interval(loading::REDRAW);
+    // The consoles that were asked to turn off (#228).
+    let mut turning_off = AskedToTurnOff::default();
     // The consoles being asked for again, for their states (#227).
     let mut relisting = None;
     let mut relist = tokio::time::interval(RELIST_EVERY);
@@ -2164,6 +2166,7 @@ async fn run_screens(
             };
             if let Some((console, mut game)) = session {
                 {
+                    turning_off.forget(&console.server_id);
                     screen
                         .draw_screen(&mut shown, &manager.state(), &mut library_view)
                         .map_err(StreamFault::from)?;
@@ -2419,7 +2422,16 @@ async fn run_screens(
                         next_job = library_view.listed(&server_id, result).map(Job::FetchArt);
                     }
                     Step::ArtFetched => library_view.art_updated(),
-                    step => {
+                    mut step => {
+                        match &mut step {
+                            Step::Listed(Ok(entries)) => turning_off.mark(entries, Instant::now()),
+                            Step::TurnedOff(result) => {
+                                if let Some(console) = screens::asked_to_turn_off(&shown, result) {
+                                    turning_off.asked(&console.server_id, Instant::now());
+                                }
+                            }
+                            _ => {}
+                        }
                         let listed = matches!(step, Step::Listed(_));
                         (shown, next_job, code) = after_step(&shown, step, session_start);
                         // The games last played show beside the consoles
@@ -2440,7 +2452,11 @@ async fn run_screens(
             listed = next_list(&mut relisting) => {
                 relisting = None;
                 match listed {
-                    Ok(list) => shown = screens::after_relist(&shown, screens::entries(&list)),
+                    Ok(list) => {
+                        let mut entries = screens::entries(&list);
+                        turning_off.mark(&mut entries, Instant::now());
+                        shown = screens::after_relist(&shown, entries);
+                    }
                     Err(error) => {
                         tracing::info!(%error, "the consoles' states could not be updated");
                     }

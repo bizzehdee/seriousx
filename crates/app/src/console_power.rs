@@ -2,8 +2,67 @@
 //! (#211, [record](../../../docs/decisions/console-power.md)), with the
 //! request that `console_command` sends.
 
-use crate::console_command::{CommandError, ConsoleCommands};
+use std::time::{Duration, Instant};
+
+use crate::{
+    console_command::{CommandError, ConsoleCommands},
+    screens::ConsoleEntry,
+};
 use seriousx_auth::XboxToken;
+
+/// The state that the streaming service gives for a console that is on.
+pub(crate) const POWERED_ON: &str = "On";
+
+/// How long a console that was asked to turn off is shown as turning off.
+/// The service was seen to go on reporting "On" for some minutes (#228).
+const TURNING_OFF_FOR: Duration = Duration::from_secs(5 * 60);
+
+/// What became of "Turn off" on a console, as far as the service's reports
+/// tell (#228).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum TurnOff {
+    /// It was not asked, or its state changed since.
+    #[default]
+    NotAsked,
+    /// It was asked, and the service does not report a change yet.
+    Waiting,
+    /// It was asked long ago, and the service still reports it as on.
+    StillOn,
+}
+
+/// The consoles that were asked to turn off and that the service has not
+/// reported in another state since (#228).
+#[derive(Debug, Default)]
+pub(crate) struct AskedToTurnOff(Vec<(String, Instant)>);
+
+impl AskedToTurnOff {
+    /// The console `server_id` was asked at `now`.
+    pub(crate) fn asked(&mut self, server_id: &str, now: Instant) {
+        self.forget(server_id);
+        self.0.push((server_id.to_owned(), now));
+    }
+
+    /// The user wants the console `server_id` on again.
+    pub(crate) fn forget(&mut self, server_id: &str) {
+        self.0.retain(|(asked, _)| asked != server_id);
+    }
+
+    /// Says on each of `entries`, newly listed at `now`, what became of
+    /// "Turn off", and forgets those that are no longer on.
+    pub(crate) fn mark(&mut self, entries: &mut [ConsoleEntry], now: Instant) {
+        for entry in entries {
+            if entry.power_state != POWERED_ON {
+                self.forget(&entry.server_id);
+            }
+            let asked = self.0.iter().find(|(asked, _)| *asked == entry.server_id);
+            entry.turn_off = match asked {
+                None => TurnOff::NotAsked,
+                Some((_, at)) if now.duration_since(*at) < TURNING_OFF_FOR => TurnOff::Waiting,
+                Some(_) => TurnOff::StillOn,
+            };
+        }
+    }
+}
 
 impl CommandError {
     /// The line that the console picker shows when the console did not
@@ -73,6 +132,74 @@ mod tests {
             .mount(&server)
             .await;
         turn_off(&commands(&server), &token(), SERVER_ID).await
+    }
+
+    fn listed(name: &str, power_state: &str) -> ConsoleEntry {
+        ConsoleEntry {
+            name: name.to_owned(),
+            server_id: format!("{name}-id"),
+            console_type: "XboxSeriesX".to_owned(),
+            power_state: power_state.to_owned(),
+            turn_off: TurnOff::NotAsked,
+        }
+    }
+
+    /// What `asked` says of Den, listed in `power_state` at `now`.
+    fn den(asked: &mut AskedToTurnOff, power_state: &str, now: Instant) -> TurnOff {
+        let mut entries = [listed("Den", power_state)];
+        asked.mark(&mut entries, now);
+        entries[0].turn_off
+    }
+
+    #[test]
+    fn a_console_asked_to_turn_off_waits_and_then_is_still_on() {
+        let start = Instant::now();
+        let mut asked = AskedToTurnOff::default();
+        asked.asked("Den-id", start);
+
+        assert_eq!(den(&mut asked, "On", start), TurnOff::Waiting);
+        let late = start + TURNING_OFF_FOR;
+        let before = late.checked_sub(Duration::from_secs(1)).unwrap();
+        assert_eq!(den(&mut asked, "On", before), TurnOff::Waiting);
+        assert_eq!(den(&mut asked, "On", late), TurnOff::StillOn);
+
+        asked.asked("Den-id", late);
+        assert_eq!(den(&mut asked, "On", late), TurnOff::Waiting);
+    }
+
+    #[test]
+    fn another_state_ends_the_wait_for_good() {
+        let start = Instant::now();
+        for after in [Duration::ZERO, TURNING_OFF_FOR] {
+            let mut asked = AskedToTurnOff::default();
+            asked.asked("Den-id", start);
+            let now = start + after;
+
+            assert_eq!(den(&mut asked, "ConnectedStandby", now), TurnOff::NotAsked);
+            assert_eq!(den(&mut asked, "On", now), TurnOff::NotAsked);
+        }
+    }
+
+    #[test]
+    fn a_session_on_the_console_ends_the_wait() {
+        let start = Instant::now();
+        let mut asked = AskedToTurnOff::default();
+        asked.asked("Den-id", start);
+        asked.forget("Den-id");
+        assert_eq!(den(&mut asked, "On", start), TurnOff::NotAsked);
+    }
+
+    #[test]
+    fn only_the_console_that_was_asked_is_marked() {
+        let start = Instant::now();
+        let mut asked = AskedToTurnOff::default();
+        asked.asked("Den-id", start);
+        let mut entries = [listed("Loft", "On"), listed("Den", "On")];
+        asked.mark(&mut entries, start);
+        assert_eq!(
+            entries.map(|entry| entry.turn_off),
+            [TurnOff::NotAsked, TurnOff::Waiting]
+        );
     }
 
     #[tokio::test]

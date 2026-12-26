@@ -34,9 +34,16 @@ The owner asked for the client to turn the console off, or put it to sleep, from
 - Offer one action, "Turn off". What the console does then is unverified: the sources do not say, and it most likely follows the console's own power mode (standby with "Sleep", off with "Energy saving"). The documents say so.
 - Nothing of the request or its answer is logged beyond the outcome's kind: they name the console and the user.
 
+## Seen on the owner's console
+
+On 2026-12-23 and 2026-12-24 ([#228](https://github.com/bizzehdee/seriousx/issues/228)):
+
+- The service accepts the request as sent, and the console goes to `ConnectedStandby`. Its power mode was not read.
+- The service goes on reporting `On` after that: for more than 15 s in one try, and for some minutes in another. The exact time was not measured. The picker therefore shows "Turning off…" until the state changes, and "Still reported as on" after five minutes, a limit chosen from those two tries.
+
 ## Not verified
 
-- That the service accepts the request as sent, and its answers to each error, on the owner's account.
+- The service's answers to each error, on the owner's account.
 - What "TurnOff" does under each power mode.
 - That the IDs are always the same.
 - Rate limits: no source names one.

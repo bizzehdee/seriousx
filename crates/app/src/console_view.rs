@@ -5,14 +5,13 @@
 use egui::{Color32, Sense, Shape, Stroke, vec2};
 
 use crate::{
+    console_power::{POWERED_ON, TurnOff},
     library_view::LibraryView,
     logo,
     screens::{Action, ConsoleEntry},
     settings_screen, theme,
 };
 
-/// The state that the streaming service gives for a console that is on.
-const POWERED_ON: &str = "On";
 /// The key that the controller's X is given to egui as.
 pub(crate) const TURN_OFF_KEY: egui::Key = egui::Key::X;
 
@@ -44,6 +43,21 @@ pub(crate) fn spaced(word: &str) -> String {
         before = Some(letter);
     }
     spaced
+}
+
+/// The state of `entry` as the picker shows it. The service goes on
+/// reporting "On" for a while after "Turn off" (#228).
+fn state(entry: &ConsoleEntry) -> String {
+    match entry.turn_off {
+        TurnOff::NotAsked => spaced(&entry.power_state),
+        TurnOff::Waiting => "Turning off…".to_owned(),
+        TurnOff::StillOn => "Still reported as on".to_owned(),
+    }
+}
+
+/// Whether `entry` is on, as far as the client knows, and not turning off.
+fn is_on(entry: &ConsoleEntry) -> bool {
+    entry.power_state == POWERED_ON && entry.turn_off != TurnOff::Waiting
 }
 
 /// Draws the tab for the consoles `entries`, with the games of `library`.
@@ -124,7 +138,7 @@ fn show_selected(
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
-                let on = entry.power_state == POWERED_ON;
+                let on = is_on(entry);
                 let asked = on && asks_to_turn_off(ui, entry);
                 if !asked
                     && ui
@@ -160,14 +174,14 @@ fn show_state(ui: &mut egui::Ui, entry: &ConsoleEntry) {
     theme::low_row(ui, theme::SMALL + 6.0, |ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         let (dot, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-        if entry.power_state == POWERED_ON {
+        if is_on(entry) {
             ui.painter()
                 .circle_filled(dot.center(), 5.0, theme::ON_SMALL);
         } else {
             ui.painter()
                 .circle_stroke(dot.center(), 4.0, Stroke::new(2.0, theme::QUIET));
         }
-        ui.label(theme::quiet(spaced(&entry.power_state)));
+        ui.label(theme::quiet(state(entry)));
     });
 }
 
@@ -256,6 +270,7 @@ mod tests {
             server_id: format!("{name}-id"),
             console_type: "XboxSeriesX".to_owned(),
             power_state: power_state.to_owned(),
+            turn_off: TurnOff::NotAsked,
         }
     }
 
@@ -305,6 +320,35 @@ mod tests {
         let (_, texts) = frame(&context, &off, &mut library, events_for_key(TURN_OFF_KEY));
         assert!(!has(&texts, "Turn off"), "{texts:?}");
         assert!(has(&texts, "Play"), "{texts:?}");
+    }
+
+    #[test]
+    fn a_console_asked_to_turn_off_says_so_until_it_is_still_on() {
+        let context = theme::new_context();
+        let mut library = LibraryView::default();
+        let asked = |turn_off| {
+            [ConsoleEntry {
+                turn_off,
+                ..powered("Den", "On")
+            }]
+        };
+
+        let (_, texts) = frame(
+            &context,
+            &asked(TurnOff::Waiting),
+            &mut library,
+            events_for_key(TURN_OFF_KEY),
+        );
+        assert!(has(&texts, "Turning off…"), "{texts:?}");
+        assert!(has(&texts, "Play"), "{texts:?}");
+        for gone in ["On", "Turn off", "Turn off Den?"] {
+            assert!(!has(&texts, gone), "{gone}: {texts:?}");
+        }
+
+        let still = asked(TurnOff::StillOn);
+        let (_, texts) = frame(&context, &still, &mut library, Vec::new());
+        assert!(has(&texts, "Still reported as on"), "{texts:?}");
+        assert!(has(&texts, "Turn off"), "{texts:?}");
     }
 
     #[test]

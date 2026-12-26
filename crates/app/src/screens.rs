@@ -13,8 +13,9 @@ use seriousx_signalling::ConsoleList;
 
 use crate::library_view::{LibraryView, Tab};
 use crate::{
-    config::SessionStart, console_command::CommandError, console_power, console_view, loading,
-    main_frame, platform_output::is_openable, stored_sign_in::StoredSignInError, theme,
+    config::SessionStart, console_command::CommandError, console_power, console_power::TurnOff,
+    console_view, loading, main_frame, platform_output::is_openable,
+    stored_sign_in::StoredSignInError, theme,
 };
 
 /// How large the sign-in code is drawn, in points: readable from across a
@@ -81,6 +82,8 @@ pub(crate) struct ConsoleEntry {
     /// The model, in the service's words, such as "XboxSeriesX".
     pub(crate) console_type: String,
     pub(crate) power_state: String,
+    /// What became of "Turn off" on it (#228).
+    pub(crate) turn_off: TurnOff,
 }
 
 /// The consoles of `list`, in its order.
@@ -92,6 +95,7 @@ pub(crate) fn entries(list: &ConsoleList) -> Vec<ConsoleEntry> {
             server_id: console.server_id().to_owned(),
             console_type: console.console_type().to_owned(),
             power_state: console.power_state().to_owned(),
+            turn_off: TurnOff::NotAsked,
         })
         .collect()
 }
@@ -296,6 +300,24 @@ pub(crate) fn turning_off(entry: &ConsoleEntry) -> (UiScreen, Option<Job>) {
         picker(None, PickerStage::TurningOff(entry.clone())),
         Some(Job::TurnOff(entry.clone())),
     )
+}
+
+/// The console that `screen` waits on after asking it to turn off, when
+/// `result` says that the request was accepted (#228).
+pub(crate) fn asked_to_turn_off<'a>(
+    screen: &'a UiScreen,
+    result: &Result<(), CommandError>,
+) -> Option<&'a ConsoleEntry> {
+    match (screen, result) {
+        (
+            UiScreen::Consoles {
+                stage: PickerStage::TurningOff(entry),
+                ..
+            },
+            Ok(()),
+        ) => Some(entry),
+        _ => None,
+    }
 }
 
 /// The picker, about to list the consoles again, with the line that says
@@ -996,6 +1018,16 @@ mod tests {
     }
 
     #[test]
+    fn only_an_accepted_request_leaves_a_console_turning_off() {
+        let turning = picker(None, PickerStage::TurningOff(entry("Den")));
+        assert_eq!(asked_to_turn_off(&turning, &Ok(())), Some(&entry("Den")));
+        assert_eq!(
+            asked_to_turn_off(&turning, &Err(CommandError::Refused)),
+            None
+        );
+    }
+
+    #[test]
     fn each_outcome_lists_the_consoles_again_with_its_line_and_starts_nothing() {
         for (result, line) in [
             (Ok(()), "The console was asked to turn off."),
@@ -1199,6 +1231,7 @@ mod tests {
             server_id: format!("{name}-id"),
             console_type: "XboxSeriesX".to_owned(),
             power_state: "On".to_owned(),
+            turn_off: TurnOff::NotAsked,
         }
     }
 

@@ -397,6 +397,7 @@ mod tests {
             server_id: server_id.to_owned(),
             console_type: "XboxSeriesX".to_owned(),
             power_state: "On".to_owned(),
+            turn_off: crate::console_power::TurnOff::NotAsked,
         }
     }
 

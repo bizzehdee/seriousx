@@ -147,6 +147,7 @@ fn console(name: &str, model: &str, power_state: &str) -> ConsoleEntry {
         server_id: name.to_owned(),
         console_type: model.to_owned(),
         power_state: power_state.to_owned(),
+        turn_off: crate::console_power::TurnOff::NotAsked,
     }
 }
 
