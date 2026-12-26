@@ -39,7 +39,7 @@ Status: the region (#238) is tested without the service, and the list of games w
 
 ### Friends
 
-The "Friends" tab, between "My library" and "Settings", lists the user's friends on Xbox Live (#250, [record](decisions/friends.md)): the picture, the gamertag, and what the friend plays, "Online", or the day last seen. Those online come first, with a green dot, and then by name. It is asked for when the tab shows and then once a minute, in the window's language; not in a session, nor while another tab shows. After a failure the friends of before stay, with a line that says why. The controller goes down the list with the D-pad. There is no chat, no party, and no adding or removing of friends.
+The "Friends" tab, between "My library" and "Settings", lists the user's friends on Xbox Live (#250, [record](decisions/friends.md)): the picture, the gamertag, and what the friend plays, "Online", or the day last seen. Those online come first, with a green dot, and then by name. It is asked for when the tab shows and then once a minute, in the window's language; not in a session, nor while another tab shows. After a failure the friends of before stay, with a line that says why. The controller goes down the list with the D-pad. The row of a friend who plays a game of the library, installed, owned or in the cloud, says "See the game", and choosing it opens the [page of the game](#my-library); "Back" there returns to the friends (#262). The game is found by its title ID, also before "My library" was opened. There is no chat, no party, and no adding or removing of friends.
 
 ### Captures
 
@@ -231,6 +231,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | The game of a friend opens its page (#262). |
 | 2026-12-26 | Added | The "Captures" tab (#261). |
 | 2026-12-26 | Added | Achievements during a session (#260). |
 | 2026-12-26 | Added | The orders "Last played" and "Most played", and the pick of a game (#259). |

@@ -989,6 +989,93 @@ impl LibraryView {
         self.page = Some((tile, page));
     }
 
+    /// Shows the games of the last time where none are known yet, so that
+    /// the friends' games are found before the library was opened (#262).
+    pub(crate) fn fill_from(
+        &mut self,
+        owned: impl FnOnce() -> Vec<OwnedGame>,
+        cloud: impl FnOnce() -> Vec<CloudGame>,
+    ) {
+        if self.owned.is_empty() && self.console.is_some() {
+            self.owned = owned();
+        }
+        if self.cloud.is_empty() && self.has_cloud() {
+            self.cloud = cloud();
+        }
+        if self.details.is_empty() {
+            self.load_details();
+        }
+    }
+
+    /// The game with the title ID `title`, wherever it can be played or
+    /// installed from, whatever the filter hides.
+    fn tile_of_title(&self, title: u32) -> Option<Tile> {
+        let named: Vec<&str> = self
+            .details
+            .iter()
+            .filter(|(_, details)| details.title_id == Some(title))
+            .map(|(id, _)| id.as_str())
+            .collect();
+        let is = |id: &str| named.iter().any(|named| named.eq_ignore_ascii_case(id));
+        let in_cloud = |id: &str| {
+            let mut games = self.cloud.iter();
+            games.find(|game| game.product_id.eq_ignore_ascii_case(id))
+        };
+        let tile = |product_id: &str, name: &str| Tile {
+            product_id: product_id.to_owned(),
+            name: name.to_owned(),
+            installed: false,
+            to_install: false,
+            cloud: in_cloud(product_id).cloned(),
+            art: None,
+            size: None,
+            last_played: None,
+            minutes: None,
+        };
+        let mut games = self.games.iter();
+        if let Some(game) = games
+            .find(|game| game.title_id == title || (game.title_id == 0 && is(&game.product_id)))
+        {
+            return Some(Tile {
+                installed: true,
+                size: game.size,
+                ..tile(&game.product_id, &game.name)
+            });
+        }
+        if let Some(game) = self.owned.iter().find(|game| is(&game.product_id)) {
+            return Some(Tile {
+                to_install: true,
+                art: game.art.clone(),
+                ..tile(&game.product_id, &game.name)
+            });
+        }
+        let game = self.cloud.iter().find(|game| is(&game.product_id))?;
+        Some(Tile {
+            art: game.art.clone(),
+            ..tile(&game.product_id, &game.name)
+        })
+    }
+
+    /// Draws the friends tab. The game of a friend opens its page, from
+    /// which "Back" comes back here (#262).
+    pub(crate) fn show_friends(&mut self, ui: &mut egui::Ui) {
+        let mut friends = std::mem::take(&mut self.friends);
+        let mut pictures = std::mem::take(&mut self.pictures);
+        let chosen = friends.show(ui, &mut pictures, |title| {
+            self.tile_of_title(title).is_some()
+        });
+        self.friends = friends;
+        self.pictures = pictures;
+        if let Some(tile) = chosen.and_then(|title| self.tile_of_title(title)) {
+            self.open_tile(tile, false);
+            if let Some((_, page)) = &mut self.page {
+                page.from_friends = true;
+            }
+            self.tab = Tab::Library;
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// Makes the shortcut of `tile`'s game, which plays it `on`, or removes
     /// the one it has.
     fn change_shortcut(
@@ -1068,6 +1155,11 @@ impl LibraryView {
         let answer = page.show(ui, name, art.as_ref(), install, &mut self.pictures);
         let game = page.game.clone();
         match answer {
+            Some(PageAnswer::Back) if page.from_friends => {
+                self.tab = Tab::Friends;
+                ui.ctx().request_repaint();
+                None
+            }
             Some(PageAnswer::Back) => {
                 if self.marks.of(&tile.product_id).hidden == self.filter.hidden {
                     self.back_to = Some(tile_id(&tile));
@@ -2850,6 +2942,114 @@ mod tests {
             crate::ui_pad::events_for_key(egui::Key::Escape),
         );
         assert_eq!(outcome, Overlay::Closed);
+    }
+
+    /// A library with a game of each place, whose title IDs are 1 to 3.
+    fn of_each_place() -> LibraryView {
+        let mut view = view_with(vec![game("ONE", "Installed")]);
+        view.owned = vec![OwnedGame {
+            product_id: "TWO".to_owned(),
+            name: "Owned".to_owned(),
+            art: None,
+        }];
+        view.cloud = vec![cloud_game("three", "Cloud"), cloud_game("two", "Owned")];
+        for (id, title_id) in [("TWO", 2), ("THREE", 3), ("GONE", 4)] {
+            let details = GameDetails {
+                title_id: Some(title_id),
+                ..GameDetails::default()
+            };
+            view.details.insert(id.to_owned(), details);
+        }
+        view
+    }
+
+    #[test]
+    fn a_title_is_found_wherever_its_game_is() {
+        let mut view = of_each_place();
+        // What the grid shows does not matter.
+        view.search = "nothing".to_owned();
+        let found = |title| {
+            let tile = view.tile_of_title(title)?;
+            Some((
+                tile.name,
+                tile.installed,
+                tile.to_install,
+                tile.cloud.is_some(),
+            ))
+        };
+        assert_eq!(found(1), Some(("Installed".to_owned(), true, false, false)));
+        assert_eq!(found(2), Some(("Owned".to_owned(), false, true, true)));
+        assert_eq!(found(3), Some(("Cloud".to_owned(), false, false, true)));
+        assert_eq!(found(4), None, "not in the library any more");
+        assert_eq!(found(5), None);
+    }
+
+    #[test]
+    fn the_games_of_the_last_time_fill_only_what_is_not_known() {
+        let full = of_each_place();
+        let mut view = view_with(Vec::new());
+        view.fill_from(|| full.owned.clone(), || full.cloud.clone());
+        assert_eq!((view.owned.len(), view.cloud.len()), (1, 2));
+        view.fill_from(|| panic!("known"), || panic!("known"));
+
+        let mut hides = view_with(Vec::new());
+        hides.show_cloud_games(CloudGames::Hide);
+        hides.console = None;
+        hides.fill_from(|| panic!("no console"), || panic!("hidden"));
+    }
+
+    #[test]
+    fn a_friends_game_opens_and_back_returns_to_the_friends() {
+        let context = theme::new_context();
+        let mut view = of_each_place();
+        view.tab = Tab::Friends;
+        let friends = |game| {
+            let plays = |name: &str, game| crate::friends::Friend {
+                game,
+                ..crate::friends_view::tests::friend(name, true, Some("Something"))
+            };
+            Ok(vec![plays("Ann", Some(99)), plays("Max", game)])
+        };
+        view.friends.answered(friends(Some(3)), Instant::now());
+        let size = egui::vec2(1280.0, 720.0);
+        let show = |view: &mut LibraryView, events| {
+            theme::testing::frame(&context, size, events, |ui| match view.tab {
+                Tab::Friends => view.show_friends(ui),
+                _ => {
+                    view.show(ui, &[], None);
+                }
+            })
+        };
+        let texts = show(&mut view, Vec::new());
+        let see = |texts: &[(String, egui::Rect)]| {
+            let label = text::friends_see_game();
+            texts.iter().filter(|(text, _)| text == label).count()
+        };
+        assert_eq!(see(&texts), 1, "only the game that is here: {texts:?}");
+        assert!(view.friends.plays_known);
+
+        // One whose game is not here cannot be chosen.
+        show(&mut view, theme::testing::click_on(&texts, "Ann"));
+        assert!(view.page.is_none());
+        show(&mut view, theme::testing::click_on(&texts, "Max"));
+        assert_eq!(view.tab, Tab::Library);
+        assert_eq!(view.page.as_ref().unwrap().0.name, "Cloud");
+        show(&mut view, Vec::new());
+        show(&mut view, crate::ui_pad::events_for_key(egui::Key::Escape));
+        assert_eq!(view.tab, Tab::Friends);
+        assert!(view.page.is_none());
+
+        // The friend has the focus again, for the controller.
+        show(&mut view, Vec::new());
+        show(&mut view, crate::ui_pad::events_for_key(egui::Key::Enter));
+        assert_eq!(view.tab, Tab::Library);
+        show(&mut view, crate::ui_pad::events_for_key(egui::Key::Escape));
+
+        view.friends.answered(friends(None), Instant::now());
+        let texts = show(&mut view, Vec::new());
+        assert_eq!(see(&texts), 0, "the friend plays no more");
+        show(&mut view, crate::ui_pad::events_for_key(egui::Key::Enter));
+        assert_eq!(view.tab, Tab::Friends);
     }
 
     #[test]

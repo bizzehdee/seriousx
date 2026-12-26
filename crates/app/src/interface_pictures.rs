@@ -30,6 +30,7 @@ use crate::{
     console_uninstall::UninstallError,
     delay_overlay,
     filter_panel::{self, FilterPanel},
+    friends::Friend,
     friends_view::tests::friend,
     game_details::Genre,
     game_page::{GamePage, PageGame},
@@ -64,6 +65,9 @@ const ROW: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
 /// Longer than egui takes to fade an area in, over the frames after the
 /// last key.
 const FADE: std::time::Duration = std::time::Duration::from_millis(40);
+
+/// The title ID of the game that a friend plays.
+const PLAYED: u32 = 9;
 
 struct Pictures {
     device: wgpu::Device,
@@ -583,7 +587,10 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
     });
     let friends = || {
         vec![
-            friend("TidalFox", true, Some("Paper Kings")),
+            Friend {
+                game: Some(PLAYED),
+                ..friend("TidalFox", true, Some("Paper Kings"))
+            },
             friend("MapleRook#4821", true, None),
             friend("NorthPier", false, None),
             friend("QuietComet", false, None),
@@ -598,6 +605,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
         let (mut screen, mut library) = (choosing(&consoles), library(Tab::Friends));
         if let Some(answer) = answer {
             library.friends.answered(answer, std::time::Instant::now());
+            library.games[0].title_id = PLAYED;
         }
         take(name, window, 5, &mut |ui| {
             screens::show(

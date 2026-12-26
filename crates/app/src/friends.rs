@@ -5,6 +5,7 @@
 //! read, it is held in memory only, and nothing of it is logged.
 
 use serde::Deserialize;
+use serde_json::Value;
 use seriousx_auth::{Service, XboxToken};
 
 use crate::{
@@ -29,6 +30,8 @@ pub(crate) struct Friend {
     pub(crate) online: bool,
     /// What Xbox Live says that the friend does, or did last.
     pub(crate) doing: Option<String>,
+    /// The title ID of the game that the friend plays now (#262).
+    pub(crate) game: Option<u32>,
     /// The day the friend was last seen, as `2026-12-26`.
     pub(crate) last_seen: Option<String>,
 }
@@ -56,7 +59,36 @@ struct Person {
     display_pic_raw: Option<String>,
     presence_state: Option<String>,
     presence_text: Option<String>,
+    presence_details: Option<Vec<Presence>>,
     last_seen_date_time_utc: Option<String>,
+}
+
+/// What a person does on one device.
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Presence {
+    state: Option<String>,
+    /// A number, or its digits.
+    title_id: Option<Value>,
+    #[serde(default)]
+    is_game: bool,
+    #[serde(default)]
+    is_primary: bool,
+}
+
+impl Presence {
+    /// The title ID, when it is a game that is played now.
+    fn game(&self) -> Option<u32> {
+        let away = |state: &str| !state.eq_ignore_ascii_case("Active");
+        if !self.is_game || self.state.as_deref().is_some_and(away) {
+            return None;
+        }
+        let id = match self.title_id.as_ref()? {
+            Value::String(digits) => digits.parse().ok(),
+            number => number.as_u64().and_then(|id| u32::try_from(id).ok()),
+        };
+        id.filter(|id| *id != 0)
+    }
 }
 
 impl Person {
@@ -71,10 +103,15 @@ impl Person {
             }
         });
         let state = self.presence_state.as_deref().unwrap_or("Offline");
+        let online = !state.eq_ignore_ascii_case("Offline");
+        let mut devices = self.presence_details.unwrap_or_default();
+        // What the text tells of comes first.
+        devices.sort_by_key(|device| !device.is_primary);
         Some(Friend {
             gamertag: modern.or_else(|| clean(self.gamertag))?,
             picture: self.display_pic_raw.as_deref().and_then(PictureName::of),
-            online: !state.eq_ignore_ascii_case("Offline"),
+            online,
+            game: devices.iter().find_map(Presence::game).filter(|_| online),
             doing: clean(self.presence_text),
             last_seen: game_progress::day(self.last_seen_date_time_utc.as_deref()),
         })
@@ -177,6 +214,62 @@ mod tests {
         );
         assert!(friends[0].picture.is_some());
         assert_eq!(format!("{:?}", friends[0]), "Friend");
+    }
+
+    #[tokio::test]
+    async fn the_game_is_the_one_played_now_and_never_an_app() {
+        let device = |id: Value, game, state: &str, primary| {
+            json!({
+                "State": state, "Device": "Scarlett", "TitleId": id,
+                "PresenceText": "Not read", "IsGame": game, "IsPrimary": primary,
+            })
+        };
+        let person = |state: &str, details: Value| json!({ "gamertag": "Max", "presenceState": state, "presenceDetails": details });
+        for (body, game) in [
+            (
+                person("Online", json!([device(json!("77"), true, "Active", true)])),
+                Some(77),
+            ),
+            (
+                person("Online", json!([device(json!(77), true, "Active", true)])),
+                Some(77),
+            ),
+            (
+                person("Online", json!([device(json!("5"), false, "Active", true)])),
+                None,
+            ),
+            (
+                person(
+                    "Online",
+                    json!([
+                        device(json!("8"), true, "Active", false),
+                        device(json!("9"), true, "Active", true),
+                        device(json!("5"), false, "Active", false),
+                    ]),
+                ),
+                Some(9),
+            ),
+            (
+                person(
+                    "Online",
+                    json!([device(json!("8"), true, "Inactive", true)]),
+                ),
+                None,
+            ),
+            (
+                person("Offline", json!([device(json!("8"), true, "Active", true)])),
+                None,
+            ),
+            (
+                person("Online", json!([device(json!("x"), true, "Active", true)])),
+                None,
+            ),
+            (person("Online", json!([])), None),
+            (person("Online", Value::Null), None),
+        ] {
+            let answer = ResponseTemplate::new(200).set_body_json(json!({ "people": [body] }));
+            assert_eq!(asked(answer).await.unwrap()[0].game, game, "{body}");
+        }
     }
 
     #[tokio::test]

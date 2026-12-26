@@ -30,6 +30,11 @@ pub(crate) struct FriendsView {
     /// When they are to be asked for again.
     again: Option<Instant>,
     scrolled_to: Option<usize>,
+    /// Whether a friend plays a game that can be opened (#262).
+    pub(crate) plays_known: bool,
+    /// The gamertag of the friend to give the focus back to, once the page
+    /// of the game has closed.
+    back_to: Option<String>,
 }
 
 impl FriendsView {
@@ -79,7 +84,16 @@ impl FriendsView {
         }
     }
 
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, pictures: &mut RemotePictures) {
+    /// Draws the tab; `known` tells the title IDs of the library's games.
+    /// Gives that of the game whose friend was chosen.
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        pictures: &mut RemotePictures,
+        known: impl Fn(u32) -> bool,
+    ) -> Option<u32> {
+        let mut chosen = None;
+        self.plays_known = false;
         pictures.start_frame();
         ui.horizontal(|ui| {
             ui.heading(text::tab_friends());
@@ -96,8 +110,23 @@ impl FriendsView {
             friends.len(),
             ROW,
             &mut self.scrolled_to,
-            |ui, index, rect| show_friend(ui, rect, index, &friends[index], pictures),
+            |ui, index, rect| {
+                let friend = &friends[index];
+                let game = friend.game.filter(|game| known(*game));
+                self.plays_known |= game.is_some();
+                let row = show_friend(ui, rect, index, friend, game.is_some(), pictures);
+                if self.back_to.as_ref() == Some(&friend.gamertag) {
+                    self.back_to = None;
+                    row.request_focus();
+                }
+                if row.clicked() && game.is_some() {
+                    self.back_to = Some(friend.gamertag.clone());
+                    chosen = game;
+                }
+                row
+            },
         );
+        chosen
     }
 }
 
@@ -111,16 +140,22 @@ fn doing(friend: &Friend) -> String {
     }
 }
 
-/// Draws one friend in `rect`.
+/// Draws one friend in `rect`, who can be chosen when `playable`.
 fn show_friend(
     ui: &mut egui::Ui,
     rect: egui::Rect,
     index: usize,
     friend: &Friend,
+    playable: bool,
     pictures: &mut RemotePictures,
 ) -> egui::Response {
     let id = egui::Id::unique(("friend", index));
-    let row = ui.interact(rect, id, Sense::focusable_noninteractive());
+    let sense = if playable {
+        Sense::click()
+    } else {
+        Sense::focusable_noninteractive()
+    };
+    let row = ui.interact(rect, id, sense);
     let doing = doing(friend);
     row.widget_info(|| {
         let state = if friend.online {
@@ -129,7 +164,12 @@ fn show_friend(
             text::friends_offline()
         };
         let label = format!("{}, {state}, {doing}", friend.gamertag);
-        egui::WidgetInfo::labeled(egui::Role::Label, true, label)
+        let role = if playable {
+            egui::Role::Button
+        } else {
+            egui::Role::Label
+        };
+        egui::WidgetInfo::labeled(role, true, label)
     });
     let painter = ui.painter();
     painter.rect_filled(rect, theme::TILE_CORNER, theme::SURFACE);
@@ -153,7 +193,27 @@ fn show_friend(
         painter.circle_filled(at, DOT, theme::ON_SMALL);
     }
     let left = picture.right() + PADDING;
-    let room = rect.right() - PADDING - left;
+    let mut right = rect.right() - PADDING;
+    if playable {
+        let painter = ui.painter();
+        let see = painter.text(
+            egui::pos2(right, rect.center().y),
+            Align2::RIGHT_CENTER,
+            text::friends_see_game(),
+            FontId::proportional(theme::SMALL),
+            theme::TEXT,
+        );
+        right = see.left() - PADDING;
+        if row.hovered() {
+            painter.rect_stroke(
+                rect,
+                theme::TILE_CORNER,
+                egui::Stroke::new(2.0, theme::QUIET),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
+    let room = right - left;
     let write = |up: f32, text: &str, font: FontId, colour| {
         let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, colour);
         job.wrap = egui::text::TextWrapping::truncate_at_width(room);
@@ -196,6 +256,7 @@ pub(crate) mod tests {
             picture: None,
             online,
             doing: doing.map(str::to_owned),
+            game: None,
             last_seen: (!online).then(|| "2026-12-20".to_owned()),
         }
     }
@@ -207,7 +268,7 @@ pub(crate) mod tests {
     ) -> Vec<String> {
         testing::frame(context, WINDOW, events, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
-                view.show(ui, &mut RemotePictures::default());
+                view.show(ui, &mut RemotePictures::default(), |_| false);
             });
         })
         .into_iter()

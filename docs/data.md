@@ -37,7 +37,7 @@ The client has no database. It holds these items.
 | Progress in a game | In memory only, while the page of the game shows: when it was last played, for how long, the gamerscore and the achievements. The achievements' icons, at most 300, in memory until the library is cleared, the user signs out or the client closes. (#249) | They say what the user plays: never logged, nor the requests' addresses. The user's own Xbox ID and the game's title ID go to Xbox Live only; the icons are fetched from Microsoft's image server with no token. |
 | Owned games | `owned-library.json` in the client's state folder: for each console game that the account owns, its product ID, its name and the path of its art, and the product IDs of the owned games that are not for a console. (#252) | They say what the user bought: never logged, nor how many. The file is the user's alone on Unix. "Clear library" and signing out delete it. |
 | Installs | In memory only: which owned games are being installed on the console shown, and how far. (#252) | Never logged. |
-| Friends | In memory only, and gone when the user signs out or the client closes: each friend's gamertag, picture, whether the friend is online, what the friend plays and the day last seen. (#250) | Other people's personal data: never on disk and never logged. Real names, places and biographies in the answer are not read. The pictures are fetched from Microsoft's image server with no token. |
+| Friends | In memory only, and gone when the user signs out or the client closes: each friend's gamertag, picture, whether the friend is online, what the friend plays with its title ID, and the day last seen. (#250, #262) | Other people's personal data: never on disk and never logged. Real names, places and biographies in the answer are not read. The pictures are fetched from Microsoft's image server with no token. |
 | Captures shown | In memory only: the names and sizes of the recordings, replays and screenshots in the two folders, and at most 120 small pictures of screenshots, until the client closes. (#261) | Pictures of what the user did: nothing leaves the computer, and no name or path is logged. |
 | Recorded API responses | Test fixtures in the repository. | All tokens removed before the response is saved. |
 
@@ -51,6 +51,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | The game of a friend opens its page (#262). |
 | 2026-12-26 | Added | The "Captures" tab (#261). |
 | 2026-12-26 | Added | Achievements during a session (#260). |
 | 2026-12-26 | Added | The orders "Last played" and "Most played", and the pick of a game (#259). |

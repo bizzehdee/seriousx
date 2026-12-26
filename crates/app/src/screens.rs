@@ -818,7 +818,7 @@ pub(crate) fn show(
                     tab @ (Tab::Library | Tab::Friends | Tab::Captures) => tab,
                     Tab::Consoles | Tab::Settings => Tab::Consoles,
                 };
-                let hints = picker_hints(tab, library.page_open());
+                let hints = picker_hints(tab, library.page_open(), library.friends.plays_known);
                 let (chosen, action) = main_frame::show(ui, Some(tab), battery, &hints, |ui| {
                     show_ended(ui, ended.as_ref());
                     let newer = releases.newer.filter(|_| tab == Tab::Consoles);
@@ -827,7 +827,7 @@ pub(crate) fn show(
                     }
                     let action = match stage {
                         _ if tab == Tab::Friends => {
-                            library.friends.show(ui, &mut library.pictures);
+                            library.show_friends(ui);
                             None
                         }
                         _ if tab == Tab::Captures => {
@@ -876,8 +876,9 @@ pub(crate) fn shows_captures(screen: &UiScreen, library: &LibraryView) -> bool {
 }
 
 /// What the controller's buttons do on `tab` of the picker.
-/// `page` is whether the page of a game shows.
-fn picker_hints(tab: Tab, page: bool) -> Vec<main_frame::Hint> {
+/// `page` is whether the page of a game shows, and `plays` whether a friend
+/// plays a game that can be opened.
+fn picker_hints(tab: Tab, page: bool, plays: bool) -> Vec<main_frame::Hint> {
     let mut hints = match tab {
         Tab::Library if page => vec![("A", text::hint_select()), ("B", text::button_back())],
         Tab::Library => vec![
@@ -885,6 +886,7 @@ fn picker_hints(tab: Tab, page: bool) -> Vec<main_frame::Hint> {
             ("X", text::hint_filter()),
             ("Y", text::hint_search()),
         ],
+        Tab::Friends if plays => vec![("A", text::hint_select())],
         Tab::Friends => Vec::new(),
         Tab::Captures => vec![("A", text::hint_select())],
         Tab::Consoles | Tab::Settings => {

@@ -123,6 +123,8 @@ pub(crate) struct GamePage {
     pub(crate) shortcut: Option<PageShortcut>,
     /// Whether the client picked the game (#259).
     pub(crate) picked: bool,
+    /// Whether it was opened from the friends, where "Back" goes (#262).
+    pub(crate) from_friends: bool,
     /// The achievement that the list last scrolled to, as it took the
     /// focus.
     scrolled_to: Option<usize>,
@@ -141,6 +143,7 @@ impl GamePage {
             question: None,
             shortcut: None,
             picked: false,
+            from_friends: false,
             scrolled_to: None,
         }
     }

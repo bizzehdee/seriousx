@@ -82,6 +82,7 @@ mod tests {
                 gamertag: name.to_owned(),
                 picture: None,
                 online: online.contains(&name),
+                game: None,
                 doing: None,
                 last_seen: None,
             })

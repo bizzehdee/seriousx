@@ -2863,6 +2863,20 @@ async fn run_screens(
                 Action::ShowTab(tab) => match screens::leave_settings(&shown) {
                     Ok(beneath) => {
                         library_view.tab = tab;
+                        if tab == Tab::Friends {
+                            library_view.fill_from(
+                                || {
+                                    owned_library
+                                        .as_ref()
+                                        .map_or(Vec::new(), OwnedLibrary::kept)
+                                },
+                                || {
+                                    cloud_library
+                                        .as_ref()
+                                        .map_or(Vec::new(), CloudLibrary::kept)
+                                },
+                            );
+                        }
                         if let (Tab::Library, true, None, Some(cloud_library)) = (
                             tab,
                             screens::offers_library(&beneath),
