@@ -8,7 +8,7 @@ How can Linux users install SeriousX from a repository, and get updates with the
 
 ## What the build allows
 
-- The `.deb` and `.rpm` of today are built on Ubuntu 26.04 and need glibc 2.43. They install on Ubuntu 26.04 and Fedora 44 and later, and not on Ubuntu 24.04 or Debian 13. A repository of the same files has the same limit.
+- The `.deb` and `.rpm` up to 0.3.0 are built on Ubuntu 26.04 and need glibc 2.43. They install on Ubuntu 26.04 and Fedora 44 and later, and not on Ubuntu 24.04 or Debian 13. From the next release they are built on Ubuntu 24.04, as the owner asked, and need glibc 2.39. A repository of the same files has the same limit.
 - The workspace asked for Rust 1.100. That was the project's own choice: no dependency asks for more than 1.95. With 1.97.1 the whole test suite passes (2026-12-26), so `rust-version` is 1.97.
 - The vendored crates of all systems are 665 MB, and 57 MB as `tar.xz`.
 
@@ -36,7 +36,7 @@ The PPA and COPR, both built from source by the service.
 
 The cost is two more ways to build, a lower Rust version, and one command that the owner runs for each release.
 
-Debian stays without a repository, as a PPA is for Ubuntu. Today's `.deb` does not install on Debian 13 either, whose glibc is 2.41; the README says that it does, and has to be corrected. Its backports have Rust 1.99, so a package for it could be built, which is a task of its own.
+Debian stays without a repository, as a PPA is for Ubuntu. The `.deb` of 0.3.0 does not install on Debian 13 either, whose glibc is 2.41; the next one, built on Ubuntu 24.04, needs only 2.39. Its backports have Rust 1.99, so a package for it could be built, which is a task of its own.
 
 ## Not verified
 

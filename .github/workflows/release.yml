@@ -64,7 +64,9 @@ jobs:
   linux:
     name: Linux packages
     needs: release
-    runs-on: ubuntu-26.04
+    # The oldest system that the packages serve: a program needs the glibc that
+    # it was linked with, or a newer one (#219).
+    runs-on: ubuntu-24.04
     env:
       VERSION: ${{ needs.release.outputs.version }}
     steps:

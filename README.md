@@ -33,7 +33,7 @@ sudo apt install seriousx
 
 New versions then arrive with your system's other updates.
 
-If you do not want to add the PPA, download the file that ends in `.deb` instead. It needs Ubuntu 26.04 or later:
+**Debian 13 or later, or Ubuntu 24.04 or later without the PPA:** download the file that ends in `.deb`, then run:
 
 ```
 sudo apt install ./seriousx_*_amd64.deb
