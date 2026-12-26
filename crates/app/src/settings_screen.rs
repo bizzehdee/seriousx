@@ -26,6 +26,7 @@ use crate::{
     config_edit::Settings,
     controller_outline,
     key_bindings::{Binding, ClientAction, KeyBindings},
+    release_check::{self, Version},
     setting_effect::{self, Setting},
     text::{self, Language},
     theme,
@@ -167,6 +168,11 @@ pub(crate) struct SettingsDraft {
     pub(crate) mute_unfocused: bool,
     /// Whether the poor connection warning shows (#216).
     pub(crate) connection_warning: bool,
+    /// Whether a newer release is looked for (#218), and what is stored.
+    pub(crate) check_releases: bool,
+    pub(crate) stored_check: Option<bool>,
+    /// The release that is newer than this build, when one is known.
+    pub(crate) newer_release: Option<Version>,
     /// The window's language; none for the system's (#243).
     pub(crate) language: Option<Language>,
     /// Whether "Clear library" was pressed since the screen opened (#212).
@@ -346,6 +352,9 @@ impl SettingsDraft {
             volume: settings.volume.unwrap_or_default().percent(),
             mute_unfocused: settings.mute_unfocused,
             connection_warning: !settings.connection_warning_off,
+            check_releases: settings.check_releases.unwrap_or_default(),
+            stored_check: settings.check_releases,
+            newer_release: None,
             language: settings.language,
             library_cleared: false,
             receive_buffer_kib: settings.receive_buffer.unwrap_or_default().kib(),
@@ -517,6 +526,9 @@ impl SettingsDraft {
             volume: Volume::new(self.volume).filter(|volume| *volume != Volume::default()),
             mute_unfocused: self.mute_unfocused,
             connection_warning_off: !self.connection_warning,
+            // Not asked yet stays so, unless the user chose here.
+            check_releases: (self.check_releases || self.stored_check.is_some())
+                .then_some(self.check_releases),
             language: self.language,
             profiles: self.profiles.clone(),
             cloud_region: self.cloud_region.clone(),
@@ -1179,6 +1191,22 @@ impl SettingsDraft {
                 });
             });
         });
+        // Last, so that a controller comes to it last.
+        if let Some(release) = self.newer_release {
+            let height = ui.text_style_height(&egui::TextStyle::Small);
+            // Above the version, as there is no room beside it.
+            let bottom = version.center().y - height / 2.0 - 4.0;
+            let above = egui::Rect::from_min_max(
+                egui::pos2(
+                    version.left() + ui.spacing().button_padding.x,
+                    bottom - height,
+                ),
+                egui::pos2(version.right(), bottom),
+            );
+            ui.scope_builder(egui::UiBuilder::new().max_rect(above), |ui| {
+                release_check::link(ui, release, text::release_available_short(release));
+            });
+        }
         action
     }
 
@@ -1492,6 +1520,18 @@ impl SettingsDraft {
             Some(Setting::CloudRegion),
             |ui| self.cloud_region_row(ui),
         );
+        if release_check::OFFERED {
+            let label = text::settings_check_releases();
+            rows.row(
+                ui,
+                label,
+                text::settings_check_releases_help(),
+                Some(Setting::CheckReleases),
+                |ui| {
+                    theme::switch(ui, &mut self.check_releases, label);
+                },
+            );
+        }
     }
 
     fn session_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) {
@@ -2238,6 +2278,7 @@ pub(crate) mod tests {
             volume: Volume::new(60),
             mute_unfocused: true,
             connection_warning_off: true,
+            check_releases: Some(true),
             language: Some(Language::ENGLISH),
             profiles: Profiles::new(),
         }
@@ -2295,6 +2336,36 @@ pub(crate) mod tests {
         frame(theme::testing::click_on(&texts, "Network"));
         let texts = frame(Vec::new());
         assert!(has(&texts, "Receive buffer") && !has(&texts, "Decoder"));
+    }
+
+    #[test]
+    fn the_check_for_releases_is_not_answered_by_saving_other_settings() {
+        let stored = Settings {
+            check_releases: None,
+            ..stored()
+        };
+        let mut draft = SettingsDraft::new(&stored, offered());
+        assert_eq!(draft.settings(|_| true).unwrap().check_releases, None);
+
+        draft.check_releases = true;
+        assert_eq!(draft.settings(|_| true).unwrap().check_releases, Some(true));
+
+        let mut draft = SettingsDraft::new(&super::tests::stored(), offered());
+        draft.check_releases = false;
+        assert_eq!(
+            draft.settings(|_| true).unwrap().check_releases,
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn a_newer_release_shows_above_the_version() {
+        let mut draft = SettingsDraft::new(&stored(), offered());
+        let line = "9.9.9 is available".to_owned();
+        assert!(!drawn_texts(&mut draft).contains(&line));
+
+        draft.newer_release = Version::of("9.9.9");
+        assert!(drawn_texts(&mut draft).contains(&line));
     }
 
     #[test]

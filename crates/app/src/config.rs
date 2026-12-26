@@ -76,6 +76,9 @@ pub struct Config {
     /// The `[cloud]` table (#238).
     #[serde(default)]
     pub cloud: CloudSection,
+    /// The `[updates]` table (#218).
+    #[serde(default)]
+    pub updates: UpdatesSection,
     /// The `[relay]` table (#206).
     #[serde(default)]
     pub relay: RelaySection,
@@ -194,6 +197,15 @@ where
                 ReceiveBuffer::LIMITS.end()
             ))
         })
+}
+
+/// The `[updates]` table of the configuration file (#218).
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct UpdatesSection {
+    /// Whether GitHub is asked at each start for a newer release. None while
+    /// the user has not been asked, and then it is not.
+    pub check: Option<bool>,
 }
 
 /// The `[cloud]` table of the configuration file (#238).
@@ -2026,6 +2038,19 @@ mod tests {
             error.to_string().contains("the language is one of: en"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn releases_are_not_checked_until_the_file_says_so() {
+        let check =
+            |text: &str| toml_edit::de::from_str::<Config>(text).map(|config| config.updates.check);
+
+        assert_eq!(check("").unwrap(), None);
+        assert_eq!(check("[updates]\n").unwrap(), None);
+        assert_eq!(check("[updates]\ncheck = true\n").unwrap(), Some(true));
+        assert_eq!(check("[updates]\ncheck = false\n").unwrap(), Some(false));
+        assert!(check("[updates]\ncheck = \"yes\"\n").is_err());
+        assert!(check("[updates]\nchek = true\n").is_err());
     }
 
     #[test]

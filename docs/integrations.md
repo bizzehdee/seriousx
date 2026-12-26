@@ -18,6 +18,7 @@ Microsoft does not document the Xbox streaming API. Take every endpoint, header 
 | Microsoft Store collections | The games that the account owns, each time the library opens, from `collections.mp.microsoft.com`, with an XSTS token for `http://licensing.xboxlive.com`. Read only ([record](decisions/install.md), #252). The Game Pass catalogue names them and says which are for a console. |
 | Xbox Live friends service (PeopleHub) | The user's friends and their presence, for the "Friends" tab, with the web token: one request when the tab shows and then once a minute ([record](decisions/friends.md), #250). |
 | Xbox Live image server | The achievements' icons and the friends' pictures, from `images-eds-ssl.xboxlive.com`, over HTTPS with no token (#249). |
+| GitHub | The latest release of the client, from `api.github.com`, once at a start, and only when the user turned the check on. No token, account, version or ID is sent; the user agent, which GitHub requires, is `seriousx` (#218). |
 | Xbox console | WebRTC peer. Video, audio and data channels travel directly between the console and the client. |
 | Operating system credential store | Storage of the refresh token: Secret Service on Linux, Credential Manager on Windows. |
 
@@ -31,6 +32,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | GitHub, for the latest release (#218). |
 | 2026-12-26 | Changed | The console command service also uninstalls a game (#253). |
 | 2026-12-26 | Added | The store's collections, and installs through the console command service (#252). |
 | 2026-12-26 | Added | Xbox Live's friends service (#250). |

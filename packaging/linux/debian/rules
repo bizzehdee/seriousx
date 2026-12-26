@@ -7,6 +7,8 @@ export DEB_BUILD_MAINT_OPTIONS = hardening=+all optimize=-lto
 export CARGO_HOME = $(CURDIR)/debian/cargo-home
 export CARGO_NET_OFFLINE = true
 export RUSTC ?= /usr/bin/rustc-1.97
+# The PPA brings new versions, so the client does not offer to look for them.
+export SERIOUSX_UPDATED_BY_REPOSITORY = 1
 CARGO ?= /usr/bin/cargo-1.97
 
 APP = com.bizzeh.seriousx

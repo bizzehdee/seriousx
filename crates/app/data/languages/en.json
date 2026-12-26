@@ -390,6 +390,8 @@
   "settings.catch_up_drop": "Drop late audio",
   "settings.catch_up_help": "What happens to sound that arrives late.",
   "settings.catch_up_speed": "Speed up audio",
+  "settings.check_releases": "Check for new versions",
+  "settings.check_releases_help": "Asks GitHub at each start whether a newer SeriousX is out, and shows a line when there is. GitHub sees your network address, as any website does. Nothing is downloaded or installed.",
   "settings.clear_library": "Clear library",
   "settings.clear_library_help": "Deletes the list of each console's games and their art, which the library keeps on this computer so that it shows at once. The library asks Xbox Live again when it next opens.",
   "settings.cloud_games": "Cloud games in the library",
@@ -519,6 +521,14 @@
   "region.westus": "California, United States",
   "region.westus2": "Washington State, United States",
   "region.westus3": "Phoenix, United States",
+
+  "release.available": "SeriousX {version} is available",
+  "release.available_short": "{version} is available",
+  "release.check": "Check",
+  "release.do_not_check": "Do not check",
+  "release.question": "Check for new versions?",
+  "release.question_later": "You can change this in the settings, under \"Network\".",
+  "release.question_text": "SeriousX can ask GitHub at each start whether a newer version is out. GitHub then sees your network address, as any website does. Nothing is downloaded or installed.",
 
   "remap.changed": "Changed: {changes}",
   "remap.click_button": "Click a button, then press the controller button that should send it.",

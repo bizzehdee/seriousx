@@ -36,7 +36,10 @@ use crate::{
     library_view::{LibraryView, Tab},
     loading,
     owned_library::OwnedGame,
-    recording_badge, save_notice,
+    question::Question,
+    recording_badge,
+    release_check::{Releases, Version},
+    save_notice,
     screens::{self, ConsoleEntry, PickerStage, SignInStage, UiScreen},
     session_settings::SessionSettings,
     settings_screen::{Offered, Section, SettingsDraft},
@@ -290,25 +293,53 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
         let (mut screen, mut library) = (choosing(entries), library(Tab::Consoles));
         // The fourth control is the panel's main button.
         take(name, size, 4, &mut |ui| {
-            screens::show(ui, &mut screen, &signed_out, battery, &mut library);
+            screens::show(
+                ui,
+                &mut screen,
+                &signed_out,
+                battery,
+                &mut library,
+                &mut Releases::default(),
+            );
         });
     }
     for (name, size) in [("library", window), ("library-1080p", (1920, 1080))] {
         let (mut screen, mut library) = (choosing(&consoles), library(Tab::Library));
         take(name, size, 6, &mut |ui| {
-            screens::show(ui, &mut screen, &signed_out, battery, &mut library);
+            screens::show(
+                ui,
+                &mut screen,
+                &signed_out,
+                battery,
+                &mut library,
+                &mut Releases::default(),
+            );
         });
     }
     let (mut screen, mut found) = (choosing(&consoles), library(Tab::Library));
     found.search = "KI".to_owned();
     take("library-search", window, 0, &mut |ui| {
-        screens::show(ui, &mut screen, &signed_out, battery, &mut found);
+        screens::show(
+            ui,
+            &mut screen,
+            &signed_out,
+            battery,
+            &mut found,
+            &mut Releases::default(),
+        );
     });
     let mut split = library(Tab::Library);
     split.show_cloud_games(CloudGames::Split);
     split.games.truncate(9);
     take("library-split", window, 6, &mut |ui| {
-        screens::show(ui, &mut screen, &signed_out, battery, &mut split);
+        screens::show(
+            ui,
+            &mut screen,
+            &signed_out,
+            battery,
+            &mut split,
+            &mut Releases::default(),
+        );
     });
     let genres = [
         Genre::ActionAdventure,
@@ -391,7 +422,14 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
         found.open_page(page);
         let mut screen = choosing(&consoles);
         take(name, size, 0, &mut |ui| {
-            screens::show(ui, &mut screen, &signed_out, battery, &mut found);
+            screens::show(
+                ui,
+                &mut screen,
+                &signed_out,
+                battery,
+                &mut found,
+                &mut Releases::default(),
+            );
         });
     }
     // An owned game, before and while it is installed.
@@ -400,7 +438,14 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
         found.games.truncate(3);
         let mut screen = choosing(&consoles);
         take(name, window, 0, &mut |ui| {
-            screens::show(ui, &mut screen, &signed_out, battery, &mut found);
+            screens::show(
+                ui,
+                &mut screen,
+                &signed_out,
+                battery,
+                &mut found,
+                &mut Releases::default(),
+            );
         });
     }
     for (name, percent, refused) in [
@@ -429,7 +474,41 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
         found.open_page(page);
         let mut screen = choosing(&consoles);
         take(name, window, 0, &mut |ui| {
-            screens::show(ui, &mut screen, &signed_out, battery, &mut found);
+            screens::show(
+                ui,
+                &mut screen,
+                &signed_out,
+                battery,
+                &mut found,
+                &mut Releases::default(),
+            );
+        });
+    }
+    let mut releases = Releases {
+        question: Some(Question::new()),
+        newer: None,
+    };
+    take("release-question", window, 0, &mut |ui| {
+        releases.ask(ui);
+    });
+    for (name, size) in [
+        ("consoles-release", window),
+        ("consoles-release-narrow", (800, 600)),
+    ] {
+        let (mut screen, mut library) = (choosing(&consoles), library(Tab::Consoles));
+        let mut releases = Releases {
+            question: None,
+            newer: Version::of("9.10.0"),
+        };
+        take(name, size, 0, &mut |ui| {
+            screens::show(
+                ui,
+                &mut screen,
+                &signed_out,
+                battery,
+                &mut library,
+                &mut releases,
+            );
         });
     }
     let mut question = UninstallQuestion::new();
@@ -450,7 +529,14 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
     let failed = Err(UninstallError::Command(CommandError::RemoteOff));
     found.uninstalled("Living room", "NIGHTCIRCUIT", failed, Instant::now());
     take("game-not-uninstalled", window, 0, &mut |ui| {
-        screens::show(ui, &mut screen, &signed_out, battery, &mut found);
+        screens::show(
+            ui,
+            &mut screen,
+            &signed_out,
+            battery,
+            &mut found,
+            &mut Releases::default(),
+        );
     });
     let friends = || {
         vec![
@@ -471,7 +557,14 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             library.friends.answered(answer, std::time::Instant::now());
         }
         take(name, window, 5, &mut |ui| {
-            screens::show(ui, &mut screen, &signed_out, battery, &mut library);
+            screens::show(
+                ui,
+                &mut screen,
+                &signed_out,
+                battery,
+                &mut library,
+                &mut Releases::default(),
+            );
         });
     }
     let mut settings = Vec::new();
@@ -483,6 +576,9 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
         }
         settings.push((format!("settings-{section:?}").to_lowercase(), draft));
     }
+    let mut newer = draft();
+    newer.newer_release = Version::of("9.10.0");
+    settings.push(("settings-release".to_owned(), newer));
     let mut remap = draft();
     remap.open_remap();
     // The longest line beneath the rumble test.
@@ -496,7 +592,14 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
         let mut screen = screens::open_settings(&choosing(&consoles), draft);
         let mut library = library(Tab::Consoles);
         take(&name, window, 13, &mut |ui| {
-            screens::show(ui, &mut screen, &signed_out, battery, &mut library);
+            screens::show(
+                ui,
+                &mut screen,
+                &signed_out,
+                battery,
+                &mut library,
+                &mut Releases::default(),
+            );
         });
     }
     let mut over_video = SessionSettings::new(draft(), None);
@@ -552,6 +655,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             &waiting,
             None,
             &mut LibraryView::default(),
+            &mut Releases::default(),
         );
     });
     let progress = [

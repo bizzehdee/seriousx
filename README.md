@@ -48,3 +48,7 @@ sudo dnf install ./seriousx-*.x86_64.rpm
 Start SeriousX from your applications menu.
 
 **Any other Linux:** download the file that ends in `.tar.gz`, unpack it, and run `seriousx` from the folder it makes.
+
+## New versions
+
+With the Ubuntu PPA, your system updates SeriousX. On any other system, SeriousX asks once whether it may check GitHub for new versions when it starts, and then shows a line when there is one. You can change this in **Settings**, under **Network**.

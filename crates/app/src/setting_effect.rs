@@ -56,6 +56,8 @@ pub(crate) enum Setting {
     MuteUnfocused,
     /// The poor connection warning (#216).
     ConnectionWarning,
+    /// The check for a newer release (#218).
+    CheckReleases,
     /// The window's language (#243).
     Language,
     /// The settings of each game (#214).
@@ -73,6 +75,7 @@ impl Setting {
             | Self::Volume
             | Self::MuteUnfocused
             | Self::ConnectionWarning
+            | Self::CheckReleases
             | Self::Language
             | Self::CloudGames
             // A game's profile applies at once in a session.
@@ -141,6 +144,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         volume,
         mute_unfocused,
         connection_warning_off,
+        check_releases,
         language,
         profiles,
     } = draft;
@@ -171,6 +175,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         volume: running_volume,
         mute_unfocused: running_mute_unfocused,
         connection_warning_off: running_connection_warning_off,
+        check_releases: running_check_releases,
         language: running_language,
         profiles: running_profiles,
     } = running;
@@ -257,6 +262,10 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             Setting::ConnectionWarning,
             connection_warning_off != running_connection_warning_off,
         ),
+        (
+            Setting::CheckReleases,
+            check_releases != running_check_releases,
+        ),
         (Setting::Language, language != running_language),
         (Setting::Profiles, profiles != running_profiles),
     ]
@@ -306,6 +315,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         volume,
         mute_unfocused,
         connection_warning_off,
+        check_releases,
         language,
         profiles,
     } = saved.clone();
@@ -336,6 +346,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         volume,
         mute_unfocused,
         connection_warning_off,
+        check_releases,
         language,
         profiles,
     }
@@ -551,6 +562,13 @@ mod tests {
                 },
             ),
             (
+                Setting::CheckReleases,
+                Settings {
+                    check_releases: Some(true),
+                    ..base.clone()
+                },
+            ),
+            (
                 Setting::Language,
                 Settings {
                     language: Some(Language::ENGLISH),
@@ -601,6 +619,7 @@ mod tests {
                 (Setting::Volume, Effect::AtOnce),
                 (Setting::MuteUnfocused, Effect::AtOnce),
                 (Setting::ConnectionWarning, Effect::AtOnce),
+                (Setting::CheckReleases, Effect::AtOnce),
                 (Setting::Language, Effect::AtOnce),
                 (Setting::Profiles, Effect::AtOnce),
             ]

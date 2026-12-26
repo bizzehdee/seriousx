@@ -78,6 +78,9 @@ pub(crate) struct Settings {
     pub(crate) mute_unfocused: bool,
     /// Whether the poor connection warning is turned off (#216).
     pub(crate) connection_warning_off: bool,
+    /// Whether a newer release is looked for; `None` while the user has not
+    /// been asked (#218).
+    pub(crate) check_releases: Option<bool>,
     /// The window's language; `None` for the system's (#243).
     pub(crate) language: Option<Language>,
     /// The settings of each game, by title ID (#214).
@@ -134,6 +137,7 @@ impl Settings {
             volume: config.audio.volume,
             mute_unfocused: config.audio.mute_unfocused,
             connection_warning_off: !config.session.connection_warning,
+            check_releases: config.updates.check,
             language: config.interface.language(),
             profiles: config.profiles.profiles(),
         }
@@ -174,6 +178,15 @@ pub(crate) fn save(path: &Path, settings: &Settings) -> Result<(), SaveError> {
 pub(crate) fn save_volume(path: &Path, volume: Volume) -> Result<(), SaveError> {
     edit(path, |document| {
         set_volume(document, volume);
+        Some(())
+    })
+}
+
+/// Stores the answer to whether a newer release is looked for in the file at
+/// `path`, as [`save`] does, changing only that (#218).
+pub(crate) fn save_release_check(path: &Path, check: bool) -> Result<(), SaveError> {
+    edit(path, |document| {
+        set(document, "updates", "check", Some(check));
         Some(())
     })
 }
@@ -348,6 +361,7 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         "connection_warning",
         settings.connection_warning_off.then_some(false),
     );
+    set(document, "updates", "check", settings.check_releases);
     set(
         document,
         "interface",
@@ -614,6 +628,7 @@ mod tests {
             volume: Volume::new(40),
             mute_unfocused: true,
             connection_warning_off: true,
+            check_releases: Some(false),
             language: Some(Language::ENGLISH),
             profiles: Profiles::from([(
                 "6659117A".to_owned(),
@@ -661,6 +676,22 @@ mod tests {
     }
 
     #[test]
+    fn the_answer_about_releases_changes_nothing_else() {
+        let folder = NewFolder::new("releases");
+        let path = folder.with(HAND_WRITTEN);
+        save(&path, &all()).unwrap();
+
+        save_release_check(&path, true).unwrap();
+
+        let config = crate::config::load(&path).unwrap();
+        let wanted = Settings {
+            check_releases: Some(true),
+            ..all()
+        };
+        assert_eq!(Settings::of(&config), wanted);
+    }
+
+    #[test]
     fn a_default_removes_its_key() {
         let folder = NewFolder::new("remove");
         let path = folder.with(HAND_WRITTEN);
@@ -686,7 +717,7 @@ mod tests {
         assert!(!text.contains("connection_warning") && !text.contains("language ="));
         assert!(!text.contains("receive_buffer_kib") && !text.contains("region ="));
         assert!(!text.contains("enabled =") && !text.contains("port ="));
-        assert!(!text.contains("seconds ="));
+        assert!(!text.contains("seconds =") && !text.contains("check ="));
         assert!(!text.contains("system ="));
         assert!(text.contains("client_id"));
     }

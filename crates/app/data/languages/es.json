@@ -378,6 +378,8 @@
   "settings.catch_up_drop": "Descartar el sonido tardío",
   "settings.catch_up_help": "Qué pasa con el sonido que llega tarde.",
   "settings.catch_up_speed": "Acelerar el sonido",
+  "settings.check_releases": "Buscar versiones nuevas",
+  "settings.check_releases_help": "Pregunta a GitHub en cada inicio si ha salido una versión nueva de SeriousX, y lo indica con una línea. GitHub ve tu dirección de red, como cualquier sitio web. No se descarga ni se instala nada.",
   "settings.clear_library": "Vaciar la biblioteca",
   "settings.clear_library_help": "Elimina la lista de juegos de cada consola y sus imágenes, que la biblioteca guarda en este equipo para mostrarse al momento. La biblioteca vuelve a consultar a Xbox Live la próxima vez que se abre.",
   "settings.cloud_games": "Juegos en la nube en la biblioteca",
@@ -507,6 +509,14 @@
   "region.westus": "California, Estados Unidos",
   "region.westus2": "Estado de Washington, Estados Unidos",
   "region.westus3": "Phoenix, Estados Unidos",
+
+  "release.available": "SeriousX {version} está disponible",
+  "release.available_short": "{version} está disponible",
+  "release.check": "Buscar",
+  "release.do_not_check": "No buscar",
+  "release.question": "¿Buscar versiones nuevas?",
+  "release.question_later": "Puedes cambiarlo en los ajustes, en «Red».",
+  "release.question_text": "SeriousX puede preguntar a GitHub en cada inicio si ha salido una versión nueva. GitHub ve entonces tu dirección de red, como cualquier sitio web. No se descarga ni se instala nada.",
 
   "remap.changed": "Cambiado: {changes}",
   "remap.click_button": "Haz clic en un botón y pulsa el botón del mando que debe enviarlo.",

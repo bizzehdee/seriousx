@@ -33,6 +33,8 @@ controller, keyboard and mouse.
 
 %build
 export CARGO_HOME="$PWD/cargo-home" CARGO_NET_OFFLINE=true
+# COPR brings new versions, so the client does not offer to look for them.
+export SERIOUSX_UPDATED_BY_REPOSITORY=1
 cargo build --release --locked -p seriousx-app
 
 %install

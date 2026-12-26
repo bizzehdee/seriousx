@@ -47,6 +47,8 @@ pub enum Service {
     XboxPeopleHub,
     /// The store's service of what an account owns (#252).
     XboxCollections,
+    /// GitHub, which has the client's releases (#218).
+    GitHub,
 }
 
 impl fmt::Display for Service {
@@ -69,6 +71,7 @@ impl fmt::Display for Service {
             Service::XboxLiveImages => "the Xbox image service",
             Service::XboxPeopleHub => "the Xbox friends service",
             Service::XboxCollections => "the store's collections service",
+            Service::GitHub => "GitHub",
         })
     }
 }

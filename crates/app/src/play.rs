@@ -99,10 +99,12 @@ use crate::{
     performance::{FrameFigures, PerformanceMeter, SoundReport},
     platform_output::{self, SystemClipboard},
     profile::{self, GameSettings},
+    question::Question,
     reconnect::{self, Reconnect},
     recording::{self, Recorder},
     recording_badge,
     relay::Relay,
+    release_check::{self, Releases},
     remote_pictures::{PictureFetch, PictureName},
     replay::Replay,
     save_notice::{self, SaveNotice},
@@ -1563,12 +1565,13 @@ impl Screen {
         shown: &mut UiScreen,
         auth: &AuthState,
         library: &mut LibraryView,
+        releases: &mut Releases,
     ) -> Result<Option<Action>, RenderError> {
         let size = self.follow_size();
         let mut action = None;
         let battery = self.picker_battery.get().map(battery::text);
         self.run_ui(size, |ui, _| {
-            action = screens::show(ui, shown, auth, battery.as_deref(), library);
+            action = screens::show(ui, shown, auth, battery.as_deref(), library, releases);
         });
         self.window.pre_present_notify();
         self.renderer.redraw(self.ui.painter())?;
@@ -2477,9 +2480,21 @@ async fn run_screens(
     let mut session_start = options.session_start;
     // The settings the client runs with, as the configuration file held
     // them at the start and as saves have applied since (#163).
-    let mut running = config::load_default()
-        .map(|config| Settings::of(&config))
-        .unwrap_or_default();
+    let stored = config::load_default().map(|config| Settings::of(&config));
+    // Whether to look for a newer release is asked once, and not when the
+    // answer could not be kept (#218).
+    let mut releases = Releases::default();
+    if release_check::OFFERED
+        && let Ok(Settings {
+            check_releases: None,
+            ..
+        }) = &stored
+    {
+        releases.question = Some(Question::new());
+    }
+    let mut asking_release = None;
+    let mut release_asked = false;
+    let mut running = stored.unwrap_or_default();
     let mut code: Option<DeviceCode> = None;
     // The "My library" tab, kept across sessions (#212).
     let mut library_view = LibraryView::new(
@@ -2507,6 +2522,9 @@ async fn run_screens(
             // session, it could hold the lock on the tokens.
             relisting = None;
             asking_regions = None;
+            if asking_release.take().is_some() {
+                release_asked = false;
+            }
             asking_friends = None;
             library_view.friends.given_up();
             relist.reset();
@@ -2555,7 +2573,12 @@ async fn run_screens(
                         turning_off.forget(&console.server_id);
                     }
                     screen
-                        .draw_screen(&mut shown, &manager.state(), &mut library_view)
+                        .draw_screen(
+                            &mut shown,
+                            &manager.state(),
+                            &mut library_view,
+                            &mut releases,
+                        )
                         .map_err(StreamFault::from)?;
                     // The session reads the controller for the console.
                     drop(ui_pad.take());
@@ -2731,9 +2754,15 @@ async fn run_screens(
         if let UiScreen::Settings { draft, .. } = &mut shown {
             draft.take_controllers(controllers.names());
             draft.cloud_regions = manager.cloud_regions();
+            draft.newer_release = releases.newer;
         }
         let mut action = screen
-            .draw_screen(&mut shown, &manager.state(), &mut library_view)
+            .draw_screen(
+                &mut shown,
+                &manager.state(),
+                &mut library_view,
+                &mut releases,
+            )
             .map_err(StreamFault::from)?;
         while let Some(done) = action {
             (shown, next_job) = match done {
@@ -2781,6 +2810,15 @@ async fn run_screens(
                 } => {
                     tracing::info!("asking a console to uninstall a game");
                     uninstalls_to_ask.push_back((server_id, product_id));
+                    (shown.clone(), None)
+                }
+                Action::CheckReleases(check) => {
+                    tracing::info!(check, "whether to look for a newer release was answered");
+                    // Kept for this run also when it cannot be stored.
+                    running.check_releases = Some(check);
+                    if let Err(error) = save_release_check(check) {
+                        tracing::warn!(error, "the answer was not saved");
+                    }
                     (shown.clone(), None)
                 }
                 Action::Settings(SettingsAction::TestMotor(motor)) => {
@@ -2837,7 +2875,12 @@ async fn run_screens(
                 break;
             }
             action = screen
-                .draw_screen(&mut shown, &manager.state(), &mut library_view)
+                .draw_screen(
+                    &mut shown,
+                    &manager.state(),
+                    &mut library_view,
+                    &mut releases,
+                )
                 .map_err(StreamFault::from)?;
         }
         screen.state.set_capturing(screens::is_capturing(&shown));
@@ -2931,6 +2974,14 @@ async fn run_screens(
         } else if !regions_asked && manager.cloud_regions().is_empty() {
             regions_asked = true;
             asking_regions = Some(Box::pin(manager.streaming_token(Offering::Cloud)));
+        }
+        if !release_check::OFFERED || running.check_releases != Some(true) {
+            asking_release = None;
+            release_asked = false;
+            releases.newer = None;
+        } else if !release_asked {
+            release_asked = true;
+            asking_release = Some(Box::pin(release_check::newer()));
         }
         // A popup or a change that egui shows a frame after an input (B16).
         let repaint_at = screen.ui.repaint_at();
@@ -3035,6 +3086,13 @@ async fn run_screens(
                 // The next frame takes the regions from the manager.
                 if let Err(error) = asked {
                     tracing::info!(%error, "the cloud's regions could not be asked for");
+                }
+            }
+            newer = next_list(&mut asking_release) => {
+                asking_release = None;
+                match newer {
+                    Ok(newer) => releases.newer = newer,
+                    Err(error) => tracing::debug!(%error, "no newer release could be looked for"),
                 }
             }
             listed = next_list(&mut relisting) => {
@@ -3197,6 +3255,13 @@ fn save_settings(settings: &Settings) -> Result<(), &'static str> {
     config_edit::save(&path, settings).map_err(|error| error.line())?;
     tracing::info!("the settings were saved");
     Ok(())
+}
+
+/// Stores whether a newer release is looked for (#218). The error is a line
+/// for the log.
+fn save_release_check(check: bool) -> Result<(), &'static str> {
+    let path = config::default_path().map_err(|_| "no folder for the configuration file")?;
+    config_edit::save_release_check(&path, check).map_err(|_| "the file could not be changed")
 }
 
 /// Makes `saved`, stored by the settings window on the picker or in the

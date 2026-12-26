@@ -429,13 +429,22 @@ pub(crate) mod testing {
         let mut output = context.run_ui(input, draw);
         // No painter takes the textures in a test.
         output.textures_delta.clear();
-        let mut shapes: Vec<egui::Shape> = output.shapes.into_iter().map(|c| c.shape).collect();
+        let mut shapes: Vec<(egui::Rangef, egui::Shape)> = output
+            .shapes
+            .into_iter()
+            .map(|c| (c.clip_rect.y_range(), c.shape))
+            .collect();
         let mut texts = Vec::new();
-        while let Some(shape) = shapes.pop() {
+        while let Some((seen, shape)) = shapes.pop() {
             match shape {
-                egui::Shape::Vec(inner) => shapes.extend(inner),
+                egui::Shape::Vec(inner) => {
+                    shapes.extend(inner.into_iter().map(|shape| (seen, shape)));
+                }
                 egui::Shape::Text(text) => {
-                    let rect = text.galley.rect.translate(text.pos.to_vec2());
+                    let mut rect = text.galley.rect.translate(text.pos.to_vec2());
+                    // What a list has scrolled out of sight takes no room.
+                    rect.min.y = seen.clamp(rect.min.y);
+                    rect.max.y = seen.clamp(rect.max.y);
                     texts.push((text.galley.text().to_owned(), rect));
                 }
                 _ => {}

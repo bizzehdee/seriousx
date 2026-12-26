@@ -16,9 +16,15 @@ use seriousx_signalling::ConsoleList;
 
 use crate::library_view::{LibraryView, Tab};
 use crate::{
-    cloud_library::CloudGame, config::SessionStart, console_command::CommandError,
-    console_power::TurnOff, console_view, loading, main_frame, platform_output::is_openable,
-    stored_sign_in::StoredSignInError, text, theme,
+    cloud_library::CloudGame,
+    config::SessionStart,
+    console_command::CommandError,
+    console_power::TurnOff,
+    console_view, loading, main_frame,
+    platform_output::is_openable,
+    release_check::{self, Releases},
+    stored_sign_in::StoredSignInError,
+    text, theme,
 };
 
 /// How large the sign-in code is drawn, in points: readable from across a
@@ -216,6 +222,8 @@ pub(crate) enum Action {
         server_id: String,
         product_id: String,
     },
+    /// Said whether newer releases are looked for (#218).
+    CheckReleases(bool),
     /// Did this on the settings screen.
     Settings(SettingsAction),
 }
@@ -746,19 +754,30 @@ pub(crate) fn minutes_left(expires_at: SystemTime, now: SystemTime) -> String {
     }
 }
 
+/// The room beneath the consoles for the line of a newer release (#218).
+const RELEASE_LINE: f32 = 34.0;
+
 /// Draws `screen` over the whole window. `auth` is the sign-in state, for
 /// the address and the code; `battery` is the text of the controller's
-/// battery, when it is known, which the picker shows (#217). Gives what the
-/// user did, if anything.
+/// battery, when it is known, which the picker shows (#217); `releases` has
+/// the question and the line of the check for a newer release (#218). Gives
+/// what the user did, if anything.
 pub(crate) fn show(
     ui: &mut egui::Ui,
     screen: &mut UiScreen,
     auth: &AuthState,
     battery: Option<&str>,
     library: &mut LibraryView,
+    releases: &mut Releases,
 ) -> Option<Action> {
+    // Not over a start, nor over the sign-in, which comes first.
+    let answer = if offers_library(screen) {
+        releases.ask(ui).map(Action::CheckReleases)
+    } else {
+        None
+    };
     let frame = egui::Frame::new().fill(theme::GROUND);
-    egui::CentralPanel::default()
+    let action = egui::CentralPanel::default()
         .frame(frame)
         .show(ui, |ui| match screen {
             UiScreen::Checking => {
@@ -802,7 +821,11 @@ pub(crate) fn show(
                 let hints = picker_hints(tab, library.page_open());
                 let (chosen, action) = main_frame::show(ui, Some(tab), battery, &hints, |ui| {
                     show_ended(ui, ended.as_ref());
-                    match stage {
+                    let newer = releases.newer.filter(|_| tab == Tab::Consoles);
+                    if newer.is_some() {
+                        ui.set_max_height(ui.available_height() - RELEASE_LINE);
+                    }
+                    let action = match stage {
                         _ if tab == Tab::Friends => {
                             library.friends.show(ui, &mut library.pictures);
                             None
@@ -815,7 +838,12 @@ pub(crate) fn show(
                         }
                         PickerStage::Choosing(entries) => console_view::show(ui, entries, library),
                         _ => show_stage(ui, stage),
+                    };
+                    if let Some(release) = newer {
+                        ui.add_space(8.0);
+                        release_check::link(ui, release, text::release_available(release));
                     }
+                    action
                 });
                 chosen.map(Action::ShowTab).or(action)
             }
@@ -829,7 +857,8 @@ pub(crate) fn show(
                 action.map(Action::Settings).or(chosen.map(Action::ShowTab))
             }
         })
-        .inner
+        .inner;
+    answer.or(action)
 }
 
 /// Whether the friends tab shows.
@@ -1360,6 +1389,35 @@ mod tests {
     }
 
     #[test]
+    fn newer_releases_are_asked_about_over_the_consoles_only() {
+        let entries = vec![entry("Living room")];
+        for (mut screen, wanted) in [
+            (UiScreen::Checking, false),
+            (requesting(None).0, false),
+            (picker(None, PickerStage::Listing), false),
+            (starting(&entries[0]).0, false),
+            (picker(None, PickerStage::Choosing(entries.clone())), true),
+        ] {
+            let context = theme::new_context();
+            let mut releases = Releases {
+                question: Some(crate::question::Question::new()),
+                newer: None,
+            };
+            let mut texts = Vec::new();
+            for _ in 0..2 {
+                texts =
+                    theme::testing::frame(&context, egui::vec2(1280.0, 720.0), Vec::new(), |ui| {
+                        let library = &mut LibraryView::default();
+                        let auth = &AuthState::SignedOut;
+                        show(ui, &mut screen, auth, None, library, &mut releases);
+                    });
+            }
+            let asked = texts.iter().any(|(text, _)| text == "Do not check");
+            assert_eq!(asked, wanted, "{screen:?}");
+        }
+    }
+
+    #[test]
     fn one_console_is_started_without_asking() {
         let only = entry("Lounge");
 
@@ -1634,6 +1692,7 @@ mod tests {
                 &AuthState::SignedOut,
                 battery,
                 &mut LibraryView::default(),
+                &mut Releases::default(),
             );
         });
         output.textures_delta.clear();
@@ -1644,6 +1703,7 @@ mod tests {
                 &AuthState::SignedOut,
                 battery,
                 &mut LibraryView::default(),
+                &mut Releases::default(),
             );
         });
         output.textures_delta.clear();
@@ -1771,7 +1831,14 @@ mod tests {
         };
         let mut library = LibraryView::default();
         crate::settings_screen::tests::texts_in_window(width, height, |ui| {
-            show(ui, &mut screen, &AuthState::SignedOut, None, &mut library);
+            show(
+                ui,
+                &mut screen,
+                &AuthState::SignedOut,
+                None,
+                &mut library,
+                &mut Releases::default(),
+            );
         })
     }
 
@@ -1816,7 +1883,14 @@ mod tests {
             let mut library = LibraryView::default();
             let size = egui::vec2(1280.0, 720.0);
             crate::theme::testing::only_controls_look_pressed(size, |ui| {
-                show(ui, &mut shown, &AuthState::SignedOut, None, &mut library);
+                show(
+                    ui,
+                    &mut shown,
+                    &AuthState::SignedOut,
+                    None,
+                    &mut library,
+                    &mut Releases::default(),
+                );
             });
         };
         // Side by side, as each takes a second or two.
@@ -1946,7 +2020,14 @@ mod tests {
         let mut screen = picker(None, PickerStage::Choosing(entries.to_vec()));
         let mut action = None;
         let mut output = context.run_ui(input, |ui| {
-            action = show(ui, &mut screen, &AuthState::SignedOut, None, library);
+            action = show(
+                ui,
+                &mut screen,
+                &AuthState::SignedOut,
+                None,
+                library,
+                &mut Releases::default(),
+            );
         });
         output.textures_delta.clear();
         let mut shapes: Vec<egui::Shape> = output.shapes.into_iter().map(|c| c.shape).collect();
