@@ -23,6 +23,18 @@ A build on Linux needs two system packages, which the Linux job installs: `pkg-c
 
 To satisfy rule 10, start one run at the end of each milestone and record its result in the task summary.
 
+## Releases
+
+A release is published as soon as its tag is pushed, so it needs the owner's word.
+
+1. Run the automated build on `main`: the release workflow builds the packages without running a test.
+2. Push the tag `release/X.Y.Z`, and give the GitHub release its notes.
+3. Make the source packages for the PPA: `packaging/linux/ppa.sh X.Y.Z`.
+4. The owner signs and uploads them: `packaging/linux/push.sh`. The key stays on the owner's computer, and is never put in GitHub: whoever holds it can install a program on each user's computer.
+5. Install the packages of the release and of the PPA in clean systems.
+
+Launchpad takes each package version once. To correct a package of a version, make it again with `PPA_REVISION=2`. The script lists the Ubuntu releases that are served; a new one needs a Rust as new as `rust-version`.
+
 ## Steps that need the owner
 
 The agent cannot sign in to a Microsoft account and has no console. Stop and ask the owner at these points:
@@ -41,6 +53,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | The steps of a release, with the PPA (#219). |
 | 2026-12-12 | Changed | Automated build: a Linux build no longer needs `libudev-dev`, which only `gilrs` used (#193). |
 | 2026-12-11 | Changed | Other projects' source code is cited, not stored, as the owner asked. |
 | 2026-12-11 | Changed | `NOTICE` lists each project once, as the owner asked. |

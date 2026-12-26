@@ -208,7 +208,8 @@ Status: planned (M1 to M3).
 ### Packages
 On Windows: an MSI installer and a zip archive. On Linux: a Flatpak package, a deb package, an rpm package and a `tar.gz` archive. The deb and the rpm install the udev rule `70-seriousx-xbox-controllers.rules` in `/usr/lib/udev/rules.d/`, for the trigger motors of Xbox controllers on Bluetooth (see [Controller input system](#controller-input-system)); the `tar.gz` carries it for a user to install.
 A tag `release/X.Y.Z` starts a release workflow that builds every package at version X.Y.Z and attaches all but the Flatpak to the GitHub release of the tag, replacing the packages of an earlier run. The Flatpak, with the application ID `com.bizzeh.seriousx`, is published on Flathub, which builds it from source; Flathub's update checker follows the release tags.
-Status: planned (M8); the tools are chosen ([record](decisions/m8-packaging-tools.md), T88). Built: the Windows zip (`packaging/windows/zip.ps1`, T89), the MSI (`packaging/windows/msi.ps1`, T90), the Linux `tar.gz` (`packaging/linux/tar.sh`, T91), the deb (`packaging/linux/deb.sh`, T92) and the rpm (`packaging/linux/rpm.sh`, T93). The release workflow: `.github/workflows/release.yml` (T136), not yet run.
+Ubuntu 24.04, 26.04 and 26.10 also have a PPA, `ppa:bizzehdee/seriousx`, which brings updates with the system's own (#219, [record](decisions/linux-repositories.md)). Launchpad builds its packages from source, with the crates in the source package. They hold the same files as the deb of a release. That deb and the rpm are built on Ubuntu 24.04, and install on Ubuntu 24.04, Debian 13 and Fedora 44, and later ones. A repository on Fedora's COPR comes later, as the owner decided; its files are there (`packaging/linux/seriousx.spec`, `.copr/Makefile`).
+Status: done, except for the Flatpak and COPR; the tools are in [the record](decisions/m8-packaging-tools.md) (T88). The scripts are in `packaging/`, and the release workflow is `.github/workflows/release.yml` (T136).
 
 ## Open questions
 
@@ -218,6 +219,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | Packages: the PPA for Ubuntu, and the Linux packages built on Ubuntu 24.04 (#219). |
 | 2026-12-26 | Added | My library: uninstalling a game, and the size of an installed one (#253). |
 | 2026-12-26 | Added | My library: the owned games that are not installed, and installing one on a console (#252). |
 | 2026-12-26 | Added | The "Friends" tab (#250). |
