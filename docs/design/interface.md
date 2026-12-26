@@ -55,6 +55,8 @@ A game to install has a badge at the top left of its tile, as the cloud has one 
 
 The question before an uninstall is a panel 560 wide over the page. "Cancel" is its main button and has the focus (#253).
 
+A capture is a tile at least 230 wide with a picture of 16 to 9, and beneath it the kind, and the day and size in Quiet text. A video has a triangle in Quiet in the middle of a Raised picture. Its panel is 560 wide over the tab, with "Open" as its main button (#261).
+
 On a window narrower than 900, the tabs stand closer together: 10 points of padding, and 4 between them. The controller's battery is left out where it has no room beside them (#250).
 
 ## The controller
@@ -88,3 +90,4 @@ None.
 | 2026-12-26 | Added | The friends, and the tabs on a narrow window (#250). |
 | 2026-12-26 | Added | The badge and the bar of an install (#252). |
 | 2026-12-26 | Added | The question before an uninstall (#253). |
+| 2026-12-26 | Added | The captures, and a fifth tab (#261). |

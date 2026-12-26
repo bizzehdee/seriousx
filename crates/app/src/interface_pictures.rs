@@ -19,6 +19,7 @@ use seriousx_core::{OverPainter, PaintTarget};
 use seriousx_pipeline::{DelaySummary, StageDelay};
 
 use crate::{
+    captures_view,
     cloud_library::CloudGame,
     config::{CloudGames, CloudRegion},
     config_edit::Settings,
@@ -609,6 +610,32 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             );
         });
     }
+    for (name, size, presses, delete) in [
+        ("captures", window, 6, None),
+        ("captures-narrow", (800, 600), 6, None),
+        ("captures-panel", window, 1, Some(false)),
+        ("captures-delete", window, 1, Some(true)),
+    ] {
+        let (mut screen, mut library) = (choosing(&consoles), library(Tab::Captures));
+        let mut filled = false;
+        take(name, size, presses, &mut |ui| {
+            // The picture belongs to the context that draws it.
+            if !std::mem::replace(&mut filled, true) {
+                library.captures = captures_view::tests::filled(ui.ctx());
+                if let Some(delete) = delete {
+                    library.captures.open_for_picture(delete);
+                }
+            }
+            screens::show(
+                ui,
+                &mut screen,
+                &signed_out,
+                battery,
+                &mut library,
+                &mut Releases::default(),
+            );
+        });
+    }
     let mut settings = Vec::new();
     for section in Section::ALL {
         let mut draft = draft();
@@ -852,7 +879,9 @@ fn every_text_of_the_window_is_in_the_language_files() {
                 // The initials of a game without art.
                 || (text.len() <= 2 && text.chars().all(char::is_uppercase))
                 || NAMES.contains(&text.as_str())
-                || games.contains(&text);
+                || games.contains(&text)
+                // The file of a capture, and a day alone.
+                || text.starts_with("seriousx-");
             if !known {
                 unmarked.push(format!("{screen}: {text}"));
             }

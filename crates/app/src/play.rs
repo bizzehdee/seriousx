@@ -57,6 +57,7 @@ use crate::{
     app_icon,
     battery::{self, BatteryCell, BatteryFollow, LowNotice},
     button_reader::{self, ButtonReader, next_told, read_buttons},
+    capture_work::CaptureWork,
     cloud_art::{ArtFetch, CloudArtStore},
     cloud_error,
     cloud_library::{self, CloudGame, CloudLibrary, CloudLibraryError},
@@ -114,7 +115,7 @@ use crate::{
     replay::Replay,
     save_notice::{self, SaveNotice},
     screens::{self, Action, ConsoleEntry, Ended, Job, PickerStage, SignInStage, UiScreen},
-    screenshot::Screenshots,
+    screenshot::{self, Screenshots},
     session::{self, AskConsole, SessionError},
     session_achievements::SessionAchievements,
     session_end,
@@ -2541,6 +2542,7 @@ async fn run_screens(
         .zip(CloudArtStore::in_state_folder())
         .map(|(art, store)| ArtFetch::new(art, store));
     let mut picture_fetch = PictureFetch::new().ok();
+    let mut capture_work = CaptureWork::new();
     let xbox_api = XboxApi::new()
         .inspect_err(|error| tracing::warn!(%error, "Xbox Live cannot be asked"))
         .ok();
@@ -2993,6 +2995,18 @@ async fn run_screens(
         if let Some(fetch) = &mut picture_fetch {
             fetch.want(library_view.pictures.take_wanted());
         }
+        let shows_captures = screens::shows_captures(&shown, &library_view);
+        capture_work.start(library_view.captures.follow(shows_captures), || {
+            let recordings = running.recordings_folder.clone();
+            let screenshots = running.screenshots_folder.clone();
+            [
+                recordings.or_else(recording::folder),
+                screenshots.or_else(screenshot::folder),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
+        });
         if !library_view.page_open() {
             asking_progress = None;
         } else if let Some(title_id) = library_view.take_wanted_progress() {
@@ -3219,6 +3233,9 @@ async fn run_screens(
             }
             // The loop asks for them again.
             () = repaint_due(friends_at) => {}
+            done = capture_work.next() => {
+                library_view.captures.done(screen.ui.context(), done);
+            }
             (name, picture) = next_picture(&mut picture_fetch) => {
                 library_view.pictures.fetched(screen.ui.context(), name, picture);
             }

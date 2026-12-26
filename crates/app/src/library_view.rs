@@ -13,6 +13,7 @@ use std::{
 };
 
 use crate::{
+    captures_view::CapturesView,
     cloud_art::{CloudArtStore, WantedArt},
     cloud_icon,
     cloud_library::CloudGame,
@@ -158,11 +159,13 @@ pub(crate) enum Tab {
     Library,
     /// The user's friends (#250).
     Friends,
+    /// What the client saved (#261).
+    Captures,
     /// The settings, which are a screen of their own (#221).
     Settings,
 }
 
-/// What the library tab and the friends tab show, kept across sessions.
+/// What the tabs beside the consoles and the settings show, kept across sessions.
 #[derive(Default)]
 pub(crate) struct LibraryView {
     /// The tab shown.
@@ -229,6 +232,8 @@ pub(crate) struct LibraryView {
     back_to: Option<egui::Id>,
     /// The friends tab.
     pub(crate) friends: FriendsView,
+    /// The captures tab.
+    pub(crate) captures: CapturesView,
     /// The pictures of the page and of the friends.
     pub(crate) pictures: RemotePictures,
     store: Option<LibraryStore>,

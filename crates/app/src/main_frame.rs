@@ -20,13 +20,20 @@ const HINTS: f32 = 48.0;
 pub(crate) const PREVIOUS_TAB: egui::Key = egui::Key::PageUp;
 pub(crate) const NEXT_TAB: egui::Key = egui::Key::PageDown;
 
-const TABS: [Tab; 4] = [Tab::Consoles, Tab::Library, Tab::Friends, Tab::Settings];
+const TABS: [Tab; 5] = [
+    Tab::Consoles,
+    Tab::Library,
+    Tab::Friends,
+    Tab::Captures,
+    Tab::Settings,
+];
 
 fn name(tab: Tab) -> &'static str {
     match tab {
         Tab::Consoles => text::tab_consoles(),
         Tab::Library => text::tab_library(),
         Tab::Friends => text::tab_friends(),
+        Tab::Captures => text::tab_captures(),
         Tab::Settings => text::tab_settings(),
     }
 }
@@ -101,7 +108,7 @@ fn show_header(ui: &mut egui::Ui, open: Option<Tab>, battery: Option<&str>) -> O
         ui.label(theme::semibold("SeriousX", theme::HEADING));
         return None;
     };
-    // Four tabs and the battery have less room in a narrow window.
+    // Five tabs and the battery have less room in a narrow window.
     let narrow = ui.max_rect().width() < NARROW;
     let padding = if narrow { 10.0 } else { 18.0 };
     ui.spacing_mut().button_padding.x = padding;
@@ -230,9 +237,10 @@ mod tests {
         for (open, key, to) in [
             (Tab::Consoles, NEXT_TAB, Some(Tab::Library)),
             (Tab::Library, NEXT_TAB, Some(Tab::Friends)),
-            (Tab::Friends, NEXT_TAB, Some(Tab::Settings)),
+            (Tab::Friends, NEXT_TAB, Some(Tab::Captures)),
+            (Tab::Captures, NEXT_TAB, Some(Tab::Settings)),
             (Tab::Settings, NEXT_TAB, None),
-            (Tab::Settings, PREVIOUS_TAB, Some(Tab::Friends)),
+            (Tab::Settings, PREVIOUS_TAB, Some(Tab::Captures)),
             (Tab::Consoles, PREVIOUS_TAB, None),
         ] {
             assert_eq!(tab_after(open, events_for_key(key)), to, "{open:?} {key:?}");

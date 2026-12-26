@@ -3851,6 +3851,7 @@ dependencies = [
  "seriousx-auth",
  "seriousx-core",
  "seriousx-desktop-notifications",
+ "seriousx-file-actions",
  "seriousx-game-shortcuts",
  "seriousx-input",
  "seriousx-keep-awake",
@@ -3953,6 +3954,15 @@ version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
  "tracing",
+ "windows",
+ "zbus",
+]
+
+[[package]]
+name = "seriousx-file-actions"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
  "windows",
  "zbus",
 ]
