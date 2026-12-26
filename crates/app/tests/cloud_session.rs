@@ -1,4 +1,5 @@
-//! A live session of a cloud game against a local server (#235). Every value
+//! The cloud's games and a live session of one against a local server
+//! (#235, #236). Every value
 //! is made up.
 
 mod support;
@@ -6,6 +7,7 @@ mod support;
 use std::{sync::Arc, time::Duration};
 
 use serde_json::json;
+use seriousx_app::cloud_library::{self, CloudLibrary};
 use seriousx_app::live_session::{
     Ending, FrameSink, LiveOptions, Received, Stage, Wants, run_live,
 };
@@ -23,7 +25,7 @@ use support::{
 };
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{body_partial_json, method, path},
+    matchers::{body_json, body_partial_json, method, path},
 };
 
 const SESSION: &str = "/v5/sessions/cloud/00000000-0000-0000-0000-000000000000";
@@ -242,4 +244,107 @@ async fn leaving_while_the_session_connects_stops_it_too() {
          The session is ready. Connecting to the server.\n\
          The session is stopped.\n"
     );
+}
+
+/// Mounts the account's games, those played last, and the catalogue, which
+/// is asked for `named` once.
+async fn mount_games(server: &MockServer, titles: &[(&str, &str)], named: serde_json::Value) {
+    let entries: Vec<_> = titles
+        .iter()
+        .map(|(title_id, product_id)| {
+            json!({ "titleId": title_id,
+                "details": { "productId": product_id, "hasEntitlement": true } })
+        })
+        .collect();
+    for (request, body) in [
+        ("/v2/titles", json!({ "results": entries })),
+        (
+            "/v2/titles/mru",
+            json!({ "results": [{ "titleId": "GONE" }, { "titleId": TITLE_ID }] }),
+        ),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(request))
+            .respond_with(ok(body))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(server)
+            .await;
+    }
+    Mock::given(method("POST"))
+        .and(path("/v3/products"))
+        .and(body_json(json!({ "Products": named })))
+        .respond_with(ok(json!({ "Products": {
+            "9AAA": { "ProductTitle": "zebra Run" },
+            "9DDD": { "ProductTitle": "Mole Hill" },
+            "9BBB": { "ProductTitle": "Contoso Racing" },
+            "9CCC": { "ProductTitle": "Apple Farm" },
+            "9EEE": { "ProductTitle": "Beta Quest" },
+        } })))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn the_games_are_listed_kept_and_one_is_found_and_started() {
+    let server = MockServer::start().await;
+    let client = cloud_client(&server).await;
+    let folder = std::env::temp_dir().join(format!("seriousx-cloud-list-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let library = CloudLibrary::new()
+        .unwrap()
+        .with_catalog_url(&server.uri())
+        .unwrap()
+        .in_folder(&folder);
+
+    mount_games(
+        &server,
+        &[
+            ("ZEBRA", "9AAA"),
+            (TITLE_ID, "9BBB"),
+            ("APPLE", "9CCC"),
+            ("MOLE", "9DDD"),
+        ],
+        json!(["9AAA", "9BBB", "9CCC", "9DDD"]),
+    )
+    .await;
+    let games = library.refresh(&client).await.unwrap();
+
+    let mut out = Vec::new();
+    cloud_library::write_games(&games, &mut out).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "Contoso Racing\nApple Farm\nMole Hill\nzebra Run\n",
+        "the last played first, then by name"
+    );
+    assert_eq!(library.kept(), games);
+    let game = cloud_library::find_game(&games, "contoso racing").unwrap();
+    assert_eq!(game.title_id, TITLE_ID);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let file = std::fs::metadata(folder.join("cloud-library.json")).unwrap();
+        assert_eq!(file.permissions().mode() & 0o777, 0o600);
+    }
+
+    // The next time only the names not known yet are asked for, and a game
+    // that the account may no longer play goes.
+    mount_games(
+        &server,
+        &[
+            (TITLE_ID, "9BBB"),
+            ("MOLE", "9DDD"),
+            ("BETA", "9EEE"),
+            ("NONAME", "9FFF"),
+        ],
+        json!(["9EEE", "9FFF"]),
+    )
+    .await;
+    let games = library.refresh(&client).await.unwrap();
+    let names: Vec<_> = games.iter().map(|game| game.name.as_str()).collect();
+    assert_eq!(names, ["Contoso Racing", "9FFF", "Beta Quest", "Mole Hill"]);
+
+    std::fs::remove_dir_all(&folder).unwrap();
 }

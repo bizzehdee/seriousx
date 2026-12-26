@@ -55,6 +55,7 @@ use crate::{
     app_icon,
     battery::{self, BatteryCell, BatteryFollow, LowNotice},
     button_reader::{self, ButtonReader, next_told, read_buttons},
+    cloud_library::{self, CloudGame, CloudLibrary, CloudLibraryError},
     combo_watch::{self, ComboEvent, ComboWatch, ControllerMode},
     config::{
         self, EndCombination, EndHold, Profiles, RelayPort, ReplaySeconds, SessionStart, Volume,
@@ -138,14 +139,6 @@ const KEEP_AWAKE_REASON: &str = "Playing on an Xbox console";
 /// How long the notice of a game that did not start shows (#212).
 const LAUNCH_NOTICE_FOR: Duration = Duration::from_secs(5);
 
-/// A game to play in the cloud (#235).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CloudGame {
-    /// The ID that Xbox Cloud Gaming starts it by.
-    pub title_id: String,
-    pub name: String,
-}
-
 /// Where a session runs.
 #[derive(Clone, Copy)]
 enum Target<'a> {
@@ -190,8 +183,9 @@ pub struct PlayOptions {
     /// The name or the product ID of the game to launch once connected
     /// (#212).
     pub game: Option<String>,
-    /// The cloud game to play, in place of a session on a console (#235).
-    pub cloud_game: Option<CloudGame>,
+    /// The cloud game to play, by its name or product ID, in place of a
+    /// session on a console (#236).
+    pub cloud_game: Option<String>,
     /// How long to wait for the session, and for each answer of the console
     /// while connecting.
     pub timeout: Duration,
@@ -289,6 +283,8 @@ pub enum PlayError {
     StreamThreadLost,
     #[error(transparent)]
     Library(#[from] LibraryError),
+    #[error(transparent)]
+    CloudLibrary(#[from] CloudLibraryError),
 }
 
 /// Opens the window and shows the video until the window is closed.
@@ -1836,6 +1832,14 @@ fn start_launcher(
     }))
 }
 
+/// The cloud game that `--cloud` names (#236), from the account's fresh
+/// list.
+async fn choose_cloud_game(signed_in: &SignedIn, wanted: &str) -> Result<CloudGame, PlayError> {
+    let library = CloudLibrary::new().map_err(|error| PlayError::Setup(Box::new(error)))?;
+    let games = library.refresh(&signed_in.cloud).await?;
+    Ok(cloud_library::find_game(&games, wanted)?.clone())
+}
+
 /// The console and the game that `--game` names (#212): the console as
 /// `--console` or the terminal chooses it, and the game from its fresh
 /// list. Gives their server ID and product ID.
@@ -2852,6 +2856,7 @@ fn after_step(
                     "signed out of this run; the stored sign-in could not be deleted"
                 ),
             }
+            cloud_library::clear_kept();
             let (next, job) = screens::after_sign_out(&result);
             (next, job, None)
         }
@@ -3009,7 +3014,13 @@ fn show_console(
             }
             None => options.console.clone(),
         };
-        let target = match &options.cloud_game {
+        let cloud_game = match &options.cloud_game {
+            Some(wanted) => {
+                Some(with_loading(screen, choose_cloud_game(signed_in, wanted)).await??)
+            }
+            None => None,
+        };
+        let target = match &cloud_game {
             Some(game) => {
                 screen.loading_detail = Some(loading::starting_in_cloud(&game.name));
                 Target::Cloud(game)

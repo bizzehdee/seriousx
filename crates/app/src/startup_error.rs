@@ -7,8 +7,12 @@ use std::borrow::Cow;
 use seriousx_pipeline::{GraphicsError, SelectionError};
 
 use crate::{
-    cli::CliError, cloud_error::cloud_line, library::LibraryError, play::PlayError, session_end,
-    text,
+    cli::CliError,
+    cloud_error::{cloud_line, service_line},
+    cloud_library::CloudLibraryError,
+    library::LibraryError,
+    play::PlayError,
+    session_end, text,
 };
 
 /// The sentence that says why the window's run ended with `error`.
@@ -28,6 +32,11 @@ fn stored_sign_in_reason() -> &'static str {
 fn play_reason(error: &PlayError) -> Cow<'static, str> {
     let reason = match error {
         PlayError::Cloud(error) => return cloud_line(error),
+        PlayError::CloudLibrary(CloudLibraryError::List(error)) => return service_line(error),
+        PlayError::CloudLibrary(CloudLibraryError::NoGame) => text::error_no_cloud_game(),
+        PlayError::CloudLibrary(CloudLibraryError::SeveralGames(_)) => {
+            text::error_several_cloud_games()
+        }
         PlayError::EventLoop(_) | PlayError::Window(_) => text::error_window(),
         PlayError::Surface(_) => text::error_surface(),
         PlayError::Graphics(GraphicsError::NoAdapter(_)) => text::error_no_gpu(),

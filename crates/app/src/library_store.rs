@@ -7,31 +7,17 @@
 //! They say what the user plays: the folder is the user's alone on Unix,
 //! and nothing of them is logged beyond a failure's kind.
 
-use std::{
-    collections::BTreeMap,
-    fs::{self, OpenOptions},
-    io::{self, Write},
-    path::{Path, PathBuf},
-};
-
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
+use std::{collections::BTreeMap, io, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
+use seriousx_signalling::is_product_id;
 
-use crate::{
-    console_library::{Game, is_product_id},
-    user_dirs, window_mode,
-};
+use crate::{console_library::Game, state_file, user_dirs, window_mode};
 
 /// The list's file name, in the client's state folder.
 const FILE_NAME: &str = "library.json";
 /// The art's folder name, in the client's state folder.
 const ART_FOLDER: &str = "art";
-/// The mode of a file that only the user can read, where the system has
-/// modes.
-#[cfg(unix)]
-const FILE_MODE: u32 = 0o600;
 
 /// What `library.json` holds.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -100,17 +86,13 @@ impl LibraryStore {
             .art_path(product_id)
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
         window_mode::folder_builder().create(self.art_folder())?;
-        write_private(&path, png)
+        state_file::write_private(&path, png)
     }
 
     /// Deletes the list and the art. Nothing to delete is not an error.
     pub(crate) fn clear(&self) -> io::Result<()> {
-        let missing_is_fine = |result: io::Result<()>| match result {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            other => other,
-        };
-        missing_is_fine(fs::remove_file(self.file()))?;
-        missing_is_fine(fs::remove_dir_all(self.art_folder()))
+        state_file::delete(&self.file())?;
+        state_file::delete_folder(&self.art_folder())
     }
 
     fn file(&self) -> PathBuf {
@@ -121,66 +103,24 @@ impl LibraryStore {
     /// the log, when the file cannot be read or parsed. Games whose
     /// product ID is not letters and digits are left out.
     fn load(&self) -> Library {
-        let mut library = match fs::read(self.file()) {
-            Ok(bytes) => serde_json::from_slice::<Library>(&bytes).unwrap_or_else(|_| {
-                tracing::info!("the library file could not be parsed; it counts as empty");
-                Library::default()
-            }),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Library::default(),
-            Err(error) => {
-                tracing::info!(kind = ?error.kind(), "the library file could not be read");
-                Library::default()
-            }
-        };
+        let mut library: Library = state_file::load(&self.file());
         for games in library.consoles.values_mut() {
             games.retain(|game| is_product_id(&game.product_id));
         }
         library
     }
 
-    /// Writes `library` through a file beside it, renamed over it.
     fn save(&self, library: &Library) -> io::Result<()> {
-        window_mode::folder_builder().create(&self.folder)?;
-        let body = serde_json::to_vec(library).map_err(io::Error::other)?;
-        let temporary = self.file().with_extension("json.new");
-        let _ = fs::remove_file(&temporary);
-        write_private(&temporary, &body)?;
-        fs::rename(&temporary, self.file())
+        state_file::save(&self.file(), library)
     }
-}
-
-/// Writes `body` to `path`, replacing it, as a file only the user can read
-/// where the system has modes.
-fn write_private(path: &Path, body: &[u8]) -> io::Result<()> {
-    let mut options = OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    options.mode(FILE_MODE);
-    options.open(path)?.write_all(body)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::{fs, path::Path};
+
     use super::*;
-
-    /// A folder in the temporary folder of the system that does not exist,
-    /// removed when this is dropped.
-    struct NewFolder(PathBuf);
-
-    impl NewFolder {
-        fn new(name: &str) -> Self {
-            let path = std::env::temp_dir()
-                .join(format!("seriousx-library-{}-{name}", std::process::id()));
-            let _ = fs::remove_dir_all(&path);
-            Self(path)
-        }
-    }
-
-    impl Drop for NewFolder {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::state_file::tests::NewFolder;
 
     fn game(product_id: &str, name: &str) -> Game {
         Game {
@@ -194,7 +134,7 @@ mod tests {
 
     #[test]
     fn games_are_kept_for_each_console_and_no_temporary_file_is_left() {
-        let folder = NewFolder::new("round-trip");
+        let folder = NewFolder::new("library-round-trip");
         let store = LibraryStore::in_folder(folder.0.clone());
 
         store
@@ -218,7 +158,7 @@ mod tests {
 
     #[test]
     fn a_broken_file_counts_as_empty_and_is_replaced() {
-        let folder = NewFolder::new("broken");
+        let folder = NewFolder::new("library-broken");
         let store = LibraryStore::in_folder(folder.0.clone());
         fs::create_dir_all(&folder.0).unwrap();
         fs::write(store.file(), "{ not json").unwrap();
@@ -230,7 +170,7 @@ mod tests {
 
     #[test]
     fn a_game_whose_product_id_could_leave_the_art_folder_is_dropped() {
-        let folder = NewFolder::new("odd-id");
+        let folder = NewFolder::new("library-odd-id");
         let store = LibraryStore::in_folder(folder.0.clone());
         fs::create_dir_all(&folder.0).unwrap();
         let mut odd = game("../x", "Odd");
@@ -248,7 +188,7 @@ mod tests {
 
     #[test]
     fn clear_deletes_the_list_and_the_art() {
-        let folder = NewFolder::new("clear");
+        let folder = NewFolder::new("library-clear");
         let store = LibraryStore::in_folder(folder.0.clone());
         store.clear().unwrap();
         store.save_games("CONSOLE1", &[game("AAA", "A")]).unwrap();
@@ -266,7 +206,7 @@ mod tests {
     #[test]
     fn the_folders_and_files_are_the_users_alone() {
         use std::os::unix::fs::PermissionsExt;
-        let folder = NewFolder::new("modes");
+        let folder = NewFolder::new("library-modes");
         let store = LibraryStore::in_folder(folder.0.clone());
         store.save_games("CONSOLE1", &[game("AAA", "A")]).unwrap();
         store.save_art("AAA", b"png").unwrap();

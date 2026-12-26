@@ -45,6 +45,12 @@ pub(crate) enum Request<'a> {
     Get {
         path: &'a str,
     },
+    /// A GET request with a query, whose answer may be up to `limit` bytes.
+    List {
+        path: &'a str,
+        query: Option<&'a str>,
+        limit: usize,
+    },
     Post {
         path: &'a str,
         body: &'a Value,
@@ -165,6 +171,11 @@ impl SignallingClient {
     ) -> Result<Reply, SignallingError> {
         let (builder, body) = match request {
             Request::Get { path } => (self.http.get(self.url(token, path)?), None),
+            Request::List { path, query, .. } => {
+                let mut url = self.url(token, path)?;
+                url.set_query(*query);
+                (self.http.get(url), None)
+            }
             Request::Post { path, body } => (self.http.post(self.url(token, path)?), Some(body)),
             Request::PostEmpty { path } => (self.http.post(self.url(token, path)?), None),
             Request::Delete { path } => (self.http.delete(self.url(token, path)?), None),
@@ -181,7 +192,11 @@ impl SignallingClient {
             Some(body) => builder.json(body),
             None => builder,
         };
-        Ok(self.http.send(self.service(), builder).await?)
+        let service = self.service();
+        Ok(match request {
+            Request::List { limit, .. } => self.http.send_up_to(service, builder, *limit).await?,
+            _ => self.http.send(service, builder).await?,
+        })
     }
 
     /// The service that an error names.

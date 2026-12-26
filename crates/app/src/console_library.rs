@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use seriousx_auth::XboxToken;
+use seriousx_signalling::is_product_id;
 
 use crate::{
     console_command::{CommandError, ConsoleCommands},
@@ -17,8 +18,6 @@ use crate::{
 const INSTALLED_LIST: &str = "installedApps";
 /// The `contentType` of a game, as against an app or an add-on.
 const GAME_CONTENT: &str = "Game";
-/// The longest product ID kept, in characters.
-const MAX_PRODUCT_ID_CHARS: usize = 32;
 /// The longest package family name kept, in characters.
 const MAX_PACKAGE_CHARS: usize = 128;
 
@@ -153,11 +152,6 @@ fn games_of(entries: Vec<Value>) -> Vec<Game> {
 /// sorting newest first.
 fn last_played_key(game: &Game) -> Option<(&str, u32)> {
     game.last_played.as_deref().and_then(time_key)
-}
-
-/// Whether `id` is 1 to 32 ASCII letters and digits, as product IDs are.
-pub(crate) fn is_product_id(id: &str) -> bool {
-    (1..=MAX_PRODUCT_ID_CHARS).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 /// The package family name in the application ID `aumid`: what comes

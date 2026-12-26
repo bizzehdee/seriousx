@@ -23,6 +23,7 @@ use crate::settings_screen::InputPick;
 use crate::{
     args::{self, ArgsError, CommandSpec, ErrorKind, Matches, OptSpec, ProgramSpec},
     capture::Capture,
+    cloud_library::{self, CloudLibrary, CloudLibraryError},
     config::{
         self, CatchUpSetting, Config, ConfigError, InputDeviceName, RelayPort, ReplaySeconds,
         ResolutionSetting, ScalingFilterSetting,
@@ -78,6 +79,9 @@ pub enum Command {
         console: Option<String>,
         config: Option<PathBuf>,
     },
+    Cloud {
+        config: Option<PathBuf>,
+    },
     Session {
         console: Option<String>,
         timeout: u64,
@@ -95,6 +99,7 @@ pub enum Command {
     Play {
         console: Option<String>,
         game: Option<String>,
+        cloud: Option<String>,
         timeout: u64,
         decoder: Option<String>,
         renderer: Option<String>,
@@ -324,6 +329,11 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
             options: &[CONSOLE, CONFIG],
         },
         CommandSpec {
+            name: "cloud",
+            help: "List the games that the account may play in Xbox Cloud Gaming, last played first and then by name.\n\nAsks Xbox Cloud Gaming, and keeps the list in the client's state folder. Uses the stored sign-in. Run `sign-in` first.",
+            options: &[CONFIG],
+        },
+        CommandSpec {
             name: "session",
             help: "Start a session on a console, report when it is ready, and stop it.\n\nUses the stored sign-in. Run `sign-in` first.",
             options: &[
@@ -387,6 +397,15 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
                     name: "game",
                     value: Some("NAME_OR_ID"),
                     help: "A game installed on the console, by its name or its product ID as `library` prints them, to start once connected. The console's remote features must be on.",
+                    default: None,
+                    values: &[],
+                    required: false,
+                    hidden: false,
+                },
+                OptSpec {
+                    name: "cloud",
+                    value: Some("NAME_OR_ID"),
+                    help: "A game to play in Xbox Cloud Gaming in place of a console, by its name as `cloud` prints it or its product ID. It uses the account's cloud playtime. Cannot be used with `--console` or `--game`.",
                     default: None,
                     values: &[],
                     required: false,
@@ -497,6 +516,9 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
             console: values.text("console")?,
             config: values.path("config"),
         },
+        "cloud" => Command::Cloud {
+            config: values.path("config"),
+        },
         "session" => Command::Session {
             console: values.text("console")?,
             timeout: values.seconds(
@@ -522,6 +544,7 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
         "play" => Command::Play {
             console: values.text("console")?,
             game: values.text("game")?,
+            cloud: values.cloud()?,
             timeout: values.seconds(
                 "timeout",
                 DEFAULT_SESSION_TIMEOUT_SECS,
@@ -571,6 +594,21 @@ impl Values<'_> {
                 })
             })
             .transpose()
+    }
+
+    /// The cloud game, which is played on no console (#236).
+    fn cloud(&self) -> Result<Option<String>, ArgsError> {
+        let cloud = self.text("cloud")?;
+        for other in ["console", "game"] {
+            if cloud.is_some() && self.matches.has(other) {
+                return Err(ArgsError::usage(
+                    ErrorKind::ArgumentConflict,
+                    &format!("the argument '--cloud' cannot be used with '--{other}'"),
+                    Some(self.spec),
+                ));
+            }
+        }
+        Ok(cloud)
     }
 
     /// A number of seconds from 1 to `max`, else `default`.
@@ -905,6 +943,9 @@ pub enum CliError {
     /// The library failed.
     #[error(transparent)]
     Library(#[from] LibraryError),
+    /// The list of cloud games failed.
+    #[error(transparent)]
+    CloudLibrary(#[from] CloudLibraryError),
     /// The session failed.
     #[error(transparent)]
     Session(#[from] SessionError),
@@ -956,6 +997,7 @@ pub fn run(cli: Cli) -> ExitCode {
         Some(Command::Library { console, config }) => {
             run_library(console.as_deref(), config.as_deref())
         }
+        Some(Command::Cloud { config }) => run_cloud(config.as_deref()),
         Some(Command::Session {
             console,
             timeout,
@@ -991,6 +1033,7 @@ pub fn run(cli: Cli) -> ExitCode {
         Some(Command::Play {
             console,
             game,
+            cloud,
             timeout,
             decoder,
             renderer,
@@ -1016,6 +1059,7 @@ pub fn run(cli: Cli) -> ExitCode {
                 PlayOptions {
                     console,
                     game,
+                    cloud_game: cloud,
                     timeout: Duration::from_secs(timeout),
                     input,
                     force_decoder_error: force_decoder_error.map(Duration::from_secs),
@@ -1163,6 +1207,18 @@ fn run_library(console: Option<&str>, config_path: Option<&Path>) -> Result<(), 
             .map_err(LibraryError::List)?;
         library::write_games(&games, &mut io::stdout().lock())?;
         library.update_art(&token, &games).await;
+        Ok(())
+    })
+}
+
+/// Lists the account's cloud games and keeps them (#236).
+fn run_cloud(config_path: Option<&Path>) -> Result<(), CliError> {
+    let (manager, _, runtime) = start_signed_in(config_path, None, None)?;
+    let cloud = cloud_client(&manager, ResolutionSetting::default())?;
+    runtime.block_on(async {
+        stored_sign_in::use_stored_sign_in(&manager).await?;
+        let games = CloudLibrary::new()?.refresh(&cloud).await?;
+        cloud_library::write_games(&games, &mut io::stdout().lock())?;
         Ok(())
     })
 }
@@ -1413,6 +1469,7 @@ fn run_controllers() -> Result<(), CliError> {
 
 fn run_sign_out() -> Result<(), CliError> {
     let opened = store::open_store()?;
+    cloud_library::clear_kept();
     sign_out::sign_out(opened.store.as_ref(), &mut io::stdout().lock())?;
     Ok(())
 }
@@ -1489,6 +1546,7 @@ mod tests {
             Some(Command::Play {
                 console: None,
                 game: None,
+                cloud: None,
                 timeout: DEFAULT_SESSION_TIMEOUT_SECS,
                 decoder: Some("test-pattern".to_owned()),
                 renderer: Some("wgpu".to_owned()),
@@ -1527,6 +1585,7 @@ mod tests {
             Some(Command::Play {
                 console: Some("Some console".to_owned()),
                 game: None,
+                cloud: None,
                 timeout: 90,
                 decoder: None,
                 renderer: None,
@@ -1555,6 +1614,7 @@ mod tests {
             Some(Command::Play {
                 console: None,
                 game: None,
+                cloud: None,
                 timeout: DEFAULT_SESSION_TIMEOUT_SECS,
                 decoder: None,
                 renderer: None,
@@ -1956,6 +2016,28 @@ mod tests {
             panic!("not play: {:?}", cli.command);
         };
         assert_eq!(game.as_deref(), Some("Contoso Racing"));
+    }
+
+    #[test]
+    fn cloud_lists_the_games_and_play_takes_one_without_a_console() {
+        let cli = Cli::try_parse_from(["seriousx", "cloud", "--config", "some.toml"]).unwrap();
+        assert_eq!(
+            cli.command,
+            Some(Command::Cloud {
+                config: Some(PathBuf::from("some.toml"))
+            })
+        );
+
+        let cli = Cli::try_parse_from(["seriousx", "play", "--cloud", "Contoso Racing"]).unwrap();
+        let Some(Command::Play { cloud, .. }) = cli.command else {
+            panic!("not play: {:?}", cli.command);
+        };
+        assert_eq!(cloud.as_deref(), Some("Contoso Racing"));
+        for other in ["--console", "--game"] {
+            let error =
+                Cli::try_parse_from(["seriousx", "play", "--cloud", "A", other, "B"]).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::ArgumentConflict, "{other}");
+        }
     }
 
     #[test]

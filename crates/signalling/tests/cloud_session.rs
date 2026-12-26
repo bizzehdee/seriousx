@@ -1,4 +1,5 @@
-//! A session of Xbox Cloud Gaming against a local server (#234). Every value
+//! A session of Xbox Cloud Gaming, and its games, against a local server
+//! (#234, #236). Every value
 //! is made up.
 
 mod support;
@@ -8,7 +9,9 @@ use std::{sync::Arc, time::Duration};
 use serde_json::{Value, json};
 use seriousx_auth::{AuthError, AuthState, TokenManager};
 use seriousx_core::IceCandidate;
-use seriousx_signalling::{Keepalive, Queue, Session, SignallingClient, SignallingError};
+use seriousx_signalling::{
+    CloudTitle, Keepalive, Queue, Session, SignallingClient, SignallingError,
+};
 use support::{
     TestTime,
     auth::{
@@ -21,7 +24,7 @@ use support::{
 };
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{body_partial_json, header, method, path},
+    matchers::{body_partial_json, header, method, path, query_param},
 };
 
 const BEARER: &str = "Bearer fake-cloud-token";
@@ -343,4 +346,99 @@ async fn the_queue_ends_after_an_hour() {
         "{result:?}"
     );
     assert_eq!(time.slept(), Duration::from_secs(3600));
+}
+
+/// A game of the list, with what `details` adds to its product ID.
+fn listed(title_id: &str, product_id: &str, details: Value) -> Value {
+    let mut all = json!({ "productId": product_id });
+    for (key, value) in details.as_object().unwrap() {
+        all[key] = value.clone();
+    }
+    json!({ "titleId": title_id, "details": all })
+}
+
+#[tokio::test]
+async fn only_the_games_that_the_account_may_play_are_listed() {
+    let server = MockServer::start().await;
+    let (client, _) = cloud_client(&server, 1).await;
+    let may = json!({ "hasEntitlement": true, "isFreeInStore": false });
+    mount_once(
+        &server,
+        "GET",
+        "/v2/titles",
+        ok(json!({ "results": [
+            listed("GAMEONE", "9AAA", may.clone()),
+            listed("MAYNOT", "9BBB", json!({ "hasEntitlement": false, "isFreeInStore": false })),
+            listed("FREE", "9CCC", json!({ "isFreeInStore": true })),
+            listed("SAYSNOTHING", "9DDD", json!({})),
+            listed("BAD/ID", "9EEE", may.clone()),
+            listed("BADPRODUCT", "../9FFF", may.clone()),
+            { "titleId": 7, "details": { "productId": "9GGG", "hasEntitlement": true } },
+            { "titleId": "NODETAILS" },
+            "not a game",
+            listed("GAMETWO", "9hhh", may),
+        ], "continuationToken": null })),
+    )
+    .await;
+
+    let titles = client.cloud_titles().await.unwrap();
+
+    let title = |title_id: &str, product_id: &str| CloudTitle {
+        title_id: title_id.to_owned(),
+        product_id: product_id.to_owned(),
+    };
+    assert_eq!(
+        titles,
+        [
+            title("GAMEONE", "9AAA"),
+            title("FREE", "9CCC"),
+            title("GAMETWO", "9HHH")
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_games_played_last_are_asked_for_by_number() {
+    let server = MockServer::start().await;
+    let (client, _) = cloud_client(&server, 1).await;
+    Mock::given(method("GET"))
+        .and(path("/v2/titles/mru"))
+        .and(query_param("mr", "25"))
+        .and(header("authorization", BEARER))
+        .respond_with(ok(json!({ "results": [
+            { "titleId": "SECOND" }, { "titleId": "BAD ID" }, {}, { "titleId": "FIRST" }
+        ] })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    assert_eq!(
+        client.recent_cloud_titles().await.unwrap(),
+        ["SECOND", "FIRST"]
+    );
+}
+
+#[tokio::test]
+async fn the_list_may_be_larger_than_other_answers_up_to_its_own_limit() {
+    const MIB: usize = 1024 * 1024;
+    let server = MockServer::start().await;
+    let (client, _) = cloud_client(&server, 1).await;
+    let list = |padding: usize| {
+        ok(json!({
+            "results": [listed("GAMEONE", "9AAA", json!({ "hasEntitlement": true }))],
+            "padding": "x".repeat(padding),
+        }))
+    };
+    mount_once(&server, "GET", "/v2/titles", list(2 * MIB)).await;
+    assert_eq!(client.cloud_titles().await.unwrap().len(), 1);
+
+    mount_once(&server, "GET", "/v2/titles", list(8 * MIB)).await;
+    let error = client.cloud_titles().await.unwrap_err();
+    assert!(
+        matches!(
+            error,
+            SignallingError::Auth(AuthError::ResponseTooLarge { limit, .. }) if limit == 8 * MIB
+        ),
+        "{error:?}"
+    );
 }

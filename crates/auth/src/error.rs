@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde_json::error::Category;
 
-use crate::{credential_store::StoreError, http::MAX_RESPONSE_BYTES};
+use crate::credential_store::StoreError;
 
 /// The service that a request was sent to, for error messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +35,8 @@ pub enum Service {
     /// Microsoft's public store catalogue, which names the art of games that
     /// the title service has none for (#240).
     MicrosoftStoreCatalog,
+    /// The public Game Pass catalogue, which names the cloud's games (#236).
+    GamePassCatalog,
 }
 
 impl fmt::Display for Service {
@@ -51,6 +53,7 @@ impl fmt::Display for Service {
             Service::XboxConsoleCommands => "the Xbox console command service",
             Service::XboxStoreImages => "the Microsoft store image service",
             Service::MicrosoftStoreCatalog => "the Microsoft store catalogue",
+            Service::GamePassCatalog => "the Game Pass catalogue",
         })
     }
 }
@@ -82,13 +85,12 @@ pub enum AuthError {
         status: u16,
     },
     /// The response body is larger than the limit.
-    #[error(
-        "the response from {service} is larger than {} bytes",
-        MAX_RESPONSE_BYTES
-    )]
+    #[error("the response from {service} is larger than {limit} bytes")]
     ResponseTooLarge {
         /// The service that was called.
         service: Service,
+        /// The largest body read.
+        limit: usize,
     },
     /// The response body is not the JSON the client expects.
     #[error(

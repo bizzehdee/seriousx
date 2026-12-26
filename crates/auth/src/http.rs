@@ -9,7 +9,7 @@ use crate::error::{AuthError, Service};
 
 /// The largest response body the client reads. The largest expected body is
 /// a token response of a few kilobytes.
-pub(crate) const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -65,6 +65,17 @@ impl Http {
         service: Service,
         request: RequestBuilder,
     ) -> Result<Reply, AuthError> {
+        self.send_up_to(service, request, MAX_RESPONSE_BYTES).await
+    }
+
+    /// [`Http::send`] for an answer known to be larger than others: its body
+    /// may be `limit` bytes (#236).
+    pub async fn send_up_to(
+        &self,
+        service: Service,
+        request: RequestBuilder,
+        limit: usize,
+    ) -> Result<Reply, AuthError> {
         let transport = |source: reqwest::Error| AuthError::Transport {
             service,
             source: source.without_url(),
@@ -74,8 +85,8 @@ impl Http {
         let status = response.status();
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(transport)? {
-            if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
-                return Err(AuthError::ResponseTooLarge { service });
+            if body.len() + chunk.len() > limit {
+                return Err(AuthError::ResponseTooLarge { service, limit });
             }
             body.extend_from_slice(&chunk);
         }

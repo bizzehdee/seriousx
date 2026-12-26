@@ -6,10 +6,12 @@
 use std::io::{self, Write};
 
 use seriousx_auth::{AuthError, TokenManager, XboxToken};
+use seriousx_signalling::is_product_id;
 
 use crate::{
+    cloud_library,
     console_command::{CommandError, ConsoleCommands},
-    console_library::{self, Game, is_product_id},
+    console_library::{self, Game},
     game_art::{self, GameArt},
     library_store::LibraryStore,
     store_catalog::StoreCatalog,
@@ -103,9 +105,10 @@ impl Library {
     }
 }
 
-/// Deletes the games and the art kept in the user's state folder; a
-/// failure is only logged.
+/// Deletes the games, the cloud's too, and the art kept in the user's state
+/// folder; a failure is only logged.
 pub(crate) fn clear_kept() {
+    cloud_library::clear_kept();
     let Some(store) = LibraryStore::in_state_folder() else {
         return;
     };
@@ -126,22 +129,35 @@ pub(crate) async fn token(manager: &TokenManager) -> Result<XboxToken, CommandEr
 /// The game among `games` whose product ID is `wanted`, else the one whose
 /// name is `wanted`, ignoring case.
 pub(crate) fn find_game<'a>(games: &'a [Game], wanted: &str) -> Result<&'a Game, LibraryError> {
+    find_by(games, wanted, |game| (&game.product_id, &game.name)).map_err(|found| match found {
+        0 => LibraryError::NoGame,
+        several => LibraryError::SeveralGames(several),
+    })
+}
+
+/// The game among `games`, each with the product ID and the name that `ids`
+/// gives, whose product ID is `wanted`, else the one whose name is
+/// `wanted`, ignoring case. Otherwise how many have that name.
+pub(crate) fn find_by<'a, G>(
+    games: &'a [G],
+    wanted: &str,
+    ids: impl Fn(&G) -> (&str, &str),
+) -> Result<&'a G, usize> {
     let wanted = wanted.trim();
     if is_product_id(wanted)
         && let Some(game) = games
             .iter()
-            .find(|game| game.product_id.eq_ignore_ascii_case(wanted))
+            .find(|game| ids(game).0.eq_ignore_ascii_case(wanted))
     {
         return Ok(game);
     }
-    let named: Vec<&Game> = games
+    let named: Vec<&G> = games
         .iter()
-        .filter(|game| game.name.to_lowercase() == wanted.to_lowercase())
+        .filter(|game| ids(game).1.to_lowercase() == wanted.to_lowercase())
         .collect();
     match named.as_slice() {
-        [] => Err(LibraryError::NoGame),
         [game] => Ok(game),
-        several => Err(LibraryError::SeveralGames(several.len())),
+        found => Err(found.len()),
     }
 }
 

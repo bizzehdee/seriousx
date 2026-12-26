@@ -26,7 +26,12 @@ pub(crate) fn cloud_line(error: &PlayError) -> Cow<'static, str> {
         }
         _ => return text::cloud_failed().into(),
     };
-    match signalling {
+    service_line(signalling)
+}
+
+/// Why a request to Xbox Cloud Gaming that failed with `error` did.
+pub(crate) fn service_line(error: &SignallingError) -> Cow<'static, str> {
+    match error {
         SignallingError::QueueTimedOut { .. } => text::cloud_no_server().into(),
         // The free games are asked for only when the rest was refused.
         SignallingError::Auth(AuthError::UnexpectedStatus {
