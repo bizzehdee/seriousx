@@ -45,6 +45,8 @@ The margin at the window's sides is 56 points, and 24 on a window narrower than 
 
 A game that can be played in the cloud has a white cloud on a Ground badge, 44 by 34, 8 from the top right corner of its tile (#237). When the library is split, each group has a heading of 20 above its first row, in a space 44 high (#246).
 
+The library's filter is a panel over the window, at most 860 wide. A choice is a button, green when it is on, in lines beneath its group's name; its title, its note and its buttons stay in place while the choices scroll (#247).
+
 ## The controller
 
 The controller buttons view shows a controller drawn by the client (`crates/app/src/controller_outline.rs`), not a picture file. The left half is laid out and the right half mirrors it. The body is Surface and its buttons are Raised, with lines 2 wide in Text, or in Quiet text for what nothing drives. The triggers and bumpers rise from behind the body, and the D-pad is one cross.
@@ -71,3 +73,4 @@ None.
 | 2026-12-26 | Added | Languages, and room for longer texts (#243). |
 | 2026-12-26 | Added | The cloud on a tile (#237). |
 | 2026-12-26 | Added | The headings of a split library (#246). |
+| 2026-12-26 | Added | The library's filter panel (#247). |

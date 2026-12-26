@@ -6,7 +6,7 @@
 //! game; one that would use cloud playtime asks first.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fs,
     ops::Range,
 };
@@ -17,7 +17,11 @@ use crate::{
     cloud_library::CloudGame,
     config::CloudGames,
     console_library::Game,
+    console_view::TURN_OFF_KEY,
+    filter_panel::FilterPanel,
     game_art,
+    game_details::{GameDetails, Genre},
+    library_filter::{Filter, Order},
     library_store::LibraryStore,
     play_question::{Answer, PlayQuestion},
     screens::{Action, ConsoleEntry},
@@ -29,8 +33,14 @@ use crate::{
 /// do not have, as a letter would also be typed in the search.
 pub(crate) const SEARCH_KEY: egui::Key = egui::Key::F24;
 
+/// The key that opens the filter: X, on the controller too, where the other
+/// tab turns a console off with it.
+const FILTER_KEY: egui::Key = TURN_OFF_KEY;
+
 /// The width of the search field, in points.
 const SEARCH: f32 = 320.0;
+/// The width of the list of the games' orders, in points.
+const ORDER: f32 = 180.0;
 /// The most pictures read and decoded in one frame, so that scrolling past
 /// many stays smooth.
 const DECODES_A_FRAME: usize = 2;
@@ -131,6 +141,13 @@ pub(crate) struct LibraryView {
     cloud_games: CloudGames,
     /// The text that the games shown have in their name.
     pub(crate) search: String,
+    /// Which games show, and in what order (#247).
+    pub(crate) filter: Filter,
+    order: Order,
+    /// The panel that sets the filter, while it shows.
+    filter_panel: Option<FilterPanel>,
+    /// What the filter knows of each game, by product ID in capitals.
+    pub(crate) details: HashMap<String, GameDetails>,
     /// Whether the search had the keyboard in the last frame.
     searching: bool,
     /// The tile that the grid last scrolled to, as it took the focus.
@@ -203,6 +220,7 @@ impl LibraryView {
         if let Some(store) = &self.store {
             self.games = store.games(server_id);
         }
+        self.load_details();
         self.updating = true;
         self.line = None;
     }
@@ -231,6 +249,20 @@ impl LibraryView {
         }
     }
 
+    /// Reads the games' details again, for the filter.
+    fn load_details(&mut self) {
+        if let Some(store) = &self.store {
+            self.details = store.details().load();
+        }
+    }
+
+    /// Takes the order that the user chose before.
+    pub(crate) fn restore_order(&mut self) {
+        if let Some(store) = &self.store {
+            self.order = store.order();
+        }
+    }
+
     /// Shows the cloud's games as `cloud_games` says (#246). True when they
     /// were hidden and are not any more, so that they have to be asked for.
     pub(crate) fn show_cloud_games(&mut self, cloud_games: CloudGames) -> bool {
@@ -241,6 +273,9 @@ impl LibraryView {
             self.cloud_updating = false;
             self.cloud_line = None;
             self.question = None;
+            // The panel no longer offers these.
+            self.filter.installed = None;
+            self.filter.cloud = None;
         }
         hidden && self.has_cloud()
     }
@@ -264,7 +299,10 @@ impl LibraryView {
     pub(crate) fn cloud_listed(&mut self, result: Result<Vec<CloudGame>, Option<&'static str>>) {
         self.cloud_updating = false;
         match result {
-            Ok(games) => self.cloud = games,
+            Ok(games) => {
+                self.cloud = games;
+                self.load_details();
+            }
             Err(line) => self.cloud_line = line,
         }
     }
@@ -274,9 +312,10 @@ impl LibraryView {
         std::mem::take(&mut self.wanted)
     }
 
-    /// Reads the art again, as new art was kept.
+    /// Reads the art and the details again, as new ones were kept.
     pub(crate) fn art_updated(&mut self) {
         self.art.clear();
+        self.load_details();
     }
 
     /// Reads the art of the cloud game `product_id` again, as it was
@@ -290,12 +329,14 @@ impl LibraryView {
         self.games.clear();
         self.cloud.clear();
         self.art.clear();
+        self.details.clear();
         self.question = None;
     }
 
     /// The games of the grid: the console's in their order, and then the
-    /// cloud's that are not among them; those whose name has the text
-    /// searched for, ignoring case.
+    /// cloud's that are not among them, or in the order chosen; those that
+    /// match the filter and whose name has the text searched for, ignoring
+    /// case.
     fn tiles(&self) -> Vec<Tile> {
         let mut cloud: HashMap<String, &CloudGame> = self
             .cloud
@@ -304,10 +345,14 @@ impl LibraryView {
             .collect();
         let search = self.search.trim().to_lowercase();
         let found = |name: &str| search.is_empty() || name.to_lowercase().contains(&search);
+        let matches = |id: &str, installed, cloud| {
+            self.filter.matches(installed, cloud, self.details.get(id))
+        };
         let mut tiles: Vec<Tile> = Vec::with_capacity(self.games.len() + self.cloud.len());
         for game in &self.games {
-            let in_cloud = cloud.remove(&game.product_id.to_ascii_uppercase());
-            if found(&game.name) {
+            let id = game.product_id.to_ascii_uppercase();
+            let in_cloud = cloud.remove(&id);
+            if found(&game.name) && matches(&id, true, in_cloud.is_some()) {
                 tiles.push(Tile {
                     product_id: game.product_id.clone(),
                     name: game.name.clone(),
@@ -319,8 +364,10 @@ impl LibraryView {
         tiles.extend(
             self.cloud
                 .iter()
-                .filter(|game| cloud.contains_key(&game.product_id.to_ascii_uppercase()))
-                .filter(|game| found(&game.name))
+                .filter(|game| {
+                    let id = game.product_id.to_ascii_uppercase();
+                    cloud.contains_key(&id) && found(&game.name) && matches(&id, false, true)
+                })
                 .map(|game| Tile {
                     product_id: game.product_id.clone(),
                     name: game.name.clone(),
@@ -328,7 +375,18 @@ impl LibraryView {
                     cloud: Some(game.clone()),
                 }),
         );
+        self.order.sort(&mut tiles, |tile| &tile.name);
         tiles
+    }
+
+    /// The genres of the library's games, whatever the filter.
+    fn genres(&self) -> BTreeSet<Genre> {
+        let installed = self.games.iter().map(|game| &game.product_id);
+        installed
+            .chain(self.cloud.iter().map(|game| &game.product_id))
+            .filter_map(|id| self.details.get(&id.to_ascii_uppercase()))
+            .flat_map(|details| details.genres.iter().copied())
+            .collect()
     }
 
     /// The games of the grid in their groups: one without a heading, or the
@@ -410,7 +468,11 @@ impl LibraryView {
             }
         });
         ui.add_space(10.0);
-        self.search_field(ui);
+        ui.horizontal(|ui| {
+            self.search_field(ui);
+            self.order_list(ui);
+            self.filter_button(ui);
+        });
         ui.add_space(14.0);
         let chosen = self.grid(ui);
         let on_console = |product_id| {
@@ -419,6 +481,18 @@ impl LibraryView {
                 product_id,
             })
         };
+        let cloud = self.has_cloud();
+        let genres = match self.filter_panel {
+            Some(_) => self.genres(),
+            None => BTreeSet::new(),
+        };
+        if let Some(panel) = &mut self.filter_panel {
+            let close = panel.show(ui, &mut self.filter, &genres, cloud);
+            if close {
+                self.filter_panel = None;
+            }
+            return None;
+        }
         if let Some(question) = &mut self.question {
             let name = console.map_or("", |entry| entry.name.as_str());
             if let Some(answer) = question.show(ui, name) {
@@ -456,7 +530,7 @@ impl LibraryView {
     fn search_field(&mut self, ui: &mut egui::Ui) {
         let find = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F);
         let mut focus = false;
-        if self.question.is_none() {
+        if self.question.is_none() && self.filter_panel.is_none() {
             focus = ui.input_mut(|input| input.consume_shortcut(&find))
                 || ui.input(|input| input.key_pressed(SEARCH_KEY));
             if back_pressed(ui) && !self.search.is_empty() {
@@ -488,6 +562,45 @@ impl LibraryView {
         self.searching = field.has_focus();
     }
 
+    /// The list that chooses the order of the games.
+    fn order_list(&mut self, ui: &mut egui::Ui) {
+        let before = self.order;
+        egui::ComboBox::from_id_salt("library order")
+            .width(ORDER)
+            .selected_text(order_text(self.order))
+            .show_ui(ui, |ui| {
+                for order in Order::ALL {
+                    ui.selectable_value(&mut self.order, order, order_text(order));
+                }
+            });
+        if self.order != before
+            && let Some(store) = &self.store
+        {
+            store.save_order(self.order);
+        }
+    }
+
+    /// The button that opens the filter, as X does while no text is typed.
+    /// It says how many filters are on.
+    fn filter_button(&mut self, ui: &mut egui::Ui) {
+        let button = match self.filter.count() {
+            0 => ui.button(text::library_filter()),
+            count => ui.add(egui::Button::selectable(
+                true,
+                text::library_filter_on(count),
+            )),
+        };
+        let covered = self.question.is_some()
+            || self.filter_panel.is_some()
+            || egui::Popup::is_any_open(ui.ctx());
+        let pressed =
+            !covered && !self.searching && ui.input(|input| input.key_pressed(FILTER_KEY));
+        if button.clicked() || pressed {
+            self.filter_panel = Some(FilterPanel::new());
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// The list that chooses the console whose games show.
     fn console_list(&self, ui: &mut egui::Ui, entries: &[ConsoleEntry]) -> Option<Action> {
         let mut shown = self.console.clone();
@@ -515,8 +628,15 @@ impl LibraryView {
         let mut chosen = None;
         let groups = self.groups();
         self.start_tiles();
-        if groups.iter().all(|group| group.tiles.is_empty()) && !self.search.is_empty() {
-            ui.label(theme::quiet(text::library_no_match()));
+        let filtered = self.filter.count() > 0;
+        if groups.iter().all(|group| group.tiles.is_empty())
+            && (filtered || !self.search.is_empty())
+        {
+            ui.label(theme::quiet(if filtered {
+                text::library_no_filter_match()
+            } else {
+                text::library_no_match()
+            }));
             self.to_first = false;
             return None;
         }
@@ -796,6 +916,14 @@ impl LibraryView {
     }
 }
 
+fn order_text(order: Order) -> &'static str {
+    match order {
+        Order::Default => text::library_order_default(),
+        Order::AToZ => text::library_order_a_z(),
+        Order::ZToA => text::library_order_z_a(),
+    }
+}
+
 /// Which of `rows` rows, each `step` high with its gap, are drawn when the
 /// heights `seen` of them show: those, and one beyond at each side. The
 /// first row counts as beyond only when it is less than a row away.
@@ -1043,6 +1171,136 @@ mod tests {
             view.cloud_updating = false;
         }
         view
+    }
+
+    fn details(genres: &[Genre], xbox_one: bool) -> GameDetails {
+        GameDetails {
+            genres: genres.to_vec(),
+            xbox_one,
+            ..GameDetails::default()
+        }
+    }
+
+    fn shown_names(view: &LibraryView) -> Vec<String> {
+        names(view).into_iter().map(|(name, ..)| name).collect()
+    }
+
+    #[test]
+    fn the_filter_and_the_search_both_have_to_match() {
+        let mut view = mixed(CloudGames::Show);
+        view.details = HashMap::from([
+            ("BBB2".to_owned(), details(&[Genre::Sports], true)),
+            ("CCC3".to_owned(), details(&[Genre::Sports], false)),
+        ]);
+        assert_eq!(view.genres(), [Genre::Sports].into());
+
+        view.filter.installed = Some(false);
+        assert_eq!(shown_names(&view), ["Far away"]);
+        view.filter.installed = Some(true);
+        view.filter.cloud = Some(false);
+        assert_eq!(shown_names(&view), ["Installed game"]);
+        view.filter = Filter {
+            genres: [Genre::Sports].into(),
+            ..Filter::default()
+        };
+        assert_eq!(shown_names(&view), ["Installed game", "Far away"]);
+        view.search = "far".to_owned();
+        assert_eq!(shown_names(&view), ["Far away"]);
+        view.filter.xbox_one = true;
+        assert_eq!(shown_names(&view), Vec::<String>::new());
+
+        // What the panel does not offer without the cloud is let go.
+        view.filter.installed = Some(false);
+        view.show_cloud_games(CloudGames::Hide);
+        assert_eq!(view.filter.installed, None);
+    }
+
+    #[test]
+    fn the_games_are_ordered_within_their_groups_and_the_order_is_kept() {
+        let folder = crate::state_file::tests::NewFolder::new("library-order");
+        let store = || Some(LibraryStore::in_folder(folder.0.clone()));
+        let context = theme::new_context();
+        let entries = [entry("Den", "CONSOLE1")];
+        let mut view = mixed(CloudGames::Show);
+        view.store = store();
+        assert_eq!(
+            shown_names(&view),
+            ["On both", "Installed game", "Far away"]
+        );
+
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        click_text(&context, &mut view, &entries, &texts, "Default order");
+        frame(&context, &mut view, &entries, Vec::new());
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        click_text(&context, &mut view, &entries, &texts, "A to Z");
+        assert_eq!(
+            shown_names(&view),
+            ["Far away", "Installed game", "On both"]
+        );
+
+        let mut next = LibraryView::new(store(), None);
+        assert_eq!(next.order, Order::Default, "only the tab takes it");
+        next.restore_order();
+        assert_eq!(next.order, Order::AToZ);
+
+        view.show_cloud_games(CloudGames::Split);
+        view.order = Order::ZToA;
+        let groups: Vec<Vec<String>> = view
+            .groups()
+            .into_iter()
+            .map(|group| group.tiles.into_iter().map(|tile| tile.name).collect())
+            .collect();
+        assert_eq!(
+            groups,
+            [vec!["On both", "Installed game"], vec!["Far away"]]
+        );
+    }
+
+    #[test]
+    fn the_filter_opens_from_its_button_or_x_and_is_set_and_cleared() {
+        let context = theme::new_context();
+        let entries = [entry("Den", "CONSOLE1")];
+        let mut view = mixed(CloudGames::Show);
+        // A new area is drawn from its second frame.
+        let settle = |view: &mut LibraryView| {
+            frame(&context, view, &entries, Vec::new());
+            frame(&context, view, &entries, Vec::new()).1
+        };
+        let press = |view: &mut LibraryView, texts: &[(String, egui::Rect)], button: &str| {
+            let events = theme::testing::click_on(texts, button);
+            assert_eq!(frame(&context, view, &entries, events).0, None);
+            settle(view)
+        };
+
+        let texts = settle(&mut view);
+        let texts = press(&mut view, &texts, "Filter");
+        assert!(shows(&texts, "Not installed"), "{texts:?}");
+        assert!(!shows(&texts, "Genre"), "no game has one");
+        let texts = press(&mut view, &texts, "Not installed");
+        assert_eq!(view.filter.installed, Some(false));
+        let texts = press(&mut view, &texts, "Plays on Xbox One");
+        assert!(shows(&texts, "Filter (2)"), "{texts:?}");
+        assert!(shows(&texts, "No game matches the filter."), "{texts:?}");
+        press(&mut view, &texts, "Clear filters");
+        assert_eq!(view.filter, Filter::default());
+        frame(&context, &mut view, &entries, key(egui::Key::Escape));
+        assert_eq!(view.filter_panel, None);
+
+        // On the controller: X, right to "Installed", A, and B.
+        frame(&context, &mut view, &entries, key(FILTER_KEY));
+        settle(&mut view);
+        for pressed in [egui::Key::ArrowRight, egui::Key::Enter, egui::Key::Escape] {
+            frame(&context, &mut view, &entries, key(pressed));
+            settle(&mut view);
+        }
+        assert_eq!(view.filter.installed, Some(true));
+        assert_eq!(view.filter_panel, None);
+
+        // An x in the search is a letter.
+        frame(&context, &mut view, &entries, key(SEARCH_KEY));
+        settle(&mut view);
+        frame(&context, &mut view, &entries, key(FILTER_KEY));
+        assert_eq!(view.filter_panel, None);
     }
 
     #[test]
@@ -1378,6 +1636,12 @@ mod tests {
         );
         view.cloud = (250..1250)
             .map(|n| cloud_game(&format!("C{n:03}"), &format!("Cloud game {n:03}")))
+            .collect();
+        // The slowest: every game is compared, sorted and shown.
+        view.order = Order::ZToA;
+        view.filter.xbox_one = true;
+        view.details = (0..1250)
+            .map(|n| (format!("C{n:03}"), details(&[Genre::Sports], true)))
             .collect();
         for _ in 0..10 {
             frame(&context, &mut view, &entries, Vec::new());

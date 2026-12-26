@@ -13,6 +13,7 @@ use crate::{
     console_command::{CommandError, ConsoleCommands},
     console_library::{self, Game},
     game_art::{self, GameArt},
+    game_catalog::GameCatalog,
     library_store::LibraryStore,
     store_catalog::StoreCatalog,
     title_hub::TitleHub,
@@ -43,6 +44,7 @@ pub(crate) struct Library {
     title_hub: TitleHub,
     catalog: StoreCatalog,
     art: GameArt,
+    details: GameCatalog,
     store: Option<LibraryStore>,
 }
 
@@ -55,6 +57,7 @@ impl Library {
             title_hub: TitleHub::new()?,
             catalog: StoreCatalog::new()?,
             art: GameArt::new()?,
+            details: GameCatalog::new()?,
             store: LibraryStore::in_state_folder(),
         })
     }
@@ -91,6 +94,15 @@ impl Library {
                 .await
             }
             None => 0,
+        }
+    }
+
+    /// Asks for and keeps the details that `games` lack, for the filter
+    /// (#247).
+    pub(crate) async fn update_details(&self, games: &[Game]) {
+        if let Some(store) = &self.store {
+            let products: Vec<&str> = games.iter().map(|game| game.product_id.as_str()).collect();
+            store.details().update(&self.details, &products).await;
         }
     }
 

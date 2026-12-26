@@ -18,6 +18,7 @@ use seriousx_signalling::{SignallingClient, SignallingError, is_product_id};
 use crate::{
     cloud_art,
     game_catalog::{CatalogGame, GameCatalog},
+    game_details::{self, DetailsStore},
     library::find_by,
     state_file, user_dirs,
 };
@@ -105,8 +106,8 @@ impl CloudLibrary {
 
     /// Asks Xbox Cloud Gaming, through `cloud`, for the account's games,
     /// last played first and then by name, and keeps them. The catalogue is
-    /// asked only for the games whose name or art is not kept yet. A list that cannot be kept is
-    /// still given.
+    /// asked only for the games whose name, art or details are not kept yet.
+    /// A list that cannot be kept is still given.
     pub async fn refresh(
         &self,
         cloud: &SignallingClient,
@@ -117,14 +118,25 @@ impl CloudLibrary {
             tracing::info!(%error, "the cloud games played last are not known");
             Vec::new()
         });
+        let details = self
+            .file
+            .as_deref()
+            .and_then(Path::parent)
+            .map(DetailsStore::in_folder);
+        let detailed = details.as_ref().map(DetailsStore::load);
         let mut known: HashMap<String, CatalogGame> = self
             .kept()
             .into_iter()
             .filter(|game| game.name != game.product_id && game.art.is_some())
+            .filter(|game| {
+                let id = game.product_id.to_ascii_uppercase();
+                detailed.as_ref().is_none_or(|kept| kept.contains_key(&id))
+            })
             .map(|game| {
                 let known = CatalogGame {
                     name: Some(game.name),
                     art: game.art,
+                    ..CatalogGame::default()
                 };
                 (game.product_id, known)
             })
@@ -134,12 +146,22 @@ impl CloudLibrary {
             .map(|title| title.product_id.as_str())
             .filter(|id| !known.contains_key(*id))
             .collect();
-        known.extend(self.catalog.games(&unknown).await);
+        let asked = self.catalog.games(&unknown).await;
+        if let Some(details) = details {
+            details.add(
+                asked
+                    .iter()
+                    .map(|(id, game)| (id.clone(), game.details.clone())),
+            );
+        }
+        // Not asked for by all of them: a name kept before stays when the
+        // catalogue does not answer.
+        known.extend(asked);
 
         let mut games: Vec<CloudGame> = titles
             .into_iter()
             .map(|title| {
-                let CatalogGame { name, art } =
+                let CatalogGame { name, art, .. } =
                     known.get(&title.product_id).cloned().unwrap_or_default();
                 CloudGame {
                     name: name.unwrap_or_else(|| title.product_id.clone()),
@@ -168,15 +190,21 @@ fn file_in_state_folder() -> Option<PathBuf> {
         .map(|dir| dir.join("seriousx").join(FILE_NAME))
 }
 
-/// Deletes the list and the art kept in the user's state folder: when the user clears
-/// the library, and when they sign out, as the games are the account's. A
-/// failure is only logged.
+/// Deletes the list, the art and the games' details kept in the user's state
+/// folder: when the user clears the library, and when they sign out, as the
+/// games are the account's. A failure is only logged.
 pub(crate) fn clear_kept() {
     let Some(file) = file_in_state_folder() else {
         return;
     };
     let art = file.with_file_name(cloud_art::FOLDER);
-    if let Err(error) = state_file::delete(&file).and(state_file::delete_folder(&art)) {
+    let details = file.with_file_name(game_details::FILE_NAME);
+    let deleted = [
+        state_file::delete(&file),
+        state_file::delete_folder(&art),
+        state_file::delete(&details),
+    ];
+    for error in deleted.into_iter().filter_map(Result::err) {
         tracing::warn!(kind = ?error.kind(), "the cloud games could not be cleared");
     }
 }

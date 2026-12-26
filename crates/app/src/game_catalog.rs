@@ -12,7 +12,11 @@ use serde::Deserialize;
 use serde_json::json;
 use seriousx_auth::{AuthError, Endpoints, Http, InvalidEndpoint, Service};
 
-use crate::{game_art, title_hub};
+use crate::{
+    game_art,
+    game_details::{GameDetails, Genre, Players},
+    title_hub,
+};
 
 const SERVICE: Service = Service::GamePassCatalog;
 const PATH: &str = "/v3/products";
@@ -44,7 +48,23 @@ struct Product {
     tile: Option<Image>,
     #[serde(rename = "Image_Poster")]
     poster: Option<Image>,
+    /// Its genres.
+    categories: Option<Vec<String>>,
+    attributes: Option<Vec<Attribute>>,
+    available_platforms: Option<Vec<String>>,
 }
+
+/// Something that the catalogue says a game has or can do.
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Attribute {
+    name: Option<String>,
+}
+
+/// The attribute of a game made for the Xbox Series X and S.
+const OPTIMISED: &str = "ConsoleGen9Optimized";
+/// The platform of a game that plays on an Xbox One.
+const XBOX_ONE: &str = "XboxOne";
 
 #[derive(Deserialize)]
 struct Image {
@@ -58,6 +78,8 @@ pub(crate) struct CatalogGame {
     pub(crate) name: Option<String>,
     /// The path of its art on the image server.
     pub(crate) art: Option<String>,
+    /// What the library's filter uses (#247).
+    pub(crate) details: GameDetails,
 }
 
 impl From<Product> for CatalogGame {
@@ -66,11 +88,34 @@ impl From<Product> for CatalogGame {
         let art = [product.tile, product.poster]
             .into_iter()
             .find_map(|image| game_art::image_path(&image?.url?));
+        let attributes: Vec<String> = product
+            .attributes
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|attribute| attribute.name)
+            .collect();
+        let details = GameDetails {
+            genres: product
+                .categories
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|name| Genre::from_catalog(name))
+                .collect(),
+            players: attributes
+                .iter()
+                .filter_map(|name| Players::from_attribute(name))
+                .collect(),
+            optimised: attributes.iter().any(|name| name == OPTIMISED),
+            xbox_one: product
+                .available_platforms
+                .is_some_and(|platforms| platforms.iter().any(|name| name == XBOX_ONE)),
+        };
         Self {
             name: product
                 .product_title
                 .and_then(|title| title_hub::clean_name(&title)),
             art,
+            details,
         }
     }
 }
@@ -152,7 +197,7 @@ mod tests {
     fn named(name: &str) -> CatalogGame {
         CatalogGame {
             name: Some(name.to_owned()),
-            art: None,
+            ..CatalogGame::default()
         }
     }
 
@@ -176,6 +221,19 @@ mod tests {
                 },
                 "9BBB": {
                     "ProductTitle": null,
+                    "Categories": [
+                        "Racing & flying",
+                        "Not a genre yet",
+                        "Multi-player Online Battle Arena",
+                    ],
+                    "Attributes": [
+                        { "Name": "SinglePlayer", "LocalizedName": "Single player" },
+                        { "Name": "60fps" },
+                        { "Name": null },
+                        { "Name": "SharedSplitScreen" },
+                        { "Name": "ConsoleGen9Optimized" },
+                    ],
+                    "AvailablePlatforms": ["XboxSeriesX", "XboxOne"],
                     "Image_Tile": { "URL": "https://store-images.s-microsoft.com/image/tile" },
                     "Image_Poster": { "URL": "//store-images.s-microsoft.com/image/poster" },
                 },
@@ -204,8 +262,14 @@ mod tests {
                 (
                     "9BBB".to_owned(),
                     CatalogGame {
-                        name: None,
                         art: Some("/image/tile".to_owned()),
+                        details: GameDetails {
+                            genres: vec![Genre::RacingFlying, Genre::Moba],
+                            players: vec![Players::Single, Players::SplitScreen],
+                            optimised: true,
+                            xbox_one: true,
+                        },
+                        ..CatalogGame::default()
                     }
                 ),
                 ("9DDD".to_owned(), CatalogGame::default()),

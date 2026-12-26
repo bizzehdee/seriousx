@@ -24,6 +24,9 @@ use crate::{
     config_edit::Settings,
     console_library::Game,
     delay_overlay,
+    filter_panel::FilterPanel,
+    game_details::Genre,
+    library_filter::Filter,
     library_view::{LibraryView, Tab},
     loading,
     play_question::PlayQuestion,
@@ -268,6 +271,40 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
     take("library-split", window, 6, &mut |ui| {
         screens::show(ui, &mut screen, &signed_out, battery, &mut split);
     });
+    let genres = [
+        Genre::ActionAdventure,
+        Genre::CardBoard,
+        Genre::Classics,
+        Genre::FamilyKids,
+        Genre::Fighting,
+        Genre::Moba,
+        Genre::Music,
+        Genre::Platformer,
+        Genre::PuzzleTrivia,
+        Genre::RacingFlying,
+        Genre::RolePlaying,
+        Genre::Shooter,
+        Genre::Simulation,
+        Genre::Sports,
+        Genre::Strategy,
+        Genre::Tools,
+        Genre::Other,
+    ]
+    .into();
+    for (name, size) in [
+        ("library-filter", window),
+        ("library-filter-1080p", (1920, 1080)),
+    ] {
+        let mut panel = FilterPanel::new();
+        let mut filter = Filter {
+            installed: Some(true),
+            xbox_one: true,
+            ..Filter::default()
+        };
+        take(name, size, 0, &mut |ui| {
+            panel.show(ui, &mut filter, &genres, true);
+        });
+    }
     for (name, installed) in [
         ("library-question", None),
         ("library-question-both", Some("SKYHOOK".to_owned())),

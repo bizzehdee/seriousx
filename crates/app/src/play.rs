@@ -2339,6 +2339,7 @@ async fn run_screens(
         CloudArtStore::in_state_folder(),
     );
     library_view.show_cloud_games(running.cloud_games);
+    library_view.restore_order();
     let mut redraw = tokio::time::interval(SCREEN_REDRAW);
     let mut spinner = tokio::time::interval(loading::REDRAW);
     // The consoles that were asked to turn off (#228).
@@ -3076,10 +3077,13 @@ fn start_job<'a>(
             Step::GamesListed(server_id, result)
         }),
         Job::FetchArt(games) => Box::pin(async move {
-            if let Some(library) = library
-                && let Ok(token) = library::token(manager).await
-            {
-                library.update_art(&token, &games).await;
+            if let Some(library) = library {
+                let art = async {
+                    if let Ok(token) = library::token(manager).await {
+                        library.update_art(&token, &games).await;
+                    }
+                };
+                tokio::join!(art, library.update_details(&games));
             }
             Step::ArtFetched
         }),

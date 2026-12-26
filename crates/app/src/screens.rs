@@ -819,7 +819,11 @@ pub(crate) fn show(
 /// What the controller's buttons do on `tab` of the picker.
 fn picker_hints(tab: Tab) -> Vec<main_frame::Hint> {
     let mut hints = match tab {
-        Tab::Library => vec![("A", text::hint_play()), ("Y", text::hint_search())],
+        Tab::Library => vec![
+            ("A", text::hint_play()),
+            ("X", text::hint_filter()),
+            ("Y", text::hint_search()),
+        ],
         Tab::Consoles | Tab::Settings => {
             vec![("A", text::hint_select()), ("X", text::hint_turn_off())]
         }

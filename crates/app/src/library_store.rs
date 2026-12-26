@@ -12,12 +12,24 @@ use std::{collections::BTreeMap, io, path::PathBuf};
 use serde::{Deserialize, Serialize};
 use seriousx_signalling::is_product_id;
 
-use crate::{console_library::Game, state_file, user_dirs, window_mode};
+use crate::{
+    console_library::Game, game_details::DetailsStore, library_filter::Order, state_file,
+    user_dirs, window_mode,
+};
 
 /// The list's file name, in the client's state folder.
 const FILE_NAME: &str = "library.json";
 /// The art's folder name, in the client's state folder.
 const ART_FOLDER: &str = "art";
+
+/// The name of the file with the order of the games (#247).
+const VIEW_FILE_NAME: &str = "library-view.json";
+
+/// What `library-view.json` holds.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct View {
+    order: Order,
+}
 
 /// What `library.json` holds.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -57,6 +69,24 @@ impl LibraryStore {
             .consoles
             .insert(server_id.to_owned(), games.to_vec());
         self.save(&library)
+    }
+
+    /// The details of the games, in the same folder.
+    pub(crate) fn details(&self) -> DetailsStore {
+        DetailsStore::in_folder(&self.folder)
+    }
+
+    /// The order that the user chose for the games.
+    pub(crate) fn order(&self) -> Order {
+        state_file::load::<View>(&self.folder.join(VIEW_FILE_NAME)).order
+    }
+
+    /// Keeps `order` for the next start. A failure is only logged.
+    pub(crate) fn save_order(&self, order: Order) {
+        let file = self.folder.join(VIEW_FILE_NAME);
+        if let Err(error) = state_file::save(&file, &View { order }) {
+            tracing::info!(kind = ?error.kind(), "the library's order could not be kept");
+        }
     }
 
     /// The product IDs of every game kept, of any console.
