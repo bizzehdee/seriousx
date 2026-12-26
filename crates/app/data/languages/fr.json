@@ -559,6 +559,14 @@
   "rumble.unreachable": "Les moteurs de cette manette sont inaccessibles.",
   "rumble.weak": "Faible",
 
+  "shortcut.create": "Créer un raccourci",
+  "shortcut.in_menu": "Le jeu est maintenant dans votre menu des applications.",
+  "shortcut.not_created": "Le raccourci n'a pas pu être créé.",
+  "shortcut.not_removed": "Le raccourci n'a pas pu être supprimé.",
+  "shortcut.on_desktop": "Le jeu est maintenant sur votre bureau.",
+  "shortcut.remove": "Supprimer le raccourci",
+  "shortcut.removed": "Le raccourci a été supprimé.",
+
   "sign_in.asking": "Demande d'un code de connexion à Microsoft",
   "sign_in.code_minutes": {
     "one": "Le code est valable encore {count} minute.",

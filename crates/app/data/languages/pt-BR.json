@@ -559,6 +559,14 @@
   "rumble.unreachable": "Não é possível acessar os motores deste controle.",
   "rumble.weak": "Fraco",
 
+  "shortcut.create": "Criar atalho",
+  "shortcut.in_menu": "O jogo já está no seu menu de aplicativos.",
+  "shortcut.not_created": "Não foi possível criar o atalho.",
+  "shortcut.not_removed": "Não foi possível remover o atalho.",
+  "shortcut.on_desktop": "O jogo já está na sua área de trabalho.",
+  "shortcut.remove": "Remover atalho",
+  "shortcut.removed": "O atalho foi removido.",
+
   "sign_in.asking": "Pedindo um código de login à Microsoft",
   "sign_in.code_minutes": {
     "one": "O código vale por mais {count} minuto.",

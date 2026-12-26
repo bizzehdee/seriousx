@@ -84,7 +84,25 @@ pub(crate) enum PageAnswer {
     InCloud,
     /// Gave the game these marks (#256).
     Mark(Marked),
+    /// Wants its shortcut made, or removed (#257).
+    Shortcut(ShortcutChange),
     Back,
+}
+
+/// What to do with a game's shortcut (#257).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShortcutChange {
+    Create,
+    Remove,
+}
+
+/// The game's shortcut, as the page shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PageShortcut {
+    /// Whether it has one.
+    pub(crate) exists: bool,
+    /// What the user did with it on this page, and whether that worked.
+    pub(crate) done: Option<(ShortcutChange, bool)>,
 }
 
 /// The page while it shows.
@@ -99,6 +117,8 @@ pub(crate) struct GamePage {
     changing: bool,
     /// The question before an uninstall, while it shows.
     question: Option<UninstallQuestion>,
+    /// Its shortcut; none where none can be made.
+    pub(crate) shortcut: Option<PageShortcut>,
     /// The achievement that the list last scrolled to, as it took the
     /// focus.
     scrolled_to: Option<usize>,
@@ -115,6 +135,7 @@ impl GamePage {
             focus: true,
             changing: false,
             question: None,
+            shortcut: None,
             scrolled_to: None,
         }
     }
@@ -249,18 +270,15 @@ impl GamePage {
             }
         };
         facts.extend(self.game.size.map(size_text));
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 28.0;
-            for fact in facts {
-                ui.add(egui::Label::new(theme::quiet(fact)).extend());
-            }
-        });
+        theme::facts(ui, facts);
     }
 
     fn buttons(&mut self, ui: &mut egui::Ui, console: &str, now: &GameNow) -> Option<PageAnswer> {
         let uninstalling = now.uninstall == Some(UninstallState::Running);
         let mut answer = None;
         ui.horizontal_wrapped(|ui| {
+            // Room for the ring of the one that has the focus.
+            ui.spacing_mut().item_spacing.y = 12.0;
             let mut main = true;
             for (offered, text, chosen) in [
                 (
@@ -294,8 +312,13 @@ impl GamePage {
                     answer = Some(chosen);
                 }
             }
+            if let Some(change) = self.shortcut_button(ui) {
+                answer = Some(PageAnswer::Shortcut(change));
+            }
         });
-        if self.game.cloud.is_some() {
+        if let Some((change, worked)) = self.shortcut.and_then(|shortcut| shortcut.done) {
+            ui.add(egui::Label::new(theme::quiet(shortcut_line(change, worked))).wrap());
+        } else if self.game.cloud.is_some() {
             ui.label(theme::quiet(text::library_uses_playtime()));
         }
         if self.game.to_install {
@@ -339,6 +362,19 @@ impl GamePage {
         answer
     }
 
+    /// The button that makes the game's shortcut, or removes the one it has.
+    /// None is offered for a game that cannot be played from here.
+    fn shortcut_button(&self, ui: &mut egui::Ui) -> Option<ShortcutChange> {
+        let shortcut = self.shortcut?;
+        let playable = self.game.installed.is_some() || self.game.cloud.is_some();
+        let (text, change) = match (shortcut.exists, playable) {
+            (true, _) => (text::shortcut_remove(), ShortcutChange::Remove),
+            (false, true) => (text::shortcut_create(), ShortcutChange::Create),
+            (false, false) => return None,
+        };
+        ui.button(text).clicked().then_some(change)
+    }
+
     /// The achievements, in rows that fill the width. Only those on the
     /// screen and one beyond at each side are drawn.
     fn achievements(&mut self, ui: &mut egui::Ui, pictures: &mut RemotePictures) {
@@ -372,6 +408,17 @@ impl GamePage {
             &mut self.scrolled_to,
             |ui, index, rect| show_achievement(ui, rect, index, &achievements[index], pictures),
         );
+    }
+}
+
+/// What came of a change of the shortcut.
+fn shortcut_line(change: ShortcutChange, worked: bool) -> &'static str {
+    match (change, worked) {
+        (ShortcutChange::Create, true) if cfg!(windows) => text::shortcut_on_desktop(),
+        (ShortcutChange::Create, true) => text::shortcut_in_menu(),
+        (ShortcutChange::Create, false) => text::shortcut_not_created(),
+        (ShortcutChange::Remove, true) => text::shortcut_removed(),
+        (ShortcutChange::Remove, false) => text::shortcut_not_removed(),
     }
 }
 
@@ -690,6 +737,31 @@ mod tests {
             let marked = Marked { favourite, hidden };
             assert_eq!(answer, Some(PageAnswer::Mark(marked)), "{button}");
         }
+    }
+
+    #[test]
+    fn the_button_makes_or_removes_the_shortcut_and_says_what_came_of_it() {
+        let has = |texts: &[String], wanted: &str| texts.iter().any(|text| text == wanted);
+        let context = theme::new_context();
+        let shown = |page: &mut GamePage| frame(&context, page, Vec::new()).1;
+        let shortcut = |exists, done| Some(PageShortcut { exists, done });
+        for (installed, cloud) in [(true, false), (false, true)] {
+            let mut page = page(installed, cloud);
+            let texts = shown(&mut page);
+            assert!(!has(&texts, "Create shortcut"), "none can be made here");
+            page.shortcut = shortcut(false, None);
+            assert!(has(&shown(&mut page), "Create shortcut"));
+            page.shortcut = shortcut(true, Some((ShortcutChange::Create, true)));
+            let texts = shown(&mut page);
+            assert!(has(&texts, "Remove shortcut"), "{texts:?}");
+            assert!(has(&texts, shortcut_line(ShortcutChange::Create, true)));
+        }
+        let mut owned = page(false, false);
+        owned.game.to_install = true;
+        owned.shortcut = shortcut(false, None);
+        assert!(!has(&shown(&mut owned), "Create shortcut"));
+        owned.shortcut = shortcut(true, None);
+        assert!(has(&shown(&mut owned), "Remove shortcut"), "of before");
     }
 
     #[test]

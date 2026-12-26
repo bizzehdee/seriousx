@@ -559,6 +559,14 @@
   "rumble.unreachable": "No se puede acceder a los motores de este mando.",
   "rumble.weak": "Débil",
 
+  "shortcut.create": "Crear acceso directo",
+  "shortcut.in_menu": "El juego ya está en tu menú de aplicaciones.",
+  "shortcut.not_created": "No se pudo crear el acceso directo.",
+  "shortcut.not_removed": "No se pudo quitar el acceso directo.",
+  "shortcut.on_desktop": "El juego ya está en tu escritorio.",
+  "shortcut.remove": "Quitar acceso directo",
+  "shortcut.removed": "Se quitó el acceso directo.",
+
   "sign_in.asking": "Pidiendo a Microsoft un código de inicio de sesión",
   "sign_in.code_minutes": {
     "one": "El código sirve durante {count} minuto más.",

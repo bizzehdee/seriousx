@@ -571,6 +571,14 @@
   "rumble.unreachable": "This controller's motors cannot be reached.",
   "rumble.weak": "Weak",
 
+  "shortcut.create": "Create shortcut",
+  "shortcut.in_menu": "The game is in your applications menu now.",
+  "shortcut.not_created": "The shortcut could not be created.",
+  "shortcut.not_removed": "The shortcut could not be removed.",
+  "shortcut.on_desktop": "The game is on your desktop now.",
+  "shortcut.remove": "Remove shortcut",
+  "shortcut.removed": "The shortcut was removed.",
+
   "sign_in.asking": "Asking Microsoft for a sign-in code",
   "sign_in.code_minutes": {
     "one": "The code works for {count} more minute.",

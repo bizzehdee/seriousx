@@ -3850,6 +3850,7 @@ dependencies = [
  "seriousx-audio",
  "seriousx-auth",
  "seriousx-core",
+ "seriousx-game-shortcuts",
  "seriousx-input",
  "seriousx-keep-awake",
  "seriousx-pipeline",
@@ -3943,6 +3944,14 @@ version = "0.1.0"
 dependencies = [
  "seriousx-core",
  "tokio",
+]
+
+[[package]]
+name = "seriousx-game-shortcuts"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "windows",
 ]
 
 [[package]]

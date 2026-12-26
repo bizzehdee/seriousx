@@ -83,6 +83,20 @@ pub(crate) fn semibold_font(size: f32) -> FontId {
     FontId::new(size, semibold_family())
 }
 
+/// `facts` side by side as quiet text, in as many lines as they need.
+pub(crate) fn facts(ui: &mut egui::Ui, facts: Vec<String>) {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(28.0, 4.0);
+        // Lines of text are not as high as buttons.
+        ui.spacing_mut().interact_size.y = 0.0;
+        ui.horizontal_wrapped(|ui| {
+            for fact in facts {
+                ui.add(egui::Label::new(quiet(fact)).extend());
+            }
+        });
+    });
+}
+
 /// `text` as a second line, help or a hint.
 pub(crate) fn quiet(text: impl Into<String>) -> egui::RichText {
     egui::RichText::new(text).size(SMALL).color(QUIET)

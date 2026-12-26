@@ -20,6 +20,7 @@ serde_json.workspace = true
 seriousx-audio.workspace = true
 seriousx-auth.workspace = true
 seriousx-core.workspace = true
+seriousx-game-shortcuts.workspace = true
 seriousx-input.workspace = true
 seriousx-keep-awake.workspace = true
 seriousx-pipeline.workspace = true

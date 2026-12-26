@@ -80,6 +80,7 @@ use crate::{
     friends_view::FriendsView,
     game_art::{GameArt, Picture},
     game_progress::{self, GameProgress},
+    game_shortcut::GameShortcuts,
     input_delay::InputDelayMeter,
     key_bindings::{
         Binding, Capture, CaptureStep, ClientAction, KeyBindings, KeyUse, KeyWatch, pad_key_name,
@@ -2504,6 +2505,7 @@ async fn run_screens(
     );
     library_view.show_cloud_games(running.cloud_games);
     library_view.restore_order();
+    library_view.shortcuts = GameShortcuts::of_user();
     let mut redraw = tokio::time::interval(SCREEN_REDRAW);
     let mut spinner = tokio::time::interval(loading::REDRAW);
     // The consoles that were asked to turn off (#228).

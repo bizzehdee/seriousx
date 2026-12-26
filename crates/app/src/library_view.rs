@@ -28,8 +28,9 @@ use crate::{
     friends_view::FriendsView,
     game_art,
     game_details::{GameDetails, Genre},
-    game_page::{GameNow, GamePage, PageAnswer, PageGame},
+    game_page::{GameNow, GamePage, PageAnswer, PageGame, PageShortcut, ShortcutChange},
     game_progress::GameProgress,
+    game_shortcut::{GameShortcuts, StartsOn},
     install_icon,
     library_filter::{Filter, Order, SortedBy},
     library_marks::{Marked, Marks},
@@ -205,6 +206,8 @@ pub(crate) struct LibraryView {
     order: Order,
     /// The user's favourite and hidden games (#256).
     marks: Marks,
+    /// Makes shortcuts of games, where the system takes them (#257).
+    pub(crate) shortcuts: Option<GameShortcuts>,
     /// The panel that sets the filter, while it shows.
     filter_panel: Option<FilterPanel>,
     /// What the filter knows of each game, by product ID in capitals.
@@ -807,12 +810,7 @@ impl LibraryView {
         });
         if !self.drives.is_empty() {
             ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 28.0;
-                for line in self.drive_lines() {
-                    ui.add(egui::Label::new(theme::quiet(line)).extend());
-                }
-            });
+            theme::facts(ui, self.drive_lines());
         }
         ui.add_space(14.0);
         let chosen = self.grid(ui);
@@ -841,7 +839,7 @@ impl LibraryView {
                 .find(|game| tile.installed && game.product_id == tile.product_id);
             let title_id = on_console.map(|game| game.title_id);
             let known = self.details.get(&id).and_then(|details| details.title_id);
-            let page = GamePage::new(PageGame {
+            let mut page = GamePage::new(PageGame {
                 name: tile.name.clone(),
                 // The console's own first.
                 title_id: title_id.filter(|id| *id != 0).or(known),
@@ -850,11 +848,54 @@ impl LibraryView {
                 to_install: tile.to_install,
                 cloud: tile.cloud.clone(),
             });
+            page.shortcut = self.shortcuts.as_ref().map(|shortcuts| PageShortcut {
+                exists: shortcuts.exists(&id, &tile.name),
+                done: None,
+            });
             self.page = Some((tile, page));
             ui.ctx().request_repaint();
             return None;
         }
         action
+    }
+
+    /// Makes the shortcut of `tile`'s game, which plays it `on`, or removes
+    /// the one it has.
+    fn change_shortcut(
+        &self,
+        tile: &Tile,
+        on: StartsOn<'_>,
+        change: ShortcutChange,
+    ) -> Option<PageShortcut> {
+        let shortcuts = self.shortcuts.as_ref()?;
+        // One for each game, whichever place it is played in.
+        let id = tile.product_id.to_ascii_uppercase();
+        let result = match change {
+            ShortcutChange::Create => {
+                shortcuts.create(&id, &tile.name, on, self.art_png(tile).as_deref())
+            }
+            ShortcutChange::Remove => shortcuts.remove(&id, &tile.name),
+        };
+        if let Err(error) = &result {
+            tracing::warn!(%error, ?change, "a game's shortcut was not changed");
+        }
+        Some(PageShortcut {
+            exists: shortcuts.exists(&id, &tile.name),
+            done: Some((change, result.is_ok())),
+        })
+    }
+
+    /// The kept art of `game`, as the PNG that it is.
+    fn art_png(&self, game: &Tile) -> Option<Vec<u8>> {
+        let own = || {
+            let store = self.store.as_ref()?;
+            fs::read(store.art_path(&game.product_id)?).ok()
+        };
+        // One that was just installed has none of its own yet.
+        game.installed
+            .then(own)
+            .flatten()
+            .or_else(|| self.cloud_art.as_ref()?.read(&game.product_id))
     }
 
     /// Gives the game `product_id` the marks `marked`, and keeps them.
@@ -909,6 +950,16 @@ impl LibraryView {
             }
             Some(PageAnswer::Mark(marked)) => {
                 self.mark(&tile.product_id, marked);
+                self.page = Some((tile, page));
+                ui.ctx().request_repaint();
+                None
+            }
+            Some(PageAnswer::Shortcut(change)) => {
+                let on = match (&game.installed, console) {
+                    (Some(_), Some(console)) => StartsOn::Console(&console.server_id),
+                    _ => StartsOn::Cloud,
+                };
+                page.shortcut = self.change_shortcut(&tile, on, change);
                 self.page = Some((tile, page));
                 ui.ctx().request_repaint();
                 None
@@ -1314,15 +1365,7 @@ impl LibraryView {
             context.request_repaint();
             return None;
         }
-        let png = if game.installed {
-            self.store
-                .as_ref()
-                .and_then(|store| fs::read(store.art_path(&game.product_id)?).ok())
-        } else {
-            None
-        };
-        // One that was just installed has none of its own yet.
-        let png = png.or_else(|| self.cloud_art.as_ref()?.read(&game.product_id));
+        let png = self.art_png(game);
         self.decoded += usize::from(png.is_some());
         let texture = png.and_then(|png| game_art::decode(&png)).map(|picture| {
             let image = egui::ColorImage::from_rgba_unmultiplied(
@@ -1645,6 +1688,26 @@ mod tests {
         assert!(!texts.iter().any(|(text, _)| text == "One"), "{texts:?}");
 
         assert!(LibraryView::new(Some(store), None).marks.of("AAA1").hidden);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_shortcut_is_made_and_removed_on_the_page() {
+        let folder = crate::state_file::tests::NewFolder::new("view-shortcut");
+        let menu = seriousx_game_shortcuts::Shortcuts::in_menu_of(&folder.0);
+        let context = theme::new_context();
+        let entries = [entry("Den", "CONSOLE1")];
+        let mut view = LibraryView {
+            shortcuts: Some(GameShortcuts::new(menu, "/usr/bin/seriousx".into())),
+            ..view_with(vec![game("AAA1", "One")])
+        };
+        open_game(&context, &mut view, &entries, "One");
+        for (button, there) in [("Create shortcut", true), ("Remove shortcut", false)] {
+            let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+            press_button(&context, &mut view, &entries, &texts, button);
+            let shortcuts = view.shortcuts.as_ref().unwrap();
+            assert_eq!(shortcuts.exists("AAA1", "One"), there, "{button}");
+        }
     }
 
     #[test]

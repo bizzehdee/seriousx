@@ -40,6 +40,7 @@ mod game_catalog;
 mod game_details;
 mod game_page;
 mod game_progress;
+mod game_shortcut;
 mod gamepad_link;
 mod h264_units;
 pub mod input_delay;

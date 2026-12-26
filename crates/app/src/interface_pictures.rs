@@ -32,6 +32,7 @@ use crate::{
     friends_view::tests::friend,
     game_details::Genre,
     game_page::{GamePage, PageGame},
+    game_page::{PageShortcut, ShortcutChange},
     game_progress::{Achievement, AchievementState, GameProgress},
     library_filter::Filter,
     library_view::{LibraryView, Tab},
@@ -440,6 +441,10 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             size: installed.then_some(2_497_540_096),
             to_install: false,
             cloud: Some(library(Tab::Library).cloud[0].clone()),
+        });
+        page.shortcut = Some(PageShortcut {
+            exists: name != "game",
+            done: (name != "game").then_some((ShortcutChange::Create, true)),
         });
         page.take_wanted();
         if let Some(progress) = progress {
