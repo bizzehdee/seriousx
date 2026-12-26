@@ -15,7 +15,12 @@ use serde::{Deserialize, Serialize};
 use seriousx_auth::{AuthError, InvalidEndpoint};
 use seriousx_signalling::{SignallingClient, SignallingError, is_product_id};
 
-use crate::{game_catalog::GameCatalog, library::find_by, state_file, user_dirs};
+use crate::{
+    cloud_art,
+    game_catalog::{CatalogGame, GameCatalog},
+    library::find_by,
+    state_file, user_dirs,
+};
 
 /// The list's file name, in the client's state folder.
 const FILE_NAME: &str = "cloud-library.json";
@@ -31,6 +36,10 @@ pub struct CloudGame {
     pub product_id: String,
     /// Its name in English, or its product ID when it has none.
     pub name: String,
+    /// The path of its art on the image server, when the catalogue has any
+    /// (#237).
+    #[serde(default)]
+    pub art: Option<String>,
 }
 
 /// A cloud game could not be chosen.
@@ -95,8 +104,8 @@ impl CloudLibrary {
     }
 
     /// Asks Xbox Cloud Gaming, through `cloud`, for the account's games,
-    /// last played first and then by name, and keeps them. Only the names
-    /// that are not kept yet are asked for. A list that cannot be kept is
+    /// last played first and then by name, and keeps them. The catalogue is
+    /// asked only for the games whose name or art is not kept yet. A list that cannot be kept is
     /// still given.
     pub async fn refresh(
         &self,
@@ -108,28 +117,36 @@ impl CloudLibrary {
             tracing::info!(%error, "the cloud games played last are not known");
             Vec::new()
         });
-        let mut names: HashMap<String, String> = self
+        let mut known: HashMap<String, CatalogGame> = self
             .kept()
             .into_iter()
-            .filter(|game| game.name != game.product_id)
-            .map(|game| (game.product_id, game.name))
+            .filter(|game| game.name != game.product_id && game.art.is_some())
+            .map(|game| {
+                let known = CatalogGame {
+                    name: Some(game.name),
+                    art: game.art,
+                };
+                (game.product_id, known)
+            })
             .collect();
-        let unnamed: Vec<&str> = titles
+        let unknown: Vec<&str> = titles
             .iter()
             .map(|title| title.product_id.as_str())
-            .filter(|id| !names.contains_key(*id))
+            .filter(|id| !known.contains_key(*id))
             .collect();
-        names.extend(self.catalog.names(&unnamed).await);
+        known.extend(self.catalog.games(&unknown).await);
 
         let mut games: Vec<CloudGame> = titles
             .into_iter()
-            .map(|title| CloudGame {
-                name: names
-                    .get(&title.product_id)
-                    .unwrap_or(&title.product_id)
-                    .clone(),
-                title_id: title.title_id,
-                product_id: title.product_id,
+            .map(|title| {
+                let CatalogGame { name, art } =
+                    known.get(&title.product_id).cloned().unwrap_or_default();
+                CloudGame {
+                    name: name.unwrap_or_else(|| title.product_id.clone()),
+                    art,
+                    title_id: title.title_id,
+                    product_id: title.product_id,
+                }
             })
             .collect();
         games.sort_by_cached_key(|game| {
@@ -151,13 +168,15 @@ fn file_in_state_folder() -> Option<PathBuf> {
         .map(|dir| dir.join("seriousx").join(FILE_NAME))
 }
 
-/// Deletes the list kept in the user's state folder: when the user clears
+/// Deletes the list and the art kept in the user's state folder: when the user clears
 /// the library, and when they sign out, as the games are the account's. A
 /// failure is only logged.
 pub(crate) fn clear_kept() {
-    if let Some(file) = file_in_state_folder()
-        && let Err(error) = state_file::delete(&file)
-    {
+    let Some(file) = file_in_state_folder() else {
+        return;
+    };
+    let art = file.with_file_name(cloud_art::FOLDER);
+    if let Err(error) = state_file::delete(&file).and(state_file::delete_folder(&art)) {
         tracing::warn!(kind = ?error.kind(), "the cloud games could not be cleared");
     }
 }
@@ -201,6 +220,7 @@ mod tests {
             title_id: format!("T{product_id}"),
             product_id: product_id.to_owned(),
             name: name.to_owned(),
+            art: None,
         }
     }
 

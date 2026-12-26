@@ -71,6 +71,9 @@ pub(crate) struct BarState<'a> {
     pub(crate) recording: bool,
     /// Whether the settings window is open over the video.
     pub(crate) settings_open: bool,
+    /// Whether the session is in the cloud, where the bar has no "Library":
+    /// it starts games on a console (#237).
+    pub(crate) cloud: bool,
     /// Whether the session keeps an instant replay (#207).
     pub(crate) replay: bool,
     /// Whether the controller drives the bar, which then stays (#210).
@@ -125,6 +128,7 @@ impl StreamBar {
             held,
             recording,
             settings_open,
+            cloud,
             replay,
             controller,
             volume,
@@ -200,9 +204,10 @@ impl StreamBar {
                         if let Some(volume) = volume_slider(ui, volume) {
                             action = Some(volume);
                         }
-                        if ui
-                            .add_enabled(!settings_open, egui::Button::new(text::bar_library()))
-                            .clicked()
+                        if !cloud
+                            && ui
+                                .add_enabled(!settings_open, egui::Button::new(text::bar_library()))
+                                .clicked()
                         {
                             action = Some(BarAction::OpenLibrary);
                         }
@@ -485,6 +490,33 @@ mod tests {
         let (action, _) = frame(&context, &mut bar, vec![button(shot, false)], now, state);
 
         assert_eq!(action, Some(BarAction::SaveScreenshot));
+    }
+
+    #[test]
+    fn a_session_in_the_cloud_has_no_library_button() {
+        for cloud in [false, true] {
+            let context = theme::new_context();
+            let mut bar = StreamBar::default();
+            let mut draw = || {
+                let size = egui::vec2(1280.0, 720.0);
+                theme::testing::frame(&context, size, Vec::new(), |ui| {
+                    let state = BarState {
+                        controller: true,
+                        cloud,
+                        ..BarState::default()
+                    };
+                    bar.show(ui, Instant::now(), state, String::new);
+                })
+            };
+            // A new area is drawn from its second frame.
+            draw();
+            let texts = draw();
+            assert_eq!(
+                texts.iter().any(|(text, _)| text == "Library"),
+                !cloud,
+                "{texts:?}"
+            );
+        }
     }
 
     #[test]

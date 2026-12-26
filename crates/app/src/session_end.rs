@@ -2,9 +2,12 @@
 //! ended. The sentence names no console, address or code: the error itself
 //! goes to the log.
 
+use std::borrow::Cow;
+
 use seriousx_signalling::SignallingError;
 
 use crate::{
+    cloud_error::cloud_line,
     live_session::{Ending, LiveError},
     play::PlayError,
     session::SessionError,
@@ -21,6 +24,23 @@ pub(crate) fn after_stream(ending: Ending) -> Option<&'static str> {
     }
 }
 
+/// [`after_stream`] for a session in the cloud (#237).
+pub(crate) fn after_cloud_stream(ending: Ending) -> Option<&'static str> {
+    match ending {
+        Ending::ConnectionLost => Some(text::end_cloud_connection_lost()),
+        Ending::Stopped | Ending::ByService => after_stream(ending),
+    }
+}
+
+/// The picker's line for a session, on a console or in the cloud, that
+/// `error` ended.
+pub(crate) fn line(error: &PlayError) -> Cow<'static, str> {
+    match error {
+        PlayError::Cloud(error) => cloud_line(error),
+        error => reason(error).into(),
+    }
+}
+
 /// The service's code when it could not reach the console, for example
 /// one asleep that did not wake (`.learnings/session-start-wns-error.md`).
 const WNS_ERROR: &str = "WNSError";
@@ -30,6 +50,7 @@ const WNS_ERROR: &str = "WNSError";
 /// or an ID.
 pub(crate) fn service_reason(error: &PlayError) -> Option<(Option<&str>, Option<&str>)> {
     match error {
+        PlayError::Cloud(error) => service_reason(error),
         PlayError::Live(LiveError::Session(SessionError::NotReady(
             SignallingError::SessionFailed { code, message },
         ))) => Some((code.as_deref(), message.as_deref())),

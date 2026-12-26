@@ -55,6 +55,8 @@ use crate::{
     app_icon,
     battery::{self, BatteryCell, BatteryFollow, LowNotice},
     button_reader::{self, ButtonReader, next_told, read_buttons},
+    cloud_art::{ArtFetch, CloudArtStore},
+    cloud_error,
     cloud_library::{self, CloudGame, CloudLibrary, CloudLibraryError},
     combo_watch::{self, ComboEvent, ComboWatch, ControllerMode},
     config::{
@@ -70,6 +72,7 @@ use crate::{
     decode_thread::{DecodeThread, Outcome},
     delay_overlay,
     folder_chooser::{FolderPick, next_pick, pick_folder},
+    game_art::GameArt,
     input_delay::InputDelayMeter,
     key_bindings::{
         Binding, Capture, CaptureStep, ClientAction, KeyBindings, KeyUse, KeyWatch, pad_key_name,
@@ -1324,7 +1327,7 @@ impl Screen {
             && let (Some(server_id), Some(launcher)) = (&self.console_id, &self.launcher)
         {
             tracing::info!("the library opened in a session");
-            let mut view = LibraryView::new(LibraryStore::in_state_folder());
+            let mut view = LibraryView::new(LibraryStore::in_state_folder(), None);
             view.tab = Tab::Library;
             view.open(server_id);
             bar.library = Some(view);
@@ -1926,6 +1929,9 @@ struct SessionBar {
     title: Option<String>,
     /// The library over the video, while it is open (#212).
     library: Option<LibraryView>,
+    /// Whether the session is in the cloud, where the bar has no library
+    /// (#237).
+    cloud: bool,
     /// Whether the bar's button asked for the library.
     library_wanted: bool,
     /// The product ID of the game chosen in the library, to launch.
@@ -1969,6 +1975,7 @@ impl SessionBar {
             battery: None,
             title: None,
             library: None,
+            cloud: false,
             library_wanted: false,
             library_choice: None,
         }
@@ -2017,6 +2024,7 @@ impl SessionBar {
             held,
             recording: self.recorder.is_recording(),
             settings_open: self.settings.is_some() || self.library.is_some(),
+            cloud: self.cloud,
             replay: self.replay_on,
             controller: self.controller_mode,
             volume: self.volume.percent(),
@@ -2212,6 +2220,62 @@ enum Step {
 /// A running job of the screens.
 type Work<'a> = Pin<Box<dyn Future<Output = Step> + 'a>>;
 
+/// Where a session started from the screens runs.
+enum Place {
+    Console(ConsoleEntry),
+    /// In the cloud, with this game (#237).
+    Cloud(CloudGame),
+}
+
+impl Place {
+    fn target(&self) -> Target<'_> {
+        match self {
+            Self::Console(console) => Target::Console(Some(&console.server_id), None),
+            Self::Cloud(game) => Target::Cloud(game),
+        }
+    }
+
+    /// What the loading screen says while the session starts.
+    fn starting(&self) -> String {
+        match self {
+            Self::Console(console) => loading::connecting_to(&console.name),
+            Self::Cloud(game) => loading::starting_in_cloud(&game.name),
+        }
+    }
+}
+
+/// The cloud's games being asked for (#237).
+type CloudList<'a> = Pin<Box<dyn Future<Output = Result<Vec<CloudGame>, CloudLibraryError>> + 'a>>;
+
+/// Shows the kept cloud games in `view`, and asks Xbox Cloud Gaming for
+/// them.
+fn open_cloud<'a>(
+    cloud: &'a SignallingClient,
+    library: &'a CloudLibrary,
+    view: &mut LibraryView,
+) -> CloudList<'a> {
+    view.open_cloud(library.kept());
+    Box::pin(library.refresh(cloud))
+}
+
+/// The end of the request for the cloud's games, or never when none runs.
+async fn next_cloud_list(
+    list: &mut Option<CloudList<'_>>,
+) -> Result<Vec<CloudGame>, CloudLibraryError> {
+    match list {
+        Some(list) => list.await,
+        None => std::future::pending().await,
+    }
+}
+
+/// The next cloud game whose art was fetched, or never without art.
+async fn next_art(fetch: &mut Option<ArtFetch>) -> String {
+    match fetch {
+        Some(fetch) => fetch.next().await,
+        None => std::future::pending().await,
+    }
+}
+
 /// Checks the stored sign-in and shows the screens that follow, and the
 /// sessions started from them, until the window closes. One job runs at a
 /// time, beside the window's input; a session holds the window until it
@@ -2238,6 +2302,14 @@ async fn run_screens(
     let library = Library::new()
         .inspect_err(|error| tracing::warn!(%error, "the library cannot be asked"))
         .ok();
+    let cloud_library = CloudLibrary::new()
+        .inspect_err(|error| tracing::warn!(%error, "the cloud's games cannot be asked for"))
+        .ok();
+    let mut cloud_list: Option<CloudList<'_>> = None;
+    let mut art_fetch = GameArt::new()
+        .ok()
+        .zip(CloudArtStore::in_state_folder())
+        .map(|(art, store)| ArtFetch::new(art, store));
     let mut work: Option<Work<'_>> = Some(Box::pin(async {
         Step::Checked(stored_sign_in::use_stored_sign_in(manager).await)
     }));
@@ -2251,7 +2323,10 @@ async fn run_screens(
         .unwrap_or_default();
     let mut code: Option<DeviceCode> = None;
     // The "My library" tab, kept across sessions (#212).
-    let mut library_view = LibraryView::new(LibraryStore::in_state_folder());
+    let mut library_view = LibraryView::new(
+        LibraryStore::in_state_folder(),
+        CloudArtStore::in_state_folder(),
+    );
     let mut redraw = tokio::time::interval(SCREEN_REDRAW);
     let mut spinner = tokio::time::interval(loading::REDRAW);
     // The consoles that were asked to turn off (#228).
@@ -2268,16 +2343,29 @@ async fn run_screens(
             relisting = None;
             relist.reset();
             let session = match job {
-                Job::StartSession(console) => Some((console, None)),
-                Job::StartGame(console, game) => Some((console, Some(game))),
+                Job::StartSession(console) => Some((Place::Console(console), None)),
+                Job::StartGame(console, game) => Some((Place::Console(console), Some(game))),
+                Job::StartCloudGame(game) => Some((Place::Cloud(game), None)),
                 job => {
+                    if job == Job::SignOut {
+                        // The games are the account's.
+                        cloud_list = None;
+                        if let Some(fetch) = &mut art_fetch {
+                            fetch.forget();
+                        }
+                    }
                     work = Some(start_job(signed_in, job, code.take(), library.as_ref()));
                     None
                 }
             };
-            if let Some((console, mut game)) = session {
+            if let Some((place, mut game)) = session {
                 {
-                    turning_off.forget(&console.server_id);
+                    // As `relisting`, above.
+                    cloud_list = None;
+                    library_view.cloud_updating = false;
+                    if let Place::Console(console) = &place {
+                        turning_off.forget(&console.server_id);
+                    }
                     screen
                         .draw_screen(&mut shown, &manager.state(), &mut library_view)
                         .map_err(StreamFault::from)?;
@@ -2289,7 +2377,7 @@ async fn run_screens(
                     // the user ends is never tried again.
                     let mut ended_by_user = false;
                     let ended = loop {
-                        if let Some(number) = attempt {
+                        if let (Some(number), Place::Console(console)) = (attempt, &place) {
                             tracing::info!(number, of = reconnect::TRIES, "reconnecting");
                             // Beneath "Loading" while it waits and tries.
                             screen.loading_detail = Some(text::loading_reconnecting(
@@ -2310,7 +2398,7 @@ async fn run_screens(
                             }
                         } else {
                             // Beneath "Loading" until the first picture.
-                            screen.loading_detail = Some(loading::connecting_to(&console.name));
+                            screen.loading_detail = Some(place.starting());
                         }
                         let (end, ended_by_bar) = oneshot::channel();
                         screen.bar = Some(SessionBar::new(
@@ -2324,7 +2412,7 @@ async fn run_screens(
                         let streamed = stream_console(
                             signed_in,
                             options,
-                            Target::Console(Some(&console.server_id), None),
+                            place.target(),
                             screen,
                             async {
                                 tokio::select! {
@@ -2354,7 +2442,7 @@ async fn run_screens(
                         screen.state.set_capturing(false);
                         screen.state.set_capturing_pad(false);
                         screen.controller_held.store(false, Ordering::Relaxed);
-                        if screen.picture_shown {
+                        if let (true, Place::Console(console)) = (screen.picture_shown, &place) {
                             last_console::remember(&console.server_id);
                         }
                         if closed {
@@ -2382,13 +2470,16 @@ async fn run_screens(
                                     ending = ?received.ending,
                                     "the session ended"
                                 );
-                                session_end::after_stream(received.ending).map_or(
-                                    Ended::ByUser,
-                                    |reason| Ended::WithReason {
-                                        reason,
-                                        stage: None,
-                                    },
-                                )
+                                let reason = match &place {
+                                    Place::Console(_) => session_end::after_stream(received.ending),
+                                    Place::Cloud(_) => {
+                                        session_end::after_cloud_stream(received.ending)
+                                    }
+                                };
+                                reason.map_or(Ended::ByUser, |reason| Ended::WithReason {
+                                    reason: reason.into(),
+                                    stage: None,
+                                })
                             }
                             Err(error) => {
                                 tracing::warn!(%error, "the session failed");
@@ -2400,29 +2491,39 @@ async fn run_screens(
                                     );
                                 }
                                 Ended::WithReason {
-                                    reason: session_end::reason(&error),
+                                    reason: session_end::line(&error),
                                     stage: stage.clone(),
                                 }
                             }
                         };
-                        match reconnect.after(outcome) {
+                        // A new cloud session could wait for a server again
+                        // and use more playtime, so the user decides.
+                        let next = match &place {
+                            Place::Console(_) => reconnect.after(outcome),
+                            Place::Cloud(_) => reconnect::Next::End,
+                        };
+                        match next {
                             reconnect::Next::Try(number) => attempt = Some(number),
                             reconnect::Next::GiveUp => {
                                 tracing::warn!("the tries to reconnect failed");
                                 break Ended::WithReason {
-                                    reason: text::end_reconnect_failed(),
+                                    reason: text::end_reconnect_failed().into(),
                                     stage,
                                 };
                             }
                             reconnect::Next::End => break ended,
                         }
                     };
-                    (shown, next_job) = screens::after_session_on(
-                        &console,
-                        ended,
-                        ended_by_user,
-                        options.turn_off_after,
-                    );
+                    (shown, next_job) = match &place {
+                        Place::Console(console) => screens::after_session_on(
+                            console,
+                            ended,
+                            ended_by_user,
+                            options.turn_off_after,
+                        ),
+                        // No console ran, so none is asked to turn off.
+                        Place::Cloud(_) => screens::after_session(ended),
+                    };
                     ui_pad = Some(UiPad::start(Arc::clone(&screen.picker_battery)));
                     continue;
                 }
@@ -2451,6 +2552,18 @@ async fn run_screens(
                 Action::ShowTab(tab) => match screens::leave_settings(&shown) {
                     Ok(beneath) => {
                         library_view.tab = tab;
+                        if let (Tab::Library, true, None, Some(cloud_library)) = (
+                            tab,
+                            screens::offers_library(&beneath),
+                            &cloud_list,
+                            &cloud_library,
+                        ) {
+                            cloud_list = Some(open_cloud(
+                                &signed_in.cloud,
+                                cloud_library,
+                                &mut library_view,
+                            ));
+                        }
                         let job = (tab == Tab::Library)
                             .then(|| open_library(&beneath, &mut library_view, None))
                             .flatten();
@@ -2469,6 +2582,9 @@ async fn run_screens(
                     (shown.clone(), None)
                 }
                 Action::Settings(SettingsAction::ClearLibrary) => {
+                    if let Some(fetch) = &mut art_fetch {
+                        fetch.forget();
+                    }
                     library::clear_kept();
                     library_view.cleared();
                     (shown.clone(), None)
@@ -2517,6 +2633,9 @@ async fn run_screens(
         if next_job.is_some() {
             continue;
         }
+        if let Some(fetch) = &mut art_fetch {
+            fetch.want(library_view.take_wanted());
+        }
         // A popup or a change that egui shows a frame after an input (B16).
         let repaint_at = screen.ui.repaint_at();
         tokio::select! {
@@ -2543,15 +2662,36 @@ async fn run_screens(
                             _ => {}
                         }
                         let listed = matches!(step, Step::Listed(_));
+                        if matches!(step, Step::SignedOut(_)) {
+                            library_view.cleared();
+                        }
                         (shown, next_job, code) = after_step(&shown, step, session_start);
                         // The games last played show beside the consoles
                         // (#221).
                         if listed && next_job.is_none() {
                             next_job = open_library(&shown, &mut library_view, None);
+                            // After a session that the library started.
+                            if let (Tab::Library, None, Some(cloud_library)) =
+                                (library_view.tab, &cloud_list, &cloud_library)
+                            {
+                                cloud_list = Some(open_cloud(
+                                    &signed_in.cloud,
+                                    cloud_library,
+                                    &mut library_view,
+                                ));
+                            }
                         }
                     }
                 }
             }
+            listed = next_cloud_list(&mut cloud_list) => {
+                cloud_list = None;
+                library_view.cloud_listed(listed.map_err(|error| {
+                    tracing::info!(%error, "the cloud's games were not updated");
+                    cloud_error::list_line(&error)
+                }));
+            }
+            product_id = next_art(&mut art_fetch) => library_view.cloud_art_fetched(&product_id),
             _ = relist.tick(), if relisting.is_none()
                 && work.is_none()
                 && screens::shows_consoles(&shown) =>
@@ -2904,15 +3044,17 @@ fn start_job<'a>(
         }
         // `run_screens` runs a session itself and never passes one here;
         // were it passed, the consoles are listed again.
-        Job::ListConsoles | Job::StartSession(_) | Job::StartGame(..) => Box::pin(async {
-            Step::Listed(
-                signed_in
-                    .client
-                    .consoles()
-                    .await
-                    .map(|list| screens::entries(&list)),
-            )
-        }),
+        Job::ListConsoles | Job::StartSession(_) | Job::StartGame(..) | Job::StartCloudGame(_) => {
+            Box::pin(async {
+                Step::Listed(
+                    signed_in
+                        .client
+                        .consoles()
+                        .await
+                        .map(|list| screens::entries(&list)),
+                )
+            })
+        }
     }
 }
 
@@ -3090,6 +3232,9 @@ async fn stream_console(
         Target::Cloud(game) => (None, None, Some(game.title_id.as_str())),
     };
     screen.cloud = cloud_title.is_some();
+    if let Some(bar) = &mut screen.bar {
+        bar.cloud = screen.cloud;
+    }
     screen.queue = None;
     let live = LiveOptions {
         console,

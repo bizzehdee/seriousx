@@ -17,7 +17,7 @@ use tokio::sync::mpsc;
 
 use crate::{
     battery::{BatteryCell, BatteryFollow},
-    console_view, main_frame,
+    console_view, library_view, main_frame,
     play::GAMEPAD_POLL,
 };
 
@@ -41,6 +41,8 @@ pub(crate) enum Nav {
     Back,
     /// Ask to turn the selected console off: X (#221).
     TurnOff,
+    /// Search the library: Y (#237).
+    Search,
     /// The tab to the left: LB.
     PreviousTab,
     /// The tab to the right: RB.
@@ -48,10 +50,11 @@ pub(crate) enum Nav {
 }
 
 /// The buttons that give a step when pressed.
-const PRESSES: [(Button, Nav); 5] = [
+const PRESSES: [(Button, Nav); 6] = [
     (Button::A, Nav::Act),
     (Button::B, Nav::Back),
     (Button::X, Nav::TurnOff),
+    (Button::Y, Nav::Search),
     (Button::LeftShoulder, Nav::PreviousTab),
     (Button::RightShoulder, Nav::NextTab),
 ];
@@ -142,6 +145,7 @@ pub(crate) fn events(nav: Nav, focused: bool) -> Vec<egui::Event> {
         Nav::Act => egui::Key::Enter,
         Nav::Back => egui::Key::Escape,
         Nav::TurnOff => console_view::TURN_OFF_KEY,
+        Nav::Search => library_view::SEARCH_KEY,
         Nav::PreviousTab => main_frame::PREVIOUS_TAB,
         Nav::NextTab => main_frame::NEXT_TAB,
     };

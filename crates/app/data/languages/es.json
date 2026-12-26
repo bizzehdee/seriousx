@@ -109,6 +109,7 @@
   "delay.total": "total",
 
   "end.by_service": "El servicio de streaming terminó la sesión.",
+  "end.cloud_connection_lost": "Se perdió la conexión con Xbox Cloud Gaming.",
   "end.connection_failed": "Falló la conexión con la consola.",
   "end.connection_lost": "Se perdió la conexión con la consola.",
   "end.keep_holding": "Mantén pulsado para terminar la sesión: {seconds} s",
@@ -155,6 +156,7 @@
   "hint.next_tab": "Pestaña siguiente",
   "hint.play": "Jugar",
   "hint.previous_tab": "Pestaña anterior",
+  "hint.search": "Buscar",
   "hint.select": "Seleccionar",
   "hint.turn_off": "Apagar",
 
@@ -207,15 +209,22 @@
   "launch.remote_off": "El juego no se inició: las características remotas de la consola están desactivadas. Actívalas en su configuración, en Dispositivos y conexiones, Características remotas.",
   "launch.unreachable": "El juego no se inició: no se pudo contactar con Xbox Live.",
 
+  "library.cloud_game": "{name}, nube",
+  "library.cloud_not_listed": "No se pudo obtener la lista de juegos en la nube.",
   "library.games_on": "Juegos en",
   "library.no_games": "La consola no tiene juegos en su lista.",
+  "library.no_match": "Ningún juego con ese nombre.",
   "library.no_token": "La biblioteca no se actualizó: no se pudo usar el inicio de sesión.",
   "library.not_found": "La biblioteca no se actualizó: Xbox Live no reconoce la consola como una de las de la cuenta.",
   "library.not_paired": "La biblioteca no se actualizó: la consola no está vinculada a la cuenta.",
+  "library.play_in_cloud": "Jugar en la nube",
+  "library.play_on": "Jugar en {console}",
   "library.refused": "La biblioteca no se actualizó: Xbox Live rechazó la solicitud.",
   "library.remote_off": "La biblioteca no se actualizó: las características remotas de la consola están desactivadas. Actívalas en su configuración, en Dispositivos y conexiones, Características remotas.",
+  "library.search": "Buscar un juego",
   "library.unreachable": "La biblioteca no se actualizó: no se pudo contactar con Xbox Live.",
   "library.updating": "Actualizando la biblioteca",
+  "library.uses_playtime": "Esto usa tu tiempo de juego en la nube.",
 
   "loading.cloud": "Iniciando {game} en la nube",
 

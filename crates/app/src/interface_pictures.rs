@@ -19,11 +19,14 @@ use seriousx_core::{OverPainter, PaintTarget};
 use seriousx_pipeline::{DelaySummary, StageDelay};
 
 use crate::{
+    cloud_library::CloudGame,
     config_edit::Settings,
     console_library::Game,
     delay_overlay,
     library_view::{LibraryView, Tab},
-    loading, recording_badge, save_notice,
+    loading,
+    play_question::PlayQuestion,
+    recording_badge, save_notice,
     screens::{self, ConsoleEntry, PickerStage, SignInStage, UiScreen},
     session_settings::SessionSettings,
     settings_screen::{Offered, Section, SettingsDraft},
@@ -197,13 +200,25 @@ fn library(tab: Tab) -> LibraryView {
     library.games = names
         .into_iter()
         .map(|name| Game {
-            product_id: name.to_owned(),
+            product_id: name.replace(' ', "").to_uppercase(),
             title_id: 1,
             name: name.to_owned(),
             last_played: None,
             package: None,
         })
         .collect();
+    let cloud = |product_id: &str, name: &str| CloudGame {
+        title_id: "GAME".to_owned(),
+        product_id: product_id.to_owned(),
+        name: name.to_owned(),
+        art: None,
+    };
+    library.cloud = vec![
+        cloud("SKYHOOK", "Skyhook"),
+        cloud("PAPERKINGS", "Paper Kings"),
+        cloud("CINDER", "Cinder Coast"),
+        cloud("DRIFT", "Drift Kingdom"),
+    ];
     library
 }
 
@@ -238,6 +253,21 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
         let (mut screen, mut library) = (choosing(&consoles), library(Tab::Library));
         take(name, size, 6, &mut |ui| {
             screens::show(ui, &mut screen, &signed_out, battery, &mut library);
+        });
+    }
+    let (mut screen, mut found) = (choosing(&consoles), library(Tab::Library));
+    found.search = "KI".to_owned();
+    take("library-search", window, 0, &mut |ui| {
+        screens::show(ui, &mut screen, &signed_out, battery, &mut found);
+    });
+    for (name, installed) in [
+        ("library-question", None),
+        ("library-question-both", Some("SKYHOOK".to_owned())),
+    ] {
+        let game = library(Tab::Library).cloud[0].clone();
+        let mut question = PlayQuestion::new(game, installed);
+        take(name, window, 0, &mut |ui| {
+            question.show(ui, "Living room");
         });
     }
     let mut settings = Vec::new();
@@ -432,10 +462,12 @@ fn texts_of_every_screen() -> Vec<Shown> {
 #[test]
 fn every_text_of_the_window_is_in_the_language_files() {
     text::show_in(MARKED);
-    let games: Vec<String> = library(Tab::Library)
+    let library = library(Tab::Library);
+    let games: Vec<String> = library
         .games
         .into_iter()
         .map(|game| game.name)
+        .chain(library.cloud.into_iter().map(|game| game.name))
         .collect();
     let mut unmarked = Vec::new();
     for Shown { screen, texts, .. } in texts_of_every_screen() {

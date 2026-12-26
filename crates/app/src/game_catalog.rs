@@ -1,4 +1,5 @@
-//! The names of cloud games from the public Game Pass catalogue (#236,
+//! The names of cloud games, and where their art is, from the public Game
+//! Pass catalogue (#236, #237,
 //! [record](../../../docs/decisions/cloud-gaming.md)).
 //!
 //! A request holds store product IDs, no token and nothing about the user.
@@ -11,14 +12,14 @@ use serde::Deserialize;
 use serde_json::json;
 use seriousx_auth::{AuthError, Endpoints, Http, InvalidEndpoint, Service};
 
-use crate::title_hub;
+use crate::{game_art, title_hub};
 
 const SERVICE: Service = Service::GamePassCatalog;
 const PATH: &str = "/v3/products";
 /// The most products in one request. The catalogue answers with about
 /// 10 KB for each, and the HTTP layer takes 1 MiB.
 const MAX_BATCH: usize = 50;
-/// The set of fields that holds the names.
+/// The set of fields that holds the names and the art.
 const HYDRATION: &str = "RemoteHighSapphire0";
 /// The headers that the catalogue was asked with in the record.
 const HEADERS: [(&str, &str); 3] = [
@@ -39,9 +40,42 @@ struct Answer {
 #[serde(rename_all = "PascalCase")]
 struct Product {
     product_title: Option<String>,
+    #[serde(rename = "Image_Tile")]
+    tile: Option<Image>,
+    #[serde(rename = "Image_Poster")]
+    poster: Option<Image>,
 }
 
-/// Asks the Game Pass catalogue for names.
+#[derive(Deserialize)]
+struct Image {
+    #[serde(rename = "URL")]
+    url: Option<String>,
+}
+
+/// What the catalogue knows of a game.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct CatalogGame {
+    pub(crate) name: Option<String>,
+    /// The path of its art on the image server.
+    pub(crate) art: Option<String>,
+}
+
+impl From<Product> for CatalogGame {
+    fn from(product: Product) -> Self {
+        // The tile, else the poster.
+        let art = [product.tile, product.poster]
+            .into_iter()
+            .find_map(|image| game_art::image_path(&image?.url?));
+        Self {
+            name: product
+                .product_title
+                .and_then(|title| title_hub::clean_name(&title)),
+            art,
+        }
+    }
+}
+
+/// Asks the Game Pass catalogue for games.
 pub(crate) struct GameCatalog {
     http: Http,
     endpoints: Endpoints,
@@ -62,11 +96,11 @@ impl GameCatalog {
         Ok(self)
     }
 
-    /// The name of each of `products`, store product IDs, by ID. A product
-    /// without a name is left out, and so is every product of a batch that
-    /// was not answered.
-    pub(crate) async fn names(&self, products: &[&str]) -> HashMap<String, String> {
-        let mut names = HashMap::new();
+    /// What the catalogue knows of `products`, store product IDs, by ID. A
+    /// product that it does not know is left out, and so is every product of
+    /// a batch that was not answered.
+    pub(crate) async fn games(&self, products: &[&str]) -> HashMap<String, CatalogGame> {
+        let mut games = HashMap::new();
         for batch in products.chunks(MAX_BATCH) {
             let mut url = self.endpoints.url(SERVICE, PATH);
             url.query_pairs_mut()
@@ -84,18 +118,18 @@ impl GameCatalog {
                 Err(error) => Err(error),
             };
             match answer {
-                Ok(answer) => {
-                    names.extend(answer.products.into_iter().filter_map(|(id, product)| {
-                        let name = title_hub::clean_name(&product?.product_title?)?;
-                        Some((id, name))
-                    }));
-                }
+                Ok(answer) => games.extend(
+                    answer
+                        .products
+                        .into_iter()
+                        .filter_map(|(id, product)| Some((id, product?.into()))),
+                ),
                 Err(error) => {
-                    tracing::info!(%error, "the Game Pass catalogue gave no names");
+                    tracing::info!(%error, "the Game Pass catalogue gave no games");
                 }
             }
         }
-        names
+        games
     }
 }
 
@@ -115,6 +149,13 @@ mod tests {
             .unwrap()
     }
 
+    fn named(name: &str) -> CatalogGame {
+        CatalogGame {
+            name: Some(name.to_owned()),
+            art: None,
+        }
+    }
+
     #[tokio::test]
     async fn names_are_cleaned_and_asked_for_without_a_token() {
         let server = MockServer::start().await;
@@ -128,8 +169,16 @@ mod tests {
             ))
             .respond_with(
                 ResponseTemplate::new(200).set_body_json(json!({ "Products": {
-                "9AAA": { "ProductTitle": " Contoso\nRacing ", "Image_Tile": { "URL": "//x" } },
-                "9BBB": { "ProductTitle": null },
+                "9AAA": {
+                    "ProductTitle": " Contoso\nRacing ",
+                    "Image_Tile": { "URL": "//elsewhere.example/image/tile" },
+                    "Image_Poster": { "URL": "//store-images.s-microsoft.com/image/poster" },
+                },
+                "9BBB": {
+                    "ProductTitle": null,
+                    "Image_Tile": { "URL": "https://store-images.s-microsoft.com/image/tile" },
+                    "Image_Poster": { "URL": "//store-images.s-microsoft.com/image/poster" },
+                },
                 "9CCC": null,
                 "9DDD": { "ProductTitle": " \u{7} " },
             } })),
@@ -138,13 +187,29 @@ mod tests {
             .mount(&server)
             .await;
 
-        let names = catalog(&server)
-            .names(&["9AAA", "9BBB", "9CCC", "9DDD"])
+        let games = catalog(&server)
+            .games(&["9AAA", "9BBB", "9CCC", "9DDD"])
             .await;
 
         assert_eq!(
-            names,
-            HashMap::from([("9AAA".to_owned(), "ContosoRacing".to_owned())])
+            games,
+            HashMap::from([
+                (
+                    "9AAA".to_owned(),
+                    CatalogGame {
+                        art: Some("/image/poster".to_owned()),
+                        ..named("ContosoRacing")
+                    }
+                ),
+                (
+                    "9BBB".to_owned(),
+                    CatalogGame {
+                        name: None,
+                        art: Some("/image/tile".to_owned()),
+                    }
+                ),
+                ("9DDD".to_owned(), CatalogGame::default()),
+            ])
         );
         let requests = server.received_requests().await.unwrap();
         assert!(!requests[0].headers.contains_key("authorization"));
@@ -170,11 +235,11 @@ mod tests {
         let mut products = vec!["FIRST"; 50];
         products.push("LAST");
 
-        let names = catalog(&server).names(&products).await;
+        let games = catalog(&server).games(&products).await;
 
         assert_eq!(
-            names,
-            HashMap::from([("LAST".to_owned(), "Fabrikam Quest".to_owned())])
+            games,
+            HashMap::from([("LAST".to_owned(), named("Fabrikam Quest"))])
         );
     }
 }

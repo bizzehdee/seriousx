@@ -60,14 +60,17 @@ impl GameArt {
 
     /// Sends every request to `base_url`, for a test's local server.
     #[cfg(test)]
-    fn with_base_url(mut self, base_url: &str) -> Result<Self, seriousx_auth::InvalidEndpoint> {
+    pub(crate) fn with_base_url(
+        mut self,
+        base_url: &str,
+    ) -> Result<Self, seriousx_auth::InvalidEndpoint> {
         self.endpoints = self.endpoints.with_base_url(SERVICE, base_url)?;
         Ok(self)
     }
 
     /// The PNG at the image server's `path`, at the size of a tile; none
     /// when it cannot be fetched or is not a PNG the client decodes.
-    async fn fetch(&self, path: &str) -> Option<Vec<u8>> {
+    pub(crate) async fn fetch(&self, path: &str) -> Option<Vec<u8>> {
         let mut url = self.endpoints.url(SERVICE, path);
         url.set_query(Some(QUERY));
         let reply = match self.http.send(SERVICE, self.http.get(url)).await {
@@ -89,10 +92,14 @@ impl GameArt {
     }
 }
 
-/// The path on the image server of the art at `url`; none when `url` is
-/// not one of the image server's images.
+/// The path on the image server of the art at `url`, which may come without
+/// a scheme; none when `url` is not one of the image server's images.
 pub(crate) fn image_path(url: &str) -> Option<String> {
-    let url = Url::parse(url).ok()?;
+    let url = match url.strip_prefix("//") {
+        Some(rest) => Url::parse(&format!("https://{rest}")),
+        None => Url::parse(url),
+    }
+    .ok()?;
     let usable = matches!(url.scheme(), "https" | "http")
         && url.host_str() == Some(IMAGE_HOST)
         && url.port().is_none()

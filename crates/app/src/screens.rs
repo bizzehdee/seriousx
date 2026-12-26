@@ -16,9 +16,9 @@ use seriousx_signalling::ConsoleList;
 
 use crate::library_view::{LibraryView, Tab};
 use crate::{
-    config::SessionStart, console_command::CommandError, console_power::TurnOff, console_view,
-    loading, main_frame, platform_output::is_openable, stored_sign_in::StoredSignInError, text,
-    theme,
+    cloud_library::CloudGame, config::SessionStart, console_command::CommandError,
+    console_power::TurnOff, console_view, loading, main_frame, platform_output::is_openable,
+    stored_sign_in::StoredSignInError, text, theme,
 };
 
 /// How large the sign-in code is drawn, in points: readable from across a
@@ -62,7 +62,7 @@ pub(crate) enum Ended {
     /// It failed, or the console or the streaming service ended it.
     WithReason {
         /// Why, in one sentence.
-        reason: &'static str,
+        reason: Cow<'static, str>,
         /// The stage that a failed start had reached, and how long it ran.
         stage: Option<String>,
     },
@@ -80,7 +80,11 @@ impl Ended {
     fn again(self) -> Self {
         match self {
             Self::WithReason { reason, stage } => Self::WithReason {
-                reason: text::again(reason),
+                reason: match reason {
+                    Cow::Borrowed(reason) => text::again(reason).into(),
+                    // It holds a code of the service, and stays as it is.
+                    Cow::Owned(reason) => reason.into(),
+                },
                 stage,
             },
             Self::Told(line) => Self::Told(text::again(line)),
@@ -129,6 +133,9 @@ pub(crate) enum PickerStage {
     Choosing(Vec<ConsoleEntry>),
     /// A session is starting, or running, on this console.
     Starting(ConsoleEntry),
+    /// A session of the cloud game of this name is starting, or running
+    /// (#237).
+    StartingInCloud(String),
     /// This console is being asked to turn off (#211).
     TurningOff(ConsoleEntry),
     /// The consoles could not be listed, for this reason.
@@ -165,6 +172,9 @@ pub(crate) enum Job {
     /// Start a session on this console that launches the game of this
     /// product ID once connected, and show it, until it ends (#212).
     StartGame(ConsoleEntry, String),
+    /// Start a session of this cloud game and show it, until it ends
+    /// (#237).
+    StartCloudGame(CloudGame),
     /// Ask Xbox Live for the games of the console of this server ID
     /// (#212).
     ListGames(String),
@@ -192,6 +202,8 @@ pub(crate) enum Action {
         server_id: String,
         product_id: String,
     },
+    /// Chose to play this game in the cloud (#237).
+    PlayInCloud(CloudGame),
     /// Did this on the settings screen.
     Settings(SettingsAction),
 }
@@ -241,6 +253,18 @@ pub(crate) fn after_list<E>(
             None,
         ),
     }
+}
+
+/// Whether `screen` is the picker with nothing to wait for, where the
+/// library can show the cloud's games: also without a console (#237).
+pub(crate) fn offers_library(screen: &UiScreen) -> bool {
+    matches!(
+        screen,
+        UiScreen::Consoles {
+            stage: PickerStage::Choosing(_) | PickerStage::Failed(_),
+            ..
+        }
+    )
 }
 
 /// Whether `screen` shows the consoles, whose states are then asked for
@@ -424,6 +448,17 @@ pub(crate) fn after_action(screen: &UiScreen, action: Action) -> (UiScreen, Opti
             ),
             None => (screen.clone(), None),
         },
+        // An account without consoles can play in the cloud too.
+        (
+            UiScreen::Consoles {
+                stage: PickerStage::Choosing(_) | PickerStage::Failed(_),
+                ..
+            },
+            Action::PlayInCloud(game),
+        ) => (
+            picker(None, PickerStage::StartingInCloud(game.name.clone())),
+            Some(Job::StartCloudGame(game)),
+        ),
         (
             UiScreen::Consoles {
                 stage: PickerStage::Choosing(entries),
@@ -495,7 +530,12 @@ pub(crate) fn leave_settings(screen: &UiScreen) -> Result<UiScreen, Box<UiScreen
 pub(crate) fn open_settings(screen: &UiScreen, draft: SettingsDraft) -> UiScreen {
     match screen {
         UiScreen::Consoles { ended, stage }
-            if !matches!(stage, PickerStage::Starting(_) | PickerStage::TurningOff(_)) =>
+            if !matches!(
+                stage,
+                PickerStage::Starting(_)
+                    | PickerStage::StartingInCloud(_)
+                    | PickerStage::TurningOff(_)
+            ) =>
         {
             UiScreen::Settings {
                 draft: Box::new(draft),
@@ -714,6 +754,13 @@ pub(crate) fn show(
                 loading::show(ui, Some(&loading::connecting_to(&entry.name)), &[]);
                 None
             }
+            UiScreen::Consoles {
+                stage: PickerStage::StartingInCloud(name),
+                ..
+            } => {
+                loading::show(ui, Some(&loading::starting_in_cloud(name)), &[]);
+                None
+            }
             UiScreen::SigningOut => {
                 loading::show(ui, Some(text::loading_signing_out()), &[]);
                 None
@@ -739,7 +786,10 @@ pub(crate) fn show(
                     show_ended(ui, ended.as_ref());
                     match stage {
                         PickerStage::Choosing(entries) if tab == Tab::Library => {
-                            library.show(ui, entries)
+                            library.show(ui, entries, None)
+                        }
+                        PickerStage::Failed(why) if tab == Tab::Library => {
+                            library.show(ui, &[], Some(why))
                         }
                         PickerStage::Choosing(entries) => console_view::show(ui, entries, library),
                         _ => show_stage(ui, stage),
@@ -763,7 +813,7 @@ pub(crate) fn show(
 /// What the controller's buttons do on `tab` of the picker.
 fn picker_hints(tab: Tab) -> Vec<main_frame::Hint> {
     let mut hints = match tab {
-        Tab::Library => vec![("A", text::hint_play())],
+        Tab::Library => vec![("A", text::hint_play()), ("Y", text::hint_search())],
         Tab::Consoles | Tab::Settings => {
             vec![("A", text::hint_select()), ("X", text::hint_turn_off())]
         }
@@ -783,7 +833,7 @@ fn show_ended(ui: &mut egui::Ui, ended: Option<&Ended>) {
         Some(Ended::WithReason {
             reason,
             stage: None,
-        }) => (*reason).to_owned(),
+        }) => reason.clone().into_owned(),
         Some(Ended::Told(line)) => (*line).to_owned(),
         Some(Ended::AskedToTurnOff) => text::turn_off_asked().to_owned(),
         Some(Ended::ByUser) | None => return,
@@ -818,7 +868,9 @@ fn show_stage(ui: &mut egui::Ui, stage: &PickerStage) -> Option<Action> {
                 .then_some(Action::TryAgain)
         }
         // Drawn by `show`.
-        PickerStage::Choosing(_) | PickerStage::Starting(_) => None,
+        PickerStage::Choosing(_) | PickerStage::Starting(_) | PickerStage::StartingInCloud(_) => {
+            None
+        }
     }
 }
 
@@ -1045,7 +1097,7 @@ mod tests {
     fn a_save_shows_the_kept_line_in_the_new_language() {
         let ended = |line| {
             Some(Ended::WithReason {
-                reason: line,
+                reason: Cow::Borrowed(line),
                 stage: None,
             })
         };
@@ -1402,7 +1454,7 @@ mod tests {
     }
 
     const LOST: Ended = Ended::WithReason {
-        reason: "The connection to the console failed.",
+        reason: Cow::Borrowed("The connection to the console failed."),
         stage: None,
     };
 
@@ -1602,6 +1654,35 @@ mod tests {
         assert!(places.iter().all(|place| place == &places[0]), "{places:?}");
         let x: Vec<f32> = places[0].iter().map(|pos| pos.unwrap().x).collect();
         assert!(x.is_sorted(), "{x:?}");
+    }
+
+    #[test]
+    fn a_cloud_game_starts_with_and_without_consoles_and_not_while_listing() {
+        let game = CloudGame {
+            title_id: "GAMEONE".to_owned(),
+            product_id: "9AAA".to_owned(),
+            name: "Contoso Racing".to_owned(),
+            art: None,
+        };
+        let choosing = PickerStage::Choosing(vec![entry("Den")]);
+        let none = PickerStage::Failed(text::picker_no_consoles());
+        for stage in [choosing, none] {
+            let shown = picker(Some(LOST), stage);
+            assert!(offers_library(&shown));
+            assert_eq!(
+                after_action(&shown, Action::PlayInCloud(game.clone())),
+                (
+                    picker(None, PickerStage::StartingInCloud(game.name.clone())),
+                    Some(Job::StartCloudGame(game.clone()))
+                )
+            );
+        }
+        let listing = picker(None, PickerStage::Listing);
+        assert!(!offers_library(&listing));
+        assert_eq!(
+            after_action(&listing, Action::PlayInCloud(game)),
+            (listing.clone(), None)
+        );
     }
 
     #[test]

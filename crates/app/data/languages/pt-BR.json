@@ -109,6 +109,7 @@
   "delay.total": "total",
 
   "end.by_service": "O serviço de streaming encerrou a sessão.",
+  "end.cloud_connection_lost": "A conexão com o Xbox Cloud Gaming foi perdida.",
   "end.connection_failed": "A conexão com o console falhou.",
   "end.connection_lost": "A conexão com o console foi perdida.",
   "end.keep_holding": "Continue segurando para encerrar a sessão: {seconds} s",
@@ -155,6 +156,7 @@
   "hint.next_tab": "Próxima aba",
   "hint.play": "Jogar",
   "hint.previous_tab": "Aba anterior",
+  "hint.search": "Buscar",
   "hint.select": "Selecionar",
   "hint.turn_off": "Desligar",
 
@@ -207,15 +209,22 @@
   "launch.remote_off": "O jogo não iniciou: os recursos remotos do console estão desativados. Ative-os nas configurações dele, em Dispositivos e conexões, Recursos remotos.",
   "launch.unreachable": "O jogo não iniciou: não foi possível acessar o Xbox Live.",
 
+  "library.cloud_game": "{name}, nuvem",
+  "library.cloud_not_listed": "Não foi possível listar os jogos na nuvem.",
   "library.games_on": "Jogos em",
   "library.no_games": "O console não tem jogos na lista.",
+  "library.no_match": "Nenhum jogo com esse nome.",
   "library.no_token": "A biblioteca não foi atualizada: não foi possível usar o login.",
   "library.not_found": "A biblioteca não foi atualizada: o Xbox Live não reconhece o console como um dos consoles da conta.",
   "library.not_paired": "A biblioteca não foi atualizada: o console não está vinculado à conta.",
+  "library.play_in_cloud": "Jogar na nuvem",
+  "library.play_on": "Jogar em {console}",
   "library.refused": "A biblioteca não foi atualizada: o Xbox Live recusou o pedido.",
   "library.remote_off": "A biblioteca não foi atualizada: os recursos remotos do console estão desativados. Ative-os nas configurações dele, em Dispositivos e conexões, Recursos remotos.",
+  "library.search": "Buscar um jogo",
   "library.unreachable": "A biblioteca não foi atualizada: não foi possível acessar o Xbox Live.",
   "library.updating": "Atualizando a biblioteca",
+  "library.uses_playtime": "Isso usa seu tempo de jogo na nuvem.",
 
   "loading.cloud": "Iniciando {game} na nuvem",
 

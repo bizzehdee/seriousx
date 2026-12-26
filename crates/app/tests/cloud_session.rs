@@ -271,15 +271,16 @@ async fn mount_games(server: &MockServer, titles: &[(&str, &str)], named: serde_
             .mount(server)
             .await;
     }
+    let art = json!({ "URL": "//store-images.s-microsoft.com/image/made.up" });
     Mock::given(method("POST"))
         .and(path("/v3/products"))
         .and(body_json(json!({ "Products": named })))
         .respond_with(ok(json!({ "Products": {
-            "9AAA": { "ProductTitle": "zebra Run" },
-            "9DDD": { "ProductTitle": "Mole Hill" },
-            "9BBB": { "ProductTitle": "Contoso Racing" },
-            "9CCC": { "ProductTitle": "Apple Farm" },
-            "9EEE": { "ProductTitle": "Beta Quest" },
+            "9AAA": { "ProductTitle": "zebra Run", "Image_Tile": art },
+            "9DDD": { "ProductTitle": "Mole Hill", "Image_Tile": art },
+            "9BBB": { "ProductTitle": "Contoso Racing", "Image_Tile": art },
+            "9CCC": { "ProductTitle": "Apple Farm", "Image_Tile": art },
+            "9EEE": { "ProductTitle": "Beta Quest", "Image_Tile": art },
         } })))
         .up_to_n_times(1)
         .expect(1)

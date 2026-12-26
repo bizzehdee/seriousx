@@ -43,6 +43,8 @@ Open Sans, Regular and SemiBold, built into the program. The delay overlay keeps
 
 The margin at the window's sides is 56 points, and 24 on a window narrower than 900. A button is 44 high with corners of 8; a panel's corners are 14; a game's tile is a square with corners of 10. The focus outline is 3 wide, 3 outside its control.
 
+A game that can be played in the cloud has a white cloud on a Ground badge, 44 by 34, 8 from the top right corner of its tile (#237).
+
 ## The controller
 
 The controller buttons view shows a controller drawn by the client (`crates/app/src/controller_outline.rs`), not a picture file. The left half is laid out and the right half mirrors it. The body is Surface and its buttons are Raised, with lines 2 wide in Text, or in Quiet text for what nothing drives. The triggers and bumpers rise from behind the body, and the D-pad is one cross.
@@ -67,3 +69,4 @@ None.
 | 2026-12-22 | Added | The pressed look ([#242](https://github.com/bizzehdee/seriousx/issues/242)). |
 | 2026-12-22 | Added | The controller of the controller buttons view (#232). |
 | 2026-12-26 | Added | Languages, and room for longer texts (#243). |
+| 2026-12-26 | Added | The cloud on a tile (#237). |

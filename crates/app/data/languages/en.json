@@ -109,6 +109,7 @@
   "delay.total": "total",
 
   "end.by_service": "The streaming service ended the session.",
+  "end.cloud_connection_lost": "The connection to Xbox Cloud Gaming was lost.",
   "end.connection_failed": "The connection to the console failed.",
   "end.connection_lost": "The connection to the console was lost.",
   "end.keep_holding": "Keep holding to end the session: {seconds} s",
@@ -155,6 +156,7 @@
   "hint.next_tab": "Next tab",
   "hint.play": "Play",
   "hint.previous_tab": "Previous tab",
+  "hint.search": "Search",
   "hint.select": "Select",
   "hint.turn_off": "Turn off",
 
@@ -219,15 +221,22 @@
   "launch.remote_off": "The game did not start: the console's remote features are off. Turn them on in its settings, under Devices & connections, Remote features.",
   "launch.unreachable": "The game did not start: Xbox Live could not be reached.",
 
+  "library.cloud_game": "{name}, Cloud",
+  "library.cloud_not_listed": "The cloud games could not be listed.",
   "library.games_on": "Games on",
   "library.no_games": "The console lists no games.",
+  "library.no_match": "No game with that name.",
   "library.no_token": "The library was not updated: the sign-in could not be used.",
   "library.not_found": "The library was not updated: Xbox Live does not know the console as one of the account's consoles.",
   "library.not_paired": "The library was not updated: the console is not paired with the account.",
+  "library.play_in_cloud": "Play in the cloud",
+  "library.play_on": "Play on {console}",
   "library.refused": "The library was not updated: Xbox Live refused the request.",
   "library.remote_off": "The library was not updated: the console's remote features are off. Turn them on in its settings, under Devices & connections, Remote features.",
+  "library.search": "Search the games",
   "library.unreachable": "The library was not updated: Xbox Live could not be reached.",
   "library.updating": "Updating the library",
+  "library.uses_playtime": "This uses your cloud playtime.",
 
   "loading.cloud": "Starting {game} in the cloud",
 
