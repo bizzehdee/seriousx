@@ -40,7 +40,7 @@ A10 is measured: 3.28 and about 2.95 MB per second in two runs, for a stream of 
 | K3 | `xal` states that it is unofficial and that Microsoft does not endorse it. An unofficial client may conflict with the Xbox terms of service. | The owner must check the terms before any distribution. This is the owner's decision, not the agent's. |
 | K4 | `gpu-video` is at version 0.5.0 and is partly documented. | Pin exact versions. Wrap each crate behind the project's own traits. |
 | K5 | Vulkan Video support depends on the GPU driver. Some drivers do not expose it. | Run the `vulkaninfo` check in M0. Build a fallback decoder when a real device fails. |
-| K6 | The Microsoft Services Agreement, section 8.b.vii, does not allow access to the services by unauthorized third-party applications. A cloud session also uses the account's monthly playtime. See [the record](decisions/cloud-gaming.md). | The owner decides whether cloud gaming is built (#233). No cloud session starts without the user asking for that game. |
+| K6 | The Microsoft Services Agreement, section 8.b.vii, does not allow access to the services by unauthorized third-party applications. A cloud session also uses the account's monthly playtime. See [the record](decisions/cloud-gaming.md). | The owner decided on 2026-12-26 to build it, told of both (#233). No cloud session starts without the user asking for that game. |
 
 ## Open questions
 
@@ -50,6 +50,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Changed | K6: the owner decided to go on with cloud gaming (#233). |
 | 2026-12-26 | Added | K6: the terms of Xbox Cloud Gaming and its playtime limits (#233). |
 | 2026-12-13 | Changed | A2 and K1: the owner keeps the client ID of an official app, and A2's test (T103) is dropped. |
 | 2026-12-11 | Changed | Links to tasks, bugs, specs and summaries point at their GitHub issues and milestones, where they moved. |

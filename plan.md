@@ -18,6 +18,7 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 - Keyboard and mouse input, and a choice of the input device.
 - A minimal UI: sign-in screen, console picker, stream view, latency overlay, settings window. The stream window runs windowed or fills the screen.
 - The window in more than one language: English, French, Spanish and Brazilian Portuguese (#243). See [Features](docs/features.md#language).
+- Xbox Cloud Gaming: the games that the signed-in account may play in the cloud, beside those on the console (#234 to #237). See [the record](docs/decisions/cloud-gaming.md).
 - Packages for Windows and Linux. See [Features](docs/features.md#packages).
 - A software decoder and a software renderer, which the user can force, and a choice of the highest stream resolution if the service offers one.
 - A controller input system of the client's own, on each system's interfaces, in place of `gilrs`, which the owner decided on 2026-12-12 to remove (#193). See [Features](docs/features.md#controller-input-system).
@@ -25,7 +26,6 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 
 **Out of scope for version 1**
 
-- Xbox Cloud Gaming (xCloud).
 - macOS. It comes later, when the owner has a Mac to test with.
 - Android. It comes after version 1, as an APK to install by hand and an Android App Bundle for Google Play, as the owner asked. Research comes first (#220). See [Future backends](docs/future-backends.md#android).
 - Fallback decoders and fallback renderers other than the software decoder and the software renderer. They are planned, not built. See [Future backends](docs/future-backends.md).
@@ -43,7 +43,7 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 | [Architecture](docs/architecture.md) | Workspace layout, dependency rules, core interfaces, backend selection and recovery. |
 | [Authentication](docs/authentication.md) | The sign-in flow, the tokens, and the structure of the `auth` crate. |
 | [Protocol](docs/protocol.md) | The session flow, media, data channels and input. |
-| [Risks](docs/risks.md) | The unverified assumptions A1 to A10 and the known risks K1 to K5. |
+| [Risks](docs/risks.md) | The unverified assumptions A1 to A10 and the known risks K1 to K6. |
 | [Future backends](docs/future-backends.md) | Decoders, renderers and platforms planned after version 1. |
 | [Working rules](docs/working-rules.md) | The rules the code agent follows, and the steps that need the owner. |
 | [References](docs/references.md) | The open-source projects used as sources of truth. |
@@ -60,6 +60,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Changed | Xbox Cloud Gaming is in scope, as the owner decided after its check (#233). It was out of scope before. |
 | 2026-12-26 | Added | The window in more than one language is in scope, as the owner asked (#243). |
 | 2026-12-20 | Added | Android is planned after version 1, as an APK and an Android App Bundle, as the owner asked (#220). |
 | 2026-12-12 | Changed | The client's own controller input system replaces `gilrs`, as the owner decided (#193). |

@@ -1,6 +1,6 @@
 # Xbox Cloud Gaming: the sign-in, the games and one stream
 
-Task [#233](https://github.com/bizzehdee/seriousx/issues/233). The references were read on 2026-12-22, and the first probe ran on 2026-12-26. No probe code is in the repository.
+Task [#233](https://github.com/bizzehdee/seriousx/issues/233). The references were read on 2026-12-22, and both probes ran on 2026-12-26. No probe code is in the repository.
 
 ## The question
 
@@ -32,7 +32,23 @@ What this means for the later tasks:
 
 ## Probe 2: one stream
 
-Not run. It uses playtime, so it waits for the owner's agreement and choice of a game.
+Run on Linux on 2026-12-26 with the owner's agreement and choice of game, once, for 65 seconds of stream. It was the client's own session code, with the cloud's token, path and a `titleId`, and `serverId` empty.
+
+| Step | Result |
+|---|---|
+| `GET /v1/waittime/<title ID>` | 200: `estimatedAllocationTimeInSeconds` 0, `estimatedProvisioningTimeInSeconds` 10, `estimatedTotalWaitTimeInSeconds` 10 |
+| `POST /v5/sessions/cloud/play` | 202, with `sessionPath` and `queueConfig` |
+| The states | `ReadyToConnect` after 0.1 s, `Provisioning` after 1.1 s once the MSAL token was sent, `Provisioned` after 9.0 s |
+| SDP, ICE and the handshake | As with a console. Connected 1.2 s after `Provisioned`. |
+| Video | H.264 Main, 1920 by 1080: 3,528 frames in 64.8 s, 54 a second on average, over still menus at 0.09 MB per second. No frame followed a gap. |
+| Sound | 3,221 packets, with no gap |
+| Controller | Both presses of A worked: the title screen gave way to the profile choice, and that to the game's menu |
+| Rumble | None arrived, and nothing in the menus was known to cause any |
+| `DELETE` of the session | Accepted |
+
+- The messages are a console's, and `titleinfo` names the game. `/streaming/systemUi/messages/ShowGameTimeNotification` is a message the client does not know; it came four times, and its content was not read. It may tell the playtime.
+- The service showed the game's own picture while the game loaded.
+- Nothing in the client's connection, video, sound or input had to change.
 
 ## The limits and the terms
 
@@ -41,10 +57,12 @@ Not run. It uses playtime, so it waits for the owner's agreement and choice of a
 
 ## Decision
 
-Open. The owner decides whether to go on after reading this record.
+On 2026-12-26 the owner, told of the terms and the limits, decided to go on. The library shows only the cloud games that the signed-in account may play. The tasks are #234 to #237.
 
 ## Not verified
 
-- That a cloud session starts, and that its video, sound, controller and rumble work with the client as it is.
-- The states of the queue, and the codes of the errors for no playtime and for a game that is not available.
+- `WaitingForResources`, the state of the queue: there was no wait.
+- The codes of the errors for no playtime and for a game that is not available. Causing them on purpose would use up the owner's playtime, so an unknown code is shown as it is.
+- Rumble, the picture over a long session, and a game that needs another resolution.
 - The sign-in on Windows, and an account that `xgpuweb` refuses.
+- What `ShowGameTimeNotification` holds.
