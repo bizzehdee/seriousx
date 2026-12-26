@@ -172,6 +172,15 @@
   "filter.title": "Filtrer",
   "filter.xbox_one": "Jouable sur Xbox One",
 
+  "friends.last_seen": "Vu pour la dernière fois : {date}",
+  "friends.loading": "Récupération de vos amis sur Xbox Live",
+  "friends.no_token": "Amis inconnus : la connexion au compte n'a pas pu être utilisée.",
+  "friends.none": "Vous n'avez pas encore d'amis sur Xbox Live.",
+  "friends.offline": "Hors ligne",
+  "friends.online": "En ligne",
+  "friends.refused": "Xbox Live n'a pas donné vos amis.",
+  "friends.unreachable": "Xbox Live est injoignable.",
+
   "game.achievements": "Succès",
   "game.achievements_count": "{earned} sur {all}",
   "game.achievements_missing": "Xbox Live n'a pas donné les succès.",
@@ -532,6 +541,7 @@
   "sign_in.your_code": "Votre code",
 
   "tab.consoles": "Consoles",
+  "tab.friends": "Amis",
   "tab.library": "Ma bibliothèque",
   "tab.settings": "Paramètres",
 

@@ -8,7 +8,6 @@
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     fs,
-    ops::Range,
 };
 
 use crate::{
@@ -19,6 +18,7 @@ use crate::{
     console_library::Game,
     console_view::TURN_OFF_KEY,
     filter_panel::FilterPanel,
+    friends_view::FriendsView,
     game_art,
     game_details::{GameDetails, Genre},
     game_page::{GamePage, PageAnswer, PageGame},
@@ -26,6 +26,7 @@ use crate::{
     library_filter::{Filter, Order},
     library_store::LibraryStore,
     remote_pictures::RemotePictures,
+    row_list::rows_to_draw,
     screens::{Action, ConsoleEntry},
     settings_screen::back_pressed,
     text, theme,
@@ -132,11 +133,13 @@ pub(crate) enum Tab {
     #[default]
     Consoles,
     Library,
+    /// The user's friends (#250).
+    Friends,
     /// The settings, which are a screen of their own (#221).
     Settings,
 }
 
-/// What the library tab shows, kept across sessions.
+/// What the library tab and the friends tab show, kept across sessions.
 #[derive(Default)]
 pub(crate) struct LibraryView {
     /// The tab shown.
@@ -178,7 +181,9 @@ pub(crate) struct LibraryView {
     page: Option<(Tile, GamePage)>,
     /// The tile to give the focus back to, once the page has closed.
     back_to: Option<egui::Id>,
-    /// The pictures of the page.
+    /// The friends tab.
+    pub(crate) friends: FriendsView,
+    /// The pictures of the page and of the friends.
     pub(crate) pictures: RemotePictures,
     store: Option<LibraryStore>,
     cloud_art: Option<CloudArtStore>,
@@ -989,18 +994,6 @@ fn order_text(order: Order) -> &'static str {
     }
 }
 
-/// Which of `rows` rows, each `step` high with its gap, are drawn when the
-/// heights `seen` of them show: those, and one beyond at each side. The
-/// first row counts as beyond only when it is less than a row away.
-pub(crate) fn rows_to_draw(seen: egui::Rangef, step: f32, rows: usize) -> Range<usize> {
-    if seen.max < -step {
-        return 0..0;
-    }
-    let first = (seen.min / step).floor().max(0.0) as usize;
-    let last = (seen.max / step).ceil().max(0.0) as usize;
-    first.saturating_sub(1).min(rows)..(last + 1).min(rows)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1652,15 +1645,6 @@ mod tests {
 
     #[test]
     fn only_the_rows_near_the_screen_are_drawn_and_want_art() {
-        let range = |min, max| egui::Rangef { min, max };
-        assert_eq!(rows_to_draw(range(0.0, 500.0), 200.0, 100), 0..4);
-        assert_eq!(rows_to_draw(range(450.0, 950.0), 200.0, 100), 1..6);
-        assert_eq!(rows_to_draw(range(19_500.0, 20_000.0), 200.0, 100), 96..100);
-        assert_eq!(rows_to_draw(range(0.0, 500.0), 200.0, 0), 0..0);
-        // A group that starts below what shows.
-        assert_eq!(rows_to_draw(range(-600.0, -100.0), 200.0, 100), 0..1);
-        assert_eq!(rows_to_draw(range(-900.0, -300.0), 200.0, 100), 0..0);
-
         let context = theme::new_context();
         let entries = [entry("Den", "CONSOLE1")];
         let mut view = view_with(vec![game("AAA1", "Installed")]);

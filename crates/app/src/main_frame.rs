@@ -20,12 +20,13 @@ const HINTS: f32 = 48.0;
 pub(crate) const PREVIOUS_TAB: egui::Key = egui::Key::PageUp;
 pub(crate) const NEXT_TAB: egui::Key = egui::Key::PageDown;
 
-const TABS: [Tab; 3] = [Tab::Consoles, Tab::Library, Tab::Settings];
+const TABS: [Tab; 4] = [Tab::Consoles, Tab::Library, Tab::Friends, Tab::Settings];
 
 fn name(tab: Tab) -> &'static str {
     match tab {
         Tab::Consoles => text::tab_consoles(),
         Tab::Library => text::tab_library(),
+        Tab::Friends => text::tab_friends(),
         Tab::Settings => text::tab_settings(),
     }
 }
@@ -100,6 +101,13 @@ fn show_header(ui: &mut egui::Ui, open: Option<Tab>, battery: Option<&str>) -> O
         ui.label(theme::semibold("SeriousX", theme::HEADING));
         return None;
     };
+    // Four tabs and the battery have less room in a narrow window.
+    let narrow = ui.max_rect().width() < NARROW;
+    let padding = if narrow { 10.0 } else { 18.0 };
+    ui.spacing_mut().button_padding.x = padding;
+    if narrow {
+        ui.spacing_mut().item_spacing.x = 4.0;
+    }
     let mut chosen = None;
     for tab in TABS {
         let colour = if tab == open {
@@ -113,7 +121,7 @@ fn show_header(ui: &mut egui::Ui, open: Option<Tab>, battery: Option<&str>) -> O
                 .min_size(vec2(0.0, theme::CONTROL)),
         );
         if tab == open {
-            let line = button.rect.shrink2(vec2(18.0, 0.0));
+            let line = button.rect.shrink2(vec2(padding, 0.0));
             ui.painter().hline(
                 line.x_range(),
                 line.bottom(),
@@ -125,9 +133,15 @@ fn show_header(ui: &mut egui::Ui, open: Option<Tab>, battery: Option<&str>) -> O
         }
     }
     if let Some(battery) = battery {
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(theme::quiet(battery));
-        });
+        let text = ui.painter().layout_no_wrap(
+            battery.to_owned(),
+            egui::FontId::proportional(theme::SMALL),
+            theme::QUIET,
+        );
+        // The tabs matter more where a language leaves no room for both.
+        if text.size().x <= ui.available_width() {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(text));
+        }
     }
     chosen
 }
@@ -193,12 +207,32 @@ mod tests {
     }
 
     #[test]
+    fn the_battery_shows_only_where_it_has_room_beside_the_tabs() {
+        for (width, shown) in [(800.0, true), (560.0, false)] {
+            let context = theme::new_context();
+            let size = vec2(width, 600.0);
+            let texts = theme::testing::frame(&context, size, Vec::new(), |ui| {
+                show(
+                    ui,
+                    Some(Tab::Consoles),
+                    Some("Controller 80 %"),
+                    &[],
+                    |_| (),
+                );
+            });
+            let battery = texts.iter().any(|(text, _)| text == "Controller 80 %");
+            assert_eq!(battery, shown, "{width}");
+        }
+    }
+
+    #[test]
     fn the_bumpers_go_along_the_tabs_and_stop_at_the_ends() {
         for (open, key, to) in [
             (Tab::Consoles, NEXT_TAB, Some(Tab::Library)),
-            (Tab::Library, NEXT_TAB, Some(Tab::Settings)),
+            (Tab::Library, NEXT_TAB, Some(Tab::Friends)),
+            (Tab::Friends, NEXT_TAB, Some(Tab::Settings)),
             (Tab::Settings, NEXT_TAB, None),
-            (Tab::Settings, PREVIOUS_TAB, Some(Tab::Library)),
+            (Tab::Settings, PREVIOUS_TAB, Some(Tab::Friends)),
             (Tab::Consoles, PREVIOUS_TAB, None),
         ] {
             assert_eq!(tab_after(open, events_for_key(key)), to, "{open:?} {key:?}");

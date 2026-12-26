@@ -7,25 +7,21 @@ use egui::{Align, Align2, FontId, Layout, Sense, vec2};
 use crate::{
     cloud_library::CloudGame,
     game_progress::{Achievement, AchievementState, GameProgress},
-    library_view::rows_to_draw,
     remote_pictures::RemotePictures,
-    settings_screen, text, theme,
+    row_list, settings_screen, text, theme,
     xbox_api::ApiError,
 };
 
 /// The width and height of the game's art, in points.
 const ART: f32 = 176.0;
-/// The height of an achievement's row, and the space beneath it.
+/// The height of an achievement's row.
 const ROW: f32 = 84.0;
-const ROW_GAP: f32 = 8.0;
 /// The size of an achievement's icon, which is as wide as a screen.
 const ICON: egui::Vec2 = vec2(100.0, 56.0);
 /// The space inside a row.
 const PADDING: f32 = 14.0;
 /// The width at a row's right for the gamerscore and the state.
 const STATE: f32 = 150.0;
-/// The space for the scroll bar.
-const SCROLL_BAR: f32 = 14.0;
 
 /// The game that a page is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -236,27 +232,14 @@ impl GamePage {
                 achievements.len(),
             )));
         });
-        let scrolled_to = &mut self.scrolled_to;
-        egui::ScrollArea::vertical()
-            .id_salt("achievements")
-            .auto_shrink([false, false])
-            .show_viewport(ui, |ui, viewport| {
-                let step = ROW + ROW_GAP;
-                ui.set_height(step * achievements.len() as f32 - ROW_GAP);
-                let area = ui.max_rect();
-                for index in rows_to_draw(viewport.y_range(), step, achievements.len()) {
-                    let rect = egui::Rect::from_min_size(
-                        area.min + vec2(0.0, step * index as f32),
-                        vec2(area.width() - SCROLL_BAR, ROW),
-                    );
-                    let row = show_achievement(ui, rect, index, &achievements[index], pictures);
-                    // The controller scrolls by going from one to the next.
-                    if row.has_focus() && *scrolled_to != Some(index) {
-                        *scrolled_to = Some(index);
-                        ui.scroll_to_rect(rect.expand(ROW_GAP), None);
-                    }
-                }
-            });
+        row_list::show(
+            ui,
+            "achievements",
+            achievements.len(),
+            ROW,
+            &mut self.scrolled_to,
+            |ui, index, rect| show_achievement(ui, rect, index, &achievements[index], pictures),
+        );
     }
 }
 

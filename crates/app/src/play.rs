@@ -72,6 +72,8 @@ use crate::{
     decode_thread::{DecodeThread, Outcome},
     delay_overlay,
     folder_chooser::{FolderPick, next_pick, pick_folder},
+    friends::{self, Friend},
+    friends_view::FriendsView,
     game_art::{GameArt, Picture},
     game_progress::{self, GameProgress},
     input_delay::InputDelayMeter,
@@ -2290,6 +2292,20 @@ fn ask_progress<'a>(manager: &'a TokenManager, api: &'a XboxApi, title_id: u32) 
     })
 }
 
+/// The friends being asked for (#250).
+type FriendsAsk<'a> = Pin<Box<dyn Future<Output = Result<Vec<Friend>, ApiError>> + 'a>>;
+
+/// Asks Xbox Live for the user's friends, in the window's language.
+fn ask_friends<'a>(manager: &'a TokenManager, api: &'a XboxApi) -> FriendsAsk<'a> {
+    let language = text::language().tag();
+    Box::pin(async move {
+        match &library::token(manager).await {
+            Ok(token) => friends::ask(api, token, language).await,
+            Err(_) => Err(ApiError::NoToken),
+        }
+    })
+}
+
 /// The next picture that was fetched, or never without a client.
 async fn next_picture(fetch: &mut Option<PictureFetch>) -> (PictureName, Option<Picture>) {
     match fetch {
@@ -2355,6 +2371,7 @@ async fn run_screens(
         .inspect_err(|error| tracing::warn!(%error, "Xbox Live cannot be asked"))
         .ok();
     let mut asking_progress: Option<ProgressAsk<'_>> = None;
+    let mut asking_friends: Option<FriendsAsk<'_>> = None;
     let mut work: Option<Work<'_>> = Some(Box::pin(async {
         Step::Checked(stored_sign_in::use_stored_sign_in(manager).await)
     }));
@@ -2393,6 +2410,8 @@ async fn run_screens(
             // session, it could hold the lock on the tokens.
             relisting = None;
             asking_regions = None;
+            asking_friends = None;
+            library_view.friends.given_up();
             relist.reset();
             let session = match job {
                 Job::StartSession(console) => Some((Place::Console(console), None)),
@@ -2718,6 +2737,21 @@ async fn run_screens(
                 None => library_view.progress_answered(title_id, Err(ApiError::Unreachable)),
             }
         }
+        if !screens::shows_friends(&shown, &library_view) {
+            asking_friends = None;
+            library_view.friends.given_up();
+        } else if library_view.friends.take_due(Instant::now()) {
+            match &xbox_api {
+                Some(api) => asking_friends = Some(ask_friends(manager, api)),
+                None => {
+                    let failed = Err(ApiError::Unreachable);
+                    library_view.friends.answered(failed, Instant::now());
+                }
+            }
+        }
+        let friends_at = screens::shows_friends(&shown, &library_view)
+            .then(|| library_view.friends.next_due())
+            .flatten();
         if !screens::shows_cloud_region(&shown) {
             regions_asked = false;
         } else if !regions_asked && manager.cloud_regions().is_empty() {
@@ -2752,6 +2786,7 @@ async fn run_screens(
                         let listed = matches!(step, Step::Listed(_));
                         if matches!(step, Step::SignedOut(_)) {
                             library_view.cleared();
+                            library_view.friends = FriendsView::default();
                         }
                         (shown, next_job, code) = after_step(&shown, step, session_start);
                         // The games last played show beside the consoles
@@ -2784,6 +2819,12 @@ async fn run_screens(
                 asking_progress = None;
                 library_view.progress_answered(title_id, result);
             }
+            friends = next_list(&mut asking_friends) => {
+                asking_friends = None;
+                library_view.friends.answered(friends, Instant::now());
+            }
+            // The loop asks for them again.
+            () = repaint_due(friends_at) => {}
             (name, picture) = next_picture(&mut picture_fetch) => {
                 library_view.pictures.fetched(screen.ui.context(), name, picture);
             }

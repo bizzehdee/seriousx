@@ -43,6 +43,8 @@ pub enum Service {
     XboxUserStats,
     /// Xbox Live's image server, which has the achievements' icons (#249).
     XboxLiveImages,
+    /// Xbox Live's service of the user's friends (#250).
+    XboxPeopleHub,
 }
 
 impl fmt::Display for Service {
@@ -63,6 +65,7 @@ impl fmt::Display for Service {
             Service::XboxAchievements => "the Xbox achievements service",
             Service::XboxUserStats => "the Xbox statistics service",
             Service::XboxLiveImages => "the Xbox image service",
+            Service::XboxPeopleHub => "the Xbox friends service",
         })
     }
 }

@@ -49,6 +49,10 @@ The library's filter is a panel over the window, at most 860 wide. A choice is a
 
 The page of a game has its art, 176 square, beside its name, what is known of it, and its buttons. An achievement is a Surface row 84 high with its icon at the left, 100 by 56, and its gamerscore and state at the right; one not unlocked has its name in Quiet text and its icon dimmed (#249).
 
+A friend is a Surface row 72 high with a round picture of 48 at the left, and the gamertag above what the friend does. One who is online has a green dot on the picture; one who is not has the name in Quiet text and the picture dimmed (#250).
+
+On a window narrower than 900, the tabs stand closer together: 10 points of padding, and 4 between them. The controller's battery is left out where it has no room beside them (#250).
+
 ## The controller
 
 The controller buttons view shows a controller drawn by the client (`crates/app/src/controller_outline.rs`), not a picture file. The left half is laid out and the right half mirrors it. The body is Surface and its buttons are Raised, with lines 2 wide in Text, or in Quiet text for what nothing drives. The triggers and bumpers rise from behind the body, and the D-pad is one cross.
@@ -77,3 +81,4 @@ None.
 | 2026-12-26 | Added | The headings of a split library (#246). |
 | 2026-12-26 | Added | The library's filter panel (#247). |
 | 2026-12-26 | Added | The page of a game (#249). |
+| 2026-12-26 | Added | The friends, and the tabs on a narrow window (#250). |

@@ -36,7 +36,7 @@ impl Order {
 
 /// `name` as it is compared: small letters without accents, digits and
 /// spaces.
-fn sort_key(name: &str) -> String {
+pub(crate) fn sort_key(name: &str) -> String {
     name.chars()
         .flat_map(char::to_lowercase)
         .filter(|letter| letter.is_alphanumeric() || *letter == ' ')

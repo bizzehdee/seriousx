@@ -12,9 +12,10 @@ Both took the web token that the library uses, with no signature, and answered 2
 
 | Request | Contract | What it gives |
 |---|---|---|
-| `GET peoplehub.xboxlive.com/users/me/people/friends/decoration/detail,preferredcolor,multiplayersummary,presencedetail` | 7 | `people[]`: `gamertag`, `modernGamertag` with its suffix, `displayPicRaw`, `presenceState`, `presenceText`, `lastSeenDateTimeUtc`, and `presenceDetails[]` with `State`, `Device`, `TitleId`, `PresenceText`, `IsGame`, `IsPrimary` |
+| `GET peoplehub.xboxlive.com/users/me/people/friends/decoration/presencedetail` | 7 | `people[]`: `gamertag`, `modernGamertag` with its suffix, `displayPicRaw`, `presenceState`, `presenceText`, `lastSeenDateTimeUtc`, and `presenceDetails[]` with `State`, `Device`, `TitleId`, `PresenceText`, `IsGame`, `IsPrimary` |
 | `GET userpresence.xboxlive.com/users/me/groups/People?level=all` | 3 | `state`, and `lastSeen` with the device, the game and the time |
 
+- The probe asked for the decorations `detail,preferredcolor,multiplayersummary` too. The client does without them, and the fields that it reads still come.
 - The friends' list has the presence with it, so the second request adds nothing.
 - `lastSeenDateTimeUtc` and `presenceDetails` are missing for some friends.
 - `isFriend` is true at the top of an entry, and false in its `detail`: read the one at the top.

@@ -1,5 +1,5 @@
 //! One request to an Xbox Live service for the user's own data: a game's
-//! progress (#249). The URLs and the answers name the user and what the user
+//! progress (#249) and the friends (#250). The URLs and the answers name the user and what the user
 //! plays, so nothing of them is logged beyond the service and the status.
 
 use std::time::Duration;
@@ -34,13 +34,17 @@ pub(crate) struct XboxApi {
     endpoints: Endpoints,
 }
 
+/// The largest answer read from most services, in bytes.
+pub(crate) const USUAL_LIMIT: usize = 1024 * 1024;
+
 /// Where a request goes: the service, the version of its contract, the path
-/// and the query.
+/// and the query; and the largest answer read, in bytes.
 pub(crate) struct Target<'a> {
     pub(crate) service: Service,
     pub(crate) contract: &'static str,
     pub(crate) path: &'a str,
     pub(crate) query: &'a [(&'a str, &'a str)],
+    pub(crate) limit: usize,
 }
 
 impl XboxApi {
@@ -118,14 +122,22 @@ impl XboxApi {
             }
         };
         let service = target.service;
-        let mut reply = self.http.send(service, request).await.map_err(failed)?;
+        let mut reply = self
+            .http
+            .send_up_to(service, request, target.limit)
+            .await
+            .map_err(failed)?;
         if reply.status == StatusCode::TOO_MANY_REQUESTS
             && let (Some(wait), Some(again)) = (reply.retry_after, again)
             && wait <= LONGEST_WAIT
         {
             tracing::info!(%service, seconds = wait.as_secs(), "waiting for a busy service");
             tokio::time::sleep(wait).await;
-            reply = self.http.send(service, again).await.map_err(failed)?;
+            reply = self
+                .http
+                .send_up_to(service, again, target.limit)
+                .await
+                .map_err(failed)?;
         }
         reply.success_json().map_err(failed)
     }
@@ -161,6 +173,7 @@ pub(crate) mod tests {
         contract: "2",
         path: "/thing",
         query: &[("titleId", "7")],
+        limit: USUAL_LIMIT,
     };
 
     async fn ask(server: &MockServer) -> Result<Value, ApiError> {

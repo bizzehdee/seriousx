@@ -784,13 +784,17 @@ pub(crate) fn show(
             UiScreen::Consoles { ended, stage } => {
                 // The settings are a screen of their own.
                 let tab = match library.tab {
-                    Tab::Library => Tab::Library,
+                    tab @ (Tab::Library | Tab::Friends) => tab,
                     Tab::Consoles | Tab::Settings => Tab::Consoles,
                 };
                 let hints = picker_hints(tab, library.page_open());
                 let (chosen, action) = main_frame::show(ui, Some(tab), battery, &hints, |ui| {
                     show_ended(ui, ended.as_ref());
                     match stage {
+                        _ if tab == Tab::Friends => {
+                            library.friends.show(ui, &mut library.pictures);
+                            None
+                        }
                         PickerStage::Choosing(entries) if tab == Tab::Library => {
                             library.show(ui, entries, None)
                         }
@@ -816,6 +820,11 @@ pub(crate) fn show(
         .inner
 }
 
+/// Whether the friends tab shows.
+pub(crate) fn shows_friends(screen: &UiScreen, library: &LibraryView) -> bool {
+    matches!(screen, UiScreen::Consoles { .. }) && library.tab == Tab::Friends
+}
+
 /// What the controller's buttons do on `tab` of the picker.
 /// `page` is whether the page of a game shows.
 fn picker_hints(tab: Tab, page: bool) -> Vec<main_frame::Hint> {
@@ -826,6 +835,7 @@ fn picker_hints(tab: Tab, page: bool) -> Vec<main_frame::Hint> {
             ("X", text::hint_filter()),
             ("Y", text::hint_search()),
         ],
+        Tab::Friends => Vec::new(),
         Tab::Consoles | Tab::Settings => {
             vec![("A", text::hint_select()), ("X", text::hint_turn_off())]
         }
@@ -1980,6 +1990,21 @@ mod tests {
         let (action, _) =
             main_window_frame(&context, &entries, &mut library, click_at(tab.center()));
         assert_eq!(action, Some(Action::ShowTab(Tab::Consoles)));
+    }
+
+    #[test]
+    fn the_friends_show_only_on_their_tab_of_the_picker() {
+        let choosing = picker(None, PickerStage::Choosing(vec![entry("Den")]));
+        let mut library = LibraryView::default();
+        for (tab, shown) in [
+            (Tab::Consoles, false),
+            (Tab::Library, false),
+            (Tab::Friends, true),
+        ] {
+            library.tab = tab;
+            assert_eq!(shows_friends(&choosing, &library), shown, "{tab:?}");
+        }
+        assert!(!shows_friends(&UiScreen::Checking, &library));
     }
 
     #[test]

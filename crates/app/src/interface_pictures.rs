@@ -25,6 +25,7 @@ use crate::{
     console_library::Game,
     delay_overlay,
     filter_panel::FilterPanel,
+    friends_view::tests::friend,
     game_details::Genre,
     game_page::{GamePage, PageGame},
     game_progress::{Achievement, AchievementState, GameProgress},
@@ -354,6 +355,28 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             screens::show(ui, &mut screen, &signed_out, battery, &mut found);
         });
     }
+    let friends = || {
+        vec![
+            friend("TidalFox", true, Some("Paper Kings")),
+            friend("MapleRook#4821", true, None),
+            friend("NorthPier", false, None),
+            friend("QuietComet", false, None),
+        ]
+    };
+    for (name, answer) in [
+        ("friends-asking", None),
+        ("friends", Some(Ok(friends()))),
+        ("friends-none", Some(Ok(Vec::new()))),
+        ("friends-failed", Some(Err(ApiError::Unreachable))),
+    ] {
+        let (mut screen, mut library) = (choosing(&consoles), library(Tab::Friends));
+        if let Some(answer) = answer {
+            library.friends.answered(answer, std::time::Instant::now());
+        }
+        take(name, window, 5, &mut |ui| {
+            screens::show(ui, &mut screen, &signed_out, battery, &mut library);
+        });
+    }
     let mut settings = Vec::new();
     for section in Section::ALL {
         let mut draft = draft();
@@ -486,7 +509,11 @@ const ACHIEVEMENT: &str =
 
 /// What the screens show that is not the client's text: names, and what is
 /// written the same in every language.
-const NAMES: [&str; 31] = [
+const NAMES: [&str; 35] = [
+    "TidalFox",
+    "MapleRook#4821",
+    "NorthPier",
+    "QuietComet",
     ACHIEVEMENT,
     "Bilinear",
     "https://www.microsoft.com/link",

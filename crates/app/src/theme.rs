@@ -75,7 +75,12 @@ fn semibold_family() -> FontFamily {
 
 /// `text` in the semibold font at `size`.
 pub(crate) fn semibold(text: impl Into<String>, size: f32) -> egui::RichText {
-    egui::RichText::new(text).font(FontId::new(size, semibold_family()))
+    egui::RichText::new(text).font(semibold_font(size))
+}
+
+/// The semibold font at `size`.
+pub(crate) fn semibold_font(size: f32) -> FontId {
+    FontId::new(size, semibold_family())
 }
 
 /// `text` as a second line, help or a hint.

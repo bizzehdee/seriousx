@@ -11,7 +11,7 @@ use seriousx_auth::{Service, XboxToken};
 use crate::{
     remote_pictures::PictureName,
     title_hub,
-    xbox_api::{ApiError, Target, XboxApi},
+    xbox_api::{ApiError, Target, USUAL_LIMIT, XboxApi},
 };
 
 /// The most achievements in one answer.
@@ -58,7 +58,7 @@ pub(crate) enum AchievementState {
 
 /// The day of `time`, a point in time as the services write it; none for the
 /// date that stands for never.
-fn day(time: Option<&str>) -> Option<String> {
+pub(crate) fn day(time: Option<&str>) -> Option<String> {
     let day = time?.get(..10)?;
     let shaped = day.bytes().enumerate().all(|(at, byte)| match at {
         4 | 7 => byte == b'-',
@@ -304,6 +304,7 @@ impl Asker<'_> {
             contract: "2",
             path: &path,
             query: &[],
+            limit: USUAL_LIMIT,
         };
         let answer: Titles = self.api.get(self.token, self.language, &target).await?;
         Ok(answer.titles.into_iter().next())
@@ -315,6 +316,7 @@ impl Asker<'_> {
             contract: "2",
             path: "/batch",
             query: &[],
+            limit: USUAL_LIMIT,
         };
         let body = json!({
             "arrangebyfield": "xuid",
@@ -352,6 +354,7 @@ impl Asker<'_> {
                 contract,
                 path: &path,
                 query: &query,
+                limit: USUAL_LIMIT,
             };
             let page: Page<T> = self.api.get(self.token, self.language, &target).await?;
             all.extend(page.achievements);

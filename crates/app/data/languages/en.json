@@ -172,6 +172,15 @@
   "filter.title": "Filter",
   "filter.xbox_one": "Plays on Xbox One",
 
+  "friends.last_seen": "Last seen {date}",
+  "friends.loading": "Getting your friends from Xbox Live",
+  "friends.no_token": "Your friends are not known: the sign-in could not be used.",
+  "friends.none": "You have no friends on Xbox Live yet.",
+  "friends.offline": "Offline",
+  "friends.online": "Online",
+  "friends.refused": "Xbox Live did not give your friends.",
+  "friends.unreachable": "Xbox Live could not be reached.",
+
   "game.achievements": "Achievements",
   "game.achievements_count": "{earned} of {all}",
   "game.achievements_missing": "The achievements could not be had from Xbox Live.",
@@ -544,6 +553,7 @@
   "sign_in.your_code": "Your code",
 
   "tab.consoles": "Consoles",
+  "tab.friends": "Friends",
   "tab.library": "My library",
   "tab.settings": "Settings",
 

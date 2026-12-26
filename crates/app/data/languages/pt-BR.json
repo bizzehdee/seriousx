@@ -172,6 +172,15 @@
   "filter.title": "Filtrar",
   "filter.xbox_one": "Funciona no Xbox One",
 
+  "friends.last_seen": "Visto por último: {date}",
+  "friends.loading": "Buscando seus amigos no Xbox Live",
+  "friends.no_token": "Seus amigos não são conhecidos: não foi possível usar o login.",
+  "friends.none": "Você ainda não tem amigos no Xbox Live.",
+  "friends.offline": "Offline",
+  "friends.online": "Online",
+  "friends.refused": "O Xbox Live não informou seus amigos.",
+  "friends.unreachable": "Não foi possível acessar o Xbox Live.",
+
   "game.achievements": "Conquistas",
   "game.achievements_count": "{earned} de {all}",
   "game.achievements_missing": "O Xbox Live não informou as conquistas.",
@@ -532,6 +541,7 @@
   "sign_in.your_code": "Seu código",
 
   "tab.consoles": "Consoles",
+  "tab.friends": "Amigos",
   "tab.library": "Minha biblioteca",
   "tab.settings": "Configurações",
 
