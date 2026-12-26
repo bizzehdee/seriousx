@@ -23,6 +23,7 @@ use crate::{
     config::{CloudGames, CloudRegion},
     config_edit::Settings,
     console_command::CommandError,
+    console_drives::Drive,
     console_install::tests::download,
     console_library::Game,
     console_uninstall::UninstallError,
@@ -239,6 +240,22 @@ fn library(tab: Tab) -> LibraryView {
     library
 }
 
+/// Two drives, the first with this much free.
+fn drives(free: u64) -> Vec<Drive> {
+    [
+        (true, free, 802_000_000_000),
+        (false, 1_540_000_000_000, 2_000_000_000_000),
+    ]
+    .into_iter()
+    .map(|(is_default, free, total)| Drive {
+        name: if is_default { "Hollow Tide" } else { "Skyhook" }.to_owned(),
+        is_default,
+        free,
+        total,
+    })
+    .collect()
+}
+
 /// The library with games to install, one of them `percent` far when there
 /// is any.
 fn with_owned(percent: Option<f64>) -> LibraryView {
@@ -436,6 +453,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
     for (name, percent) in [("library-owned", None), ("library-installing", Some(42.0))] {
         let mut found = with_owned(percent);
         found.games.truncate(3);
+        found.drives_listed("Bedroom", drives(212_000_000_000));
         let mut screen = choosing(&consoles);
         take(name, window, 0, &mut |ui| {
             screens::show(
@@ -454,6 +472,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
         ("game-not-installed", None, true),
     ] {
         let mut found = with_owned(percent);
+        found.drives_listed("Bedroom", drives(42_000_000_000));
         if refused {
             let error = Err(CommandError::RemoteOff);
             found.installs.ask("HOLLOW");

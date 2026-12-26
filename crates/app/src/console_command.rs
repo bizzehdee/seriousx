@@ -227,8 +227,18 @@ impl ConsoleCommands {
         server_id: &str,
         name: &'static str,
     ) -> Result<T, CommandError> {
+        self.list_of(token, name, ("deviceId", server_id)).await
+    }
+
+    /// The list `name`, asked for with `query`, read as `T`.
+    pub(crate) async fn list_of<T: DeserializeOwned>(
+        &self,
+        token: &XboxToken,
+        name: &'static str,
+        query: (&str, &str),
+    ) -> Result<T, CommandError> {
         let mut url = self.endpoints.url(SERVICE, &format!("/lists/{name}"));
-        url.query_pairs_mut().append_pair("deviceId", server_id);
+        url.query_pairs_mut().append_pair(query.0, query.1);
         let request = self.http.get(url);
         let answer: Value = self
             .exchange(token, request, CONTRACT_VERSION, name)

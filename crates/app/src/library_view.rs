@@ -18,6 +18,7 @@ use crate::{
     cloud_library::CloudGame,
     config::CloudGames,
     console_command::CommandError,
+    console_drives::Drive,
     console_install::{Download, InstallState, Installs},
     console_library::Game,
     console_uninstall::{UninstallError, UninstallState},
@@ -29,13 +30,14 @@ use crate::{
     game_page::{GamePage, OnConsoleNow, PageAnswer, PageGame},
     game_progress::GameProgress,
     install_icon,
-    library_filter::{Filter, Order},
+    library_filter::{Filter, Order, SortedBy},
     library_store::LibraryStore,
     owned_library::OwnedGame,
     remote_pictures::RemotePictures,
     row_list::rows_to_draw,
     screens::{Action, ConsoleEntry},
     settings_screen::back_pressed,
+    size_text::free_text,
     text, theme,
     xbox_api::ApiError,
 };
@@ -105,6 +107,8 @@ struct Tile {
     cloud: Option<CloudGame>,
     /// The path of its art on the image server, when it is not installed.
     art: Option<String>,
+    /// Its size on the console, in bytes, when it is known.
+    size: Option<u64>,
 }
 
 /// Whether a tile is an installed game's, and its product ID: a split
@@ -162,6 +166,8 @@ pub(crate) struct LibraryView {
     pub(crate) console: Option<String>,
     /// Its games, last played first.
     pub(crate) games: Vec<Game>,
+    /// Its drives, the default one first, when they are known (#255).
+    drives: Vec<Drive>,
     /// Whether Xbox Live is being asked.
     pub(crate) updating: bool,
     /// Why the last update failed.
@@ -272,6 +278,7 @@ impl LibraryView {
     pub(crate) fn open(&mut self, server_id: &str) {
         if self.console.as_deref() != Some(server_id) {
             self.games.clear();
+            self.drives.clear();
             self.uninstalls.clear();
         }
         self.console = Some(server_id.to_owned());
@@ -310,6 +317,28 @@ impl LibraryView {
                 None
             }
         }
+    }
+
+    /// Takes the drives of the console `server_id`. Those of before stay
+    /// when there are none, as they could not be had.
+    pub(crate) fn drives_listed(&mut self, server_id: &str, drives: Vec<Drive>) {
+        if self.console.as_deref() == Some(server_id) && !drives.is_empty() {
+            self.drives = drives;
+        }
+    }
+
+    /// The free space of each drive, named when there are several (#255).
+    fn drive_lines(&self) -> Vec<String> {
+        let several = self.drives.len() > 1;
+        let line = |drive: &Drive| {
+            let (free, total) = (free_text(drive.free), free_text(drive.total));
+            if several && !drive.name.is_empty() {
+                text::library_free_on(&drive.name, free, total)
+            } else {
+                text::library_free(free, total)
+            }
+        };
+        self.drives.iter().map(line).collect()
     }
 
     /// The product IDs of the console's games, in capitals.
@@ -562,6 +591,7 @@ impl LibraryView {
     /// Forgets the games and the art, as the library was cleared.
     pub(crate) fn cleared(&mut self) {
         self.games.clear();
+        self.drives.clear();
         self.cloud.clear();
         self.owned.clear();
         self.installs = Installs::default();
@@ -603,6 +633,7 @@ impl LibraryView {
                     to_install: false,
                     cloud: in_cloud.filter(|_| !split).cloned(),
                     art: None,
+                    size: game.size,
                 });
             }
         }
@@ -625,6 +656,7 @@ impl LibraryView {
                     to_install: true,
                     cloud: in_cloud.filter(|_| !split).cloned(),
                     art: game.art.clone(),
+                    size: None,
                 });
             }
         }
@@ -644,9 +676,13 @@ impl LibraryView {
                     to_install: false,
                     cloud: Some(game.clone()),
                     art: game.art.clone(),
+                    size: None,
                 }),
         );
-        self.order.sort(&mut tiles, |tile| &tile.name);
+        self.order.sort(&mut tiles, |tile| SortedBy {
+            name: &tile.name,
+            size: tile.size,
+        });
         tiles
     }
 
@@ -729,6 +765,7 @@ impl LibraryView {
             .and_then(|id| entries.iter().find(|entry| entry.server_id == id));
         if console.is_none() {
             self.games.clear();
+            self.drives.clear();
             // Nor can one be installed on it.
             self.owned.clear();
         }
@@ -754,6 +791,15 @@ impl LibraryView {
             self.order_list(ui);
             self.filter_button(ui);
         });
+        if !self.drives.is_empty() {
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 28.0;
+                for line in self.drive_lines() {
+                    ui.add(egui::Label::new(theme::quiet(line)).extend());
+                }
+            });
+        }
         ui.add_space(14.0);
         let chosen = self.grid(ui);
         let cloud = self.has_cloud();
@@ -808,6 +854,7 @@ impl LibraryView {
                 .get(&tile.product_id.to_ascii_uppercase())
                 .copied()
                 .filter(|_| tile.installed),
+            free: self.drives.first().filter(|_| tile.to_install).cloned(),
             standby: console.is_some_and(|entry| entry.power_state == STANDBY),
         };
         let answer = page.show(ui, name, art.as_ref(), install, &mut self.pictures);
@@ -1031,6 +1078,7 @@ impl LibraryView {
                 to_install: false,
                 cloud: None,
                 art: None,
+                size: game.size,
             })
             .collect();
         self.row(ui, &tiles, size, 0.0).map(|tile| tile.product_id)
@@ -1253,6 +1301,7 @@ fn order_text(order: Order) -> &'static str {
         Order::Default => text::library_order_default(),
         Order::AToZ => text::library_order_a_z(),
         Order::ZToA => text::library_order_z_a(),
+        Order::Largest => text::library_order_largest(),
     }
 }
 
@@ -1403,6 +1452,69 @@ mod tests {
             games,
             ..LibraryView::default()
         }
+    }
+
+    fn drive(name: &str, free: u64) -> Drive {
+        Drive {
+            name: name.to_owned(),
+            is_default: true,
+            free,
+            total: 802_000_000_000,
+        }
+    }
+
+    #[test]
+    fn the_free_space_shows_with_names_only_for_several_drives() {
+        let mut view = view_with(vec![game("AAA1", "One")]);
+        assert_eq!(view.drive_lines(), [""; 0]);
+
+        view.drives_listed("CONSOLE2", vec![drive("Internal", 1)]);
+        assert_eq!(view.drive_lines(), [""; 0], "of another console");
+
+        view.drives_listed("CONSOLE1", vec![drive("Internal", 212_900_000_000)]);
+        assert_eq!(view.drive_lines(), ["212 GB free of 802 GB"]);
+        let context = theme::new_context();
+        let entries = [entry("Den", "CONSOLE1")];
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        assert!(
+            texts
+                .iter()
+                .any(|(text, _)| text == "212 GB free of 802 GB")
+        );
+
+        view.drives_listed("CONSOLE1", Vec::new());
+        assert_eq!(view.drive_lines().len(), 1, "a failure keeps them");
+
+        let two = vec![
+            drive("Internal", 212_900_000_000),
+            drive("Extra", 1_540_000_000),
+        ];
+        view.drives_listed("CONSOLE1", two);
+        assert_eq!(
+            view.drive_lines(),
+            [
+                "Internal: 212 GB free of 802 GB",
+                "Extra: 1.5 GB free of 802 GB"
+            ]
+        );
+        view.open("CONSOLE2");
+        assert_eq!(view.drive_lines(), [""; 0]);
+    }
+
+    #[test]
+    fn the_largest_games_come_first() {
+        let sized = |id: &str, size| Game {
+            size,
+            ..game(id, id)
+        };
+        let mut view = view_with(vec![
+            sized("SMALL", Some(1)),
+            sized("UNKNOWN", None),
+            sized("LARGE", Some(9)),
+        ]);
+        view.order = Order::Largest;
+        let names: Vec<_> = view.tiles().into_iter().map(|tile| tile.name).collect();
+        assert_eq!(names, ["LARGE", "SMALL", "UNKNOWN"]);
     }
 
     #[test]

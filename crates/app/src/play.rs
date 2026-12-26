@@ -66,6 +66,7 @@ use crate::{
     config_edit::{self, SaveError, Settings},
     connection_watch::ConnectionWatch,
     console_command::{CommandError, ConsoleCommands},
+    console_drives::Drive,
     console_install::Download,
     console_library::Game,
     console_power::{self, AskedToTurnOff},
@@ -2231,8 +2232,8 @@ enum Step {
     /// A console was asked to turn off (#211).
     TurnedOff(Result<(), CommandError>),
     /// Xbox Live was asked for the games of the console of this server ID
-    /// (#212).
-    GamesListed(String, Result<Vec<Game>, CommandError>),
+    /// (#212), and for its drives (#255).
+    GamesListed(String, Result<Vec<Game>, CommandError>, Vec<Drive>),
     /// The art that games lacked was fetched (#212).
     ArtFetched,
 }
@@ -2991,7 +2992,8 @@ async fn run_screens(
             step = next_step(&mut work) => {
                 work = None;
                 match step {
-                    Step::GamesListed(server_id, result) => {
+                    Step::GamesListed(server_id, result, drives) => {
+                        library_view.drives_listed(&server_id, drives);
                         if let Err(error) = &result {
                             tracing::info!(%error, "the library was not updated");
                         }
@@ -3425,14 +3427,17 @@ fn start_job<'a>(
     let manager = signed_in.manager.as_ref();
     match job {
         Job::ListGames(server_id) => Box::pin(async move {
-            let result = match library {
+            let (result, drives) = match library {
                 Some(library) => match library::token(manager).await {
-                    Ok(token) => library.refresh(&token, &server_id).await,
-                    Err(error) => Err(error),
+                    Ok(token) => tokio::join!(
+                        library.refresh(&token, &server_id),
+                        library.drives(&token, &server_id),
+                    ),
+                    Err(error) => (Err(error), Vec::new()),
                 },
-                None => Err(CommandError::Unreachable),
+                None => (Err(CommandError::Unreachable), Vec::new()),
             };
-            Step::GamesListed(server_id, result)
+            Step::GamesListed(server_id, result, drives)
         }),
         Job::FetchArt(games) => Box::pin(async move {
             if let Some(library) = library {

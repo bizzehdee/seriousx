@@ -6,11 +6,14 @@ use egui::{Align, Align2, FontId, Layout, Sense, vec2};
 
 use crate::{
     cloud_library::CloudGame,
+    console_drives::Drive,
     console_install::InstallState,
     console_uninstall::UninstallState,
     game_progress::{Achievement, AchievementState, GameProgress},
     remote_pictures::RemotePictures,
-    row_list, settings_screen, text, theme,
+    row_list, settings_screen,
+    size_text::{free_text, size_text},
+    text, theme,
     uninstall_question::UninstallQuestion,
     xbox_api::ApiError,
 };
@@ -46,12 +49,14 @@ pub(crate) struct PageGame {
 }
 
 /// How the page's game stands on the console.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct OnConsoleNow {
     /// How its install goes.
     pub(crate) install: Option<InstallState>,
     /// How its uninstall goes, or went wrong (#253).
     pub(crate) uninstall: Option<UninstallState>,
+    /// The drive that an install goes to, when it is known (#255).
+    pub(crate) free: Option<Drive>,
     /// Whether the console is in standby.
     pub(crate) standby: bool,
 }
@@ -189,7 +194,7 @@ impl GamePage {
                 ui.add(egui::Label::new(theme::semibold(&self.game.name, theme::TITLE)).truncate());
                 self.facts(ui);
                 ui.add_space(12.0);
-                answer = answer.or(self.buttons(ui, console, now));
+                answer = answer.or(self.buttons(ui, console, &now));
             });
         });
         ui.add_space(20.0);
@@ -247,7 +252,7 @@ impl GamePage {
         &mut self,
         ui: &mut egui::Ui,
         console: &str,
-        now: OnConsoleNow,
+        now: &OnConsoleNow,
     ) -> Option<PageAnswer> {
         let uninstalling = now.uninstall == Some(UninstallState::Running);
         let mut answer = None;
@@ -295,6 +300,14 @@ impl GamePage {
                 None => text::install_hint().to_owned(),
             };
             ui.add(egui::Label::new(theme::quiet(line)).wrap());
+            if let Some(drive) = now.free.as_ref().filter(|_| !self.changing) {
+                let free = free_text(drive.free);
+                if drive.is_low() {
+                    ui.add(egui::Label::new(text::install_low_space(free)).wrap());
+                } else {
+                    ui.label(theme::quiet(text::install_free(free)));
+                }
+            }
         }
         if let Some(state) = now.uninstall {
             let line = match state {
@@ -356,20 +369,6 @@ impl GamePage {
             |ui, index, rect| show_achievement(ui, rect, index, &achievements[index], pictures),
         );
     }
-}
-
-/// `bytes` as the console's own menus write a size.
-fn size_text(bytes: u64) -> String {
-    let tenths = (bytes + 50_000_000) / 100_000_000;
-    if tenths < 10 {
-        return text::game_size_mb(bytes.div_ceil(1_000_000));
-    }
-    let point = if text::language().tag() == "en" {
-        '.'
-    } else {
-        ','
-    };
-    text::game_size_gb(format!("{}{point}{}", tenths / 10, tenths % 10))
 }
 
 fn failure(error: ApiError) -> &'static str {
@@ -526,6 +525,7 @@ mod tests {
         let mut answer = None;
         let texts = testing::frame(context, WINDOW, events, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
+                let now = now.clone();
                 answer = page.show(ui, "Den", None, now, &mut RemotePictures::default());
             });
         });
@@ -608,6 +608,33 @@ mod tests {
     }
 
     #[test]
+    fn the_free_space_stands_by_an_install_and_warns_when_it_is_low() {
+        let context = theme::new_context();
+        let mut page = page(false, false);
+        page.game.to_install = true;
+        let mut shown = |free, install| {
+            let now = OnConsoleNow {
+                install,
+                free: Some(Drive {
+                    name: "Internal".to_owned(),
+                    is_default: true,
+                    free,
+                    total: 800_000_000_000,
+                }),
+                ..OnConsoleNow::default()
+            };
+            frame_with(&context, &mut page, now, Vec::new()).1
+        };
+        let has = |texts: &[String], wanted: String| texts.contains(&wanted);
+        let texts = shown(100_000_000_000, None);
+        assert!(has(&texts, text::install_free("100 GB")), "{texts:?}");
+        let texts = shown(99_999_999_999, None);
+        assert!(has(&texts, text::install_low_space("99 GB")), "{texts:?}");
+        let texts = shown(99_999_999_999, Some(InstallState::Starting));
+        assert!(!has(&texts, text::install_low_space("99 GB")), "{texts:?}");
+    }
+
+    #[test]
     fn an_uninstall_is_asked_about_and_only_a_yes_starts_it() {
         let has = |texts: &[String], wanted: &str| texts.iter().any(|text| text == wanted);
         let context = theme::new_context();
@@ -685,18 +712,6 @@ mod tests {
         let mut in_cloud = page(false, true);
         let (_, texts) = frame(&context, &mut in_cloud, Vec::new());
         assert!(!has(&texts, "Uninstall"), "it is not installed");
-    }
-
-    #[test]
-    fn a_size_is_told_in_the_unit_that_fits() {
-        for (bytes, shown) in [
-            (1_000, "1 MB"),
-            (540_200_000, "541 MB"),
-            (2_497_540_096, "2.5 GB"),
-            (120_000_000_000, "120.0 GB"),
-        ] {
-            assert_eq!(size_text(bytes), shown);
-        }
     }
 
     #[test]

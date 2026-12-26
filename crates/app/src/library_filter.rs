@@ -1,6 +1,6 @@
 //! Which games "My library" shows and in what order (#247).
 
-use std::collections::BTreeSet;
+use std::{cmp::Reverse, collections::BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -15,21 +15,33 @@ pub(crate) enum Order {
     Default,
     AToZ,
     ZToA,
+    /// The largest on the console first, then those without a size by name
+    /// (#255).
+    Largest,
+}
+
+/// What a game is ordered by.
+pub(crate) struct SortedBy<'a> {
+    pub(crate) name: &'a str,
+    /// Its size on the console, in bytes.
+    pub(crate) size: Option<u64>,
 }
 
 impl Order {
     /// Every value, in the order the list shows them.
-    pub(crate) const ALL: [Self; 3] = [Self::Default, Self::AToZ, Self::ZToA];
+    pub(crate) const ALL: [Self; 4] = [Self::Default, Self::AToZ, Self::ZToA, Self::Largest];
 
-    /// Puts `games`, each with the name that `name` gives, in this order;
-    /// they come in the default one.
-    pub(crate) fn sort<T>(self, games: &mut [T], name: impl Fn(&T) -> &str) {
-        if self == Self::Default {
-            return;
-        }
-        games.sort_by_cached_key(|game| sort_key(name(game)));
-        if self == Self::ZToA {
-            games.reverse();
+    /// Puts `games`, each with what `by` gives, in this order; they come in
+    /// the default one.
+    pub(crate) fn sort<T>(self, games: &mut [T], by: impl Fn(&T) -> SortedBy<'_>) {
+        match self {
+            Self::Default => {}
+            Self::AToZ => games.sort_by_cached_key(|game| sort_key(by(game).name)),
+            Self::ZToA => games.sort_by_cached_key(|game| Reverse(sort_key(by(game).name))),
+            Self::Largest => games.sort_by_cached_key(|game| {
+                let SortedBy { name, size } = by(game);
+                (Reverse(size), sort_key(name))
+            }),
         }
     }
 }
@@ -136,7 +148,7 @@ mod tests {
                 "Echo",
                 "7 Days",
             ];
-            order.sort(&mut names, |name| name);
+            order.sort(&mut names, |name| SortedBy { name, size: None });
             names
         };
         assert_eq!(order(Order::Default)[0], "zebra");
@@ -151,6 +163,24 @@ mod tests {
         assert_eq!(
             order(Order::ZToA),
             sorted.into_iter().rev().collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn the_largest_come_first_and_those_without_a_size_last_by_name() {
+        let mut games = vec![
+            ("Zebra", None),
+            ("Small", Some(1)),
+            ("Apple", None),
+            ("Same, b", Some(5)),
+            ("Same, a", Some(5)),
+            ("Large", Some(90)),
+        ];
+        Order::Largest.sort(&mut games, |&(name, size)| SortedBy { name, size });
+        let names: Vec<_> = games.iter().map(|game| game.0).collect();
+        assert_eq!(
+            names,
+            ["Large", "Same, a", "Same, b", "Small", "Apple", "Zebra"]
         );
     }
 

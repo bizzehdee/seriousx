@@ -11,6 +11,7 @@ use seriousx_signalling::is_product_id;
 use crate::{
     cloud_library,
     console_command::{CommandError, ConsoleCommands},
+    console_drives::{self, Drive},
     console_install::{self, Download},
     console_library::{self, Game},
     console_uninstall::{self, UninstallError},
@@ -79,6 +80,17 @@ impl Library {
             tracing::info!(kind = ?error.kind(), "the library could not be kept");
         }
         Ok(games)
+    }
+
+    /// The drives of the console `server_id` (#255); none when they cannot
+    /// be had.
+    pub(crate) async fn drives(&self, token: &XboxToken, server_id: &str) -> Vec<Drive> {
+        console_drives::drives(&self.commands, token, server_id)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::info!(%error, "the console's drives could not be listed");
+                Vec::new()
+            })
     }
 
     /// Fetches and keeps the art that `games` lack; gives how many
