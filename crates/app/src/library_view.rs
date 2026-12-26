@@ -479,6 +479,23 @@ impl LibraryView {
         self.installs.take_due(now)
     }
 
+    /// The names of the games whose installs from here ended, and whether
+    /// each is on the console (#258).
+    pub(crate) fn take_install_ends(&mut self) -> Vec<(String, bool)> {
+        let ended = self.installs.take_ended();
+        let named = ended.into_iter().filter_map(|(id, installed)| {
+            let owned = self.owned.iter().find(|game| game.product_id == id);
+            let listed = || {
+                let mut games = self.games.iter();
+                games.find(|game| game.product_id.eq_ignore_ascii_case(&id))
+            };
+            let name = owned.map(|game| &game.name);
+            let name = name.or_else(|| listed().map(|game| &game.name))?;
+            Some((name.clone(), installed))
+        });
+        named.collect()
+    }
+
     /// Takes the downloads of the console `server_id` at `now`.
     pub(crate) fn installs_answered(
         &mut self,

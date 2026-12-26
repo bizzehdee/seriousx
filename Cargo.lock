@@ -3850,6 +3850,7 @@ dependencies = [
  "seriousx-audio",
  "seriousx-auth",
  "seriousx-core",
+ "seriousx-desktop-notifications",
  "seriousx-game-shortcuts",
  "seriousx-input",
  "seriousx-keep-awake",
@@ -3944,6 +3945,16 @@ version = "0.1.0"
 dependencies = [
  "seriousx-core",
  "tokio",
+]
+
+[[package]]
+name = "seriousx-desktop-notifications"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "tracing",
+ "windows",
+ "zbus",
 ]
 
 [[package]]

@@ -363,6 +363,13 @@
   "loading.reconnecting": "Reconnecting to {console}, try {number} of {tries}",
   "loading.signing_out": "Signing out",
 
+  "notice.friend_online": "{friend} is online",
+  "notice.friends_online": {
+    "one": "{friend} and {count} other friend are online",
+    "other": "{friend} and {count} other friends are online"
+  },
+  "notice.installed": "{game} is installed",
+  "notice.not_installed": "The console reports a problem with the install of {game}",
   "notice.replay_busy": "A replay is still being saved.",
   "notice.replay_empty": "Nothing to save yet: the replay starts at the next keyframe.",
   "notice.replay_failed": "The replay was not saved: {reason}",
@@ -452,6 +459,10 @@
   "settings.next_start": "Applies when SeriousX next starts",
   "settings.not_connected": "{controller} (not connected)",
   "settings.not_saved": "The settings could not be saved.",
+  "settings.notify_friends": "Notify when a friend comes online",
+  "settings.notify_friends_help": "Shows a notification on this computer when a friend comes online, while SeriousX is not in front. Your friends' names can show on the lock screen.",
+  "settings.notify_installs": "Notify when an install ends",
+  "settings.notify_installs_help": "Shows a notification on this computer when an install that you started here ends, while SeriousX is not in front. The game's name can show on the lock screen.",
   "settings.off": "Off",
   "settings.on": "On",
   "settings.pictures_folder": "The Pictures folder",

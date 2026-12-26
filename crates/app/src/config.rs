@@ -76,6 +76,9 @@ pub struct Config {
     /// The `[cloud]` table (#238).
     #[serde(default)]
     pub cloud: CloudSection,
+    /// The `[notifications]` table (#258).
+    #[serde(default)]
+    pub notifications: NotificationsSection,
     /// The `[updates]` table (#218).
     #[serde(default)]
     pub updates: UpdatesSection,
@@ -197,6 +200,29 @@ where
                 ReceiveBuffer::LIMITS.end()
             ))
         })
+}
+
+/// The `[notifications]` table of the configuration file (#258).
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct NotificationsSection {
+    /// Whether the desktop is told when an install ends. On by default.
+    #[serde(default = "on")]
+    pub installs: bool,
+    /// Whether it is told when a friend comes online. Off by default: a
+    /// notification can show a friend's name on the lock screen.
+    #[serde(default)]
+    pub friends: bool,
+}
+
+/// A file without the table, as the fields' own defaults.
+impl Default for NotificationsSection {
+    fn default() -> Self {
+        Self {
+            installs: on(),
+            friends: false,
+        }
+    }
 }
 
 /// The `[updates]` table of the configuration file (#218).
@@ -2038,6 +2064,20 @@ mod tests {
             error.to_string().contains("the language is one of: en"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn the_desktop_is_told_of_installs_and_not_of_friends_by_default() {
+        let read = |text: &str| {
+            let config = toml_edit::de::from_str::<Config>(text);
+            config.map(|config| (config.notifications.installs, config.notifications.friends))
+        };
+
+        assert_eq!(read("").unwrap(), (true, false));
+        assert_eq!(read("[notifications]\n").unwrap(), (true, false));
+        let both = read("[notifications]\ninstalls = false\nfriends = true\n");
+        assert_eq!(both.unwrap(), (false, true));
+        assert!(read("[notifications]\nfriend = true\n").is_err());
     }
 
     #[test]

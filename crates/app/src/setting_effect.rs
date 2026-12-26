@@ -56,6 +56,10 @@ pub(crate) enum Setting {
     MuteUnfocused,
     /// The poor connection warning (#216).
     ConnectionWarning,
+    /// The notification when an install ends (#258).
+    NotifyInstalls,
+    /// The notification when a friend comes online (#258).
+    NotifyFriends,
     /// The check for a newer release (#218).
     CheckReleases,
     /// The window's language (#243).
@@ -75,6 +79,8 @@ impl Setting {
             | Self::Volume
             | Self::MuteUnfocused
             | Self::ConnectionWarning
+            | Self::NotifyInstalls
+            | Self::NotifyFriends
             | Self::CheckReleases
             | Self::Language
             | Self::CloudGames
@@ -144,6 +150,8 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         volume,
         mute_unfocused,
         connection_warning_off,
+        notify_installs_off,
+        notify_friends,
         check_releases,
         language,
         profiles,
@@ -175,6 +183,8 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         volume: running_volume,
         mute_unfocused: running_mute_unfocused,
         connection_warning_off: running_connection_warning_off,
+        notify_installs_off: running_notify_installs_off,
+        notify_friends: running_notify_friends,
         check_releases: running_check_releases,
         language: running_language,
         profiles: running_profiles,
@@ -263,6 +273,14 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             connection_warning_off != running_connection_warning_off,
         ),
         (
+            Setting::NotifyInstalls,
+            notify_installs_off != running_notify_installs_off,
+        ),
+        (
+            Setting::NotifyFriends,
+            notify_friends != running_notify_friends,
+        ),
+        (
             Setting::CheckReleases,
             check_releases != running_check_releases,
         ),
@@ -315,6 +333,8 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         volume,
         mute_unfocused,
         connection_warning_off,
+        notify_installs_off,
+        notify_friends,
         check_releases,
         language,
         profiles,
@@ -346,6 +366,8 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         volume,
         mute_unfocused,
         connection_warning_off,
+        notify_installs_off,
+        notify_friends,
         check_releases,
         language,
         profiles,
@@ -562,6 +584,20 @@ mod tests {
                 },
             ),
             (
+                Setting::NotifyInstalls,
+                Settings {
+                    notify_installs_off: true,
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::NotifyFriends,
+                Settings {
+                    notify_friends: true,
+                    ..base.clone()
+                },
+            ),
+            (
                 Setting::CheckReleases,
                 Settings {
                     check_releases: Some(true),
@@ -619,6 +655,8 @@ mod tests {
                 (Setting::Volume, Effect::AtOnce),
                 (Setting::MuteUnfocused, Effect::AtOnce),
                 (Setting::ConnectionWarning, Effect::AtOnce),
+                (Setting::NotifyInstalls, Effect::AtOnce),
+                (Setting::NotifyFriends, Effect::AtOnce),
                 (Setting::CheckReleases, Effect::AtOnce),
                 (Setting::Language, Effect::AtOnce),
                 (Setting::Profiles, Effect::AtOnce),

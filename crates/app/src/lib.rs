@@ -62,6 +62,7 @@ pub mod logging;
 mod logo;
 mod main_frame;
 mod mode_notice;
+mod notices;
 mod overlay_log;
 mod owned_library;
 pub mod performance;

@@ -351,6 +351,13 @@
   "loading.reconnecting": "Reconnexion à {console}, tentative {number} sur {tries}",
   "loading.signing_out": "Déconnexion",
 
+  "notice.friend_online": "{friend} est en ligne",
+  "notice.friends_online": {
+    "one": "{friend} et {count} autre ami sont en ligne",
+    "other": "{friend} et {count} autres amis sont en ligne"
+  },
+  "notice.installed": "{game} est installé",
+  "notice.not_installed": "La console signale un problème avec l'installation de {game}",
   "notice.replay_busy": "Une relecture est encore en cours d'enregistrement.",
   "notice.replay_empty": "Rien à enregistrer pour l'instant : la relecture commence à la prochaine image clé.",
   "notice.replay_failed": "La relecture n'a pas été enregistrée : {reason}",
@@ -440,6 +447,10 @@
   "settings.next_start": "S'applique au prochain démarrage de SeriousX",
   "settings.not_connected": "{controller} (non connectée)",
   "settings.not_saved": "Les paramètres n'ont pas pu être enregistrés.",
+  "settings.notify_friends": "Avertir quand un ami se connecte",
+  "settings.notify_friends_help": "Affiche une notification sur cet ordinateur quand un ami se connecte, tant que SeriousX n'est pas au premier plan. Les noms de vos amis peuvent apparaître sur l'écran de verrouillage.",
+  "settings.notify_installs": "Avertir à la fin d'une installation",
+  "settings.notify_installs_help": "Affiche une notification sur cet ordinateur quand une installation lancée ici se termine, tant que SeriousX n'est pas au premier plan. Le nom du jeu peut apparaître sur l'écran de verrouillage.",
   "settings.off": "Non",
   "settings.on": "Oui",
   "settings.pictures_folder": "Le dossier Images",

@@ -168,6 +168,10 @@ pub(crate) struct SettingsDraft {
     pub(crate) mute_unfocused: bool,
     /// Whether the poor connection warning shows (#216).
     pub(crate) connection_warning: bool,
+    /// Whether the desktop is told when an install ends, and when a friend
+    /// comes online (#258).
+    pub(crate) notify_installs: bool,
+    pub(crate) notify_friends: bool,
     /// Whether a newer release is looked for (#218), and what is stored.
     pub(crate) check_releases: bool,
     pub(crate) stored_check: Option<bool>,
@@ -352,6 +356,8 @@ impl SettingsDraft {
             volume: settings.volume.unwrap_or_default().percent(),
             mute_unfocused: settings.mute_unfocused,
             connection_warning: !settings.connection_warning_off,
+            notify_installs: !settings.notify_installs_off,
+            notify_friends: settings.notify_friends,
             check_releases: settings.check_releases.unwrap_or_default(),
             stored_check: settings.check_releases,
             newer_release: None,
@@ -526,6 +532,8 @@ impl SettingsDraft {
             volume: Volume::new(self.volume).filter(|volume| *volume != Volume::default()),
             mute_unfocused: self.mute_unfocused,
             connection_warning_off: !self.connection_warning,
+            notify_installs_off: !self.notify_installs,
+            notify_friends: self.notify_friends,
             // Not asked yet stays so, unless the user chose here.
             check_releases: (self.check_releases || self.stored_check.is_some())
                 .then_some(self.check_releases),
@@ -1559,6 +1567,24 @@ impl SettingsDraft {
                 theme::switch(ui, &mut self.turn_off_after, label);
             },
         );
+        for (setting, on, label, help) in [
+            (
+                Setting::NotifyInstalls,
+                &mut self.notify_installs,
+                text::settings_notify_installs(),
+                text::settings_notify_installs_help(),
+            ),
+            (
+                Setting::NotifyFriends,
+                &mut self.notify_friends,
+                text::settings_notify_friends(),
+                text::settings_notify_friends_help(),
+            ),
+        ] {
+            rows.row(ui, label, help, Some(setting), |ui| {
+                theme::switch(ui, on, label);
+            });
+        }
         rows.row(
             ui,
             text::settings_language(),
@@ -2278,6 +2304,8 @@ pub(crate) mod tests {
             volume: Volume::new(60),
             mute_unfocused: true,
             connection_warning_off: true,
+            notify_installs_off: true,
+            notify_friends: true,
             check_releases: Some(true),
             language: Some(Language::ENGLISH),
             profiles: Profiles::new(),

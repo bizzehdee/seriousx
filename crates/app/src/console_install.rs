@@ -22,6 +22,9 @@ use crate::{
 /// waits.
 const RUNNING_EVERY: Duration = Duration::from_secs(5);
 const WAITING_EVERY: Duration = Duration::from_secs(30);
+/// How often they are asked for at most while the library does not show, for
+/// the notification when an install from here ends (#258).
+const BACKGROUND_EVERY: Duration = Duration::from_secs(60);
 /// How long a console may take until the download that it took shows.
 const START_WITHIN: Duration = Duration::from_secs(120);
 /// How long the console's list may take to have a game after its download.
@@ -186,6 +189,8 @@ struct Asked {
     stage: AskedStage,
     /// The time of the report that was there before, of an earlier install.
     before: Option<String>,
+    /// Whether its failure was noted in [`Installs::ended`].
+    failed: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -215,6 +220,11 @@ pub(crate) struct Installs {
     pace: HashMap<String, Pace>,
     /// Whether the downloads are being asked for.
     asking: bool,
+    /// When they were asked for last.
+    asked_at: Option<Instant>,
+    /// The installs asked for here that ended, by product ID in capitals,
+    /// and whether the game is on the console.
+    ended: Vec<(String, bool)>,
     /// When they are to be asked for again; none when nothing goes on.
     again: Option<Instant>,
     /// Whether the console's games are to be listed again.
@@ -240,6 +250,7 @@ impl Installs {
         let asked = Asked {
             stage: AskedStage::Sending,
             before: self.seen.get(&id).map(|download| download.time.clone()),
+            failed: false,
         };
         self.pace.remove(&id);
         self.asked.insert(id, asked);
@@ -289,7 +300,41 @@ impl Installs {
             return None;
         }
         self.asking = true;
+        self.asked_at = Some(now);
         Some(self.server_id.clone())
+    }
+
+    /// As [`Installs::take_due`], while the library does not show: only for
+    /// an install asked for here, and less often.
+    pub(crate) fn take_due_in_background(&mut self, now: Instant) -> Option<String> {
+        self.next_due_in_background().filter(|due| *due <= now)?;
+        self.take_due(now)
+    }
+
+    /// When the downloads are to be asked for next while the library does
+    /// not show.
+    pub(crate) fn next_due_in_background(&self) -> Option<Instant> {
+        if !self.waits_for_one() {
+            return None;
+        }
+        let earliest = self
+            .asked_at
+            .and_then(|at| at.checked_add(BACKGROUND_EVERY));
+        self.next_due()
+            .map(|due| earliest.map_or(due, |earliest| due.max(earliest)))
+    }
+
+    /// Whether an install that was asked for here goes on.
+    pub(crate) fn waits_for_one(&self) -> bool {
+        self.asked
+            .values()
+            .any(|asked| matches!(asked.stage, AskedStage::Taken(_)))
+    }
+
+    /// The installs asked for here that ended since the last call, by
+    /// product ID in capitals, and whether the game is on the console.
+    pub(crate) fn take_ended(&mut self) -> Vec<(String, bool)> {
+        std::mem::take(&mut self.ended)
     }
 
     /// When the downloads are to be asked for next.
@@ -338,16 +383,28 @@ impl Installs {
     /// the last report.
     fn follow(&mut self, download: &Download, before: Option<&Download>, now: Instant) {
         let id = &download.product_id;
+        if download.stage == Stage::Failed
+            && let Some(asked) = self.asked.get_mut(id)
+            && matches!(asked.stage, AskedStage::Taken(_))
+            && asked.before.as_ref() != Some(&download.time)
+            && !std::mem::replace(&mut asked.failed, true)
+        {
+            self.ended.push((id.clone(), false));
+        }
         if download.stage == Stage::Complete {
             let ran = before.is_some_and(|before| before.stage != Stage::Complete);
             let waited = self.asked.get(id).is_some_and(|asked| {
                 matches!(asked.stage, AskedStage::Taken(_))
                     && asked.before.as_ref() != Some(&download.time)
             });
+            if waited {
+                self.ended.push((id.clone(), true));
+            }
             if ran || waited {
                 let asked = Asked {
                     stage: AskedStage::Done(now),
                     before: None,
+                    failed: false,
                 };
                 self.asked.insert(id.clone(), asked);
             }
@@ -384,6 +441,12 @@ impl Installs {
     /// The console's list has the games `installed`, product IDs in
     /// capitals.
     pub(crate) fn listed(&mut self, installed: &HashSet<String>) {
+        for (id, asked) in &self.asked {
+            // The list may have it before its download is seen to end.
+            if installed.contains(id) && matches!(asked.stage, AskedStage::Taken(_)) {
+                self.ended.push((id.clone(), true));
+            }
+        }
         self.asked.retain(|id, _| !installed.contains(id));
         self.seen.retain(|id, _| !installed.contains(id));
     }
@@ -629,6 +692,64 @@ pub(crate) mod tests {
 
         installs.listed(&HashSet::from(["AAA1".to_owned()]));
         assert_eq!(installs.state("AAA1", at(41)), None);
+    }
+
+    #[test]
+    fn only_an_install_from_here_is_told_to_have_ended_and_once() {
+        let start = Instant::now();
+        let one = |id: &str, time: &str, state: &str| vec![download(id, time, state, 10.0)];
+        let mut installs = opened(start);
+        let ask = |installs: &mut Installs| {
+            installs.ask("AAA1");
+            installs.taken("CONSOLE1", "AAA1", Ok(()), start);
+        };
+        answer(&mut installs, one("BBB2", "1", "Running"), start);
+        answer(&mut installs, one("BBB2", "2", "Complete"), start);
+        assert_eq!(installs.take_ended(), [], "from elsewhere");
+
+        let failed = |time: &str| Download {
+            stage: Stage::Failed,
+            ..download("AAA1", time, "Running", 10.0)
+        };
+        ask(&mut installs);
+        for _ in 0..2 {
+            answer(&mut installs, vec![failed("3")], start);
+        }
+        assert_eq!(installs.take_ended(), [("AAA1".to_owned(), false)]);
+        // Again: the old failure is not this one's.
+        ask(&mut installs);
+        answer(&mut installs, vec![failed("3")], start);
+        assert_eq!(installs.take_ended(), []);
+        for _ in 0..2 {
+            answer(&mut installs, one("AAA1", "4", "Complete"), start);
+        }
+        installs.listed(&HashSet::from(["AAA1".to_owned()]));
+        assert_eq!(installs.take_ended(), [("AAA1".to_owned(), true)]);
+
+        ask(&mut installs);
+        installs.listed(&HashSet::from(["AAA1".to_owned()]));
+        assert_eq!(installs.take_ended(), [("AAA1".to_owned(), true)]);
+    }
+
+    #[test]
+    fn in_the_background_only_an_install_from_here_is_followed_once_a_minute() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let running = || vec![download("AAA1", "1", "Running", 10.0)];
+        let mut installs = opened(start);
+        assert_eq!(installs.take_due(start).as_deref(), Some("CONSOLE1"));
+        answer(&mut installs, running(), start);
+        assert_eq!(installs.next_due(), Some(at(5)));
+        assert_eq!(installs.take_due_in_background(at(600)), None, "elsewhere");
+
+        installs.ask("AAA1");
+        installs.taken("CONSOLE1", "AAA1", Ok(()), at(5));
+        assert_eq!(installs.next_due_in_background(), Some(at(60)));
+        assert_eq!(installs.take_due_in_background(at(59)), None);
+        let due = installs.take_due_in_background(at(60));
+        assert_eq!(due.as_deref(), Some("CONSOLE1"));
+        answer(&mut installs, running(), at(61));
+        assert_eq!(installs.next_due_in_background(), Some(at(120)));
     }
 
     #[test]

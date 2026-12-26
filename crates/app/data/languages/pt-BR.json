@@ -351,6 +351,13 @@
   "loading.reconnecting": "Reconectando a {console}, tentativa {number} de {tries}",
   "loading.signing_out": "Saindo",
 
+  "notice.friend_online": "{friend} está online",
+  "notice.friends_online": {
+    "one": "{friend} e mais {count} amigo estão online",
+    "other": "{friend} e mais {count} amigos estão online"
+  },
+  "notice.installed": "{game} está instalado",
+  "notice.not_installed": "O console relata um problema com a instalação de {game}",
   "notice.replay_busy": "Um replay ainda está sendo salvo.",
   "notice.replay_empty": "Ainda não há nada para salvar: o replay começa no próximo quadro-chave.",
   "notice.replay_failed": "O replay não foi salvo: {reason}",
@@ -440,6 +447,10 @@
   "settings.next_start": "Vale quando o SeriousX for aberto de novo",
   "settings.not_connected": "{controller} (não conectado)",
   "settings.not_saved": "Não foi possível salvar as configurações.",
+  "settings.notify_friends": "Avisar quando um amigo ficar online",
+  "settings.notify_friends_help": "Mostra uma notificação neste computador quando um amigo fica online, enquanto o SeriousX não está em primeiro plano. Os nomes dos seus amigos podem aparecer na tela de bloqueio.",
+  "settings.notify_installs": "Avisar quando uma instalação terminar",
+  "settings.notify_installs_help": "Mostra uma notificação neste computador quando uma instalação iniciada aqui termina, enquanto o SeriousX não está em primeiro plano. O nome do jogo pode aparecer na tela de bloqueio.",
   "settings.off": "Não",
   "settings.on": "Sim",
   "settings.pictures_folder": "A pasta Imagens",

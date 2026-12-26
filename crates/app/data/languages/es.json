@@ -351,6 +351,13 @@
   "loading.reconnecting": "Volviendo a conectar con {console}, intento {number} de {tries}",
   "loading.signing_out": "Cerrando sesión",
 
+  "notice.friend_online": "{friend} está en línea",
+  "notice.friends_online": {
+    "one": "{friend} y {count} amigo más están en línea",
+    "other": "{friend} y {count} amigos más están en línea"
+  },
+  "notice.installed": "{game} está instalado",
+  "notice.not_installed": "La consola informa de un problema con la instalación de {game}",
   "notice.replay_busy": "Todavía se está guardando una repetición.",
   "notice.replay_empty": "Aún no hay nada que guardar: la repetición empieza en el próximo fotograma clave.",
   "notice.replay_failed": "La repetición no se guardó: {reason}",
@@ -440,6 +447,10 @@
   "settings.next_start": "Se aplica la próxima vez que se inicie SeriousX",
   "settings.not_connected": "{controller} (no conectado)",
   "settings.not_saved": "No se pudieron guardar los ajustes.",
+  "settings.notify_friends": "Avisar cuando un amigo se conecta",
+  "settings.notify_friends_help": "Muestra una notificación en este equipo cuando un amigo se conecta, mientras SeriousX no está en primer plano. Los nombres de tus amigos pueden verse en la pantalla de bloqueo.",
+  "settings.notify_installs": "Avisar cuando termina una instalación",
+  "settings.notify_installs_help": "Muestra una notificación en este equipo cuando termina una instalación iniciada aquí, mientras SeriousX no está en primer plano. El nombre del juego puede verse en la pantalla de bloqueo.",
   "settings.off": "No",
   "settings.on": "Sí",
   "settings.pictures_folder": "La carpeta Imágenes",

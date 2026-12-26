@@ -29,6 +29,7 @@ use seriousx_core::{
     ConnectionFigures, EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, PresentMode,
     RenderError, Renderer, SLOW_PRESENT_STEP, ScalingFilter, TransportError,
 };
+use seriousx_desktop_notifications::Notifier;
 use seriousx_input::{
     ButtonMaps, DeviceChoice, GamepadChange, Gamepads, MouseButton as PadMouseButton, PadInput,
     PadMap, Rumble, WindowInput,
@@ -96,6 +97,7 @@ use crate::{
     },
     loading,
     mode_notice::ModeNotice,
+    notices::{self, FriendsOnline},
     overlay_log::{Figures, OverlayLog},
     owned_library::{OwnedGame, OwnedLibrary},
     performance::{FrameFigures, PerformanceMeter, SoundReport},
@@ -2506,6 +2508,11 @@ async fn run_screens(
     library_view.show_cloud_games(running.cloud_games);
     library_view.restore_order();
     library_view.shortcuts = GameShortcuts::of_user();
+    // What the desktop is told of while the window is not in front (#258).
+    let notifier = Notifier::new()
+        .inspect_err(|error| tracing::info!(%error, "there are no notifications"))
+        .ok();
+    let mut friends_online = FriendsOnline::default();
     let mut redraw = tokio::time::interval(SCREEN_REDRAW);
     let mut spinner = tokio::time::interval(loading::REDRAW);
     // The consoles that were asked to turn off (#228).
@@ -2530,6 +2537,7 @@ async fn run_screens(
             }
             asking_friends = None;
             library_view.friends.given_up();
+            friends_online.forget();
             relist.reset();
             let session = match job {
                 Job::StartSession(console) => Some((Place::Console(console), None)),
@@ -2939,8 +2947,23 @@ async fn run_screens(
                 product_id,
             ));
         }
+        // An install that was listed or downloaded since the last time.
+        for (game, installed) in library_view.take_install_ends() {
+            if !running.notify_installs_off
+                && screen.state.unfocused.load(Ordering::Relaxed)
+                && let Some(notifier) = &notifier
+            {
+                notifier.notify(notices::install_line(&game, installed));
+            }
+        }
         let shows_library = library_view.tab == Tab::Library && screens::offers_library(&shown);
-        if !shows_library {
+        let follows_install =
+            !shows_library && !running.notify_installs_off && library_view.installs.waits_for_one();
+        if follows_install {
+            if let Some(server_id) = library_view.installs.take_due_in_background(Instant::now()) {
+                asking_downloads = Some(ask_downloads(manager, library.as_ref(), server_id));
+            }
+        } else if !shows_library {
             asking_downloads = None;
             library_view.installs.not_asking();
         } else {
@@ -2953,14 +2976,37 @@ async fn run_screens(
                 asking_downloads = Some(ask_downloads(manager, library.as_ref(), server_id));
             }
         }
-        let downloads_at = shows_library
-            .then(|| library_view.installs.next_due())
-            .flatten()
-            .filter(|_| library_view.has_owned());
-        if !screens::shows_friends(&shown, &library_view) {
+        let downloads_at = if shows_library {
+            library_view
+                .installs
+                .next_due()
+                .filter(|_| library_view.has_owned())
+        } else {
+            library_view
+                .installs
+                .next_due_in_background()
+                .filter(|_| follows_install)
+        };
+        let shows_friends = screens::shows_friends(&shown, &library_view);
+        // Only once the user is signed in and the consoles are listed.
+        let follows_friends = !shows_friends
+            && running.notify_friends
+            && xbox_api.is_some()
+            && library_view.console.is_some();
+        if !running.notify_friends {
+            friends_online.forget();
+        }
+        let friends_due = if shows_friends {
+            library_view.friends.take_due(Instant::now())
+        } else {
+            let now = Instant::now();
+            follows_friends && asking_friends.is_none() && friends_online.next_due(now) <= now
+        };
+        if !shows_friends && !follows_friends {
             asking_friends = None;
             library_view.friends.given_up();
-        } else if library_view.friends.take_due(Instant::now()) {
+        } else if friends_due {
+            friends_online.asked(Instant::now());
             match &xbox_api {
                 Some(api) => asking_friends = Some(ask_friends(manager, api)),
                 None => {
@@ -2969,9 +3015,12 @@ async fn run_screens(
                 }
             }
         }
-        let friends_at = screens::shows_friends(&shown, &library_view)
-            .then(|| library_view.friends.next_due())
-            .flatten();
+        let friends_at = if shows_friends {
+            library_view.friends.next_due()
+        } else {
+            (follows_friends && asking_friends.is_none())
+                .then(|| friends_online.next_due(Instant::now()))
+        };
         if !screens::shows_cloud_region(&shown) {
             regions_asked = false;
         } else if !regions_asked && manager.cloud_regions().is_empty() {
@@ -3015,6 +3064,7 @@ async fn run_screens(
                         let listed = matches!(step, Step::Listed(_));
                         if matches!(step, Step::SignedOut(_)) {
                             library_view.signed_out();
+                            friends_online.forget();
                             library_view.friends = FriendsView::default();
                         }
                         (shown, next_job, code) = after_step(&shown, step, session_start);
@@ -3071,6 +3121,13 @@ async fn run_screens(
             () = repaint_due(downloads_at) => {}
             friends = next_list(&mut asking_friends) => {
                 asking_friends = None;
+                if let (true, Ok(friends)) = (running.notify_friends, &friends)
+                    && let Some(line) = friends_online.line(friends)
+                    && screen.state.unfocused.load(Ordering::Relaxed)
+                    && let Some(notifier) = &notifier
+                {
+                    notifier.notify(line);
+                }
                 library_view.friends.answered(friends, Instant::now());
             }
             // The loop asks for them again.

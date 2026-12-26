@@ -78,6 +78,10 @@ pub(crate) struct Settings {
     pub(crate) mute_unfocused: bool,
     /// Whether the poor connection warning is turned off (#216).
     pub(crate) connection_warning_off: bool,
+    /// Whether the desktop is not told when an install ends (#258).
+    pub(crate) notify_installs_off: bool,
+    /// Whether it is told when a friend comes online (#258).
+    pub(crate) notify_friends: bool,
     /// Whether a newer release is looked for; `None` while the user has not
     /// been asked (#218).
     pub(crate) check_releases: Option<bool>,
@@ -137,6 +141,8 @@ impl Settings {
             volume: config.audio.volume,
             mute_unfocused: config.audio.mute_unfocused,
             connection_warning_off: !config.session.connection_warning,
+            notify_installs_off: !config.notifications.installs,
+            notify_friends: config.notifications.friends,
             check_releases: config.updates.check,
             language: config.interface.language(),
             profiles: config.profiles.profiles(),
@@ -360,6 +366,18 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         "session",
         "connection_warning",
         settings.connection_warning_off.then_some(false),
+    );
+    set(
+        document,
+        "notifications",
+        "installs",
+        settings.notify_installs_off.then_some(false),
+    );
+    set(
+        document,
+        "notifications",
+        "friends",
+        settings.notify_friends.then_some(true),
     );
     set(document, "updates", "check", settings.check_releases);
     set(
@@ -628,6 +646,8 @@ mod tests {
             volume: Volume::new(40),
             mute_unfocused: true,
             connection_warning_off: true,
+            notify_installs_off: true,
+            notify_friends: true,
             check_releases: Some(false),
             language: Some(Language::ENGLISH),
             profiles: Profiles::from([(
@@ -718,6 +738,7 @@ mod tests {
         assert!(!text.contains("receive_buffer_kib") && !text.contains("region ="));
         assert!(!text.contains("enabled =") && !text.contains("port ="));
         assert!(!text.contains("seconds =") && !text.contains("check ="));
+        assert!(!text.contains("installs =") && !text.contains("friends ="));
         assert!(!text.contains("system ="));
         assert!(text.contains("client_id"));
     }

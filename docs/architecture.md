@@ -18,6 +18,7 @@ crates/
   controllers-native/       the own controller input on each system's interfaces
   process-figures/          each thread's processor time and the memory, from the system
   keep-awake/               keeps the screen on and idle sleep off during a session
+  desktop-notifications/    shows a line as a notification of the desktop
   game-shortcuts/           the menu entry or desktop icon that starts one game
   terminal-attach/          the Windows GUI binary's standard handles, from the terminal it starts in
   audio/                    Opus decode, audio output
@@ -43,6 +44,7 @@ Each package is named `seriousx-<directory>`, for example `seriousx-core`. The `
 8. `keep-awake` is a backend crate that depends on no project crate. It asks the system to keep the screen on and the computer from sleeping when idle, while `app` runs a session ([#203](https://github.com/bizzehdee/seriousx/issues/203)).
 9. `terminal-attach` is a backend crate that depends on no project crate. On Windows, where `seriousx.exe` is a GUI program, it points the binary's standard output and standard error at the terminal it was started from, and keeps standard input off that terminal ([#204](https://github.com/bizzehdee/seriousx/issues/204)). Elsewhere it does nothing.
 10. `game-shortcuts` is a backend crate that depends on no project crate. It makes, finds and removes the menu entry or desktop icon that starts one game ([#257](https://github.com/bizzehdee/seriousx/issues/257)). `app` gives it the game and the icon.
+11. `desktop-notifications` is a backend crate that depends on no project crate. It shows a line as a notification of the desktop, from a thread of its own ([#258](https://github.com/bizzehdee/seriousx/issues/258)). `app` decides when, and what it says.
 
 A future backend is one new crate plus one new entry in the candidate list in `pipeline`.
 
@@ -169,6 +171,7 @@ The `wgpu` device must be requested through `gpu-video` when `gpu-video` is to d
 
 | Order | Decoder | Renderer |
 |---|---|---|
+| 2026-12-26 | Added | Workspace layout and dependency rule 11: the `desktop-notifications` backend crate ([#258](https://github.com/bizzehdee/seriousx/issues/258)). |
 | 2026-12-26 | Added | Workspace layout and dependency rule 10: the `game-shortcuts` backend crate ([#257](https://github.com/bizzehdee/seriousx/issues/257)). |
 | 2026-12-11 | Changed | Workspace layout: the `decoder-ffmpeg` crate (T129). |
 | 2026-12-11 | Changed | Workspace layout: the `packaging/` folder (T89). |

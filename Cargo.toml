@@ -55,6 +55,7 @@ seriousx-decoder-ffmpeg = { path = "crates/decoder-ffmpeg" }
 seriousx-controllers-native = { path = "crates/controllers-native" }
 seriousx-decoder-gpu-video = { path = "crates/decoder-gpu-video" }
 seriousx-decoder-test-pattern = { path = "crates/decoder-test-pattern" }
+seriousx-desktop-notifications = { path = "crates/desktop-notifications" }
 seriousx-game-shortcuts = { path = "crates/game-shortcuts" }
 seriousx-input = { path = "crates/input" }
 seriousx-keep-awake = { path = "crates/keep-awake" }
