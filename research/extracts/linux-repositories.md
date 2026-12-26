@@ -23,7 +23,7 @@ Rust and glibc, from Fedora's package API: Rust 1.100.1 in Fedora 44, 45 and Raw
 
 ## Fedora's policy on AI-assisted contributions
 
-[The proposal](https://communityblog.fedoraproject.org/council-policy-proposal-policy-on-ai-assisted-contributions/) of 2025-09-25: the contributor is "fully accountable" and has to review, test and understand what they submit. A note on significant help is encouraged. News of October 2025 says that a policy was approved. Its final text was not read.
+[The proposal](https://communityblog.fedoraproject.org/council-policy-proposal-policy-on-ai-assisted-contributions/) of 2025-09-25: the contributor is "fully accountable" and has to review, test and understand what they submit. A note on significant help is encouraged. [The approved policy](https://docs.fedoraproject.org/en-US/council/policies/ai-contribution-policy/) (version 1.0, 2025-10-24, read by the owner) opens with "contributing to Fedora", keeps the contributor accountable, and requires disclosure when a significant part is taken from a tool without changes. It does not name COPR.
 
 ## Debian
 

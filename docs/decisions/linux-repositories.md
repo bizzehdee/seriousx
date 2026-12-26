@@ -1,6 +1,6 @@
 # Package repositories for Linux
 
-Task [#219](https://github.com/bizzehdee/seriousx/issues/219), researched on 2026-12-26. The facts and their sources are in [the extract](../../research/extracts/linux-repositories.md). The owner has not chosen yet.
+Task [#219](https://github.com/bizzehdee/seriousx/issues/219), researched on 2026-12-26. The facts and their sources are in [the extract](../../research/extracts/linux-repositories.md). The owner chose the PPA and COPR the same day.
 
 ## The question
 
@@ -9,7 +9,7 @@ How can Linux users install SeriousX from a repository, and get updates with the
 ## What the build allows
 
 - The `.deb` and `.rpm` of today are built on Ubuntu 26.04 and need glibc 2.43. They install on Ubuntu 26.04 and Fedora 44 and later, and not on Ubuntu 24.04 or Debian 13. A repository of the same files has the same limit.
-- The workspace asks for Rust 1.100. That is the project's own choice: no dependency asks for more than 1.95, and Clippy finds no use of a standard library item newer than 1.97. A build with 1.97 was not run.
+- The workspace asked for Rust 1.100. That was the project's own choice: no dependency asks for more than 1.95. With 1.97.1 the whole test suite passes (2026-12-26), so `rust-version` is 1.97.
 - The vendored crates of all systems are 665 MB, and 57 MB as `tar.xz`.
 
 ## The routes
@@ -40,6 +40,9 @@ Debian stays without a repository, as a PPA is for Ubuntu. Today's `.deb` does n
 
 ## Not verified
 
-- A build with Rust 1.97, and any build on Launchpad or COPR.
+- Any build on Launchpad or COPR. In clean containers without a network, the packages build for Ubuntu 24.04, 26.04 and 26.10 and Fedora 44 and 45, and install and start there (2026-12-26). The window was not opened in them.
 - That Launchpad's builders have no network: other projects say so, and its own documentation was not found to.
-- The approved text of Fedora's policy on AI-assisted contributions, and whether it covers COPR. The proposal of September 2025 encourages a note where the help was significant. The page of the approved text does not let programs read it, so the owner has to.
+
+## Fedora's policy on AI-assisted contributions
+
+The owner read the approved text (version 1.0, 2025-10-24) on 2026-12-26 and decided that it covers contributions to Fedora itself, not projects on COPR.
