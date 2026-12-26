@@ -30,7 +30,7 @@ A session of a game in Xbox Cloud Gaming, beside those on a console ([record](de
 - **Leaving it.** "Cancel", Escape, B on the controller and closing the window each end the start of a cloud session at once, also while it waits. The session is stopped at the service, so that it keeps no place in the queue and uses no playtime.
 - **Why it did not start.** One plain line: the account has no cloud gaming, no server was free, the service could not be reached, or else the service's code.
 
-Status: the region (#238) is tested without the service, and the list of games was asked for in three regions; no session has been started in a chosen one yet. The session (#234), the wait and the errors (#235) are done and tested against a local server. The list and the two commands, `seriousx cloud` and `seriousx play --cloud <game>` ([command line](#command-line-tool)), are done and tested the same way (#236); no game has been started with the command at the real service yet. The library (#237) is built and tested without the service, and its list and art were checked against it; on 2026-12-26 the owner played a cloud game from it, started with a controller. The queue itself has not been seen, and neither have the codes for an account without playtime and for a game that is not available.
+Status: the region (#238) is tested without the service, and the list of games was asked for in three regions; on 2026-12-26 the owner played a cloud game in a chosen one. The session (#234), the wait and the errors (#235) are done and tested against a local server. The list and the two commands, `seriousx cloud` and `seriousx play --cloud <game>` ([command line](#command-line-tool)), are done and tested the same way (#236); no game has been started with the command at the real service yet. The library (#237) is built and tested without the service, and its list and art were checked against it; on 2026-12-26 the owner played a cloud game from it, started with a controller. The queue itself has not been seen, and neither have the codes for an account without playtime and for a game that is not available.
 
 ### Friends
 
@@ -220,6 +220,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Changed | Cloud gaming: the owner played in a chosen region (#238). |
 | 2026-12-26 | Added | Settings window: the version (#254). |
 | 2026-12-26 | Added | Packages: the PPA for Ubuntu, and the Linux packages built on Ubuntu 24.04 (#219). |
 | 2026-12-26 | Added | My library: uninstalling a game, and the size of an installed one (#253). |
