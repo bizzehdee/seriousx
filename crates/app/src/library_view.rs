@@ -89,6 +89,17 @@ struct Tile {
     cloud: Option<CloudGame>,
 }
 
+/// Whether a tile is an installed game's, and its product ID: a split
+/// library has two tiles for a game that is on both, and the art of each
+/// comes from its own place.
+type ArtKey = (bool, String);
+
+impl Tile {
+    fn art_key(&self) -> ArtKey {
+        (self.installed, self.product_id.clone())
+    }
+}
+
 /// Games of the grid that stand together.
 struct Group {
     /// The text above them; none when the grid is one list.
@@ -162,9 +173,8 @@ pub(crate) struct LibraryView {
     wanted: Vec<WantedArt>,
     /// How many pictures the frame being drawn has decoded.
     decoded: usize,
-    /// The art of each game by product ID, once read; none for a game
-    /// without art.
-    art: HashMap<String, Option<egui::TextureHandle>>,
+    /// The art of each tile, once read; none for one without art.
+    art: HashMap<ArtKey, Option<egui::TextureHandle>>,
 }
 
 /// How many tiles fit in a row `width` wide, and their size.
@@ -321,7 +331,7 @@ impl LibraryView {
     /// Reads the art of the cloud game `product_id` again, as it was
     /// fetched.
     pub(crate) fn cloud_art_fetched(&mut self, product_id: &str) {
-        self.art.remove(product_id);
+        self.art.remove(&(false, product_id.to_owned()));
     }
 
     /// Forgets the games and the art, as the library was cleared.
@@ -343,6 +353,8 @@ impl LibraryView {
             .iter()
             .map(|game| (game.product_id.to_ascii_uppercase(), game))
             .collect();
+        // Each group has every game of its place, so one on both is in both.
+        let split = self.cloud_games == CloudGames::Split;
         let search = self.search.trim().to_lowercase();
         let found = |name: &str| search.is_empty() || name.to_lowercase().contains(&search);
         let matches = |id: &str, installed, cloud| {
@@ -357,7 +369,7 @@ impl LibraryView {
                     product_id: game.product_id.clone(),
                     name: game.name.clone(),
                     installed: true,
-                    cloud: in_cloud.cloned(),
+                    cloud: in_cloud.filter(|_| !split).cloned(),
                 });
             }
         }
@@ -366,7 +378,8 @@ impl LibraryView {
                 .iter()
                 .filter(|game| {
                     let id = game.product_id.to_ascii_uppercase();
-                    cloud.contains_key(&id) && found(&game.name) && matches(&id, false, true)
+                    let installed = !cloud.contains_key(&id);
+                    (split || !installed) && found(&game.name) && matches(&id, installed, true)
                 })
                 .map(|game| Tile {
                     product_id: game.product_id.clone(),
@@ -390,8 +403,7 @@ impl LibraryView {
     }
 
     /// The games of the grid in their groups: one without a heading, or the
-    /// installed games and those only in the cloud, each when it has any
-    /// (#246).
+    /// installed games and the cloud's, each when it has any (#246).
     fn groups(&self) -> Vec<Group> {
         let tiles = self.tiles();
         if self.cloud_games != CloudGames::Split {
@@ -403,7 +415,7 @@ impl LibraryView {
         let (installed, cloud) = tiles.into_iter().partition(|tile| tile.installed);
         [
             (text::library_installed(), installed),
-            (text::library_only_in_cloud(), cloud),
+            (text::library_in_cloud(), cloud),
         ]
         .into_iter()
         .filter(|(_, tiles): &(_, Vec<Tile>)| !tiles.is_empty())
@@ -682,7 +694,7 @@ impl LibraryView {
                             })
                             .inner
                             .or(chosen.take());
-                        near.extend(games.iter().map(|tile| tile.product_id.as_str()));
+                        near.extend(games.iter().map(Tile::art_key));
                     }
                     top = first + step * rows(group) as f32;
                 }
@@ -717,11 +729,11 @@ impl LibraryView {
         self.wanted.clear();
     }
 
-    /// Lets the pictures go that the tiles drawn, of the product IDs `near`,
-    /// do not show, once there are many.
-    fn let_go_of_art(&mut self, near: &HashSet<&str>) {
+    /// Lets the pictures go that `near`, the tiles drawn, do not show, once
+    /// there are many.
+    fn let_go_of_art(&mut self, near: &HashSet<ArtKey>) {
         if self.art.len() > HELD_PICTURES {
-            self.art.retain(|id, _| near.contains(id.as_str()));
+            self.art.retain(|key, _| near.contains(key));
         }
     }
 
@@ -802,7 +814,7 @@ impl LibraryView {
                 let (_, rect) = ui.allocate_space(egui::Vec2::splat(size));
                 // The game's own, so that the focus stays on it while rows
                 // come and go.
-                let id = egui::Id::unique(("library tile", &game.product_id));
+                let id = egui::Id::unique(("library tile", game.installed, &game.product_id));
                 let tile = ui.interact(rect, id, egui::Sense::click());
                 tile.widget_info(|| {
                     let name = if game.cloud.is_some() {
@@ -862,7 +874,7 @@ impl LibraryView {
     /// The art of `game`, read and decoded the first time. A cloud game
     /// without art kept wants it.
     fn texture(&mut self, context: &egui::Context, game: &Tile) -> Option<egui::TextureHandle> {
-        if let Some(known) = self.art.get(&game.product_id).cloned() {
+        if let Some(known) = self.art.get(&game.art_key()).cloned() {
             if known.is_none() {
                 self.want(game);
             }
@@ -896,7 +908,7 @@ impl LibraryView {
         if texture.is_none() {
             self.want(game);
         }
-        self.art.insert(game.product_id.clone(), texture.clone());
+        self.art.insert(game.art_key(), texture.clone());
         texture
     }
 
@@ -1252,7 +1264,7 @@ mod tests {
             .collect();
         assert_eq!(
             groups,
-            [vec!["On both", "Installed game"], vec!["Far away"]]
+            [["On both", "Installed game"], ["On both", "Far away"]]
         );
     }
 
@@ -1314,13 +1326,30 @@ mod tests {
         };
 
         let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
-        let tops: Vec<f32> = ["Installed", "On both", "Only in the cloud", "Far away"]
+        let tops: Vec<f32> = ["Installed", "Installed game", "In the cloud", "On both"]
             .into_iter()
             .map(|text| lowest(&texts, text).unwrap_or_else(|| panic!("{text}: {texts:?}")))
             .collect();
         assert!(tops.is_sorted(), "{tops:?}");
-        assert_eq!(lowest(&texts, "Installed game"), Some(tops[1]));
-        assert!(view.tiles()[0].cloud.is_some(), "keeps its cloud");
+        assert_eq!(lowest(&texts, "Far away"), Some(tops[3]));
+        assert_eq!(
+            names(&view),
+            [
+                ("On both".to_owned(), true, false),
+                ("Installed game".to_owned(), true, false),
+                ("On both".to_owned(), false, true),
+                ("Far away".to_owned(), false, true),
+            ],
+            "one on both is in both, with a cloud only in the cloud's"
+        );
+        // The installed one starts on the console without a question.
+        assert_eq!(
+            click_text(&context, &mut view, &entries, &texts, "On both"),
+            Some(Action::Launch {
+                server_id: "CONSOLE1".to_owned(),
+                product_id: "AAA1".to_owned(),
+            })
+        );
 
         // Down goes from one group to the other.
         frame(&context, &mut view, &entries, key(SEARCH_KEY));
@@ -1330,12 +1359,21 @@ mod tests {
         }
         frame(&context, &mut view, &entries, key(egui::Key::Enter));
         let question = view.question.take().expect("the cloud's game was chosen");
-        assert_eq!(question.game.name, "Far away");
+        assert_eq!(question.game.name, "On both");
+        assert_eq!(question.installed, None, "it only asks about the playtime");
+
+        // The filter goes by the game, not by its place.
+        view.filter.installed = Some(false);
+        assert_eq!(shown_names(&view), ["Far away"]);
+        view.filter.installed = None;
+        view.filter.cloud = Some(false);
+        assert_eq!(shown_names(&view), ["Installed game"]);
+        view.filter.cloud = None;
 
         // The search covers both, and an empty group has no heading.
         view.search = "far".to_owned();
         let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
-        assert!(shows(&texts, "Far away") && shows(&texts, "Only in the cloud"));
+        assert!(shows(&texts, "Far away") && shows(&texts, "In the cloud"));
         assert!(!shows(&texts, "Installed"), "{texts:?}");
         view.search = "nothing".to_owned();
         let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
@@ -1348,7 +1386,7 @@ mod tests {
         let mut view = mixed(CloudGames::Show);
         let (_, texts) = frame(&context, &mut view, &[entry("Den", "CONSOLE1")], Vec::new());
         assert!(shows(&texts, "Far away"));
-        assert!(!shows(&texts, "Installed") && !shows(&texts, "Only in the cloud"));
+        assert!(!shows(&texts, "Installed") && !shows(&texts, "In the cloud"));
     }
 
     #[test]
@@ -1818,7 +1856,7 @@ mod tests {
             let image = egui::ColorImage::from_rgba_unmultiplied([2, 2], &[255; 16]);
             let texture =
                 context.load_texture(format!("art {index}"), image, egui::TextureOptions::LINEAR);
-            view.art.insert(format!("P{index}"), Some(texture));
+            view.art.insert((true, format!("P{index}")), Some(texture));
         }
 
         frame(&context, &mut view, &entries, Vec::new());

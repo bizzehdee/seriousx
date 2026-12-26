@@ -216,7 +216,8 @@ pub enum CloudGames {
     /// After the installed games, in one list.
     #[default]
     Show,
-    /// In a group of their own beneath the installed games.
+    /// In a group of their own beneath the installed games, with those that
+    /// are installed too.
     Split,
     /// Not at all.
     Hide,
