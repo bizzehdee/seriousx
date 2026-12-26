@@ -19,9 +19,9 @@ use crate::{
     button_reader::Told,
     cloud_region_name,
     config::{
-        CatchUpSetting, CloudRegion, EndCombination, EndHold, PresentModeSetting, Profile,
-        Profiles, RelayPort, ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart,
-        Volume,
+        CatchUpSetting, CloudGames, CloudRegion, EndCombination, EndHold, PresentModeSetting,
+        Profile, Profiles, RelayPort, ReplaySeconds, ResolutionSetting, ScalingFilterSetting,
+        SessionStart, Volume,
     },
     config_edit::Settings,
     controller_outline,
@@ -173,6 +173,8 @@ pub(crate) struct SettingsDraft {
     /// The region of the cloud servers, and the names of those offered with
     /// the last cloud token (#238).
     pub(crate) cloud_region: CloudRegion,
+    /// How the library shows the cloud's games (#246).
+    pub(crate) cloud_games: CloudGames,
     pub(crate) cloud_regions: Vec<String>,
     /// Whether each session relays the stream to OBS, and to which port
     /// (#206).
@@ -345,6 +347,7 @@ impl SettingsDraft {
             library_cleared: false,
             receive_buffer_kib: settings.receive_buffer.unwrap_or_default().kib(),
             cloud_region: settings.cloud_region.clone(),
+            cloud_games: settings.cloud_games,
             cloud_regions: offered.cloud_regions,
             relay: settings.relay,
             relay_port: settings.relay_port.unwrap_or_default().number(),
@@ -514,6 +517,7 @@ impl SettingsDraft {
             language: self.language,
             profiles: self.profiles.clone(),
             cloud_region: self.cloud_region.clone(),
+            cloud_games: self.cloud_games,
             receive_buffer: ReceiveBuffer::from_kib(self.receive_buffer_kib)
                 .filter(|size| *size != ReceiveBuffer::default()),
             relay: self.relay,
@@ -1482,6 +1486,13 @@ impl SettingsDraft {
             Some(Setting::SessionStart),
             |ui| self.session_start_row(ui),
         );
+        rows.row(
+            ui,
+            text::settings_cloud_games(),
+            text::settings_cloud_games_help(),
+            Some(Setting::CloudGames),
+            |ui| self.cloud_games_row(ui),
+        );
         let label = text::settings_turn_off_after();
         rows.row(
             ui,
@@ -1687,6 +1698,17 @@ impl SettingsDraft {
             .show_ui(ui, |ui| {
                 for start in SessionStart::ALL {
                     ui.selectable_value(&mut self.session_start, start, session_start_text(start));
+                }
+            });
+    }
+
+    fn cloud_games_row(&mut self, ui: &mut egui::Ui) {
+        egui::ComboBox::from_id_salt("cloud games")
+            .width(VALUE_WIDTH)
+            .selected_text(cloud_games_text(self.cloud_games))
+            .show_ui(ui, |ui| {
+                for games in CloudGames::ALL {
+                    ui.selectable_value(&mut self.cloud_games, games, cloud_games_text(games));
                 }
             });
     }
@@ -2017,6 +2039,14 @@ fn session_start_text(start: SessionStart) -> &'static str {
     }
 }
 
+fn cloud_games_text(games: CloudGames) -> &'static str {
+    match games {
+        CloudGames::Show => text::settings_cloud_games_show(),
+        CloudGames::Split => text::settings_cloud_games_split(),
+        CloudGames::Hide => text::settings_cloud_games_hide(),
+    }
+}
+
 fn present_mode_text(mode: PresentModeSetting) -> &'static str {
     match mode {
         PresentModeSetting::NoTearing => text::settings_present_no_tearing(),
@@ -2166,6 +2196,7 @@ pub(crate) mod tests {
             end_combination: EndCombination::new(&[Button::Menu, Button::A]).ok(),
             end_hold: EndHold::new(7),
             cloud_region: CloudRegion::new("CENTRALINDIA").unwrap(),
+            cloud_games: CloudGames::Split,
             turn_off_after: true,
             volume: Volume::new(60),
             mute_unfocused: true,

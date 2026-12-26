@@ -20,7 +20,7 @@ use seriousx_pipeline::{DelaySummary, StageDelay};
 
 use crate::{
     cloud_library::CloudGame,
-    config::CloudRegion,
+    config::{CloudGames, CloudRegion},
     config_edit::Settings,
     console_library::Game,
     delay_overlay,
@@ -261,6 +261,12 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
     found.search = "KI".to_owned();
     take("library-search", window, 0, &mut |ui| {
         screens::show(ui, &mut screen, &signed_out, battery, &mut found);
+    });
+    let mut split = library(Tab::Library);
+    split.show_cloud_games(CloudGames::Split);
+    split.games.truncate(9);
+    take("library-split", window, 6, &mut |ui| {
+        screens::show(ui, &mut screen, &signed_out, battery, &mut split);
     });
     for (name, installed) in [
         ("library-question", None),

@@ -16,9 +16,9 @@ use toml_edit::{Array, DocumentMut, Item, Table, value};
 
 use crate::{
     config::{
-        CatchUpSetting, CloudRegion, Config, EndCombination, EndHold, PresentModeSetting, Profile,
-        Profiles, RelayPort, ReplaySeconds, ResolutionSetting, SENDS_NOTHING, ScalingFilterSetting,
-        SessionStart, Volume,
+        CatchUpSetting, CloudGames, CloudRegion, Config, EndCombination, EndHold,
+        PresentModeSetting, Profile, Profiles, RelayPort, ReplaySeconds, ResolutionSetting,
+        SENDS_NOTHING, ScalingFilterSetting, SessionStart, Volume,
     },
     key_bindings::{ClientAction, KeyBindings},
     text::{self, Language},
@@ -45,6 +45,8 @@ pub(crate) struct Settings {
     pub(crate) receive_buffer: Option<ReceiveBuffer>,
     /// The region of the cloud servers (#238).
     pub(crate) cloud_region: CloudRegion,
+    /// How "My library" shows the cloud's games (#246).
+    pub(crate) cloud_games: CloudGames,
     pub(crate) recordings_folder: Option<PathBuf>,
     pub(crate) keys: KeyBindings,
     /// The controllers' mappings; a controller at the default has none.
@@ -107,6 +109,7 @@ impl Settings {
             audio_catch_up: config.audio.catch_up,
             receive_buffer: config.network.receive_buffer_kib,
             cloud_region: config.cloud.region.clone(),
+            cloud_games: config.cloud.library,
             recordings_folder: config
                 .recording
                 .folder
@@ -289,6 +292,13 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         "cloud",
         "region",
         settings.cloud_region.name().map(str::to_owned),
+    );
+    set(
+        document,
+        "cloud",
+        "library",
+        (settings.cloud_games != CloudGames::default())
+            .then(|| settings.cloud_games.name().to_owned()),
     );
     set(document, "relay", "enabled", settings.relay.then_some(true));
     set(
@@ -574,6 +584,7 @@ mod tests {
             audio_catch_up: Some(CatchUpSetting::SpeedUp),
             receive_buffer: ReceiveBuffer::from_kib(4096),
             cloud_region: CloudRegion::new("RegionOne").unwrap(),
+            cloud_games: CloudGames::Split,
             recordings_folder: Some(PathBuf::from(CLIPS)),
             keys: KeyBindings {
                 window_mode: "Ctrl+KeyM".parse().unwrap(),

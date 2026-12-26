@@ -15,6 +15,7 @@ use crate::{
     cloud_art::{CloudArtStore, WantedArt},
     cloud_icon,
     cloud_library::CloudGame,
+    config::CloudGames,
     console_library::Game,
     game_art,
     library_store::LibraryStore,
@@ -44,6 +45,8 @@ const TILE: f32 = 160.0;
 const TILE_GAP: f32 = 20.0;
 /// The height of the game's name beneath its picture.
 const TILE_NAME: f32 = 32.0;
+/// The height of a group's heading (#246).
+const GROUP_HEADING: f32 = 44.0;
 /// The space left at the right for the scroll bar.
 const SCROLL_BAR: f32 = 14.0;
 
@@ -74,6 +77,20 @@ struct Tile {
     installed: bool,
     /// The game in the cloud, when the account may play it there.
     cloud: Option<CloudGame>,
+}
+
+/// Games of the grid that stand together.
+struct Group {
+    /// The text above them; none when the grid is one list.
+    heading: Option<&'static str>,
+    tiles: Vec<Tile>,
+}
+
+impl Group {
+    /// The height above its first row.
+    fn above(&self) -> f32 {
+        self.heading.map_or(0.0, |_| GROUP_HEADING)
+    }
 }
 
 fn search_id() -> egui::Id {
@@ -110,6 +127,8 @@ pub(crate) struct LibraryView {
     pub(crate) cloud_updating: bool,
     /// Why they could not be had the last time.
     pub(crate) cloud_line: Option<&'static str>,
+    /// How they show; none are held while they are hidden (#246).
+    cloud_games: CloudGames,
     /// The text that the games shown have in their name.
     pub(crate) search: String,
     /// Whether the search had the keyboard in the last frame.
@@ -212,6 +231,25 @@ impl LibraryView {
         }
     }
 
+    /// Shows the cloud's games as `cloud_games` says (#246). True when they
+    /// were hidden and are not any more, so that they have to be asked for.
+    pub(crate) fn show_cloud_games(&mut self, cloud_games: CloudGames) -> bool {
+        let hidden = !self.has_cloud();
+        self.cloud_games = cloud_games;
+        if !self.has_cloud() {
+            self.cloud.clear();
+            self.cloud_updating = false;
+            self.cloud_line = None;
+            self.question = None;
+        }
+        hidden && self.has_cloud()
+    }
+
+    /// Whether the cloud's games show, and so are asked for.
+    pub(crate) fn has_cloud(&self) -> bool {
+        self.cloud_games != CloudGames::Hide
+    }
+
     /// Shows `kept`, the cloud's games of the last time, while Xbox Cloud
     /// Gaming is asked for them (#237).
     pub(crate) fn open_cloud(&mut self, kept: Vec<CloudGame>) {
@@ -291,6 +329,31 @@ impl LibraryView {
                 }),
         );
         tiles
+    }
+
+    /// The games of the grid in their groups: one without a heading, or the
+    /// installed games and those only in the cloud, each when it has any
+    /// (#246).
+    fn groups(&self) -> Vec<Group> {
+        let tiles = self.tiles();
+        if self.cloud_games != CloudGames::Split {
+            return vec![Group {
+                heading: None,
+                tiles,
+            }];
+        }
+        let (installed, cloud) = tiles.into_iter().partition(|tile| tile.installed);
+        [
+            (text::library_installed(), installed),
+            (text::library_only_in_cloud(), cloud),
+        ]
+        .into_iter()
+        .filter(|(_, tiles): &(_, Vec<Tile>)| !tiles.is_empty())
+        .map(|(heading, tiles)| Group {
+            heading: Some(heading),
+            tiles,
+        })
+        .collect()
     }
 
     /// What the console's games wait for or why there are none; none when
@@ -450,9 +513,9 @@ impl LibraryView {
     /// and one beyond at each side are drawn. Gives the one chosen.
     fn grid(&mut self, ui: &mut egui::Ui) -> Option<Tile> {
         let mut chosen = None;
-        let tiles = self.tiles();
+        let groups = self.groups();
         self.start_tiles();
-        if tiles.is_empty() && !self.search.is_empty() {
+        if groups.iter().all(|group| group.tiles.is_empty()) && !self.search.is_empty() {
             ui.label(theme::quiet(text::library_no_match()));
             self.to_first = false;
             return None;
@@ -463,26 +526,47 @@ impl LibraryView {
             .show_viewport(ui, |ui, viewport| {
                 let (columns, size) = columns(ui.available_width() - SCROLL_BAR);
                 let step = size + TILE_NAME + TILE_GAP;
-                let rows = tiles.len().div_ceil(columns);
-                ui.set_height((step * rows as f32 - TILE_GAP).max(0.0));
-                let drawn = rows_to_draw(viewport.y_range(), step, rows);
+                let rows = |group: &Group| group.tiles.len().div_ceil(columns);
+                let height: f32 = groups
+                    .iter()
+                    .map(|group| group.above() + step * rows(group) as f32)
+                    .sum();
+                ui.set_height((height - TILE_GAP).max(0.0));
                 let area = ui.max_rect();
-                for row in drawn.clone() {
-                    let games = &tiles[row * columns..tiles.len().min((row + 1) * columns)];
-                    let top = area.top() + step * row as f32;
-                    let rect = egui::Rect::from_min_size(
-                        egui::pos2(area.left(), top),
-                        egui::vec2(area.width(), size + TILE_NAME),
-                    );
-                    chosen = ui
-                        .scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                            self.row(ui, games, size)
-                        })
-                        .inner
-                        .or(chosen.take());
+                let mut near = HashSet::new();
+                let mut top = 0.0;
+                for group in &groups {
+                    if let Some(heading) = group.heading {
+                        let rect = egui::Rect::from_min_size(
+                            area.min + egui::vec2(0.0, top),
+                            egui::vec2(area.width(), GROUP_HEADING - TILE_GAP / 2.0),
+                        );
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                            ui.label(theme::semibold(heading, theme::HEADING));
+                        });
+                    }
+                    let first = top + group.above();
+                    let seen = egui::Rangef::new(viewport.top() - first, viewport.bottom() - first);
+                    for row in rows_to_draw(seen, step, rows(group)) {
+                        let from = row * columns;
+                        let games = &group.tiles[from..group.tiles.len().min(from + columns)];
+                        let rect = egui::Rect::from_min_size(
+                            area.min + egui::vec2(0.0, first + step * row as f32),
+                            egui::vec2(area.width(), size + TILE_NAME),
+                        );
+                        // The heading comes into view with the first row.
+                        let above = if row == 0 { group.above() } else { 0.0 };
+                        chosen = ui
+                            .scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                                self.row(ui, games, size, above)
+                            })
+                            .inner
+                            .or(chosen.take());
+                        near.extend(games.iter().map(|tile| tile.product_id.as_str()));
+                    }
+                    top = first + step * rows(group) as f32;
                 }
-                let near = drawn.start * columns..tiles.len().min(drawn.end * columns);
-                self.let_go_of_art(&tiles[near]);
+                self.let_go_of_art(&near);
             });
         chosen
     }
@@ -504,7 +588,7 @@ impl LibraryView {
                 cloud: None,
             })
             .collect();
-        self.row(ui, &tiles, size).map(|tile| tile.product_id)
+        self.row(ui, &tiles, size, 0.0).map(|tile| tile.product_id)
     }
 
     /// Before the first tile of a frame.
@@ -513,21 +597,22 @@ impl LibraryView {
         self.wanted.clear();
     }
 
-    /// Lets the pictures go that `near`, the tiles drawn, do not show, once
-    /// there are many.
-    fn let_go_of_art(&mut self, near: &[Tile]) {
+    /// Lets the pictures go that the tiles drawn, of the product IDs `near`,
+    /// do not show, once there are many.
+    fn let_go_of_art(&mut self, near: &HashSet<&str>) {
         if self.art.len() > HELD_PICTURES {
-            let near: HashSet<&str> = near.iter().map(|tile| tile.product_id.as_str()).collect();
             self.art.retain(|id, _| near.contains(id.as_str()));
         }
     }
 
-    fn row(&mut self, ui: &mut egui::Ui, tiles: &[Tile], size: f32) -> Option<Tile> {
+    /// Draws `tiles` in a row, with the height `above` it to scroll to with
+    /// it. Gives the one chosen.
+    fn row(&mut self, ui: &mut egui::Ui, tiles: &[Tile], size: f32, above: f32) -> Option<Tile> {
         let mut chosen = None;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = TILE_GAP;
             for tile in tiles {
-                if self.tile(ui, tile, size) {
+                if self.tile(ui, tile, size, above) {
                     chosen = Some(tile.clone());
                 }
             }
@@ -587,7 +672,7 @@ impl LibraryView {
     /// One game's tile, `size` wide: its art, or its initials, with its
     /// name beneath, and a cloud when it can be played there. Every tile is
     /// the same size, so that the grid lines up (#224). True when chosen.
-    fn tile(&mut self, ui: &mut egui::Ui, game: &Tile, size: f32) -> bool {
+    fn tile(&mut self, ui: &mut egui::Ui, game: &Tile, size: f32, above: f32) -> bool {
         let texture = self.texture(ui.ctx(), game);
         ui.allocate_ui_with_layout(
             egui::vec2(size, size + TILE_NAME),
@@ -612,7 +697,9 @@ impl LibraryView {
                 }
                 if tile.has_focus() && self.scrolled_to != Some(id) {
                     self.scrolled_to = Some(id);
-                    ui.scroll_to_rect(rect.expand(TILE_GAP), None);
+                    let mut wanted = rect.expand(TILE_GAP);
+                    wanted.min.y -= above;
+                    ui.scroll_to_rect(wanted, None);
                 }
                 match &texture {
                     Some(texture) => egui::Image::new(texture)
@@ -710,8 +797,12 @@ impl LibraryView {
 }
 
 /// Which of `rows` rows, each `step` high with its gap, are drawn when the
-/// heights `seen` of them show: those, and one beyond at each side.
+/// heights `seen` of them show: those, and one beyond at each side. The
+/// first row counts as beyond only when it is less than a row away.
 fn rows_to_draw(seen: egui::Rangef, step: f32, rows: usize) -> Range<usize> {
+    if seen.max < -step {
+        return 0..0;
+    }
     let first = (seen.min / step).floor().max(0.0) as usize;
     let last = (seen.max / step).ceil().max(0.0) as usize;
     first.saturating_sub(1).min(rows)..(last + 1).min(rows)
@@ -936,6 +1027,106 @@ mod tests {
         assert_eq!(names(&view), [("Apple".to_owned(), false, true)]);
     }
 
+    /// A view with a game on both, an installed one and one only in the
+    /// cloud, shown as `cloud_games` says.
+    fn mixed(cloud_games: CloudGames) -> LibraryView {
+        let mut view = view_with(vec![
+            game("AAA1", "On both"),
+            game("BBB2", "Installed game"),
+        ]);
+        view.show_cloud_games(cloud_games);
+        if view.has_cloud() {
+            view.open_cloud(vec![
+                cloud_game("AAA1", "On both"),
+                cloud_game("CCC3", "Far away"),
+            ]);
+            view.cloud_updating = false;
+        }
+        view
+    }
+
+    #[test]
+    fn split_shows_the_clouds_games_under_a_heading_of_their_own() {
+        let context = theme::new_context();
+        let entries = [entry("Den", "CONSOLE1")];
+        let mut view = mixed(CloudGames::Split);
+        let lowest = |texts: &[(String, egui::Rect)], wanted: &str| {
+            let tops = texts.iter().filter(|(text, _)| text == wanted);
+            tops.map(|(_, rect)| rect.top()).reduce(f32::max)
+        };
+
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        let tops: Vec<f32> = ["Installed", "On both", "Only in the cloud", "Far away"]
+            .into_iter()
+            .map(|text| lowest(&texts, text).unwrap_or_else(|| panic!("{text}: {texts:?}")))
+            .collect();
+        assert!(tops.is_sorted(), "{tops:?}");
+        assert_eq!(lowest(&texts, "Installed game"), Some(tops[1]));
+        assert!(view.tiles()[0].cloud.is_some(), "keeps its cloud");
+
+        // Down goes from one group to the other.
+        frame(&context, &mut view, &entries, key(SEARCH_KEY));
+        for _ in 0..2 {
+            frame(&context, &mut view, &entries, key(egui::Key::ArrowDown));
+            frame(&context, &mut view, &entries, Vec::new());
+        }
+        frame(&context, &mut view, &entries, key(egui::Key::Enter));
+        let question = view.question.take().expect("the cloud's game was chosen");
+        assert_eq!(question.game.name, "Far away");
+
+        // The search covers both, and an empty group has no heading.
+        view.search = "far".to_owned();
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        assert!(shows(&texts, "Far away") && shows(&texts, "Only in the cloud"));
+        assert!(!shows(&texts, "Installed"), "{texts:?}");
+        view.search = "nothing".to_owned();
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        assert!(shows(&texts, "No game with that name."), "{texts:?}");
+    }
+
+    #[test]
+    fn shown_together_the_games_have_no_headings() {
+        let context = theme::new_context();
+        let mut view = mixed(CloudGames::Show);
+        let (_, texts) = frame(&context, &mut view, &[entry("Den", "CONSOLE1")], Vec::new());
+        assert!(shows(&texts, "Far away"));
+        assert!(!shows(&texts, "Installed") && !shows(&texts, "Only in the cloud"));
+    }
+
+    #[test]
+    fn hidden_the_clouds_games_leave_no_trace_and_none_asks() {
+        let context = theme::new_context();
+        let entries = [entry("Den", "CONSOLE1")];
+        let mut view = mixed(CloudGames::Hide);
+        assert!(!view.has_cloud(), "not asked for");
+        assert_eq!(
+            names(&view),
+            [
+                ("On both".to_owned(), true, false),
+                ("Installed game".to_owned(), true, false),
+            ]
+        );
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        assert_eq!(
+            click_text(&context, &mut view, &entries, &texts, "On both"),
+            Some(Action::Launch {
+                server_id: "CONSOLE1".to_owned(),
+                product_id: "AAA1".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn hiding_forgets_the_clouds_games_and_showing_them_asks_again() {
+        let mut view = mixed(CloudGames::Show);
+        assert!(!view.show_cloud_games(CloudGames::Split), "still there");
+        view.cloud_updating = true;
+        assert!(!view.show_cloud_games(CloudGames::Hide));
+        assert_eq!(names(&view).len(), 2);
+        assert_eq!(view.tab_line(None), None, "nothing is waited for");
+        assert!(view.show_cloud_games(CloudGames::Split));
+    }
+
     #[test]
     fn the_kept_cloud_games_show_while_the_new_are_asked_for() {
         let mut view = view_with(vec![game("AAA1", "Installed")]);
@@ -1092,6 +1283,9 @@ mod tests {
         assert_eq!(rows_to_draw(range(450.0, 950.0), 200.0, 100), 1..6);
         assert_eq!(rows_to_draw(range(19_500.0, 20_000.0), 200.0, 100), 96..100);
         assert_eq!(rows_to_draw(range(0.0, 500.0), 200.0, 0), 0..0);
+        // A group that starts below what shows.
+        assert_eq!(rows_to_draw(range(-600.0, -100.0), 200.0, 100), 0..1);
+        assert_eq!(rows_to_draw(range(-900.0, -300.0), 200.0, 100), 0..0);
 
         let context = theme::new_context();
         let entries = [entry("Den", "CONSOLE1")];

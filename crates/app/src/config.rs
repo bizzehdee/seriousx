@@ -203,6 +203,37 @@ pub struct CloudSection {
     /// The region of the cloud servers.
     #[serde(default)]
     pub region: CloudRegion,
+    /// How "My library" shows the cloud's games (#246).
+    #[serde(default)]
+    pub library: CloudGames,
+}
+
+/// How "My library" shows the games that the account may play in the cloud
+/// (#246).
+#[derive(Debug, Default, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum CloudGames {
+    /// After the installed games, in one list.
+    #[default]
+    Show,
+    /// In a group of their own beneath the installed games.
+    Split,
+    /// Not at all.
+    Hide,
+}
+
+impl CloudGames {
+    /// Every value, in the order the settings window lists them.
+    pub const ALL: [Self; 3] = [Self::Show, Self::Split, Self::Hide];
+
+    /// The value as the file holds it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Show => "show",
+            Self::Split => "split",
+            Self::Hide => "hide",
+        }
+    }
 }
 
 /// The region of Xbox Cloud Gaming's servers: Microsoft's choice, which is
@@ -1756,6 +1787,20 @@ mod tests {
             let error = read(refused).unwrap_err();
             assert!(error.to_string().contains("up to 64"), "{error}");
         }
+    }
+
+    #[test]
+    fn each_way_to_show_the_clouds_games_has_its_name_in_the_file() {
+        let read = |name: &str| {
+            toml_edit::de::from_str::<Config>(&format!("[cloud]\nlibrary = \"{name}\"\n"))
+                .map(|config| config.cloud.library)
+        };
+
+        assert_eq!(Config::default().cloud.library, CloudGames::Show);
+        for games in CloudGames::ALL {
+            assert_eq!(read(games.name()).unwrap(), games);
+        }
+        assert!(read("sometimes").is_err());
     }
 
     #[test]

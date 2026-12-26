@@ -31,6 +31,8 @@ pub(crate) enum Setting {
     ReceiveBuffer,
     /// The region of the cloud servers (#238).
     CloudRegion,
+    /// How the library shows the cloud's games (#246).
+    CloudGames,
     RecordingsFolder,
     Keys,
     ButtonMaps,
@@ -72,6 +74,7 @@ impl Setting {
             | Self::MuteUnfocused
             | Self::ConnectionWarning
             | Self::Language
+            | Self::CloudGames
             // A game's profile applies at once in a session.
             | Self::Profiles
             // Read when a session ends, after a save in it has applied.
@@ -121,6 +124,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         audio_catch_up,
         receive_buffer,
         cloud_region,
+        cloud_games,
         recordings_folder,
         keys,
         button_maps,
@@ -150,6 +154,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         audio_catch_up: running_audio_catch_up,
         receive_buffer: running_receive_buffer,
         cloud_region: running_cloud_region,
+        cloud_games: running_cloud_games,
         recordings_folder: running_recordings_folder,
         keys: running_keys,
         button_maps: running_button_maps,
@@ -199,6 +204,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             receive_buffer.unwrap_or_default() != running_receive_buffer.unwrap_or_default(),
         ),
         (Setting::CloudRegion, cloud_region != running_cloud_region),
+        (Setting::CloudGames, cloud_games != running_cloud_games),
         (
             Setting::RecordingsFolder,
             recordings_folder != running_recordings_folder,
@@ -283,6 +289,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         audio_catch_up,
         receive_buffer,
         cloud_region,
+        cloud_games,
         recordings_folder,
         keys,
         button_maps,
@@ -312,6 +319,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         audio_catch_up,
         receive_buffer,
         cloud_region,
+        cloud_games,
         recordings_folder,
         keys,
         button_maps,
@@ -430,6 +438,13 @@ mod tests {
                 Setting::CloudRegion,
                 Settings {
                     cloud_region: crate::config::CloudRegion::new("RegionOne").unwrap(),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::CloudGames,
+                Settings {
+                    cloud_games: crate::config::CloudGames::Hide,
                     ..base.clone()
                 },
             ),
@@ -571,6 +586,7 @@ mod tests {
                 (Setting::AudioCatchUp, Effect::AtOnce),
                 (Setting::ReceiveBuffer, Effect::NextSession),
                 (Setting::CloudRegion, Effect::NextSession),
+                (Setting::CloudGames, Effect::AtOnce),
                 (Setting::RecordingsFolder, Effect::AtOnce),
                 (Setting::Keys, Effect::AtOnce),
                 (Setting::ButtonMaps, Effect::NextSession),

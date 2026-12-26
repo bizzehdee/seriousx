@@ -17,6 +17,7 @@ The client has no database. It holds these items.
 | Audio catch-up | The key `catch_up` in the `[audio]` table of `seriousx.toml`, optional: `drop` (the default) or `speed-up`. `--audio-catch-up` of `play` replaces it. | Used only by the sound's output; never sent. |
 | Network receive buffer | The key `receive_buffer_kib` in the `[network]` table of `seriousx.toml`, optional: a whole number of KiB from 256 to 16384; without it, 2048. `--receive-buffer` of `play` replaces it. (#194) | Used only by the client's own socket; never sent. |
 | Cloud region | The key `region` in the `[cloud]` table of `seriousx.toml`, optional: the name of a region; without it, or empty, Microsoft's choice. `--cloud-region` of `cloud` and `play` replaces it. The names of the regions offered are in memory only. (#238) | Used only to choose which of Microsoft's servers the cloud's requests go to; the name is not sent. The name tells roughly where the user is, so it is never logged. |
+| Cloud games in the library | The key `library` in the `[cloud]` table of `seriousx.toml`, optional: `show` (the default), `split` or `hide`. With `hide`, the list and the art kept before stay in the state folder until the library is cleared or the user signs out. (#246) | Used only by the window; never sent. |
 | Relay to OBS | The keys `enabled` (`true` or `false`, the default) and `port` (a whole number from 1024 to 65535; without it, 23550) in the `[relay]` table of `seriousx.toml`, optional. `--relay` of `play` replaces both for one run. (#206) | The port is used only to send the stream to `127.0.0.1`; never sent elsewhere. The stream itself is not stored. |
 | Instant replay | The keys `enabled` (`true` or `false`, the default) and `seconds` (a whole number from 10 to 300; without it, 30) in the `[replay]` table of `seriousx.toml`, optional. `--replay` of `play` replaces both for one run. While a session runs with it on, the last stretch of the console's video and sound, in memory only. A saved replay is a file `seriousx-replay-<date>-<time>.ts` in the recordings folder, else the Videos folder. (#207) | The memory is about 2.5 MB a second at 20 Mbit/s, and is let go when the session ends. A saved file holds what the console showed and played; on Unix only the user can read it, and the log never names its path. |
 | Screenshot | The key `folder` (a whole path) in the `[screenshot]` table of `seriousx.toml`, optional; without it, the Pictures folder, else home. A screenshot is a file `seriousx-screenshot-<date>-<time>.png` in that folder. The picture is held in memory only from the press until its file is written. (#208) | A file holds what the console showed; on Unix only the user can read it, and the log never names its path. |
@@ -37,6 +38,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | The setting for the cloud games in the library (#246). |
 | 2026-12-26 | Added | The cloud region setting (#238). |
 | 2026-12-26 | Changed | The art of the cloud's games, in `cloud-art/` (#237). |
 | 2026-12-26 | Added | The cloud's games: `cloud-library.json` in the state folder (#236). |

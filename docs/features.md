@@ -16,6 +16,7 @@ A session of a game in Xbox Cloud Gaming, beside those on a console ([record](de
 
 - **The games.** The games of Xbox Cloud Gaming that the account may play, last played in the cloud first and then by name, kept in the state folder. Their names are in English, from the Game Pass catalogue; a game that it does not name is listed by its product ID. "Clear library" and signing out delete the list.
 - **In "My library".** The tab shows the games installed on the chosen console, in their order, and then the cloud games that are not among them. Every game that can be played in the cloud, installed or not, has a cloud at the top right of its tile. Xbox Cloud Gaming is asked only when the tab opens, and the games kept from the last time show meanwhile. An account without cloud gaming sees no line about it; an account without consoles sees its cloud games. The games last played, on the "Consoles" tab, stay the console's, have no cloud and start there at once.
+- **Showing them.** "Cloud games in the library", under "Session" in the settings, is "Show" by default, which is the one list above (#246). "Split" puts the installed games and those that are only in the cloud in two groups, each beneath a heading; a game that is on both is with the installed ones. "Do not show" leaves only the installed games, with no cloud on them, which start on the console without a question; Xbox Cloud Gaming is then not asked for its games by the window. It applies at once, and `seriousx cloud` and `play --cloud` do not use it.
 - **The search.** The field above the games keeps those whose name holds the text, ignoring case. Ctrl+F, or Y on the controller, goes to it; Escape or B empties it, and then leaves it; Enter or Down goes to the first game. Text is typed with a keyboard only.
 - **The question.** Choosing a game that is only in the cloud asks first, with "This uses your cloud playtime.". Choosing one that is on both asks where to play it. Any other game starts on the console at once.
 - **The art.** The catalogue's, for the tiles on the screen and one row beyond, at most four pictures at a time. The 500 used last are kept.
@@ -209,6 +210,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | My library: the setting that shows, splits or hides the cloud games (#246). |
 | 2026-12-26 | Added | Cloud gaming: the choice of the servers' region, `[cloud] region` and `--cloud-region` (#238). |
 | 2026-12-26 | Changed | The status of cloud gaming: the owner has played from the library (#237). |
 | 2026-12-26 | Changed | My library also has the account's cloud games, with a cloud on each, a search, and a question before playtime is used (#237). |

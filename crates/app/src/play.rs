@@ -2256,14 +2256,17 @@ impl Place {
 type CloudList<'a> = Pin<Box<dyn Future<Output = Result<Vec<CloudGame>, CloudLibraryError>> + 'a>>;
 
 /// Shows the kept cloud games in `view`, and asks Xbox Cloud Gaming for
-/// them.
+/// them; not while the user hides them (#246).
 fn open_cloud<'a>(
     cloud: &'a SignallingClient,
     library: &'a CloudLibrary,
     view: &mut LibraryView,
-) -> CloudList<'a> {
+) -> Option<CloudList<'a>> {
+    if !view.has_cloud() {
+        return None;
+    }
     view.open_cloud(library.kept());
-    Box::pin(library.refresh(cloud))
+    Some(Box::pin(library.refresh(cloud)))
 }
 
 /// The end of the request for the cloud's games, or never when none runs.
@@ -2335,6 +2338,7 @@ async fn run_screens(
         LibraryStore::in_state_folder(),
         CloudArtStore::in_state_folder(),
     );
+    library_view.show_cloud_games(running.cloud_games);
     let mut redraw = tokio::time::interval(SCREEN_REDRAW);
     let mut spinner = tokio::time::interval(loading::REDRAW);
     // The consoles that were asked to turn off (#228).
@@ -2450,6 +2454,7 @@ async fn run_screens(
                                     &screen.proxy,
                                     &signed_in.cloud,
                                 );
+                                library_view.show_cloud_games(running.cloud_games);
                             }
                         }
                         // The settings window closes with the session.
@@ -2577,11 +2582,8 @@ async fn run_screens(
                             &cloud_list,
                             &cloud_library,
                         ) {
-                            cloud_list = Some(open_cloud(
-                                &signed_in.cloud,
-                                cloud_library,
-                                &mut library_view,
-                            ));
+                            cloud_list =
+                                open_cloud(&signed_in.cloud, cloud_library, &mut library_view);
                         }
                         let job = (tab == Tab::Library)
                             .then(|| open_library(&beneath, &mut library_view, None))
@@ -2627,6 +2629,15 @@ async fn run_screens(
                             &screen.proxy,
                             &signed_in.cloud,
                         );
+                        let again = library_view.show_cloud_games(running.cloud_games);
+                        if !library_view.has_cloud() {
+                            cloud_list = None;
+                        } else if let (true, Tab::Library, Some(cloud_library)) =
+                            (again, library_view.tab, &cloud_library)
+                        {
+                            cloud_list =
+                                open_cloud(&signed_in.cloud, cloud_library, &mut library_view);
+                        }
                         // The window thread has gone when the window is closing.
                         let _ = screen.proxy.send_event(ToWindow::SetMode(mode));
                         let _ = screen.proxy.send_event(ToWindow::SetKeys(settings.keys));
@@ -2700,11 +2711,11 @@ async fn run_screens(
                             if let (Tab::Library, None, Some(cloud_library)) =
                                 (library_view.tab, &cloud_list, &cloud_library)
                             {
-                                cloud_list = Some(open_cloud(
+                                cloud_list = open_cloud(
                                     &signed_in.cloud,
                                     cloud_library,
                                     &mut library_view,
-                                ));
+                                );
                             }
                         }
                     }
