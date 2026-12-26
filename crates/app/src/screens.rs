@@ -787,7 +787,7 @@ pub(crate) fn show(
                     Tab::Library => Tab::Library,
                     Tab::Consoles | Tab::Settings => Tab::Consoles,
                 };
-                let hints = picker_hints(tab);
+                let hints = picker_hints(tab, library.page_open());
                 let (chosen, action) = main_frame::show(ui, Some(tab), battery, &hints, |ui| {
                     show_ended(ui, ended.as_ref());
                     match stage {
@@ -817,10 +817,12 @@ pub(crate) fn show(
 }
 
 /// What the controller's buttons do on `tab` of the picker.
-fn picker_hints(tab: Tab) -> Vec<main_frame::Hint> {
+/// `page` is whether the page of a game shows.
+fn picker_hints(tab: Tab, page: bool) -> Vec<main_frame::Hint> {
     let mut hints = match tab {
+        Tab::Library if page => vec![("A", text::hint_select()), ("B", text::button_back())],
         Tab::Library => vec![
-            ("A", text::hint_play()),
+            ("A", text::hint_select()),
             ("X", text::hint_filter()),
             ("Y", text::hint_search()),
         ],
@@ -1972,7 +1974,7 @@ mod tests {
         library.console = Some("Den-id".to_owned());
         let (_, texts) = main_window_frame(&context, &entries, &mut library, Vec::new());
         let shown: Vec<&str> = texts.iter().map(|(text, _)| text.as_str()).collect();
-        assert!(!shown.contains(&"Select"), "{shown:?}");
+        assert!(shown.contains(&"Search"), "{shown:?}");
         assert!(shown.contains(&text::library_no_games()), "{shown:?}");
         let tab = texts.iter().find(|(text, _)| text == "Consoles").unwrap().1;
         let (action, _) =

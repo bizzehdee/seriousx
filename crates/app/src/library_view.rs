@@ -2,8 +2,8 @@
 //! [record](../../../docs/decisions/library.md)): a console's games as a
 //! grid of tiles, with their art, from the list kept on disk at once and
 //! then from Xbox Live, and after them the games that the account may play
-//! in the cloud (#237). Choosing a tile starts a session that launches the
-//! game; one that would use cloud playtime asks first.
+//! in the cloud (#237). Choosing a tile opens the page of its game, which
+//! starts it (#249).
 
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -21,12 +21,15 @@ use crate::{
     filter_panel::FilterPanel,
     game_art,
     game_details::{GameDetails, Genre},
+    game_page::{GamePage, PageAnswer, PageGame},
+    game_progress::GameProgress,
     library_filter::{Filter, Order},
     library_store::LibraryStore,
-    play_question::{Answer, PlayQuestion},
+    remote_pictures::RemotePictures,
     screens::{Action, ConsoleEntry},
     settings_screen::back_pressed,
     text, theme,
+    xbox_api::ApiError,
 };
 
 /// The key that the controller's Y is given to egui as: one that keyboards
@@ -100,6 +103,11 @@ impl Tile {
     }
 }
 
+/// The focus stays on a game's own tile while rows come and go.
+fn tile_id(tile: &Tile) -> egui::Id {
+    egui::Id::unique(("library tile", tile.installed, &tile.product_id))
+}
+
 /// Games of the grid that stand together.
 struct Group {
     /// The text above them; none when the grid is one list.
@@ -165,8 +173,13 @@ pub(crate) struct LibraryView {
     scrolled_to: Option<egui::Id>,
     /// Whether the first tile is to take the keyboard from the search.
     to_first: bool,
-    /// The question before a cloud game, while it shows.
-    pub(crate) question: Option<PlayQuestion>,
+    /// The page of a game in place of the grid, with the game's tile, while
+    /// it shows (#249).
+    page: Option<(Tile, GamePage)>,
+    /// The tile to give the focus back to, once the page has closed.
+    back_to: Option<egui::Id>,
+    /// The pictures of the page.
+    pub(crate) pictures: RemotePictures,
     store: Option<LibraryStore>,
     cloud_art: Option<CloudArtStore>,
     /// The art that the tiles drawn last lack.
@@ -233,6 +246,7 @@ impl LibraryView {
         self.load_details();
         self.updating = true;
         self.line = None;
+        self.page = None;
     }
 
     /// Takes what Xbox Live gave for the console `server_id`. Gives the
@@ -282,7 +296,7 @@ impl LibraryView {
             self.cloud.clear();
             self.cloud_updating = false;
             self.cloud_line = None;
-            self.question = None;
+            self.page = None;
             // The panel no longer offers these.
             self.filter.installed = None;
             self.filter.cloud = None;
@@ -301,7 +315,6 @@ impl LibraryView {
         self.cloud = kept;
         self.cloud_updating = true;
         self.cloud_line = None;
-        self.question = None;
     }
 
     /// Takes what Xbox Cloud Gaming gave: the games, or the line that says
@@ -314,6 +327,34 @@ impl LibraryView {
                 self.load_details();
             }
             Err(line) => self.cloud_line = line,
+        }
+    }
+
+    /// Whether the page of a game shows in place of the grid.
+    pub(crate) fn page_open(&self) -> bool {
+        self.page.is_some()
+    }
+
+    /// Shows `page` for the first game.
+    #[cfg(test)]
+    pub(crate) fn open_page(&mut self, page: GamePage) {
+        self.page = self.tiles().into_iter().next().map(|tile| (tile, page));
+    }
+
+    /// The title ID of the game whose progress the page waits for, once,
+    /// for the caller to ask.
+    pub(crate) fn take_wanted_progress(&mut self) -> Option<u32> {
+        self.page.as_mut()?.1.take_wanted()
+    }
+
+    /// Takes the progress in the game `title_id`.
+    pub(crate) fn progress_answered(
+        &mut self,
+        title_id: u32,
+        result: Result<GameProgress, ApiError>,
+    ) {
+        if let Some((_, page)) = &mut self.page {
+            page.answered(title_id, result);
         }
     }
 
@@ -340,7 +381,8 @@ impl LibraryView {
         self.cloud.clear();
         self.art.clear();
         self.details.clear();
-        self.question = None;
+        self.page = None;
+        self.pictures.clear();
     }
 
     /// The games of the grid: the console's in their order, and then the
@@ -466,6 +508,9 @@ impl LibraryView {
         if console.is_none() {
             self.games.clear();
         }
+        if self.page.is_some() {
+            return self.show_page(ui, console);
+        }
         ui.horizontal(|ui| {
             ui.heading(text::tab_library());
             if let Some(line) = self.tab_line(without_console) {
@@ -487,52 +532,63 @@ impl LibraryView {
         });
         ui.add_space(14.0);
         let chosen = self.grid(ui);
-        let on_console = |product_id| {
-            console.map(|entry| Action::Launch {
-                server_id: entry.server_id.clone(),
-                product_id,
-            })
-        };
         let cloud = self.has_cloud();
         let genres = match self.filter_panel {
             Some(_) => self.genres(),
             None => BTreeSet::new(),
         };
         if let Some(panel) = &mut self.filter_panel {
-            let close = panel.show(ui, &mut self.filter, &genres, cloud);
-            if close {
+            if panel.show(ui, &mut self.filter, &genres, cloud) {
                 self.filter_panel = None;
             }
             return None;
         }
-        if let Some(question) = &mut self.question {
-            let name = console.map_or("", |entry| entry.name.as_str());
-            if let Some(answer) = question.show(ui, name) {
-                let PlayQuestion {
-                    game, installed, ..
-                } = question.clone();
-                self.question = None;
-                return match answer {
-                    Answer::OnConsole => installed.and_then(on_console),
-                    Answer::InCloud => Some(Action::PlayInCloud(game)),
-                    Answer::Cancel => None,
-                };
-            }
+        if let Some(tile) = chosen {
+            let id = tile.product_id.to_ascii_uppercase();
+            // The console's own title ID first.
+            let on_console = self
+                .games
+                .iter()
+                .find(|game| tile.installed && game.product_id == tile.product_id)
+                .map(|game| game.title_id);
+            let known = self.details.get(&id).and_then(|details| details.title_id);
+            let page = GamePage::new(PageGame {
+                name: tile.name.clone(),
+                title_id: on_console.filter(|id| *id != 0).or(known),
+                installed: tile.installed.then(|| tile.product_id.clone()),
+                cloud: tile.cloud.clone(),
+            });
+            self.page = Some((tile, page));
+            ui.ctx().request_repaint();
             return None;
         }
-        match chosen {
-            Some(Tile {
-                cloud: Some(game),
-                product_id,
-                installed,
-                ..
-            }) => {
-                self.question = Some(PlayQuestion::new(game, installed.then_some(product_id)));
+        action
+    }
+
+    /// Draws the page of a game, whose console is `console`.
+    fn show_page(&mut self, ui: &mut egui::Ui, console: Option<&ConsoleEntry>) -> Option<Action> {
+        self.start_tiles();
+        let (tile, mut page) = self.page.take()?;
+        let art = self.texture(ui.ctx(), &tile);
+        let name = console.map_or("", |entry| entry.name.as_str());
+        let answer = page.show(ui, name, art.as_ref(), &mut self.pictures);
+        let game = page.game.clone();
+        match answer {
+            Some(PageAnswer::Back) => {
+                self.back_to = Some(tile_id(&tile));
                 ui.ctx().request_repaint();
                 None
             }
-            Some(tile) => on_console(tile.product_id),
-            None => action,
+            answer => {
+                self.page = Some((tile, page));
+                match answer? {
+                    PageAnswer::InCloud => game.cloud.map(Action::PlayInCloud),
+                    _ => Some(Action::Launch {
+                        server_id: console?.server_id.clone(),
+                        product_id: game.installed?,
+                    }),
+                }
+            }
         }
     }
 
@@ -542,7 +598,7 @@ impl LibraryView {
     fn search_field(&mut self, ui: &mut egui::Ui) {
         let find = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F);
         let mut focus = false;
-        if self.question.is_none() && self.filter_panel.is_none() {
+        if self.filter_panel.is_none() {
             focus = ui.input_mut(|input| input.consume_shortcut(&find))
                 || ui.input(|input| input.key_pressed(SEARCH_KEY));
             if back_pressed(ui) && !self.search.is_empty() {
@@ -602,9 +658,7 @@ impl LibraryView {
                 text::library_filter_on(count),
             )),
         };
-        let covered = self.question.is_some()
-            || self.filter_panel.is_some()
-            || egui::Popup::is_any_open(ui.ctx());
+        let covered = self.filter_panel.is_some() || egui::Popup::is_any_open(ui.ctx());
         let pressed =
             !covered && !self.searching && ui.input(|input| input.key_pressed(FILTER_KEY));
         if button.clicked() || pressed {
@@ -812,9 +866,7 @@ impl LibraryView {
             |ui| {
                 ui.set_min_size(egui::vec2(size, size + TILE_NAME));
                 let (_, rect) = ui.allocate_space(egui::Vec2::splat(size));
-                // The game's own, so that the focus stays on it while rows
-                // come and go.
-                let id = egui::Id::unique(("library tile", game.installed, &game.product_id));
+                let id = tile_id(game);
                 let tile = ui.interact(rect, id, egui::Sense::click());
                 tile.widget_info(|| {
                     let name = if game.cloud.is_some() {
@@ -824,7 +876,8 @@ impl LibraryView {
                     };
                     egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name)
                 });
-                if std::mem::take(&mut self.to_first) {
+                if std::mem::take(&mut self.to_first) || self.back_to == Some(id) {
+                    self.back_to = None;
                     tile.request_focus();
                 }
                 if tile.has_focus() && self.scrolled_to != Some(id) {
@@ -939,7 +992,7 @@ fn order_text(order: Order) -> &'static str {
 /// Which of `rows` rows, each `step` high with its gap, are drawn when the
 /// heights `seen` of them show: those, and one beyond at each side. The
 /// first row counts as beyond only when it is less than a row away.
-fn rows_to_draw(seen: egui::Rangef, step: f32, rows: usize) -> Range<usize> {
+pub(crate) fn rows_to_draw(seen: egui::Rangef, step: f32, rows: usize) -> Range<usize> {
     if seen.max < -step {
         return 0..0;
     }
@@ -1050,6 +1103,43 @@ mod tests {
         frame(context, view, entries, click(rect.center() - up)).0
     }
 
+    /// Chooses the game `name` and gives the texts of the page that opens.
+    fn open_game(
+        context: &egui::Context,
+        view: &mut LibraryView,
+        entries: &[ConsoleEntry],
+        name: &str,
+    ) -> Vec<(String, egui::Rect)> {
+        let (_, texts) = frame(context, view, entries, Vec::new());
+        assert_eq!(click_text(context, view, entries, &texts, name), None);
+        assert!(view.page_open(), "{name} opens its page");
+        frame(context, view, entries, Vec::new()).1
+    }
+
+    /// Presses `button` on the page.
+    fn press_button(
+        context: &egui::Context,
+        view: &mut LibraryView,
+        entries: &[ConsoleEntry],
+        texts: &[(String, egui::Rect)],
+        button: &str,
+    ) -> Option<Action> {
+        frame(
+            context,
+            view,
+            entries,
+            theme::testing::click_on(texts, button),
+        )
+        .0
+    }
+
+    fn launch(product_id: &str) -> Option<Action> {
+        Some(Action::Launch {
+            server_id: "CONSOLE1".to_owned(),
+            product_id: product_id.to_owned(),
+        })
+    }
+
     fn view_with(games: Vec<Game>) -> LibraryView {
         LibraryView {
             tab: Tab::Library,
@@ -1076,7 +1166,7 @@ mod tests {
     }
 
     #[test]
-    fn the_games_show_in_order_and_a_tile_launches_its_game_on_the_console() {
+    fn the_games_show_in_order_and_one_is_played_from_its_page() {
         let context = theme::new_context();
         let entries = [entry("Den", "CONSOLE1")];
         let mut view = view_with(vec![game("AAA111", "Newest"), game("BBB222", "Older")]);
@@ -1091,13 +1181,15 @@ mod tests {
             "one console needs no selector: {names:?}"
         );
 
-        let action = click_text(&context, &mut view, &entries, &texts, "Older");
+        let texts = open_game(&context, &mut view, &entries, "Older");
         assert_eq!(
-            action,
-            Some(Action::Launch {
-                server_id: "CONSOLE1".to_owned(),
-                product_id: "BBB222".to_owned(),
-            })
+            view.take_wanted_progress(),
+            Some(1),
+            "the console's title ID"
+        );
+        assert_eq!(
+            press_button(&context, &mut view, &entries, &texts, "Play on Den"),
+            launch("BBB222")
         );
     }
 
@@ -1342,14 +1434,10 @@ mod tests {
             ],
             "one on both is in both, with a cloud only in the cloud's"
         );
-        // The installed one starts on the console without a question.
-        assert_eq!(
-            click_text(&context, &mut view, &entries, &texts, "On both"),
-            Some(Action::Launch {
-                server_id: "CONSOLE1".to_owned(),
-                product_id: "AAA1".to_owned(),
-            })
-        );
+        // The installed one starts only on the console.
+        let page = open_game(&context, &mut view, &entries, "On both");
+        assert!(shows(&page, "Play on Den") && !shows(&page, "Play in the cloud"));
+        view.page = None;
 
         // Down goes from one group to the other.
         frame(&context, &mut view, &entries, key(SEARCH_KEY));
@@ -1358,9 +1446,9 @@ mod tests {
             frame(&context, &mut view, &entries, Vec::new());
         }
         frame(&context, &mut view, &entries, key(egui::Key::Enter));
-        let question = view.question.take().expect("the cloud's game was chosen");
-        assert_eq!(question.game.name, "On both");
-        assert_eq!(question.installed, None, "it only asks about the playtime");
+        let (_, page) = view.page.take().expect("the cloud's game was chosen");
+        assert_eq!(page.game.name, "On both");
+        assert_eq!(page.game.installed, None, "it starts only in the cloud");
 
         // The filter goes by the game, not by its place.
         view.filter.installed = Some(false);
@@ -1402,13 +1490,11 @@ mod tests {
                 ("Installed game".to_owned(), true, false),
             ]
         );
-        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        let texts = open_game(&context, &mut view, &entries, "On both");
+        assert!(!shows(&texts, "Play in the cloud"), "{texts:?}");
         assert_eq!(
-            click_text(&context, &mut view, &entries, &texts, "On both"),
-            Some(Action::Launch {
-                server_id: "CONSOLE1".to_owned(),
-                product_id: "AAA1".to_owned(),
-            })
+            press_button(&context, &mut view, &entries, &texts, "Play on Den"),
+            launch("AAA1")
         );
     }
 
@@ -1449,7 +1535,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cloud_game_asks_before_it_uses_playtime() {
+    fn a_game_is_played_where_it_is_and_b_goes_back_to_its_tile() {
         let context = theme::new_context();
         let entries = [entry("Den", "CONSOLE1")];
         let mut view = view_with(vec![game("AAA1", "On both")]);
@@ -1457,56 +1543,53 @@ mod tests {
             cloud_game("AAA1", "On both"),
             cloud_game("CCC3", "Far away"),
         ];
-        let ask = |view: &mut LibraryView, name: &str| {
-            let (_, texts) = frame(&context, view, &entries, Vec::new());
-            assert_eq!(click_text(&context, view, &entries, &texts, name), None);
-            // A new area is drawn from its second frame.
-            frame(&context, view, &entries, Vec::new());
-            frame(&context, view, &entries, Vec::new()).1
-        };
-        let answer = |view: &mut LibraryView, texts: &[(String, egui::Rect)], button: &str| {
-            let events = theme::testing::click_on(texts, button);
-            frame(&context, view, &entries, events).0
+        view.details = HashMap::from([(
+            "CCC3".to_owned(),
+            GameDetails {
+                title_id: Some(33),
+                ..GameDetails::default()
+            },
+        )]);
+        let in_cloud = |id: &str, name: &str| Some(Action::PlayInCloud(cloud_game(id, name)));
+        let press = |view: &mut LibraryView, texts: &[(String, egui::Rect)], button: &str| {
+            press_button(&context, view, &entries, texts, button)
         };
 
-        let texts = ask(&mut view, "Far away");
-        assert!(shows(&texts, "This uses your cloud playtime."), "{texts:?}");
+        let texts = open_game(&context, &mut view, &entries, "Far away");
+        assert_eq!(view.take_wanted_progress(), Some(33), "the catalogue's");
+        assert!(
+            shows(&texts, "Playing in the cloud uses your cloud playtime."),
+            "{texts:?}"
+        );
         assert!(!shows(&texts, "Play on Den"), "{texts:?}");
         assert_eq!(
-            answer(&mut view, &texts, "Play"),
-            Some(Action::PlayInCloud(cloud_game("CCC3", "Far away")))
+            press(&mut view, &texts, "Play in the cloud"),
+            in_cloud("CCC3", "Far away")
         );
-        assert_eq!(view.question, None);
-
-        let texts = ask(&mut view, "On both");
-        assert!(shows(&texts, "This uses your cloud playtime."), "{texts:?}");
-        assert_eq!(
-            answer(&mut view, &texts, "Play on Den"),
-            Some(Action::Launch {
-                server_id: "CONSOLE1".to_owned(),
-                product_id: "AAA1".to_owned(),
-            })
-        );
-        let texts = ask(&mut view, "On both");
-        assert_eq!(
-            answer(&mut view, &texts, "Play in the cloud"),
-            Some(Action::PlayInCloud(cloud_game("AAA1", "On both")))
-        );
-
-        let texts = ask(&mut view, "Far away");
-        assert_eq!(answer(&mut view, &texts, "Cancel"), None);
-        assert_eq!(view.question, None);
-        ask(&mut view, "Far away");
+        // The page stays until the caller starts the session.
         frame(&context, &mut view, &entries, key(egui::Key::Escape));
-        assert_eq!(view.question, None);
-
-        // The controller's A answers with the first button.
-        ask(&mut view, "Far away");
+        assert!(!view.page_open());
+        frame(&context, &mut view, &entries, Vec::new());
+        // The focus is on the tile again: A opens the page, and A plays.
+        frame(&context, &mut view, &entries, key(egui::Key::Enter));
+        frame(&context, &mut view, &entries, Vec::new());
         let (action, _) = frame(&context, &mut view, &entries, key(egui::Key::Enter));
+        assert_eq!(action, in_cloud("CCC3", "Far away"));
+        frame(&context, &mut view, &entries, key(egui::Key::Escape));
+
+        let texts = open_game(&context, &mut view, &entries, "On both");
         assert_eq!(
-            action,
-            Some(Action::PlayInCloud(cloud_game("CCC3", "Far away")))
+            press(&mut view, &texts, "Play in the cloud"),
+            in_cloud("AAA1", "On both")
         );
+        assert_eq!(press(&mut view, &texts, "Play on Den"), launch("AAA1"));
+        press(&mut view, &texts, "Back");
+        assert!(!view.page_open());
+
+        // Going to the tab again shows the grid.
+        open_game(&context, &mut view, &entries, "On both");
+        view.open("CONSOLE1");
+        assert!(!view.page_open());
     }
 
     #[test]
@@ -1562,14 +1645,9 @@ mod tests {
         press(&mut view, vec![egui::Event::Text("ques".to_owned())]);
         press(&mut view, key(egui::Key::ArrowDown));
         assert!(!view.searching);
+        press(&mut view, key(egui::Key::Enter));
         let (action, _) = frame(&context, &mut view, &entries, key(egui::Key::Enter));
-        assert_eq!(
-            action,
-            Some(Action::Launch {
-                server_id: "CONSOLE1".to_owned(),
-                product_id: "BBB2".to_owned(),
-            })
-        );
+        assert_eq!(action, launch("BBB2"));
     }
 
     #[test]

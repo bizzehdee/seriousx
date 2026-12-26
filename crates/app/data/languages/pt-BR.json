@@ -172,6 +172,30 @@
   "filter.title": "Filtrar",
   "filter.xbox_one": "Funciona no Xbox One",
 
+  "game.achievements": "Conquistas",
+  "game.achievements_count": "{earned} de {all}",
+  "game.achievements_missing": "O Xbox Live não informou as conquistas.",
+  "game.hours": {
+    "one": "{count} hora de jogo",
+    "other": "{count} horas de jogo"
+  },
+  "game.last_played": "Última partida: {date}",
+  "game.loading": "Buscando seu progresso no Xbox Live",
+  "game.locked": "Bloqueada",
+  "game.minutes": {
+    "one": "{count} minuto de jogo",
+    "other": "{count} minutos de jogo"
+  },
+  "game.no_achievements": "Este jogo não tem conquistas.",
+  "game.no_token": "Seu progresso não é conhecido: não foi possível usar o login.",
+  "game.percent": "{percent} %",
+  "game.points": "{score} G",
+  "game.refused": "O Xbox Live não tem progresso seu neste jogo.",
+  "game.score": "{earned} de {all} de gamerscore",
+  "game.secret": "Conquista secreta",
+  "game.secret_hint": "Desbloqueie para ver o que é.",
+  "game.unreachable": "Seu progresso não é conhecido: não foi possível acessar o Xbox Live.",
+
   "genre.action_adventure": "Ação e aventura",
   "genre.card_board": "Cartas e tabuleiro",
   "genre.classics": "Clássicos",
@@ -194,7 +218,6 @@
   "hint.change": "Alterar",
   "hint.filter": "Filtrar",
   "hint.next_tab": "Próxima aba",
-  "hint.play": "Jogar",
   "hint.previous_tab": "Aba anterior",
   "hint.search": "Buscar",
   "hint.select": "Selecionar",
@@ -272,7 +295,7 @@
   "library.search": "Buscar um jogo",
   "library.unreachable": "A biblioteca não foi atualizada: não foi possível acessar o Xbox Live.",
   "library.updating": "Atualizando a biblioteca",
-  "library.uses_playtime": "Isso usa seu tempo de jogo na nuvem.",
+  "library.uses_playtime": "Jogar na nuvem usa seu tempo de jogo na nuvem.",
 
   "loading.cloud": "Iniciando {game} na nuvem",
 

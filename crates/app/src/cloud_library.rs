@@ -129,8 +129,8 @@ impl CloudLibrary {
             .into_iter()
             .filter(|game| game.name != game.product_id && game.art.is_some())
             .filter(|game| {
-                let id = game.product_id.to_ascii_uppercase();
-                detailed.as_ref().is_none_or(|kept| kept.contains_key(&id))
+                let known = |kept| game_details::is_known(kept, &game.product_id);
+                detailed.as_ref().is_none_or(known)
             })
             .map(|game| {
                 let known = CatalogGame {

@@ -37,6 +37,12 @@ pub enum Service {
     MicrosoftStoreCatalog,
     /// The public Game Pass catalogue, which names the cloud's games (#236).
     GamePassCatalog,
+    /// Xbox Live's achievements service (#249).
+    XboxAchievements,
+    /// Xbox Live's statistics service, which has the time played (#249).
+    XboxUserStats,
+    /// Xbox Live's image server, which has the achievements' icons (#249).
+    XboxLiveImages,
 }
 
 impl fmt::Display for Service {
@@ -54,6 +60,9 @@ impl fmt::Display for Service {
             Service::XboxStoreImages => "the Microsoft store image service",
             Service::MicrosoftStoreCatalog => "the Microsoft store catalogue",
             Service::GamePassCatalog => "the Game Pass catalogue",
+            Service::XboxAchievements => "the Xbox achievements service",
+            Service::XboxUserStats => "the Xbox statistics service",
+            Service::XboxLiveImages => "the Xbox image service",
         })
     }
 }

@@ -18,6 +18,9 @@ const XBOX_CONSOLE_COMMANDS: &str = "https://xccs.xboxlive.com";
 const XBOX_STORE_IMAGES: &str = "https://store-images.s-microsoft.com";
 const MICROSOFT_STORE_CATALOG: &str = "https://displaycatalog.mp.microsoft.com";
 const GAME_PASS_CATALOG: &str = "https://catalog.gamepass.com";
+const XBOX_ACHIEVEMENTS: &str = "https://achievements.xboxlive.com";
+const XBOX_USER_STATS: &str = "https://userstats.xboxlive.com";
+const XBOX_LIVE_IMAGES: &str = "https://images-eds-ssl.xboxlive.com";
 
 /// The base URL of each sign-in service.
 ///
@@ -37,6 +40,9 @@ pub struct Endpoints {
     xbox_store_images: Url,
     microsoft_store_catalog: Url,
     game_pass_catalog: Url,
+    xbox_achievements: Url,
+    xbox_user_stats: Url,
+    xbox_live_images: Url,
 }
 
 /// A replacement base URL was rejected.
@@ -62,6 +68,9 @@ impl Endpoints {
             xbox_store_images: parse(XBOX_STORE_IMAGES),
             microsoft_store_catalog: parse(MICROSOFT_STORE_CATALOG),
             game_pass_catalog: parse(GAME_PASS_CATALOG),
+            xbox_achievements: parse(XBOX_ACHIEVEMENTS),
+            xbox_user_stats: parse(XBOX_USER_STATS),
+            xbox_live_images: parse(XBOX_LIVE_IMAGES),
         }
     }
 
@@ -90,6 +99,9 @@ impl Endpoints {
             Service::XboxStoreImages => &self.xbox_store_images,
             Service::MicrosoftStoreCatalog => &self.microsoft_store_catalog,
             Service::GamePassCatalog => &self.game_pass_catalog,
+            Service::XboxAchievements => &self.xbox_achievements,
+            Service::XboxUserStats => &self.xbox_user_stats,
+            Service::XboxLiveImages => &self.xbox_live_images,
         }
         .clone();
         url.set_path(path);
@@ -110,6 +122,9 @@ impl Endpoints {
             Service::XboxStoreImages => &mut self.xbox_store_images,
             Service::MicrosoftStoreCatalog => &mut self.microsoft_store_catalog,
             Service::GamePassCatalog => &mut self.game_pass_catalog,
+            Service::XboxAchievements => &mut self.xbox_achievements,
+            Service::XboxUserStats => &mut self.xbox_user_stats,
+            Service::XboxLiveImages => &mut self.xbox_live_images,
         }
     }
 }
@@ -179,6 +194,9 @@ mod tests {
             Service::XcloudStreaming,
             Service::XcloudFreeStreaming,
             Service::GamePassCatalog,
+            Service::XboxAchievements,
+            Service::XboxUserStats,
+            Service::XboxLiveImages,
         ] {
             assert_eq!(endpoints.url(service, "/").scheme(), "https", "{service}");
         }

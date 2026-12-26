@@ -72,7 +72,8 @@ use crate::{
     decode_thread::{DecodeThread, Outcome},
     delay_overlay,
     folder_chooser::{FolderPick, next_pick, pick_folder},
-    game_art::GameArt,
+    game_art::{GameArt, Picture},
+    game_progress::{self, GameProgress},
     input_delay::InputDelayMeter,
     key_bindings::{
         Binding, Capture, CaptureStep, ClientAction, KeyBindings, KeyUse, KeyWatch, pad_key_name,
@@ -96,6 +97,7 @@ use crate::{
     recording::{self, Recorder},
     recording_badge,
     relay::Relay,
+    remote_pictures::{PictureFetch, PictureName},
     replay::Replay,
     save_notice::{self, SaveNotice},
     screens::{self, Action, ConsoleEntry, Ended, Job, PickerStage, SignInStage, UiScreen},
@@ -118,6 +120,7 @@ use crate::{
     ui_pad::{self, Nav, NavRepeat, UiPad},
     window_mode::{ModeSwitch, WindowMode},
     window_title,
+    xbox_api::{ApiError, XboxApi},
 };
 
 /// The decoder that ignores its input, and so needs no console.
@@ -2269,6 +2272,32 @@ fn open_cloud<'a>(
     Some(Box::pin(library.refresh(cloud)))
 }
 
+/// The progress in a game being asked for (#249): its title ID, and what
+/// Xbox Live gave.
+type ProgressAsk<'a> = Pin<Box<dyn Future<Output = (u32, Result<GameProgress, ApiError>)> + 'a>>;
+
+/// Asks Xbox Live what the user did in the game `title_id`, in the window's
+/// language.
+fn ask_progress<'a>(manager: &'a TokenManager, api: &'a XboxApi, title_id: u32) -> ProgressAsk<'a> {
+    let language = text::language().tag();
+    Box::pin(async move {
+        let token = library::token(manager).await;
+        let result = match &token {
+            Ok(token) => game_progress::ask(api, token, language, title_id).await,
+            Err(_) => Err(ApiError::NoToken),
+        };
+        (title_id, result)
+    })
+}
+
+/// The next picture that was fetched, or never without a client.
+async fn next_picture(fetch: &mut Option<PictureFetch>) -> (PictureName, Option<Picture>) {
+    match fetch {
+        Some(fetch) => fetch.next().await,
+        None => std::future::pending().await,
+    }
+}
+
 /// The end of the request for the cloud's games, or never when none runs.
 async fn next_cloud_list(
     list: &mut Option<CloudList<'_>>,
@@ -2321,6 +2350,11 @@ async fn run_screens(
         .ok()
         .zip(CloudArtStore::in_state_folder())
         .map(|(art, store)| ArtFetch::new(art, store));
+    let mut picture_fetch = PictureFetch::new().ok();
+    let xbox_api = XboxApi::new()
+        .inspect_err(|error| tracing::warn!(%error, "Xbox Live cannot be asked"))
+        .ok();
+    let mut asking_progress: Option<ProgressAsk<'_>> = None;
     let mut work: Option<Work<'_>> = Some(Box::pin(async {
         Step::Checked(stored_sign_in::use_stored_sign_in(manager).await)
     }));
@@ -2368,7 +2402,11 @@ async fn run_screens(
                     if job == Job::SignOut {
                         // The games are the account's.
                         cloud_list = None;
+                        asking_progress = None;
                         if let Some(fetch) = &mut art_fetch {
+                            fetch.forget();
+                        }
+                        if let Some(fetch) = &mut picture_fetch {
                             fetch.forget();
                         }
                     }
@@ -2380,6 +2418,7 @@ async fn run_screens(
                 {
                     // As `relisting`, above.
                     cloud_list = None;
+                    asking_progress = None;
                     library_view.cloud_updating = false;
                     if let Place::Console(console) = &place {
                         turning_off.forget(&console.server_id);
@@ -2668,6 +2707,17 @@ async fn run_screens(
         if let Some(fetch) = &mut art_fetch {
             fetch.want(library_view.take_wanted());
         }
+        if let Some(fetch) = &mut picture_fetch {
+            fetch.want(library_view.pictures.take_wanted());
+        }
+        if !library_view.page_open() {
+            asking_progress = None;
+        } else if let Some(title_id) = library_view.take_wanted_progress() {
+            match &xbox_api {
+                Some(api) => asking_progress = Some(ask_progress(manager, api, title_id)),
+                None => library_view.progress_answered(title_id, Err(ApiError::Unreachable)),
+            }
+        }
         if !screens::shows_cloud_region(&shown) {
             regions_asked = false;
         } else if !regions_asked && manager.cloud_regions().is_empty() {
@@ -2730,6 +2780,13 @@ async fn run_screens(
                 }));
             }
             product_id = next_art(&mut art_fetch) => library_view.cloud_art_fetched(&product_id),
+            (title_id, result) = next_list(&mut asking_progress) => {
+                asking_progress = None;
+                library_view.progress_answered(title_id, result);
+            }
+            (name, picture) = next_picture(&mut picture_fetch) => {
+                library_view.pictures.fetched(screen.ui.context(), name, picture);
+            }
             _ = relist.tick(), if relisting.is_none()
                 && work.is_none()
                 && screens::shows_consoles(&shown) =>
@@ -3158,7 +3215,7 @@ async fn next_step(work: &mut Option<Work<'_>>) -> Step {
 
 /// The answer of a request beside the screens, such as the consoles asked
 /// for again (#227), or never when there is none.
-async fn next_list<F: Future>(relisting: &mut Option<Pin<Box<F>>>) -> F::Output {
+async fn next_list<F: Future + ?Sized>(relisting: &mut Option<Pin<Box<F>>>) -> F::Output {
     match relisting {
         Some(list) => list.as_mut().await,
         None => std::future::pending().await,

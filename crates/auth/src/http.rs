@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use reqwest::{RequestBuilder, StatusCode, Url, redirect};
+use reqwest::{RequestBuilder, StatusCode, Url, header::RETRY_AFTER, redirect};
 use serde::de::DeserializeOwned;
 
 use crate::error::{AuthError, Service};
@@ -24,6 +24,9 @@ pub struct Reply {
     service: Service,
     /// The HTTP status of the response.
     pub status: StatusCode,
+    /// How long a busy service asks to be left alone, when it says so in
+    /// seconds (#249).
+    pub retry_after: Option<Duration>,
     body: Vec<u8>,
 }
 
@@ -83,6 +86,11 @@ impl Http {
 
         let mut response = request.send().await.map_err(transport)?;
         let status = response.status();
+        let retry_after = response
+            .headers()
+            .get(RETRY_AFTER)
+            .and_then(|value| value.to_str().ok()?.trim().parse().ok())
+            .map(Duration::from_secs);
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(transport)? {
             if body.len() + chunk.len() > limit {
@@ -94,6 +102,7 @@ impl Http {
         Ok(Reply {
             service,
             status,
+            retry_after,
             body,
         })
     }

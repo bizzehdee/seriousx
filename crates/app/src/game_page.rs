@@ -1,0 +1,541 @@
+//! The page of one game of the library (#249): what the user did in it, its
+//! achievements, and the buttons that start it, on the console or in the
+//! cloud, which uses playtime.
+
+use egui::{Align, Align2, FontId, Layout, Sense, vec2};
+
+use crate::{
+    cloud_library::CloudGame,
+    game_progress::{Achievement, AchievementState, GameProgress},
+    library_view::rows_to_draw,
+    remote_pictures::RemotePictures,
+    settings_screen, text, theme,
+    xbox_api::ApiError,
+};
+
+/// The width and height of the game's art, in points.
+const ART: f32 = 176.0;
+/// The height of an achievement's row, and the space beneath it.
+const ROW: f32 = 84.0;
+const ROW_GAP: f32 = 8.0;
+/// The size of an achievement's icon, which is as wide as a screen.
+const ICON: egui::Vec2 = vec2(100.0, 56.0);
+/// The space inside a row.
+const PADDING: f32 = 14.0;
+/// The width at a row's right for the gamerscore and the state.
+const STATE: f32 = 150.0;
+/// The space for the scroll bar.
+const SCROLL_BAR: f32 = 14.0;
+
+/// The game that a page is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PageGame {
+    pub(crate) name: String,
+    /// Its title ID, when it is known.
+    pub(crate) title_id: Option<u32>,
+    /// The product ID that starts it on the console shown, when it is
+    /// installed there.
+    pub(crate) installed: Option<String>,
+    /// The game in the cloud, when it can be started there from here.
+    pub(crate) cloud: Option<CloudGame>,
+}
+
+/// What is known of the user's progress.
+#[derive(Debug, Clone, PartialEq)]
+enum Progress {
+    /// To be asked for.
+    Wanted,
+    Asked,
+    Known(GameProgress),
+    Failed(ApiError),
+}
+
+/// What the user chose on the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PageAnswer {
+    OnConsole,
+    InCloud,
+    Back,
+}
+
+/// The page while it shows.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct GamePage {
+    pub(crate) game: PageGame,
+    progress: Progress,
+    /// Whether the first button that plays still has to take the focus, for
+    /// the controller.
+    focus: bool,
+    /// The achievement that the list last scrolled to, as it took the
+    /// focus.
+    scrolled_to: Option<usize>,
+}
+
+impl GamePage {
+    pub(crate) fn new(game: PageGame) -> Self {
+        Self {
+            progress: match game.title_id {
+                Some(_) => Progress::Wanted,
+                None => Progress::Failed(ApiError::Refused),
+            },
+            game,
+            focus: true,
+            scrolled_to: None,
+        }
+    }
+
+    /// The title ID to ask for the progress of, once.
+    pub(crate) fn take_wanted(&mut self) -> Option<u32> {
+        if self.progress != Progress::Wanted {
+            return None;
+        }
+        self.progress = Progress::Asked;
+        self.game.title_id
+    }
+
+    /// Takes what Xbox Live gave for the game `title_id`; nothing when the
+    /// page is about another.
+    pub(crate) fn answered(&mut self, title_id: u32, result: Result<GameProgress, ApiError>) {
+        if self.game.title_id == Some(title_id) {
+            self.progress = match result {
+                Ok(progress) => Progress::Known(progress),
+                Err(error) => Progress::Failed(error),
+            };
+        }
+    }
+
+    /// Draws the page with the game's `art`, for the console named
+    /// `console`. Gives what was chosen; Escape, or B on a controller, goes
+    /// back.
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        console: &str,
+        art: Option<&egui::TextureHandle>,
+        pictures: &mut RemotePictures,
+    ) -> Option<PageAnswer> {
+        pictures.start_frame();
+        let mut answer = settings_screen::back_pressed(ui).then_some(PageAnswer::Back);
+        if ui.button(text::button_back()).clicked() {
+            answer = Some(PageAnswer::Back);
+        }
+        ui.add_space(14.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 24.0;
+            let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(ART), Sense::hover());
+            match art {
+                Some(art) => egui::Image::new(art)
+                    .corner_radius(theme::TILE_CORNER)
+                    .paint_at(ui, rect),
+                None => {
+                    ui.painter()
+                        .rect_filled(rect, theme::TILE_CORNER, theme::RAISED);
+                }
+            }
+            ui.vertical(|ui| {
+                ui.add(egui::Label::new(theme::semibold(&self.game.name, theme::TITLE)).truncate());
+                self.facts(ui);
+                ui.add_space(12.0);
+                answer = answer.or(self.buttons(ui, console));
+            });
+        });
+        ui.add_space(20.0);
+        self.achievements(ui, pictures);
+        answer
+    }
+
+    /// When the game was played, for how long, and the gamerscore.
+    fn facts(&self, ui: &mut egui::Ui) {
+        let facts = match &self.progress {
+            Progress::Wanted | Progress::Asked => vec![text::game_loading().to_owned()],
+            Progress::Failed(error) => vec![failure(*error).to_owned()],
+            Progress::Known(progress) => {
+                let mut facts = Vec::new();
+                facts.extend(progress.last_played.as_ref().map(text::game_last_played));
+                facts.extend(progress.minutes.map(|minutes| match minutes / 60 {
+                    0 => text::game_minutes(minutes),
+                    hours => text::game_hours(hours),
+                }));
+                facts.extend(
+                    progress
+                        .score
+                        .map(|(earned, all)| text::game_score(earned, all)),
+                );
+                facts
+            }
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 28.0;
+            for fact in facts {
+                ui.add(egui::Label::new(theme::quiet(fact)).extend());
+            }
+        });
+    }
+
+    fn buttons(&mut self, ui: &mut egui::Ui, console: &str) -> Option<PageAnswer> {
+        let mut answer = None;
+        ui.horizontal_wrapped(|ui| {
+            let mut main = true;
+            for (offered, text, chosen) in [
+                (
+                    self.game.installed.is_some(),
+                    text::library_play_on(console),
+                    PageAnswer::OnConsole,
+                ),
+                (
+                    self.game.cloud.is_some(),
+                    text::library_play_in_cloud().to_owned(),
+                    PageAnswer::InCloud,
+                ),
+            ] {
+                if !offered {
+                    continue;
+                }
+                let button = if std::mem::take(&mut main) {
+                    let button = ui.add(theme::main_button(&text));
+                    if std::mem::take(&mut self.focus) {
+                        button.request_focus();
+                    }
+                    button
+                } else {
+                    ui.button(text)
+                };
+                if button.clicked() {
+                    answer = Some(chosen);
+                }
+            }
+        });
+        if self.game.cloud.is_some() {
+            ui.label(theme::quiet(text::library_uses_playtime()));
+        }
+        answer
+    }
+
+    /// The achievements, in rows that fill the width. Only those on the
+    /// screen and one beyond at each side are drawn.
+    fn achievements(&mut self, ui: &mut egui::Ui, pictures: &mut RemotePictures) {
+        let Progress::Known(progress) = &self.progress else {
+            return;
+        };
+        let Some(achievements) = &progress.achievements else {
+            ui.label(theme::quiet(text::game_achievements_missing()));
+            return;
+        };
+        if achievements.is_empty() {
+            ui.label(theme::quiet(text::game_no_achievements()));
+            return;
+        }
+        let unlocked = achievements
+            .iter()
+            .filter(|one| matches!(one.state, AchievementState::Unlocked(_)))
+            .count();
+        ui.horizontal(|ui| {
+            ui.label(theme::semibold(text::game_achievements(), theme::HEADING));
+            ui.label(theme::quiet(text::game_achievements_count(
+                unlocked,
+                achievements.len(),
+            )));
+        });
+        let scrolled_to = &mut self.scrolled_to;
+        egui::ScrollArea::vertical()
+            .id_salt("achievements")
+            .auto_shrink([false, false])
+            .show_viewport(ui, |ui, viewport| {
+                let step = ROW + ROW_GAP;
+                ui.set_height(step * achievements.len() as f32 - ROW_GAP);
+                let area = ui.max_rect();
+                for index in rows_to_draw(viewport.y_range(), step, achievements.len()) {
+                    let rect = egui::Rect::from_min_size(
+                        area.min + vec2(0.0, step * index as f32),
+                        vec2(area.width() - SCROLL_BAR, ROW),
+                    );
+                    let row = show_achievement(ui, rect, index, &achievements[index], pictures);
+                    // The controller scrolls by going from one to the next.
+                    if row.has_focus() && *scrolled_to != Some(index) {
+                        *scrolled_to = Some(index);
+                        ui.scroll_to_rect(rect.expand(ROW_GAP), None);
+                    }
+                }
+            });
+    }
+}
+
+fn failure(error: ApiError) -> &'static str {
+    match error {
+        ApiError::NoToken => text::game_no_token(),
+        ApiError::Refused => text::game_refused(),
+        ApiError::Unreachable => text::game_unreachable(),
+    }
+}
+
+/// The middle of `room` that a picture of `size` fills, in its shape.
+fn fitted(size: egui::Vec2, room: egui::Rect) -> egui::Rect {
+    let scale = (room.width() / size.x).min(room.height() / size.y);
+    egui::Rect::from_center_size(room.center(), size * scale)
+}
+
+/// Draws one achievement in `rect`.
+fn show_achievement(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    index: usize,
+    achievement: &Achievement,
+    pictures: &mut RemotePictures,
+) -> egui::Response {
+    let id = egui::Id::unique(("achievement", index));
+    let row = ui.interact(rect, id, Sense::focusable_noninteractive());
+    let name = achievement
+        .name
+        .as_deref()
+        .unwrap_or_else(|| text::game_secret());
+    let description = match (&achievement.name, &achievement.description) {
+        (None, _) => text::game_secret_hint(),
+        (_, description) => description.as_deref().unwrap_or_default(),
+    };
+    let (unlocked, state) = match &achievement.state {
+        AchievementState::Unlocked(day) => (true, day.clone().unwrap_or_default()),
+        AchievementState::Locked(Some(percent)) if *percent > 0 => {
+            (false, text::game_percent(percent))
+        }
+        AchievementState::Locked(_) => (false, text::game_locked().to_owned()),
+    };
+    row.widget_info(|| {
+        let label = format!("{name}, {state}, {description}");
+        egui::WidgetInfo::labeled(egui::Role::Label, true, label)
+    });
+    let painter = ui.painter();
+    painter.rect_filled(rect, theme::TILE_CORNER, theme::SURFACE);
+    let icon = egui::Rect::from_min_size(
+        egui::pos2(rect.left() + PADDING, rect.center().y - ICON.y / 2.0),
+        ICON,
+    );
+    painter.rect_filled(icon, theme::BUTTON_CORNER, theme::RAISED);
+    if let Some(texture) = achievement
+        .icon
+        .as_ref()
+        .and_then(|name| pictures.get(name))
+    {
+        // One not earned yet is dim.
+        let tint = if unlocked { u8::MAX } else { 90 };
+        egui::Image::new(&texture)
+            .corner_radius(theme::BUTTON_CORNER)
+            .tint(egui::Color32::from_gray(tint))
+            .paint_at(ui, fitted(texture.resolution_vec2(), icon));
+    }
+    let texts = egui::Rect::from_min_max(
+        egui::pos2(icon.right() + PADDING, rect.top() + 8.0),
+        egui::pos2(rect.right() - STATE - PADDING, rect.bottom() - 4.0),
+    );
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(texts)
+            .layout(Layout::top_down(Align::Min)),
+        |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let mut title = theme::semibold(name, theme::BODY);
+            if !unlocked {
+                title = title.color(theme::QUIET);
+            }
+            ui.add(egui::Label::new(title).selectable(false).truncate());
+            let mut job = egui::text::LayoutJob::simple(
+                description.to_owned(),
+                FontId::proportional(theme::SMALL),
+                theme::QUIET,
+                texts.width(),
+            );
+            job.wrap.max_rows = 2;
+            ui.add(egui::Label::new(job).selectable(false));
+        },
+    );
+    let right = rect.right() - PADDING;
+    let write = |up: f32, text: String, colour| {
+        ui.painter().text(
+            egui::pos2(right, rect.center().y + up),
+            Align2::RIGHT_CENTER,
+            text,
+            FontId::proportional(theme::SMALL),
+            colour,
+        );
+    };
+    if let Some(score) = achievement.score {
+        write(-12.0, text::game_points(score), theme::TEXT);
+    }
+    write(12.0, state, theme::QUIET);
+    row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{theme::testing, ui_pad::events_for_key};
+
+    const WINDOW: egui::Vec2 = vec2(1280.0, 720.0);
+
+    fn page(installed: bool, cloud: bool) -> GamePage {
+        GamePage::new(PageGame {
+            name: "Contoso Racing".to_owned(),
+            title_id: Some(7),
+            installed: installed.then(|| "AAA1".to_owned()),
+            cloud: cloud.then(|| CloudGame {
+                title_id: "T".to_owned(),
+                product_id: "AAA1".to_owned(),
+                name: "Contoso Racing".to_owned(),
+                art: None,
+            }),
+        })
+    }
+
+    fn achievement(name: Option<&str>, state: AchievementState) -> Achievement {
+        Achievement {
+            name: name.map(str::to_owned),
+            description: name.map(|name| format!("How to {name}")),
+            score: name.map(|_| 15),
+            state,
+            icon: None,
+        }
+    }
+
+    fn frame(
+        context: &egui::Context,
+        page: &mut GamePage,
+        events: Vec<egui::Event>,
+    ) -> (Option<PageAnswer>, Vec<String>) {
+        let mut answer = None;
+        let texts = testing::frame(context, WINDOW, events, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                answer = page.show(ui, "Den", None, &mut RemotePictures::default());
+            });
+        });
+        (answer, texts.into_iter().map(|(text, _)| text).collect())
+    }
+
+    #[test]
+    fn the_first_button_plays_with_the_controller_and_b_goes_back() {
+        for (installed, cloud, first) in [
+            (true, false, PageAnswer::OnConsole),
+            (true, true, PageAnswer::OnConsole),
+            (false, true, PageAnswer::InCloud),
+        ] {
+            let context = theme::new_context();
+            let mut page = page(installed, cloud);
+            let (_, texts) = frame(&context, &mut page, Vec::new());
+            let has = |wanted: &str| texts.iter().any(|text| text == wanted);
+            assert_eq!(has("Play on Den"), installed);
+            assert_eq!(has("Play in the cloud"), cloud);
+            assert_eq!(has("Playing in the cloud uses your cloud playtime."), cloud);
+
+            let (answer, _) = frame(&context, &mut page, events_for_key(egui::Key::Enter));
+            assert_eq!(answer, Some(first));
+            let (answer, _) = frame(&context, &mut page, events_for_key(egui::Key::Escape));
+            assert_eq!(answer, Some(PageAnswer::Back));
+        }
+    }
+
+    #[test]
+    fn the_progress_is_asked_for_once_and_shows_what_is_known() {
+        let context = theme::new_context();
+        let mut page = page(true, false);
+        assert_eq!(page.take_wanted(), Some(7));
+        assert_eq!(page.take_wanted(), None);
+        let (_, texts) = frame(&context, &mut page, Vec::new());
+        assert!(texts.contains(&text::game_loading().to_owned()));
+
+        page.answered(8, Err(ApiError::Refused));
+        assert_eq!(page.progress, Progress::Asked, "about another game");
+        page.answered(
+            7,
+            Ok(GameProgress {
+                last_played: Some("2026-11-12".to_owned()),
+                minutes: Some(150),
+                score: Some((40, 1000)),
+                achievements: Some(vec![
+                    achievement(
+                        Some("Win"),
+                        AchievementState::Unlocked(Some("2026-11-11".to_owned())),
+                    ),
+                    achievement(Some("Win twice"), AchievementState::Locked(Some(50))),
+                    achievement(None, AchievementState::Locked(None)),
+                ]),
+            }),
+        );
+        let (_, texts) = frame(&context, &mut page, Vec::new());
+        for wanted in [
+            "Last played 2026-11-12",
+            "2 hours played",
+            "40 of 1000 gamerscore",
+            "1 of 3",
+            "Win",
+            "How to Win",
+            "15 G",
+            "2026-11-11",
+            "50 %",
+            "Secret achievement",
+            "Locked",
+        ] {
+            assert!(
+                texts.iter().any(|text| text == wanted),
+                "{wanted}: {texts:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_is_not_known_is_left_out_or_said() {
+        let context = theme::new_context();
+        let mut known = page(true, false);
+        known.answered(
+            7,
+            Ok(GameProgress {
+                achievements: Some(Vec::new()),
+                ..GameProgress::default()
+            }),
+        );
+        let (_, texts) = frame(&context, &mut known, Vec::new());
+        assert!(texts.contains(&"This game has no achievements.".to_owned()));
+        assert!(
+            !texts.iter().any(|text| text.contains("played")),
+            "{texts:?}"
+        );
+
+        known.answered(7, Ok(GameProgress::default()));
+        let (_, texts) = frame(&context, &mut known, Vec::new());
+        assert!(texts.contains(&text::game_achievements_missing().to_owned()));
+
+        for (error, line) in [
+            (ApiError::NoToken, text::game_no_token()),
+            (ApiError::Refused, text::game_refused()),
+            (ApiError::Unreachable, text::game_unreachable()),
+        ] {
+            known.answered(7, Err(error));
+            let (_, texts) = frame(&context, &mut known, Vec::new());
+            assert!(texts.contains(&line.to_owned()), "{texts:?}");
+            assert!(texts.contains(&"Play on Den".to_owned()), "it still plays");
+        }
+    }
+
+    #[test]
+    fn the_controller_goes_down_the_whole_list() {
+        let context = theme::new_context();
+        let mut page = page(true, false);
+        let achievements = (0..60)
+            .map(|n| achievement(Some(&format!("No. {n}")), AchievementState::Locked(None)))
+            .collect();
+        page.answered(
+            7,
+            Ok(GameProgress {
+                achievements: Some(achievements),
+                ..GameProgress::default()
+            }),
+        );
+        let (_, texts) = frame(&context, &mut page, Vec::new());
+        assert!(texts.len() < 60, "only those near the screen are drawn");
+        for _ in 0..70 {
+            frame(&context, &mut page, events_for_key(egui::Key::ArrowDown));
+            for _ in 0..20 {
+                frame(&context, &mut page, Vec::new());
+            }
+        }
+        let (_, texts) = frame(&context, &mut page, Vec::new());
+        assert!(texts.contains(&"No. 59".to_owned()), "{texts:?}");
+    }
+}

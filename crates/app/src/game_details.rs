@@ -118,6 +118,9 @@ pub(crate) struct GameDetails {
     /// Plays on an Xbox One, so not only on the Series X and S.
     #[serde(default)]
     pub(crate) xbox_one: bool,
+    /// The title ID that Xbox Live knows it by (#249).
+    #[serde(default)]
+    pub(crate) title_id: Option<u32>,
 }
 
 /// What the file holds.
@@ -153,13 +156,13 @@ impl DetailsStore {
     /// only logged.
     pub(crate) fn add(&self, details: impl IntoIterator<Item = (String, GameDetails)>) {
         let mut kept: Kept = state_file::load(&self.file);
-        let before = kept.games.len();
+        let before = kept.games.clone();
         kept.games.extend(
             details
                 .into_iter()
                 .map(|(id, details)| (id.to_ascii_uppercase(), details)),
         );
-        if kept.games.len() == before {
+        if kept.games == before {
             return;
         }
         if let Err(error) = state_file::save(&self.file, &kept) {
@@ -168,17 +171,25 @@ impl DetailsStore {
     }
 
     /// Asks `catalog` for the details that `products`, store product IDs,
-    /// lack, and keeps them.
+    /// lack, and keeps them. Details kept before they had a title ID count as
+    /// lacking.
     pub(crate) async fn update(&self, catalog: &GameCatalog, products: &[&str]) {
         let known = self.load();
         let unknown: Vec<&str> = products
             .iter()
             .copied()
-            .filter(|id| !known.contains_key(&id.to_ascii_uppercase()))
+            .filter(|id| !is_known(&known, id))
             .collect();
         let games = catalog.games(&unknown).await;
         self.add(games.into_iter().map(|(id, game)| (id, game.details)));
     }
+}
+
+/// Whether `known` has all the details of the game `product_id`.
+pub(crate) fn is_known(known: &HashMap<String, GameDetails>, product_id: &str) -> bool {
+    known
+        .get(&product_id.to_ascii_uppercase())
+        .is_some_and(|details| details.title_id.is_some())
 }
 
 #[cfg(test)]
@@ -195,8 +206,8 @@ mod tests {
         Mock::given(body_json(json!({ "Products": ["aaa1", "BBB2"] })))
             .respond_with(
                 ResponseTemplate::new(200).set_body_json(json!({ "Products": {
-                "AAA1": { "Categories": ["Shooter"], "AvailablePlatforms": ["XboxOne"] },
-                "BBB2": { "ProductTitle": "No details" },
+                "AAA1": { "Categories": ["Shooter"], "AvailablePlatforms": ["XboxOne"], "XboxTitleId": "7" },
+                "BBB2": { "XboxTitleId": 8 },
             } })),
             )
             .expect(1)
@@ -208,6 +219,8 @@ mod tests {
             .unwrap();
         let folder = NewFolder::new("game-details");
         let store = DetailsStore::in_folder(&folder.0);
+        // Kept before the title ID was.
+        store.add([("BBB2".to_owned(), GameDetails::default())]);
 
         store.update(&catalog, &["aaa1", "BBB2"]).await;
         store.update(&catalog, &["AAA1", "BBB2"]).await;
@@ -215,14 +228,16 @@ mod tests {
         let shooter = GameDetails {
             genres: vec![Genre::Shooter],
             xbox_one: true,
+            title_id: Some(7),
+            ..GameDetails::default()
+        };
+        let named = GameDetails {
+            title_id: Some(8),
             ..GameDetails::default()
         };
         assert_eq!(
             store.load(),
-            HashMap::from([
-                ("AAA1".to_owned(), shooter),
-                ("BBB2".to_owned(), GameDetails::default()),
-            ])
+            HashMap::from([("AAA1".to_owned(), shooter), ("BBB2".to_owned(), named),])
         );
         let requests = server.received_requests().await.unwrap();
         assert!(!requests[0].headers.contains_key("authorization"));

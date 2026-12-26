@@ -25,7 +25,7 @@ Both took the web token that the library uses, with no signature, and answered 2
 
 - One request, to `peoplehub`, once a minute while the tab shows.
 - Read only the fields that the tab shows. Real names, biographies, places and linked accounts are not even parsed.
-- Pictures only from `images-eds-ssl.xboxlive.com`, over HTTPS, without a token, in memory only.
+- Pictures at the size that the [game details](game-details.md) found the server to make. Pictures only from `images-eds-ssl.xboxlive.com`, over HTTPS, without a token, in memory only.
 
 ## Not settled
 

@@ -161,6 +161,7 @@ mod tests {
             players: vec![Players::OnlineCoop],
             optimised: true,
             xbox_one: false,
+            title_id: None,
         };
         let matches = |filter: &Filter| filter.matches(true, false, Some(&details));
         let mut filter = Filter::default();

@@ -95,6 +95,11 @@ impl UiDraw {
         platform
     }
 
+    /// The context, to load pictures into.
+    pub(crate) fn context(&self) -> &egui::Context {
+        &self.context
+    }
+
     /// When egui asked, in the last run, to be run again, if it asked: a
     /// popup or a change it shows a frame after an input needs that run.
     pub(crate) fn repaint_at(&self) -> Option<Instant> {

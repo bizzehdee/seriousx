@@ -172,6 +172,30 @@
   "filter.title": "Filter",
   "filter.xbox_one": "Plays on Xbox One",
 
+  "game.achievements": "Achievements",
+  "game.achievements_count": "{earned} of {all}",
+  "game.achievements_missing": "The achievements could not be had from Xbox Live.",
+  "game.hours": {
+    "one": "{count} hour played",
+    "other": "{count} hours played"
+  },
+  "game.last_played": "Last played {date}",
+  "game.loading": "Getting your progress from Xbox Live",
+  "game.locked": "Locked",
+  "game.minutes": {
+    "one": "{count} minute played",
+    "other": "{count} minutes played"
+  },
+  "game.no_achievements": "This game has no achievements.",
+  "game.no_token": "Your progress is not known: the sign-in could not be used.",
+  "game.percent": "{percent} %",
+  "game.points": "{score} G",
+  "game.refused": "Xbox Live has no progress of yours for this game.",
+  "game.score": "{earned} of {all} gamerscore",
+  "game.secret": "Secret achievement",
+  "game.secret_hint": "Unlock it to see what it is.",
+  "game.unreachable": "Your progress is not known: Xbox Live could not be reached.",
+
   "genre.action_adventure": "Action & adventure",
   "genre.card_board": "Card & board",
   "genre.classics": "Classics",
@@ -194,7 +218,6 @@
   "hint.change": "Change",
   "hint.filter": "Filter",
   "hint.next_tab": "Next tab",
-  "hint.play": "Play",
   "hint.previous_tab": "Previous tab",
   "hint.search": "Search",
   "hint.select": "Select",
@@ -284,7 +307,7 @@
   "library.search": "Search the games",
   "library.unreachable": "The library was not updated: Xbox Live could not be reached.",
   "library.updating": "Updating the library",
-  "library.uses_playtime": "This uses your cloud playtime.",
+  "library.uses_playtime": "Playing in the cloud uses your cloud playtime.",
 
   "loading.cloud": "Starting {game} in the cloud",
 

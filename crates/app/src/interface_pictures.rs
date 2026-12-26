@@ -26,11 +26,11 @@ use crate::{
     delay_overlay,
     filter_panel::FilterPanel,
     game_details::Genre,
+    game_page::{GamePage, PageGame},
+    game_progress::{Achievement, AchievementState, GameProgress},
     library_filter::Filter,
     library_view::{LibraryView, Tab},
-    loading,
-    play_question::PlayQuestion,
-    recording_badge, save_notice,
+    loading, recording_badge, save_notice,
     screens::{self, ConsoleEntry, PickerStage, SignInStage, UiScreen},
     session_settings::SessionSettings,
     settings_screen::{Offered, Section, SettingsDraft},
@@ -40,6 +40,7 @@ use crate::{
     ui_draw::UiDraw,
     ui_pad::events_for_key,
     window_mode::WindowMode,
+    xbox_api::ApiError,
 };
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -305,14 +306,52 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             panel.show(ui, &mut filter, &genres, true);
         });
     }
-    for (name, installed) in [
-        ("library-question", None),
-        ("library-question-both", Some("SKYHOOK".to_owned())),
+    let unlocked = |day: &str| AchievementState::Unlocked(Some(day.to_owned()));
+    let achievement = |name: Option<&str>, state| Achievement {
+        name: name.map(str::to_owned),
+        description: name.map(|_| ACHIEVEMENT.to_owned()),
+        score: name.map(|_| 15),
+        state,
+        icon: None,
+    };
+    let known = GameProgress {
+        last_played: Some("2026-11-12".to_owned()),
+        minutes: Some(2_550),
+        score: Some((450, 1000)),
+        achievements: Some(vec![
+            achievement(Some("Night Circuit"), unlocked("2026-11-12")),
+            achievement(Some("Hollow Tide"), unlocked("2026-10-02")),
+            achievement(Some("Iron Orchard"), AchievementState::Locked(Some(62))),
+            achievement(Some("Skyhook"), AchievementState::Locked(None)),
+            achievement(None, AchievementState::Locked(None)),
+        ]),
+    };
+    for (name, size, installed, progress) in [
+        ("game-asking", window, false, None),
+        ("game", window, true, Some(Ok(known.clone()))),
+        ("game-1080p", (1920, 1080), true, Some(Ok(known))),
+        (
+            "game-failed",
+            window,
+            true,
+            Some(Err(ApiError::Unreachable)),
+        ),
     ] {
-        let game = library(Tab::Library).cloud[0].clone();
-        let mut question = PlayQuestion::new(game, installed);
-        take(name, window, 0, &mut |ui| {
-            question.show(ui, "Living room");
+        let mut page = GamePage::new(PageGame {
+            name: "Quiet Harbour: The Complete Edition".to_owned(),
+            title_id: Some(1),
+            installed: installed.then(|| "SKYHOOK".to_owned()),
+            cloud: Some(library(Tab::Library).cloud[0].clone()),
+        });
+        page.take_wanted();
+        if let Some(progress) = progress {
+            page.answered(1, progress);
+        }
+        let mut found = library(Tab::Library);
+        found.open_page(page);
+        let mut screen = choosing(&consoles);
+        take(name, size, 0, &mut |ui| {
+            screens::show(ui, &mut screen, &signed_out, battery, &mut found);
         });
     }
     let mut settings = Vec::new();
@@ -441,9 +480,14 @@ async fn pictures() {
     every_screen(|name, size, presses, draw| pictures.take(name, size, presses, draw));
 }
 
+/// What an achievement asks for, as a service writes it.
+const ACHIEVEMENT: &str =
+    "Reach the far harbour before the lanterns go out, with every sail still whole.";
+
 /// What the screens show that is not the client's text: names, and what is
 /// written the same in every language.
-const NAMES: [&str; 30] = [
+const NAMES: [&str; 31] = [
+    ACHIEVEMENT,
     "Bilinear",
     "https://www.microsoft.com/link",
     "udp://127.0.0.1:23550",

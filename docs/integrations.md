@@ -14,6 +14,8 @@ Microsoft does not document the Xbox streaming API. Take every endpoint, header 
 | xHome streaming service | Session start, session state, MSAL token delivery, SDP and ICE exchange, keepalive. |
 | Xbox Cloud Gaming streaming service | A streaming token of its own, from the XSTS token for the streaming service, and the sessions of cloud games, with the requests of a console session; the games that the account may play, and the 25 played last ([record](decisions/cloud-gaming.md), #234, #236). Used by "My library", `seriousx cloud` and `seriousx play --cloud`. |
 | Game Pass catalogue | The English names of the cloud games that the account may play, and the paths of their art, and for the library's filter the genres, players and consoles of those and of the installed games (#247), 50 product IDs at a time, with no token and nothing about the user, from `catalog.gamepass.com` ([record](decisions/cloud-gaming.md), #236). |
+| Xbox Live achievements, statistics and title services | The achievements, the time played, and when a game was last played, for the page of a game, with the web token ([record](decisions/game-details.md), #249). A busy service is asked once more after the wait it names, up to 20 seconds. |
+| Xbox Live image server | The achievements' icons, from `images-eds-ssl.xboxlive.com`, over HTTPS with no token (#249). |
 | Xbox console | WebRTC peer. Video, audio and data channels travel directly between the console and the client. |
 | Operating system credential store | Storage of the refresh token: Secret Service on Linux, Credential Manager on Windows. |
 
@@ -27,6 +29,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | Xbox Live's achievements, statistics and images, for the page of a game (#249). |
 | 2026-12-26 | Changed | The Game Pass catalogue also gives the details that the library's filter uses (#247). |
 | 2026-12-26 | Changed | The Game Pass catalogue also names the art of the cloud's games (#237). |
 | 2026-12-26 | Changed | The Game Pass catalogue names the cloud's games, and Xbox Cloud Gaming lists them (#236). |

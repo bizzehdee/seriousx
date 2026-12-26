@@ -172,6 +172,30 @@
   "filter.title": "Filtrer",
   "filter.xbox_one": "Jouable sur Xbox One",
 
+  "game.achievements": "Succès",
+  "game.achievements_count": "{earned} sur {all}",
+  "game.achievements_missing": "Xbox Live n'a pas donné les succès.",
+  "game.hours": {
+    "one": "{count} heure de jeu",
+    "other": "{count} heures de jeu"
+  },
+  "game.last_played": "Dernière partie : {date}",
+  "game.loading": "Récupération de votre progression sur Xbox Live",
+  "game.locked": "Verrouillé",
+  "game.minutes": {
+    "one": "{count} minute de jeu",
+    "other": "{count} minutes de jeu"
+  },
+  "game.no_achievements": "Ce jeu n'a pas de succès.",
+  "game.no_token": "Progression inconnue : la connexion au compte n'a pas pu être utilisée.",
+  "game.percent": "{percent} %",
+  "game.points": "{score} G",
+  "game.refused": "Xbox Live n'a aucune progression pour ce jeu.",
+  "game.score": "{earned} sur {all} de gamerscore",
+  "game.secret": "Succès secret",
+  "game.secret_hint": "Déverrouillez-le pour savoir ce que c'est.",
+  "game.unreachable": "Progression inconnue : Xbox Live est injoignable.",
+
   "genre.action_adventure": "Action et aventure",
   "genre.card_board": "Cartes et plateau",
   "genre.classics": "Classiques",
@@ -194,7 +218,6 @@
   "hint.change": "Modifier",
   "hint.filter": "Filtrer",
   "hint.next_tab": "Onglet suivant",
-  "hint.play": "Jouer",
   "hint.previous_tab": "Onglet précédent",
   "hint.search": "Rechercher",
   "hint.select": "Sélectionner",
@@ -272,7 +295,7 @@
   "library.search": "Rechercher un jeu",
   "library.unreachable": "La bibliothèque n'a pas été mise à jour : Xbox Live est injoignable.",
   "library.updating": "Mise à jour de la bibliothèque",
-  "library.uses_playtime": "Cela utilise votre temps de jeu dans le cloud.",
+  "library.uses_playtime": "Jouer dans le cloud utilise votre temps de jeu dans le cloud.",
 
   "loading.cloud": "Démarrage de {game} dans le cloud",
 

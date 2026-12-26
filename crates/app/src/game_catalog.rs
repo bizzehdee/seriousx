@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use seriousx_auth::{AuthError, Endpoints, Http, InvalidEndpoint, Service};
 
 use crate::{
@@ -52,6 +52,8 @@ struct Product {
     categories: Option<Vec<String>>,
     attributes: Option<Vec<Attribute>>,
     available_platforms: Option<Vec<String>>,
+    /// A number, or one as text.
+    xbox_title_id: Option<Value>,
 }
 
 /// Something that the catalogue says a game has or can do.
@@ -94,7 +96,12 @@ impl From<Product> for CatalogGame {
             .into_iter()
             .filter_map(|attribute| attribute.name)
             .collect();
+        let title_id = product.xbox_title_id.and_then(|id| match id {
+            Value::String(id) => id.trim().parse().ok(),
+            id => id.as_u64().and_then(|id| u32::try_from(id).ok()),
+        });
         let details = GameDetails {
+            title_id: title_id.filter(|id| *id != 0),
             genres: product
                 .categories
                 .unwrap_or_default()
@@ -234,6 +241,7 @@ mod tests {
                         { "Name": "ConsoleGen9Optimized" },
                     ],
                     "AvailablePlatforms": ["XboxSeriesX", "XboxOne"],
+                    "XboxTitleId": "4294967295",
                     "Image_Tile": { "URL": "https://store-images.s-microsoft.com/image/tile" },
                     "Image_Poster": { "URL": "//store-images.s-microsoft.com/image/poster" },
                 },
@@ -268,6 +276,7 @@ mod tests {
                             players: vec![Players::Single, Players::SplitScreen],
                             optimised: true,
                             xbox_one: true,
+                            title_id: Some(u32::MAX),
                         },
                         ..CatalogGame::default()
                     }
