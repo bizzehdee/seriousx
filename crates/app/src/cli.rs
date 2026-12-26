@@ -1519,7 +1519,7 @@ fn run_controllers() -> Result<(), CliError> {
 
 fn run_sign_out() -> Result<(), CliError> {
     let opened = store::open_store()?;
-    cloud_library::clear_kept();
+    library::clear_account();
     sign_out::sign_out(opened.store.as_ref(), &mut io::stdout().lock())?;
     Ok(())
 }

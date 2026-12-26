@@ -22,6 +22,8 @@ use crate::{
     cloud_library::CloudGame,
     config::{CloudGames, CloudRegion},
     config_edit::Settings,
+    console_command::CommandError,
+    console_install::tests::download,
     console_library::Game,
     delay_overlay,
     filter_panel::FilterPanel,
@@ -31,7 +33,9 @@ use crate::{
     game_progress::{Achievement, AchievementState, GameProgress},
     library_filter::Filter,
     library_view::{LibraryView, Tab},
-    loading, recording_badge, save_notice,
+    loading,
+    owned_library::OwnedGame,
+    recording_badge, save_notice,
     screens::{self, ConsoleEntry, PickerStage, SignInStage, UiScreen},
     session_settings::SessionSettings,
     settings_screen::{Offered, Section, SettingsDraft},
@@ -229,6 +233,36 @@ fn library(tab: Tab) -> LibraryView {
     library
 }
 
+/// The library with games to install, one of them `percent` far when there
+/// is any.
+fn with_owned(percent: Option<f64>) -> LibraryView {
+    let mut library = library(Tab::Library);
+    let games = [("HOLLOW", "Hollow Tide"), ("SKYHOOK", "Skyhook")];
+    library.open_owned(
+        games
+            .into_iter()
+            .map(|(product_id, name)| OwnedGame {
+                product_id: product_id.to_owned(),
+                name: name.to_owned(),
+                art: None,
+            })
+            .collect(),
+    );
+    library.owned_given_up();
+    // In standby, where a download can be slow.
+    library.console = Some("Bedroom".to_owned());
+    let now = Instant::now();
+    library.installs.open("Bedroom", now);
+    for at in [now, now + Duration::from_secs(30)] {
+        let downloads = percent
+            .map(|percent| download("HOLLOW", "1", "Running", percent * 10.0))
+            .into_iter()
+            .collect();
+        library.installs_answered("Bedroom", Ok(downloads), at);
+    }
+    library
+}
+
 /// Gives `take` each screen: its name, the window's size, how many times Tab
 /// is pressed, and what draws it.
 fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mut egui::Ui))) {
@@ -304,7 +338,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             ..Filter::default()
         };
         take(name, size, 0, &mut |ui| {
-            panel.show(ui, &mut filter, &genres, true);
+            panel.show(ui, &mut filter, &genres, true, true);
         });
     }
     let unlocked = |day: &str| AchievementState::Unlocked(Some(day.to_owned()));
@@ -342,6 +376,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             name: "Quiet Harbour: The Complete Edition".to_owned(),
             title_id: Some(1),
             installed: installed.then(|| "SKYHOOK".to_owned()),
+            to_install: false,
             cloud: Some(library(Tab::Library).cloud[0].clone()),
         });
         page.take_wanted();
@@ -352,6 +387,43 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
         found.open_page(page);
         let mut screen = choosing(&consoles);
         take(name, size, 0, &mut |ui| {
+            screens::show(ui, &mut screen, &signed_out, battery, &mut found);
+        });
+    }
+    // An owned game, before and while it is installed.
+    for (name, percent) in [("library-owned", None), ("library-installing", Some(42.0))] {
+        let mut found = with_owned(percent);
+        found.games.truncate(3);
+        let mut screen = choosing(&consoles);
+        take(name, window, 0, &mut |ui| {
+            screens::show(ui, &mut screen, &signed_out, battery, &mut found);
+        });
+    }
+    for (name, percent, refused) in [
+        ("game-to-install", None, false),
+        ("game-installing", Some(42.0), false),
+        ("game-not-installed", None, true),
+    ] {
+        let mut found = with_owned(percent);
+        if refused {
+            let error = Err(CommandError::RemoteOff);
+            found.installs.ask("HOLLOW");
+            found
+                .installs
+                .taken("Bedroom", "HOLLOW", error, Instant::now());
+        }
+        let mut page = GamePage::new(PageGame {
+            name: "Quiet Harbour: The Complete Edition".to_owned(),
+            title_id: Some(1),
+            installed: None,
+            to_install: true,
+            cloud: Some(library(Tab::Library).cloud[0].clone()),
+        });
+        page.take_wanted();
+        page.answered(1, Ok(GameProgress::default()));
+        found.open_page(page);
+        let mut screen = choosing(&consoles);
+        take(name, window, 0, &mut |ui| {
             screens::show(ui, &mut screen, &signed_out, battery, &mut found);
         });
     }

@@ -45,6 +45,8 @@ pub enum RelyingParty {
     Web,
     /// The streaming service. The token is exchanged for a streaming token.
     Gssv,
+    /// The store's service of what an account owns (#252).
+    Licensing,
 }
 
 impl RelyingParty {
@@ -52,6 +54,7 @@ impl RelyingParty {
         match self {
             RelyingParty::Web => "http://xboxlive.com",
             RelyingParty::Gssv => "http://gssv.xboxlive.com/",
+            RelyingParty::Licensing => "http://licensing.xboxlive.com",
         }
     }
 
@@ -60,6 +63,7 @@ impl RelyingParty {
         match self {
             RelyingParty::Web => "xsts-token-web",
             RelyingParty::Gssv => "xsts-token-gssv",
+            RelyingParty::Licensing => "xsts-token-licensing",
         }
     }
 }

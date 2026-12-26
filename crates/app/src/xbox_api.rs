@@ -1,6 +1,7 @@
 //! One request to an Xbox Live service for the user's own data: a game's
-//! progress (#249) and the friends (#250). The URLs and the answers name the user and what the user
-//! plays, so nothing of them is logged beyond the service and the status.
+//! progress (#249), the friends (#250) and the games owned (#252).
+//! The URLs and the answers name the user and what the user plays, so nothing
+//! of them is logged beyond the service and the status.
 
 use std::time::Duration;
 

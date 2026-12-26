@@ -28,6 +28,8 @@ The client has no database. It holds these items.
 | Cloud games | `cloud-library.json` in the client's state folder (as `session.toml`): the games that the account may play in Xbox Cloud Gaming (title ID, product ID, name, and the path of its art), last played first. Written by "My library", `seriousx cloud` and `seriousx play --cloud`. The art, PNGs of 300 by 300 pixels, as `cloud-art/<product ID>.png` in the same folder, the 500 used last. "Clear library" in Settings, signing out and `seriousx sign-out` delete both. (#236, #237) | They say what the user may play: never logged. The product IDs go to the Game Pass catalogue for the names, with no token and nothing about the user, and a title ID to Xbox Cloud Gaming to start that game. The art is fetched from Microsoft's image server with no token. The files are 0600 on Unix. A file that cannot be read counts as empty. |
 | Details and order of the library's games | `game-details.json` in the client's state folder: for each game of the library, by product ID, its title ID (#249), its genres, its kinds of players, and whether it is made for Series X and S and plays on Xbox One. `library-view.json` in the same folder: the order chosen. "Clear library", signing out and `seriousx sign-out` delete the details; the order stays. The filter is in memory only. (#247) | The product IDs say what the user plays: never logged, and sent only to the Game Pass catalogue, with no token and nothing about the user. The files are the user's alone on Unix. |
 | Progress in a game | In memory only, while the page of the game shows: when it was last played, for how long, the gamerscore and the achievements. The achievements' icons, at most 300, in memory until the library is cleared, the user signs out or the client closes. (#249) | They say what the user plays: never logged, nor the requests' addresses. The user's own Xbox ID and the game's title ID go to Xbox Live only; the icons are fetched from Microsoft's image server with no token. |
+| Owned games | `owned-library.json` in the client's state folder: for each console game that the account owns, its product ID, its name and the path of its art, and the product IDs of the owned games that are not for a console. (#252) | They say what the user bought: never logged, nor how many. The file is the user's alone on Unix. "Clear library" and signing out delete it. |
+| Installs | In memory only: which owned games are being installed on the console shown, and how far. (#252) | Never logged. |
 | Friends | In memory only, and gone when the user signs out or the client closes: each friend's gamertag, picture, whether the friend is online, what the friend plays and the day last seen. (#250) | Other people's personal data: never on disk and never logged. Real names, places and biographies in the answer are not read. The pictures are fetched from Microsoft's image server with no token. |
 | Recorded API responses | Test fixtures in the repository. | All tokens removed before the response is saved. |
 
@@ -41,6 +43,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | The owned games and the installs (#252). |
 | 2026-12-26 | Added | The friends (#250). |
 | 2026-12-26 | Added | The progress in a game (#249). |
 | 2026-12-26 | Added | The details and the order of the library's games (#247). |

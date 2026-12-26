@@ -6,6 +6,7 @@ use egui::{Align, Align2, FontId, Layout, Sense, vec2};
 
 use crate::{
     cloud_library::CloudGame,
+    console_install::InstallState,
     game_progress::{Achievement, AchievementState, GameProgress},
     remote_pictures::RemotePictures,
     row_list, settings_screen, text, theme,
@@ -18,6 +19,8 @@ const ART: f32 = 176.0;
 const ROW: f32 = 84.0;
 /// The size of an achievement's icon, which is as wide as a screen.
 const ICON: egui::Vec2 = vec2(100.0, 56.0);
+/// The size of the bar that shows how far an install is.
+const BAR: egui::Vec2 = vec2(420.0, 8.0);
 /// The space inside a row.
 const PADDING: f32 = 14.0;
 /// The width at a row's right for the gamerscore and the state.
@@ -32,8 +35,18 @@ pub(crate) struct PageGame {
     /// The product ID that starts it on the console shown, when it is
     /// installed there.
     pub(crate) installed: Option<String>,
+    /// Whether the account owns it and it is not installed there (#252).
+    pub(crate) to_install: bool,
     /// The game in the cloud, when it can be started there from here.
     pub(crate) cloud: Option<CloudGame>,
+}
+
+/// How the install of the page's game stands on the console.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct InstallOnPage {
+    pub(crate) state: Option<InstallState>,
+    /// Whether the console is in standby.
+    pub(crate) standby: bool,
 }
 
 /// What is known of the user's progress.
@@ -50,6 +63,7 @@ enum Progress {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PageAnswer {
     OnConsole,
+    Install,
     InCloud,
     Back,
 }
@@ -62,6 +76,8 @@ pub(crate) struct GamePage {
     /// Whether the first button that plays still has to take the focus, for
     /// the controller.
     focus: bool,
+    /// Whether the install went on in the last frame.
+    installing: bool,
     /// The achievement that the list last scrolled to, as it took the
     /// focus.
     scrolled_to: Option<usize>,
@@ -76,6 +92,7 @@ impl GamePage {
             },
             game,
             focus: true,
+            installing: false,
             scrolled_to: None,
         }
     }
@@ -108,13 +125,25 @@ impl GamePage {
         ui: &mut egui::Ui,
         console: &str,
         art: Option<&egui::TextureHandle>,
+        install: InstallOnPage,
         pictures: &mut RemotePictures,
     ) -> Option<PageAnswer> {
         pictures.start_frame();
         let mut answer = settings_screen::back_pressed(ui).then_some(PageAnswer::Back);
-        if ui.button(text::button_back()).clicked() {
+        let back = ui.button(text::button_back());
+        if back.clicked() {
             answer = Some(PageAnswer::Back);
         }
+        // The button that installs is never focused first: a second press of
+        // A would change the console. It goes while an install runs, and
+        // the focus with it.
+        let installing = install.state.is_some_and(InstallState::goes_on);
+        let only_installs =
+            self.game.to_install && self.game.cloud.is_none() && std::mem::take(&mut self.focus);
+        if only_installs || (installing && !std::mem::replace(&mut self.installing, installing)) {
+            back.request_focus();
+        }
+        self.installing = installing;
         ui.add_space(14.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 24.0;
@@ -132,7 +161,7 @@ impl GamePage {
                 ui.add(egui::Label::new(theme::semibold(&self.game.name, theme::TITLE)).truncate());
                 self.facts(ui);
                 ui.add_space(12.0);
-                answer = answer.or(self.buttons(ui, console));
+                answer = answer.or(self.buttons(ui, console, install));
             });
         });
         ui.add_space(20.0);
@@ -168,7 +197,12 @@ impl GamePage {
         });
     }
 
-    fn buttons(&mut self, ui: &mut egui::Ui, console: &str) -> Option<PageAnswer> {
+    fn buttons(
+        &mut self,
+        ui: &mut egui::Ui,
+        console: &str,
+        install: InstallOnPage,
+    ) -> Option<PageAnswer> {
         let mut answer = None;
         ui.horizontal_wrapped(|ui| {
             let mut main = true;
@@ -177,6 +211,11 @@ impl GamePage {
                     self.game.installed.is_some(),
                     text::library_play_on(console),
                     PageAnswer::OnConsole,
+                ),
+                (
+                    self.game.to_install && !self.installing,
+                    text::install_on(console),
+                    PageAnswer::Install,
                 ),
                 (
                     self.game.cloud.is_some(),
@@ -188,14 +227,13 @@ impl GamePage {
                     continue;
                 }
                 let button = if std::mem::take(&mut main) {
-                    let button = ui.add(theme::main_button(&text));
-                    if std::mem::take(&mut self.focus) {
-                        button.request_focus();
-                    }
-                    button
+                    ui.add(theme::main_button(&text))
                 } else {
                     ui.button(text)
                 };
+                if chosen != PageAnswer::Install && std::mem::take(&mut self.focus) {
+                    button.request_focus();
+                }
                 if button.clicked() {
                     answer = Some(chosen);
                 }
@@ -203,6 +241,29 @@ impl GamePage {
         });
         if self.game.cloud.is_some() {
             ui.label(theme::quiet(text::library_uses_playtime()));
+        }
+        if self.game.to_install {
+            let line = match install.state {
+                Some(state) => state.line(),
+                None => text::install_hint().to_owned(),
+            };
+            ui.add(egui::Label::new(theme::quiet(line)).wrap());
+        }
+        if let Some(InstallState::Running {
+            percent,
+            slow: is_slow,
+        }) = install.state
+        {
+            let (bar, _) = ui
+                .allocate_exact_size(vec2(BAR.x.min(ui.available_width()), BAR.y), Sense::hover());
+            let corner = BAR.y / 2.0;
+            ui.painter().rect_filled(bar, corner, theme::RAISED);
+            let done = bar.width() * f32::from(percent) / 100.0;
+            let done = egui::Rect::from_min_size(bar.min, vec2(done.max(BAR.y), BAR.y));
+            ui.painter().rect_filled(done, corner, theme::TEXT);
+            if is_slow && install.standby {
+                ui.add(egui::Label::new(theme::quiet(text::install_slow_standby())).wrap());
+            }
         }
         answer
     }
@@ -359,6 +420,7 @@ mod tests {
             name: "Contoso Racing".to_owned(),
             title_id: Some(7),
             installed: installed.then(|| "AAA1".to_owned()),
+            to_install: false,
             cloud: cloud.then(|| CloudGame {
                 title_id: "T".to_owned(),
                 product_id: "AAA1".to_owned(),
@@ -383,10 +445,19 @@ mod tests {
         page: &mut GamePage,
         events: Vec<egui::Event>,
     ) -> (Option<PageAnswer>, Vec<String>) {
+        frame_with(context, page, InstallOnPage::default(), events)
+    }
+
+    fn frame_with(
+        context: &egui::Context,
+        page: &mut GamePage,
+        install: InstallOnPage,
+        events: Vec<egui::Event>,
+    ) -> (Option<PageAnswer>, Vec<String>) {
         let mut answer = None;
         let texts = testing::frame(context, WINDOW, events, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
-                answer = page.show(ui, "Den", None, &mut RemotePictures::default());
+                answer = page.show(ui, "Den", None, install, &mut RemotePictures::default());
             });
         });
         (answer, texts.into_iter().map(|(text, _)| text).collect())
@@ -412,6 +483,58 @@ mod tests {
             let (answer, _) = frame(&context, &mut page, events_for_key(egui::Key::Escape));
             assert_eq!(answer, Some(PageAnswer::Back));
         }
+    }
+
+    #[test]
+    fn a_second_press_never_installs_and_a_running_install_has_no_button() {
+        let has = |texts: &[String], wanted: &str| texts.iter().any(|text| text == wanted);
+        for (cloud, second) in [(false, PageAnswer::Back), (true, PageAnswer::InCloud)] {
+            let context = theme::new_context();
+            let mut page = page(false, cloud);
+            page.game.to_install = true;
+            let (_, texts) = frame(&context, &mut page, Vec::new());
+            assert!(has(&texts, "Install on Den"), "{texts:?}");
+            assert!(has(&texts, text::install_hint()), "{texts:?}");
+            let (answer, _) = frame(&context, &mut page, events_for_key(egui::Key::Enter));
+            assert_eq!(answer, Some(second));
+        }
+
+        let context = theme::new_context();
+        let mut page = page(false, true);
+        page.game.to_install = true;
+        frame(&context, &mut page, Vec::new());
+        let mut shown = |state, standby| {
+            let install = InstallOnPage {
+                state: Some(state),
+                standby,
+            };
+            frame_with(&context, &mut page, install, Vec::new()).1
+        };
+        let running = |slow| InstallState::Running { percent: 42, slow };
+        for (state, standby, button, slow) in [
+            (InstallState::Asking, false, false, false),
+            (running(false), true, false, false),
+            (running(true), true, false, true),
+            (running(true), false, false, false),
+            (InstallState::NotStarted, false, true, false),
+            (InstallState::Problem, false, true, false),
+        ] {
+            let texts = shown(state, standby);
+            assert!(has(&texts, &state.line()), "{state:?}: {texts:?}");
+            assert_eq!(has(&texts, "Install on Den"), button, "{state:?}");
+            assert_eq!(has(&texts, text::install_slow_standby()), slow, "{state:?}");
+        }
+        frame_with(
+            &context,
+            &mut page,
+            InstallOnPage {
+                state: Some(InstallState::Starting),
+                standby: false,
+            },
+            Vec::new(),
+        );
+        let (answer, _) = frame(&context, &mut page, events_for_key(egui::Key::Enter));
+        assert_eq!(answer, Some(PageAnswer::Back), "the focus went to Back");
     }
 
     #[test]

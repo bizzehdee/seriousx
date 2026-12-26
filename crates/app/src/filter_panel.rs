@@ -30,7 +30,8 @@ impl FilterPanel {
     }
 
     /// Draws the panel over the window. `genres` are those of the library's
-    /// games, and `cloud` is whether the cloud's games show. True when it
+    /// games, `cloud` is whether the cloud's games show, and `others` is
+    /// whether any games show that may not be installed. True when it
     /// is to close: with "Close", Escape, or B on a controller. What is
     /// chosen applies at once.
     pub(crate) fn show(
@@ -39,6 +40,7 @@ impl FilterPanel {
         filter: &mut Filter,
         genres: &BTreeSet<Genre>,
         cloud: bool,
+        others: bool,
     ) -> bool {
         let mut close = settings_screen::back_pressed(ui);
         let window = ui.ctx().content_rect().size();
@@ -52,7 +54,7 @@ impl FilterPanel {
                     .max_height((window.y - AROUND_CHOICES).max(theme::CONTROL))
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
-                        self.choices(ui, filter, genres, cloud);
+                        self.choices(ui, filter, genres, cloud, others);
                     });
                 ui.add_space(8.0);
                 ui.add(egui::Label::new(theme::quiet(text::filter_note())).wrap());
@@ -74,11 +76,13 @@ impl FilterPanel {
         filter: &mut Filter,
         genres: &BTreeSet<Genre>,
         cloud: bool,
+        others: bool,
     ) {
-        // Without the cloud's games every game is an installed one.
-        if cloud {
+        if others {
             let texts = [text::library_installed(), text::filter_not_installed()];
             self.either(ui, text::filter_console(), &mut filter.installed, texts);
+        }
+        if cloud {
             let texts = [text::filter_in_cloud(), text::filter_not_in_cloud()];
             self.either(ui, text::filter_cloud(), &mut filter.cloud, texts);
         }

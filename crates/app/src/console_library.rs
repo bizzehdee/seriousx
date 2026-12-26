@@ -121,6 +121,7 @@ pub(crate) async fn launch(
             json!([{ "oneStoreProductId": product_id }]),
         )
         .await
+        .map(drop)
 }
 
 /// The games among `entries`, last played first; titles that are not

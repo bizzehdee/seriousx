@@ -9,6 +9,7 @@
 
 use std::{
     borrow::Cow,
+    collections::VecDeque,
     error::Error,
     future::Future,
     io::{self, Write},
@@ -65,6 +66,7 @@ use crate::{
     config_edit::{self, SaveError, Settings},
     connection_watch::ConnectionWatch,
     console_command::{CommandError, ConsoleCommands},
+    console_install::Download,
     console_library::Game,
     console_power::{self, AskedToTurnOff},
     controller_hold::ControllerHold,
@@ -92,6 +94,7 @@ use crate::{
     loading,
     mode_notice::ModeNotice,
     overlay_log::{Figures, OverlayLog},
+    owned_library::{OwnedGame, OwnedLibrary},
     performance::{FrameFigures, PerformanceMeter, SoundReport},
     platform_output::{self, SystemClipboard},
     profile::{self, GameSettings},
@@ -2292,6 +2295,67 @@ fn ask_progress<'a>(manager: &'a TokenManager, api: &'a XboxApi, title_id: u32) 
     })
 }
 
+/// The owned games being asked for (#252).
+type OwnedList<'a> = Pin<Box<dyn Future<Output = Result<Vec<OwnedGame>, ApiError>> + 'a>>;
+
+/// Shows the kept owned games in `view`, and asks for them.
+fn open_owned<'a>(
+    manager: &'a TokenManager,
+    library: &'a OwnedLibrary,
+    view: &mut LibraryView,
+) -> OwnedList<'a> {
+    view.open_owned(library.kept());
+    Box::pin(async move {
+        match &manager.licensing_token().await {
+            Ok(token) => library.refresh(token).await,
+            Err(error) => {
+                tracing::info!(%error, "no token for the owned games");
+                Err(ApiError::NoToken)
+            }
+        }
+    })
+}
+
+/// An install being asked for (#252): the server ID, the product ID, and
+/// whether the console took it.
+type InstallAsk<'a> =
+    Pin<Box<dyn Future<Output = (String, String, Result<(), CommandError>)> + 'a>>;
+
+fn ask_install<'a>(
+    manager: &'a TokenManager,
+    library: Option<&'a Library>,
+    server_id: String,
+    product_id: String,
+) -> InstallAsk<'a> {
+    Box::pin(async move {
+        let result = match (library, library::token(manager).await) {
+            (Some(library), Ok(token)) => library.install(&token, &server_id, &product_id).await,
+            (None, _) => Err(CommandError::Unreachable),
+            (_, Err(error)) => Err(error),
+        };
+        (server_id, product_id, result)
+    })
+}
+
+/// The downloads of a console being asked for (#252), with its server ID.
+type DownloadsAsk<'a> =
+    Pin<Box<dyn Future<Output = (String, Result<Vec<Download>, CommandError>)> + 'a>>;
+
+fn ask_downloads<'a>(
+    manager: &'a TokenManager,
+    library: Option<&'a Library>,
+    server_id: String,
+) -> DownloadsAsk<'a> {
+    Box::pin(async move {
+        let result = match (library, library::token(manager).await) {
+            (Some(library), Ok(token)) => library.downloads(&token, &server_id).await,
+            (None, _) => Err(CommandError::Unreachable),
+            (_, Err(error)) => Err(error),
+        };
+        (server_id, result)
+    })
+}
+
 /// The friends being asked for (#250).
 type FriendsAsk<'a> = Pin<Box<dyn Future<Output = Result<Vec<Friend>, ApiError>> + 'a>>;
 
@@ -2362,6 +2426,15 @@ async fn run_screens(
         .inspect_err(|error| tracing::warn!(%error, "the cloud's games cannot be asked for"))
         .ok();
     let mut cloud_list: Option<CloudList<'_>> = None;
+    let owned_library = OwnedLibrary::new()
+        .inspect_err(|error| tracing::warn!(%error, "the owned games cannot be asked for"))
+        .ok();
+    let mut owned_list: Option<OwnedList<'_>> = None;
+    // One at a time: the page of a game hides the button of another only
+    // while it is asked, so later ones wait here.
+    let mut installs_to_ask: VecDeque<(String, String)> = VecDeque::new();
+    let mut asking_install: Option<InstallAsk<'_>> = None;
+    let mut asking_downloads: Option<DownloadsAsk<'_>> = None;
     let mut art_fetch = GameArt::new()
         .ok()
         .zip(CloudArtStore::in_state_folder())
@@ -2421,7 +2494,11 @@ async fn run_screens(
                     if job == Job::SignOut {
                         // The games are the account's.
                         cloud_list = None;
+                        owned_list = None;
                         asking_progress = None;
+                        installs_to_ask.clear();
+                        asking_install = None;
+                        asking_downloads = None;
                         if let Some(fetch) = &mut art_fetch {
                             fetch.forget();
                         }
@@ -2437,8 +2514,14 @@ async fn run_screens(
                 {
                     // As `relisting`, above.
                     cloud_list = None;
+                    owned_list = None;
                     asking_progress = None;
                     library_view.cloud_updating = false;
+                    library_view.owned_given_up();
+                    installs_to_ask.clear();
+                    asking_install = None;
+                    asking_downloads = None;
+                    library_view.installs.given_up(Instant::now());
                     if let Place::Console(console) = &place {
                         turning_off.forget(&console.server_id);
                     }
@@ -2655,6 +2738,14 @@ async fn run_screens(
                     shown.clone(),
                     open_library(&shown, &mut library_view, Some(server_id)),
                 ),
+                Action::Install {
+                    server_id,
+                    product_id,
+                } => {
+                    tracing::info!("asking a console to install a game");
+                    installs_to_ask.push_back((server_id, product_id));
+                    (shown.clone(), None)
+                }
                 Action::Settings(SettingsAction::TestMotor(motor)) => {
                     if let Some(reader) = &button_reader {
                         reader.test(motor);
@@ -2720,6 +2811,14 @@ async fn run_screens(
         if button_reader.as_ref().map(|reader| &reader.controller) != wanted.as_ref() {
             button_reader = wanted.map(read_buttons);
         }
+        // After a download ended, and never in place of other work.
+        if next_job.is_none()
+            && work.is_none()
+            && let Some(server_id) = library_view.console.clone()
+            && library_view.installs.take_relist()
+        {
+            next_job = Some(Job::ListGames(server_id));
+        }
         if next_job.is_some() {
             continue;
         }
@@ -2737,6 +2836,34 @@ async fn run_screens(
                 None => library_view.progress_answered(title_id, Err(ApiError::Unreachable)),
             }
         }
+        if asking_install.is_none()
+            && let Some((server_id, product_id)) = installs_to_ask.pop_front()
+        {
+            asking_install = Some(ask_install(
+                manager,
+                library.as_ref(),
+                server_id,
+                product_id,
+            ));
+        }
+        let shows_library = library_view.tab == Tab::Library && screens::offers_library(&shown);
+        if !shows_library {
+            asking_downloads = None;
+            library_view.installs.not_asking();
+        } else {
+            if let Some(owned_library) = &owned_library
+                && library_view.take_owned_wanted()
+            {
+                owned_list = Some(open_owned(manager, owned_library, &mut library_view));
+            }
+            if let Some(server_id) = library_view.take_installs_due(Instant::now()) {
+                asking_downloads = Some(ask_downloads(manager, library.as_ref(), server_id));
+            }
+        }
+        let downloads_at = shows_library
+            .then(|| library_view.installs.next_due())
+            .flatten()
+            .filter(|_| library_view.has_owned());
         if !screens::shows_friends(&shown, &library_view) {
             asking_friends = None;
             library_view.friends.given_up();
@@ -2819,6 +2946,22 @@ async fn run_screens(
                 asking_progress = None;
                 library_view.progress_answered(title_id, result);
             }
+            owned = next_list(&mut owned_list) => {
+                owned_list = None;
+                library_view.owned_listed(owned);
+            }
+            (server_id, product_id, result) = next_list(&mut asking_install) => {
+                asking_install = None;
+                library_view
+                    .installs
+                    .taken(&server_id, &product_id, result, Instant::now());
+            }
+            (server_id, downloads) = next_list(&mut asking_downloads) => {
+                asking_downloads = None;
+                library_view.installs_answered(&server_id, downloads, Instant::now());
+            }
+            // The loop asks for them again.
+            () = repaint_due(downloads_at) => {}
             friends = next_list(&mut asking_friends) => {
                 asking_friends = None;
                 library_view.friends.answered(friends, Instant::now());
@@ -3147,7 +3290,7 @@ fn after_step(
                     "signed out of this run; the stored sign-in could not be deleted"
                 ),
             }
-            cloud_library::clear_kept();
+            library::clear_account();
             let (next, job) = screens::after_sign_out(&result);
             (next, job, None)
         }

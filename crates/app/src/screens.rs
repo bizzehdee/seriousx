@@ -204,6 +204,12 @@ pub(crate) enum Action {
     },
     /// Chose to play this game in the cloud (#237).
     PlayInCloud(CloudGame),
+    /// Asked the console of this server ID to install the game of this
+    /// product ID (#252).
+    Install {
+        server_id: String,
+        product_id: String,
+    },
     /// Did this on the settings screen.
     Settings(SettingsAction),
 }

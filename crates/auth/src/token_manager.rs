@@ -56,6 +56,7 @@ struct Tokens {
     user: Option<XboxToken>,
     web: Option<XboxToken>,
     gssv: Option<XboxToken>,
+    licensing: Option<XboxToken>,
     streaming: Option<Expiring<StreamingToken>>,
     cloud: Option<Expiring<StreamingToken>>,
 }
@@ -182,6 +183,13 @@ impl TokenManager {
         self.xsts_token(&mut tokens, RelyingParty::Web).await
     }
 
+    /// Returns a valid token for the store's service of what the account
+    /// owns.
+    pub async fn licensing_token(&self) -> Result<XboxToken, AuthError> {
+        let mut tokens = self.tokens.lock().await;
+        self.xsts_token(&mut tokens, RelyingParty::Licensing).await
+    }
+
     /// Returns a valid token for the streaming API of `offering`. Each
     /// offering has a token of its own.
     pub async fn streaming_token(&self, offering: Offering) -> Result<StreamingToken, AuthError> {
@@ -258,6 +266,7 @@ impl TokenManager {
         let held = match relying_party {
             RelyingParty::Web => &tokens.web,
             RelyingParty::Gssv => &tokens.gssv,
+            RelyingParty::Licensing => &tokens.licensing,
         };
         if let Some(held) = held
             && self.is_valid(held.not_after)
@@ -270,6 +279,7 @@ impl TokenManager {
         let slot = match relying_party {
             RelyingParty::Web => &mut tokens.web,
             RelyingParty::Gssv => &mut tokens.gssv,
+            RelyingParty::Licensing => &mut tokens.licensing,
         };
         *slot = Some(xsts.clone());
         Ok(xsts)

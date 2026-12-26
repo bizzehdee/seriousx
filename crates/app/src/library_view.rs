@@ -2,12 +2,14 @@
 //! [record](../../../docs/decisions/library.md)): a console's games as a
 //! grid of tiles, with their art, from the list kept on disk at once and
 //! then from Xbox Live, and after them the games that the account may play
-//! in the cloud (#237). Choosing a tile opens the page of its game, which
+//! in the cloud (#237), and those that it owns and has not installed (#252).
+//! Choosing a tile opens the page of its game, which
 //! starts it (#249).
 
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     fs,
+    time::Instant,
 };
 
 use crate::{
@@ -15,16 +17,20 @@ use crate::{
     cloud_icon,
     cloud_library::CloudGame,
     config::CloudGames,
+    console_command::CommandError,
+    console_install::{Download, InstallState, Installs},
     console_library::Game,
     console_view::TURN_OFF_KEY,
     filter_panel::FilterPanel,
     friends_view::FriendsView,
     game_art,
     game_details::{GameDetails, Genre},
-    game_page::{GamePage, PageAnswer, PageGame},
+    game_page::{GamePage, InstallOnPage, PageAnswer, PageGame},
     game_progress::GameProgress,
+    install_icon,
     library_filter::{Filter, Order},
     library_store::LibraryStore,
+    owned_library::OwnedGame,
     remote_pictures::RemotePictures,
     row_list::rows_to_draw,
     screens::{Action, ConsoleEntry},
@@ -40,6 +46,9 @@ pub(crate) const SEARCH_KEY: egui::Key = egui::Key::F24;
 /// The key that opens the filter: X, on the controller too, where the other
 /// tab turns a console off with it.
 const FILTER_KEY: egui::Key = TURN_OFF_KEY;
+
+/// The power state of a console in standby, in the service's words.
+const STANDBY: &str = "ConnectedStandby";
 
 /// The width of the search field, in points.
 const SEARCH: f32 = 320.0;
@@ -89,8 +98,12 @@ struct Tile {
     product_id: String,
     name: String,
     installed: bool,
+    /// Whether the account owns it and it is not installed (#252).
+    to_install: bool,
     /// The game in the cloud, when the account may play it there.
     cloud: Option<CloudGame>,
+    /// The path of its art on the image server, when it is not installed.
+    art: Option<String>,
 }
 
 /// Whether a tile is an installed game's, and its product ID: a split
@@ -159,7 +172,17 @@ pub(crate) struct LibraryView {
     pub(crate) cloud_updating: bool,
     /// Why they could not be had the last time.
     pub(crate) cloud_line: Option<&'static str>,
-    /// How they show; none are held while they are hidden (#246).
+    /// The console games that the account owns, by name (#252).
+    owned: Vec<OwnedGame>,
+    /// Whether they are to be asked for, and whether they are being so.
+    owned_wanted: bool,
+    owned_updating: bool,
+    /// Whether they could not be had the last time.
+    owned_failed: bool,
+    /// The installs on the console shown.
+    pub(crate) installs: Installs,
+    /// How the cloud's games show; none are held while they are hidden
+    /// (#246).
     cloud_games: CloudGames,
     /// The text that the games shown have in their name.
     pub(crate) search: String,
@@ -252,6 +275,8 @@ impl LibraryView {
         self.updating = true;
         self.line = None;
         self.page = None;
+        self.owned_wanted = true;
+        self.installs.open(server_id, Instant::now());
     }
 
     /// Takes what Xbox Live gave for the console `server_id`. Gives the
@@ -260,7 +285,7 @@ impl LibraryView {
     pub(crate) fn listed(
         &mut self,
         server_id: &str,
-        result: Result<Vec<Game>, crate::console_command::CommandError>,
+        result: Result<Vec<Game>, CommandError>,
     ) -> Option<Vec<Game>> {
         if self.console.as_deref() != Some(server_id) {
             return None;
@@ -269,6 +294,8 @@ impl LibraryView {
         match result {
             Ok(games) => {
                 self.games = games.clone();
+                self.installs.listed(&self.installed_ids());
+                self.show_installed();
                 Some(games)
             }
             Err(error) => {
@@ -276,6 +303,87 @@ impl LibraryView {
                 None
             }
         }
+    }
+
+    /// The product IDs of the console's games, in capitals.
+    fn installed_ids(&self) -> HashSet<String> {
+        self.games
+            .iter()
+            .map(|game| game.product_id.to_ascii_uppercase())
+            .collect()
+    }
+
+    /// Lets the page of a game that is on the console now start it there.
+    fn show_installed(&mut self) {
+        if let Some((tile, page)) = &mut self.page
+            && tile.to_install
+            && let Some(game) = self
+                .games
+                .iter()
+                .find(|game| game.product_id.eq_ignore_ascii_case(&tile.product_id))
+        {
+            tile.installed = true;
+            tile.to_install = false;
+            tile.product_id = game.product_id.clone();
+            page.game.to_install = false;
+            page.game.installed = Some(game.product_id.clone());
+        }
+    }
+
+    /// Whether there are owned games.
+    pub(crate) fn has_owned(&self) -> bool {
+        !self.owned.is_empty()
+    }
+
+    /// Whether the owned games are to be asked for, once each time the
+    /// library opens (#252).
+    pub(crate) fn take_owned_wanted(&mut self) -> bool {
+        std::mem::take(&mut self.owned_wanted)
+    }
+
+    /// Shows `kept`, the owned games of the last time, while they are asked
+    /// for.
+    pub(crate) fn open_owned(&mut self, kept: Vec<OwnedGame>) {
+        self.owned = kept;
+        self.owned_updating = true;
+        self.owned_failed = false;
+    }
+
+    /// Takes the owned games. Those of before stay after a failure.
+    pub(crate) fn owned_listed(&mut self, result: Result<Vec<OwnedGame>, ApiError>) {
+        self.owned_updating = false;
+        self.owned_failed = result.is_err();
+        if let Ok(games) = result {
+            self.owned = games;
+            self.load_details();
+        }
+    }
+
+    /// The request for the owned games was given up; they are asked for when
+    /// the library opens again.
+    pub(crate) fn owned_given_up(&mut self) {
+        self.owned_updating = false;
+    }
+
+    /// The console whose downloads are to be asked for at `now`, while the
+    /// library shows; none without owned games, as only those can be
+    /// installed from here.
+    pub(crate) fn take_installs_due(&mut self, now: Instant) -> Option<String> {
+        if self.owned.is_empty() {
+            return None;
+        }
+        self.installs.take_due(now)
+    }
+
+    /// Takes the downloads of the console `server_id` at `now`.
+    pub(crate) fn installs_answered(
+        &mut self,
+        server_id: &str,
+        result: Result<Vec<Download>, CommandError>,
+        now: Instant,
+    ) {
+        let installed = self.installed_ids();
+        self.installs.answered(server_id, result, &installed, now);
     }
 
     /// Reads the games' details again, for the filter.
@@ -303,8 +411,10 @@ impl LibraryView {
             self.cloud_line = None;
             self.page = None;
             // The panel no longer offers these.
-            self.filter.installed = None;
             self.filter.cloud = None;
+            if self.owned.is_empty() {
+                self.filter.installed = None;
+            }
         }
         hidden && self.has_cloud()
     }
@@ -340,10 +450,12 @@ impl LibraryView {
         self.page.is_some()
     }
 
-    /// Shows `page` for the first game.
+    /// Shows `page` for the first game that is to be installed as it says.
     #[cfg(test)]
     pub(crate) fn open_page(&mut self, page: GamePage) {
-        self.page = self.tiles().into_iter().next().map(|tile| (tile, page));
+        let mut tiles = self.tiles().into_iter();
+        let tile = tiles.find(|tile| tile.to_install == page.game.to_install);
+        self.page = tile.map(|tile| (tile, page));
     }
 
     /// The title ID of the game whose progress the page waits for, once,
@@ -384,14 +496,17 @@ impl LibraryView {
     pub(crate) fn cleared(&mut self) {
         self.games.clear();
         self.cloud.clear();
+        self.owned.clear();
+        self.installs = Installs::default();
         self.art.clear();
         self.details.clear();
         self.page = None;
         self.pictures.clear();
     }
 
-    /// The games of the grid: the console's in their order, and then the
-    /// cloud's that are not among them, or in the order chosen; those that
+    /// The games of the grid: the console's in their order, then those that
+    /// the account owns by name, and then the cloud's, each without those
+    /// before it, or all in the order chosen; those that
     /// match the filter and whose name has the text searched for, ignoring
     /// case.
     fn tiles(&self) -> Vec<Tile> {
@@ -416,7 +531,31 @@ impl LibraryView {
                     product_id: game.product_id.clone(),
                     name: game.name.clone(),
                     installed: true,
+                    to_install: false,
                     cloud: in_cloud.filter(|_| !split).cloned(),
+                    art: None,
+                });
+            }
+        }
+        let installed = self.installed_ids();
+        for game in &self.owned {
+            if installed.contains(&game.product_id) {
+                continue;
+            }
+            // In a split library the cloud's group has it too.
+            let in_cloud = if split {
+                cloud.get(&game.product_id).copied()
+            } else {
+                cloud.remove(&game.product_id)
+            };
+            if found(&game.name) && matches(&game.product_id, false, in_cloud.is_some()) {
+                tiles.push(Tile {
+                    product_id: game.product_id.clone(),
+                    name: game.name.clone(),
+                    installed: false,
+                    to_install: true,
+                    cloud: in_cloud.filter(|_| !split).cloned(),
+                    art: game.art.clone(),
                 });
             }
         }
@@ -425,14 +564,17 @@ impl LibraryView {
                 .iter()
                 .filter(|game| {
                     let id = game.product_id.to_ascii_uppercase();
-                    let installed = !cloud.contains_key(&id);
-                    (split || !installed) && found(&game.name) && matches(&id, installed, true)
+                    (split || cloud.contains_key(&id))
+                        && found(&game.name)
+                        && matches(&id, installed.contains(&id), true)
                 })
                 .map(|game| Tile {
                     product_id: game.product_id.clone(),
                     name: game.name.clone(),
                     installed: false,
+                    to_install: false,
                     cloud: Some(game.clone()),
+                    art: game.art.clone(),
                 }),
         );
         self.order.sort(&mut tiles, |tile| &tile.name);
@@ -443,6 +585,7 @@ impl LibraryView {
     fn genres(&self) -> BTreeSet<Genre> {
         let installed = self.games.iter().map(|game| &game.product_id);
         installed
+            .chain(self.owned.iter().map(|game| &game.product_id))
             .chain(self.cloud.iter().map(|game| &game.product_id))
             .filter_map(|id| self.details.get(&id.to_ascii_uppercase()))
             .flat_map(|details| details.genres.iter().copied())
@@ -450,7 +593,8 @@ impl LibraryView {
     }
 
     /// The games of the grid in their groups: one without a heading, or the
-    /// installed games and the cloud's, each when it has any (#246).
+    /// installed games, those to install and the cloud's, each when it has
+    /// any (#246).
     fn groups(&self) -> Vec<Group> {
         let tiles = self.tiles();
         if self.cloud_games != CloudGames::Split {
@@ -459,9 +603,12 @@ impl LibraryView {
                 tiles,
             }];
         }
-        let (installed, cloud) = tiles.into_iter().partition(|tile| tile.installed);
+        let (installed, others): (Vec<Tile>, Vec<Tile>) =
+            tiles.into_iter().partition(|tile| tile.installed);
+        let (to_install, cloud) = others.into_iter().partition(|tile| tile.to_install);
         [
             (text::library_installed(), installed),
+            (text::filter_not_installed(), to_install),
             (text::library_in_cloud(), cloud),
         ]
         .into_iter()
@@ -487,11 +634,12 @@ impl LibraryView {
     /// [`LibraryView::state_line`] for the tab, which has the cloud's games
     /// too. `without_console` says why there is no console.
     fn tab_line(&self, without_console: Option<&'static str>) -> Option<&'static str> {
-        if self.updating || self.cloud_updating {
+        if self.updating || self.cloud_updating || self.owned_updating {
             return Some(text::library_updating());
         }
-        self.line.or(self.cloud_line).or_else(|| {
-            let empty = self.games.is_empty() && self.cloud.is_empty();
+        let owned_line = self.owned_failed.then(text::library_owned_not_listed);
+        self.line.or(self.cloud_line).or(owned_line).or_else(|| {
+            let empty = self.games.is_empty() && self.cloud.is_empty() && self.owned.is_empty();
             empty.then(|| without_console.unwrap_or(text::library_no_games()))
         })
     }
@@ -512,6 +660,8 @@ impl LibraryView {
             .and_then(|id| entries.iter().find(|entry| entry.server_id == id));
         if console.is_none() {
             self.games.clear();
+            // Nor can one be installed on it.
+            self.owned.clear();
         }
         if self.page.is_some() {
             return self.show_page(ui, console);
@@ -543,7 +693,8 @@ impl LibraryView {
             None => BTreeSet::new(),
         };
         if let Some(panel) = &mut self.filter_panel {
-            if panel.show(ui, &mut self.filter, &genres, cloud) {
+            let others = cloud || !self.owned.is_empty();
+            if panel.show(ui, &mut self.filter, &genres, cloud, others) {
                 self.filter_panel = None;
             }
             return None;
@@ -561,6 +712,7 @@ impl LibraryView {
                 name: tile.name.clone(),
                 title_id: on_console.filter(|id| *id != 0).or(known),
                 installed: tile.installed.then(|| tile.product_id.clone()),
+                to_install: tile.to_install,
                 cloud: tile.cloud.clone(),
             });
             self.page = Some((tile, page));
@@ -576,7 +728,14 @@ impl LibraryView {
         let (tile, mut page) = self.page.take()?;
         let art = self.texture(ui.ctx(), &tile);
         let name = console.map_or("", |entry| entry.name.as_str());
-        let answer = page.show(ui, name, art.as_ref(), &mut self.pictures);
+        let install = InstallOnPage {
+            state: self
+                .installs
+                .state(&tile.product_id, Instant::now())
+                .filter(|_| tile.to_install),
+            standby: console.is_some_and(|entry| entry.power_state == STANDBY),
+        };
+        let answer = page.show(ui, name, art.as_ref(), install, &mut self.pictures);
         let game = page.game.clone();
         match answer {
             Some(PageAnswer::Back) => {
@@ -585,8 +744,17 @@ impl LibraryView {
                 None
             }
             answer => {
+                let product_id = tile.product_id.clone();
                 self.page = Some((tile, page));
                 match answer? {
+                    PageAnswer::Install => {
+                        let server_id = console?.server_id.clone();
+                        self.installs.ask(&product_id);
+                        Some(Action::Install {
+                            server_id,
+                            product_id,
+                        })
+                    }
                     PageAnswer::InCloud => game.cloud.map(Action::PlayInCloud),
                     _ => Some(Action::Launch {
                         server_id: console?.server_id.clone(),
@@ -776,7 +944,9 @@ impl LibraryView {
                 product_id: game.product_id.clone(),
                 name: game.name.clone(),
                 installed: true,
+                to_install: false,
                 cloud: None,
+                art: None,
             })
             .collect();
         self.row(ui, &tiles, size, 0.0).map(|tile| tile.product_id)
@@ -874,11 +1044,13 @@ impl LibraryView {
                 let id = tile_id(game);
                 let tile = ui.interact(rect, id, egui::Sense::click());
                 tile.widget_info(|| {
-                    let name = if game.cloud.is_some() {
-                        text::library_cloud_game(&game.name)
-                    } else {
-                        game.name.clone()
-                    };
+                    let mut name = game.name.clone();
+                    if game.to_install {
+                        name = text::library_not_installed_game(&name);
+                    }
+                    if game.cloud.is_some() {
+                        name = text::library_cloud_game(&name);
+                    }
                     egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name)
                 });
                 if std::mem::take(&mut self.to_first) || self.back_to == Some(id) {
@@ -910,6 +1082,18 @@ impl LibraryView {
                 if game.cloud.is_some() {
                     cloud_icon::paint(ui.painter(), rect);
                 }
+                if game.to_install {
+                    let state = self.installs.state(&game.product_id, Instant::now());
+                    let progress = state.and_then(|state| match state {
+                        InstallState::Running { percent, .. }
+                        | InstallState::Waiting { percent } => Some(text::game_percent(percent)),
+                        InstallState::Asking | InstallState::Starting => {
+                            Some(text::game_percent(0))
+                        }
+                        _ => None,
+                    });
+                    install_icon::paint(ui.painter(), rect, progress.as_deref());
+                }
                 if tile.hovered() {
                     ui.painter().rect_stroke(
                         rect,
@@ -929,8 +1113,8 @@ impl LibraryView {
         .inner
     }
 
-    /// The art of `game`, read and decoded the first time. A cloud game
-    /// without art kept wants it.
+    /// The art of `game`, read and decoded the first time. A game that is not
+    /// installed and has no art kept wants it.
     fn texture(&mut self, context: &egui::Context, game: &Tile) -> Option<egui::TextureHandle> {
         if let Some(known) = self.art.get(&game.art_key()).cloned() {
             if known.is_none() {
@@ -947,10 +1131,10 @@ impl LibraryView {
                 .as_ref()
                 .and_then(|store| fs::read(store.art_path(&game.product_id)?).ok())
         } else {
-            self.cloud_art
-                .as_ref()
-                .and_then(|art| art.read(&game.product_id))
+            None
         };
+        // One that was just installed has none of its own yet.
+        let png = png.or_else(|| self.cloud_art.as_ref()?.read(&game.product_id));
         self.decoded += usize::from(png.is_some());
         let texture = png.and_then(|png| game_art::decode(&png)).map(|picture| {
             let image = egui::ColorImage::from_rgba_unmultiplied(
@@ -971,13 +1155,7 @@ impl LibraryView {
     }
 
     fn want(&mut self, game: &Tile) {
-        if let (
-            false,
-            Some(CloudGame {
-                art: Some(path), ..
-            }),
-        ) = (game.installed, &game.cloud)
-        {
+        if let (false, Some(path)) = (game.installed, &game.art) {
             self.wanted.push(WantedArt {
                 product_id: game.product_id.clone(),
                 path: path.clone(),
@@ -997,7 +1175,7 @@ fn order_text(order: Order) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::console_command::CommandError;
+    use crate::console_install::tests::download;
 
     fn entry(name: &str, server_id: &str) -> ConsoleEntry {
         ConsoleEntry {
@@ -1525,6 +1703,131 @@ mod tests {
         assert_eq!(names(&view)[1].0, "New");
         view.cleared();
         assert_eq!(names(&view), []);
+    }
+
+    fn owned_game(product_id: &str, name: &str) -> OwnedGame {
+        OwnedGame {
+            product_id: product_id.to_owned(),
+            name: name.to_owned(),
+            art: Some("/image/x".to_owned()),
+        }
+    }
+
+    #[test]
+    fn owned_games_follow_the_installed_ones_once() {
+        let mut view = view_with(vec![game("aaa1", "Installed"), game("BBB2", "Both")]);
+        view.cloud = vec![cloud_game("BBB2", "Both"), cloud_game("CCC3", "Owned")];
+        view.cloud.push(cloud_game("DDD4", "Cloud"));
+        view.owned = vec![
+            owned_game("EEE5", "Another"),
+            owned_game("BBB2", "Both"),
+            owned_game("AAA1", "Installed"),
+            owned_game("CCC3", "Owned"),
+        ];
+        let shown = |view: &LibraryView| -> Vec<(String, bool, bool)> {
+            view.groups()
+                .into_iter()
+                .flat_map(|group| group.tiles)
+                .map(|tile| (tile.name, tile.to_install, tile.cloud.is_some()))
+                .collect()
+        };
+        let tile = |name: &str, to_install, cloud| (name.to_owned(), to_install, cloud);
+        assert_eq!(
+            shown(&view),
+            [
+                tile("Installed", false, false),
+                tile("Both", false, true),
+                tile("Another", true, false),
+                tile("Owned", true, true),
+                tile("Cloud", false, true),
+            ]
+        );
+        view.filter.installed = Some(false);
+        view.filter.cloud = Some(false);
+        assert_eq!(shown(&view), [tile("Another", true, false)]);
+        view.filter = Filter::default();
+
+        view.show_cloud_games(CloudGames::Split);
+        let groups: Vec<_> = view
+            .groups()
+            .iter()
+            .map(|group| (group.heading.unwrap(), group.tiles.len()))
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                (text::library_installed(), 2),
+                (text::filter_not_installed(), 2),
+                (text::library_in_cloud(), 3),
+            ]
+        );
+        view.filter.installed = Some(false);
+        view.show_cloud_games(CloudGames::Hide);
+        assert_eq!(
+            shown(&view),
+            [tile("Another", true, false), tile("Owned", true, false)],
+            "the filter stays, as it still leaves games out"
+        );
+    }
+
+    #[test]
+    fn an_owned_game_is_installed_from_its_page_and_then_played() {
+        let context = theme::new_context();
+        let entries = [entry("Den", "CONSOLE1")];
+        let mut view = view_with(vec![game("BBB2", "Older")]);
+        view.open("CONSOLE1");
+        view.owned = vec![owned_game("AAA1", "New one")];
+        assert!(view.take_owned_wanted());
+        assert!(!view.take_owned_wanted(), "once each time it opens");
+        let now = Instant::now();
+        assert_eq!(view.take_installs_due(now).as_deref(), Some("CONSOLE1"));
+        view.installs_answered("CONSOLE1", Ok(Vec::new()), now);
+
+        let texts = open_game(&context, &mut view, &entries, "New one");
+        assert_eq!(
+            press_button(&context, &mut view, &entries, &texts, "Install on Den"),
+            Some(Action::Install {
+                server_id: "CONSOLE1".to_owned(),
+                product_id: "AAA1".to_owned(),
+            })
+        );
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        assert!(shows(&texts, text::install_asking()), "{texts:?}");
+        assert!(!shows(&texts, "Install on Den"), "{texts:?}");
+        view.installs.taken("CONSOLE1", "AAA1", Ok(()), now);
+        view.take_installs_due(now);
+        let running = download("AAA1", "1", "Running", 429.0);
+        view.installs_answered("CONSOLE1", Ok(vec![running]), now);
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        assert!(shows(&texts, "Installing: 42 %"), "{texts:?}");
+        press_button(&context, &mut view, &entries, &texts, "Back");
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        assert!(shows(&texts, "42 %"), "on the tile too: {texts:?}");
+
+        open_game(&context, &mut view, &entries, "New one");
+        let games = vec![game("AAA1", "New one"), game("BBB2", "Older")];
+        view.listed("CONSOLE1", Ok(games));
+        let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
+        assert_eq!(
+            press_button(&context, &mut view, &entries, &texts, "Play on Den"),
+            launch("AAA1")
+        );
+    }
+
+    #[test]
+    fn without_a_console_or_owned_games_nothing_is_offered_to_install() {
+        let context = theme::new_context();
+        let mut view = view_with(Vec::new());
+        view.open("CONSOLE1");
+        assert_eq!(view.take_installs_due(Instant::now()), None);
+        view.open_owned(vec![owned_game("AAA1", "New one")]);
+        view.owned_listed(Err(ApiError::Refused));
+        view.updating = false;
+        let (_, texts) = frame(&context, &mut view, &[entry("Den", "CONSOLE1")], Vec::new());
+        assert!(shows(&texts, "New one"), "those of before stay");
+        assert!(shows(&texts, text::library_owned_not_listed()), "{texts:?}");
+        let (_, texts) = frame(&context, &mut view, &[], Vec::new());
+        assert!(!shows(&texts, "New one"), "{texts:?}");
     }
 
     #[test]

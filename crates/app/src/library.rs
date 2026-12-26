@@ -11,10 +11,12 @@ use seriousx_signalling::is_product_id;
 use crate::{
     cloud_library,
     console_command::{CommandError, ConsoleCommands},
+    console_install::{self, Download},
     console_library::{self, Game},
     game_art::{self, GameArt},
     game_catalog::GameCatalog,
     library_store::LibraryStore,
+    owned_library,
     store_catalog::StoreCatalog,
     title_hub::TitleHub,
 };
@@ -106,6 +108,25 @@ impl Library {
         }
     }
 
+    /// Asks the console `server_id` to install the game `product_id` (#252).
+    pub(crate) async fn install(
+        &self,
+        token: &XboxToken,
+        server_id: &str,
+        product_id: &str,
+    ) -> Result<(), CommandError> {
+        console_install::install(&self.commands, token, server_id, product_id).await
+    }
+
+    /// The downloads of the console `server_id` (#252).
+    pub(crate) async fn downloads(
+        &self,
+        token: &XboxToken,
+        server_id: &str,
+    ) -> Result<Vec<Download>, CommandError> {
+        console_install::downloads(&self.commands, token, server_id).await
+    }
+
     /// Asks the console `server_id` to start the game `product_id`.
     pub(crate) async fn launch(
         &self,
@@ -117,10 +138,17 @@ impl Library {
     }
 }
 
-/// Deletes the games, the cloud's too, and the art kept in the user's state
+/// Deletes the games that are the account's, the cloud's and those owned:
+/// when the user signs out.
+pub(crate) fn clear_account() {
+    cloud_library::clear_kept();
+    owned_library::clear_kept();
+}
+
+/// Deletes the games, the cloud's and those owned too, and the art kept in the user's state
 /// folder; a failure is only logged.
 pub(crate) fn clear_kept() {
-    cloud_library::clear_kept();
+    clear_account();
     let Some(store) = LibraryStore::in_state_folder() else {
         return;
     };

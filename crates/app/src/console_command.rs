@@ -15,6 +15,8 @@ const SERVICE: Service = Service::XboxConsoleCommands;
 pub(crate) const COMMANDS_PATH: &str = "/commands";
 const CONTRACT_HEADER: &str = "x-xbl-contract-version";
 const CONTRACT_VERSION: &str = "4";
+/// The contract of what became of a command.
+const OUTCOME_CONTRACT_VERSION: &str = "3";
 const SKILL_HEADER: &str = "skillplatform";
 const SKILL: &str = "RemoteManagement";
 /// The source that the sources name for a command from a companion app.
@@ -54,8 +56,30 @@ impl std::fmt::Display for CommandError {
 
 /// The status that every answer carries.
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Answer {
     status: Status,
+    /// Names a command, to ask what became of it.
+    #[serde(default)]
+    op_id: Option<String>,
+}
+
+/// What became of the commands asked about (#252).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Outcomes {
+    #[serde(default)]
+    op_status_list: Vec<OperationStatus>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OperationStatus {
+    /// Also false while the command is pending.
+    #[serde(default)]
+    succeeded: bool,
+    /// None while the command is pending.
+    xccs_error_code: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -91,7 +115,8 @@ impl ConsoleCommands {
 
     /// Sends the command `kind`/`command` with `parameters` to the console
     /// `server_id`, as the streaming service lists it, with `token`, a
-    /// token for the Xbox web API.
+    /// token for the Xbox web API. Gives the ID that
+    /// [`ConsoleCommands::outcome_of`] takes, if any.
     pub(crate) async fn send(
         &self,
         token: &XboxToken,
@@ -99,7 +124,7 @@ impl ConsoleCommands {
         kind: &'static str,
         command: &'static str,
         parameters: Value,
-    ) -> Result<(), CommandError> {
+    ) -> Result<Option<String>, CommandError> {
         let body = json!({
             "destination": "Xbox",
             "type": kind,
@@ -113,11 +138,54 @@ impl ConsoleCommands {
             .http
             .post(self.endpoints.url(SERVICE, COMMANDS_PATH))
             .json(&body);
-        let answer: Answer = self.exchange(token, request, command).await?;
+        let answer: Answer = self
+            .exchange(token, request, CONTRACT_VERSION, command)
+            .await?;
         let outcome = outcome(&answer.status.error_code);
         // The code is one of the service's names, never the user's data.
         tracing::info!(command, code = %answer.status.error_code, "the console command service answered");
-        outcome
+        outcome.map(|()| answer.op_id)
+    }
+
+    /// What became of the command `operation` that was sent to the console
+    /// `server_id`; none while the console has not said.
+    pub(crate) async fn outcome_of(
+        &self,
+        token: &XboxToken,
+        server_id: &str,
+        operation: &str,
+    ) -> Result<Option<Result<(), CommandError>>, CommandError> {
+        let request = self
+            .http
+            .get(self.endpoints.url(SERVICE, "/opStatus"))
+            .header("x-xbl-opId", operation)
+            .header("x-xbl-deviceId", server_id);
+        let answer: Outcomes = self
+            .exchange(token, request, OUTCOME_CONTRACT_VERSION, "opStatus")
+            .await?;
+        let Some(status) = answer.op_status_list.first() else {
+            return Ok(None);
+        };
+        let outcome = match status.xccs_error_code.as_deref() {
+            _ if status.succeeded => Ok(()),
+            None => return Ok(None),
+            // It did not succeed, whatever the code says.
+            Some(code) => outcome(code).and(Err(CommandError::Refused)),
+        };
+        tracing::info!(succeeded = outcome.is_ok(), "the console did a command");
+        Ok(Some(outcome))
+    }
+
+    /// The installs of the console `server_id`, read as `T`.
+    pub(crate) async fn install_events<T: DeserializeOwned>(
+        &self,
+        token: &XboxToken,
+        server_id: &str,
+    ) -> Result<T, CommandError> {
+        let path = format!("/consoles/{server_id}/installEvents");
+        let request = self.http.get(self.endpoints.url(SERVICE, &path));
+        self.exchange(token, request, CONTRACT_VERSION, "installEvents")
+            .await
     }
 
     /// The list `name` of the console `server_id`, read as `T`, which
@@ -131,7 +199,9 @@ impl ConsoleCommands {
         let mut url = self.endpoints.url(SERVICE, &format!("/lists/{name}"));
         url.query_pairs_mut().append_pair("deviceId", server_id);
         let request = self.http.get(url);
-        let answer: Value = self.exchange(token, request, name).await?;
+        let answer: Value = self
+            .exchange(token, request, CONTRACT_VERSION, name)
+            .await?;
         let code = serde_json::from_value::<Answer>(answer.clone())
             .map(|answer| answer.status.error_code)
             .map_err(|error| {
@@ -146,16 +216,18 @@ impl ConsoleCommands {
         })
     }
 
-    /// Sends `request` with the service's headers and reads its answer;
+    /// Sends `request` with the service's headers, for this version of its
+    /// contract, and reads its answer;
     /// `what` names the command or list in the log.
     async fn exchange<T: DeserializeOwned>(
         &self,
         token: &XboxToken,
         request: RequestBuilder,
+        contract: &'static str,
         what: &'static str,
     ) -> Result<T, CommandError> {
         let request = request
-            .header(CONTRACT_HEADER, CONTRACT_VERSION)
+            .header(CONTRACT_HEADER, contract)
             .header(SKILL_HEADER, SKILL)
             .header(
                 AUTHORIZATION,

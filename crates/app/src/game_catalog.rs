@@ -67,6 +67,8 @@ struct Attribute {
 const OPTIMISED: &str = "ConsoleGen9Optimized";
 /// The platform of a game that plays on an Xbox One.
 const XBOX_ONE: &str = "XboxOne";
+/// What the name of every console's platform starts with.
+const CONSOLE: &str = "Xbox";
 
 #[derive(Deserialize)]
 struct Image {
@@ -80,6 +82,8 @@ pub(crate) struct CatalogGame {
     pub(crate) name: Option<String>,
     /// The path of its art on the image server.
     pub(crate) art: Option<String>,
+    /// Whether it plays on a console (#252).
+    pub(crate) console: bool,
     /// What the library's filter uses (#247).
     pub(crate) details: GameDetails,
 }
@@ -100,6 +104,7 @@ impl From<Product> for CatalogGame {
             Value::String(id) => id.trim().parse().ok(),
             id => id.as_u64().and_then(|id| u32::try_from(id).ok()),
         });
+        let platforms = product.available_platforms.unwrap_or_default();
         let details = GameDetails {
             title_id: title_id.filter(|id| *id != 0),
             genres: product
@@ -113,15 +118,14 @@ impl From<Product> for CatalogGame {
                 .filter_map(|name| Players::from_attribute(name))
                 .collect(),
             optimised: attributes.iter().any(|name| name == OPTIMISED),
-            xbox_one: product
-                .available_platforms
-                .is_some_and(|platforms| platforms.iter().any(|name| name == XBOX_ONE)),
+            xbox_one: platforms.iter().any(|name| name == XBOX_ONE),
         };
         Self {
             name: product
                 .product_title
                 .and_then(|title| title_hub::clean_name(&title)),
             art,
+            console: platforms.iter().any(|name| name.starts_with(CONSOLE)),
             details,
         }
     }
@@ -271,6 +275,7 @@ mod tests {
                     "9BBB".to_owned(),
                     CatalogGame {
                         art: Some("/image/tile".to_owned()),
+                        console: true,
                         details: GameDetails {
                             genres: vec![Genre::RacingFlying, Genre::Moba],
                             players: vec![Players::Single, Players::SplitScreen],

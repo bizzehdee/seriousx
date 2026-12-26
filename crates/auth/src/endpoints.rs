@@ -22,6 +22,7 @@ const XBOX_ACHIEVEMENTS: &str = "https://achievements.xboxlive.com";
 const XBOX_USER_STATS: &str = "https://userstats.xboxlive.com";
 const XBOX_LIVE_IMAGES: &str = "https://images-eds-ssl.xboxlive.com";
 const XBOX_PEOPLE_HUB: &str = "https://peoplehub.xboxlive.com";
+const XBOX_COLLECTIONS: &str = "https://collections.mp.microsoft.com";
 
 /// The base URL of each sign-in service.
 ///
@@ -45,6 +46,7 @@ pub struct Endpoints {
     xbox_user_stats: Url,
     xbox_live_images: Url,
     xbox_people_hub: Url,
+    xbox_collections: Url,
 }
 
 /// A replacement base URL was rejected.
@@ -74,6 +76,7 @@ impl Endpoints {
             xbox_user_stats: parse(XBOX_USER_STATS),
             xbox_live_images: parse(XBOX_LIVE_IMAGES),
             xbox_people_hub: parse(XBOX_PEOPLE_HUB),
+            xbox_collections: parse(XBOX_COLLECTIONS),
         }
     }
 
@@ -106,6 +109,7 @@ impl Endpoints {
             Service::XboxUserStats => &self.xbox_user_stats,
             Service::XboxLiveImages => &self.xbox_live_images,
             Service::XboxPeopleHub => &self.xbox_people_hub,
+            Service::XboxCollections => &self.xbox_collections,
         }
         .clone();
         url.set_path(path);
@@ -130,6 +134,7 @@ impl Endpoints {
             Service::XboxUserStats => &mut self.xbox_user_stats,
             Service::XboxLiveImages => &mut self.xbox_live_images,
             Service::XboxPeopleHub => &mut self.xbox_people_hub,
+            Service::XboxCollections => &mut self.xbox_collections,
         }
     }
 }
@@ -203,6 +208,7 @@ mod tests {
             Service::XboxUserStats,
             Service::XboxLiveImages,
             Service::XboxPeopleHub,
+            Service::XboxCollections,
         ] {
             assert_eq!(endpoints.url(service, "/").scheme(), "https", "{service}");
         }

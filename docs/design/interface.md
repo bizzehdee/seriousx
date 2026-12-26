@@ -51,6 +51,8 @@ The page of a game has its art, 176 square, beside its name, what is known of it
 
 A friend is a Surface row 72 high with a round picture of 48 at the left, and the gamertag above what the friend does. One who is online has a green dot on the picture; one who is not has the name in Quiet text and the picture dimmed (#250).
 
+A game to install has a badge at the top left of its tile, as the cloud has one at the top right: an arrow onto a tray, or the percentage while it is installed. Its page has a bar 420 wide and 8 high for that, white on Raised (#252).
+
 On a window narrower than 900, the tabs stand closer together: 10 points of padding, and 4 between them. The controller's battery is left out where it has no room beside them (#250).
 
 ## The controller
@@ -82,3 +84,4 @@ None.
 | 2026-12-26 | Added | The library's filter panel (#247). |
 | 2026-12-26 | Added | The page of a game (#249). |
 | 2026-12-26 | Added | The friends, and the tabs on a narrow window (#250). |
+| 2026-12-26 | Added | The badge and the bar of an install (#252). |

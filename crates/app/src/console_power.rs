@@ -90,6 +90,7 @@ pub(crate) async fn turn_off(
     commands
         .send(token, server_id, "Power", "TurnOff", serde_json::json!([]))
         .await
+        .map(drop)
 }
 
 #[cfg(test)]

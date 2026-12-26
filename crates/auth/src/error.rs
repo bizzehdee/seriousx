@@ -45,6 +45,8 @@ pub enum Service {
     XboxLiveImages,
     /// Xbox Live's service of the user's friends (#250).
     XboxPeopleHub,
+    /// The store's service of what an account owns (#252).
+    XboxCollections,
 }
 
 impl fmt::Display for Service {
@@ -66,6 +68,7 @@ impl fmt::Display for Service {
             Service::XboxUserStats => "the Xbox statistics service",
             Service::XboxLiveImages => "the Xbox image service",
             Service::XboxPeopleHub => "the Xbox friends service",
+            Service::XboxCollections => "the store's collections service",
         })
     }
 }

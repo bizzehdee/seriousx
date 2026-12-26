@@ -98,6 +98,7 @@ async fn the_xsts_request_sends_the_user_token_and_the_relying_party() {
     for (relying_party, expected) in [
         (RelyingParty::Web, "http://xboxlive.com"),
         (RelyingParty::Gssv, "http://gssv.xboxlive.com/"),
+        (RelyingParty::Licensing, "http://licensing.xboxlive.com"),
     ] {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
