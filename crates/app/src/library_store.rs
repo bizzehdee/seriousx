@@ -147,7 +147,7 @@ impl LibraryStore {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, path::Path};
+    use std::fs;
 
     use super::*;
     use crate::state_file::tests::NewFolder;
@@ -236,7 +236,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_folders_and_files_are_the_users_alone() {
-        use std::os::unix::fs::PermissionsExt;
+        use std::{os::unix::fs::PermissionsExt, path::Path};
         let folder = NewFolder::new("library-modes");
         let store = LibraryStore::in_folder(folder.0.clone());
         store.save_games("CONSOLE1", &[game("AAA", "A")]).unwrap();
