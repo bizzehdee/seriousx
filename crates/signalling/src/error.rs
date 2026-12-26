@@ -16,6 +16,9 @@ pub enum SignallingError {
     /// for the request.
     #[error("the streaming service named no default region")]
     NoDefaultRegion,
+    /// The title ID of a cloud game has a form that no request may carry.
+    #[error("the ID of the game is not one the client can use")]
+    InvalidTitleId,
     /// A field of the response holds a value the client does not accept.
     #[error("the response from the streaming service holds a value that is not accepted: {field}")]
     InvalidField {

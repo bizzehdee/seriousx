@@ -3,7 +3,9 @@
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
-use seriousx_auth::{AuthClient, AuthError, ClientId, Endpoints, Secret, Service, XboxToken};
+use seriousx_auth::{
+    AuthClient, AuthError, ClientId, Endpoints, Offering, Secret, Service, XboxToken,
+};
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{body_json, header, method, path},
@@ -87,7 +89,7 @@ async fn exchanges_the_gssv_token_for_a_streaming_token() {
         .await;
 
     let token = client(&server)
-        .request_streaming_token(&gssv_token())
+        .request_streaming_token(&gssv_token(), Offering::Home)
         .await
         .unwrap();
 
@@ -114,7 +116,7 @@ async fn no_default_flag_gives_no_default_region() {
     .await;
 
     let token = client(&server)
-        .request_streaming_token(&gssv_token())
+        .request_streaming_token(&gssv_token(), Offering::Home)
         .await
         .unwrap();
 
@@ -147,7 +149,7 @@ async fn unsafe_values_in_the_response_are_rejected() {
         mount(&server, ResponseTemplate::new(200).set_body_json(body)).await;
 
         let error = client(&server)
-            .request_streaming_token(&gssv_token())
+            .request_streaming_token(&gssv_token(), Offering::Home)
             .await
             .unwrap_err();
 
@@ -164,7 +166,7 @@ async fn a_forbidden_answer_is_reported_with_its_status_and_service() {
     mount(&server, ResponseTemplate::new(403)).await;
 
     let error = client(&server)
-        .request_streaming_token(&gssv_token())
+        .request_streaming_token(&gssv_token(), Offering::Home)
         .await
         .unwrap_err();
 
@@ -189,7 +191,7 @@ async fn no_token_appears_in_debug_or_error_text() {
     )
     .await;
     let token = client(&server)
-        .request_streaming_token(&gssv_token())
+        .request_streaming_token(&gssv_token(), Offering::Home)
         .await
         .unwrap();
 
@@ -202,7 +204,7 @@ async fn no_token_appears_in_debug_or_error_text() {
     )
     .await;
     let error = client(&server)
-        .request_streaming_token(&gssv_token())
+        .request_streaming_token(&gssv_token(), Offering::Home)
         .await
         .unwrap_err();
 

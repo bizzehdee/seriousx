@@ -18,7 +18,7 @@ use crate::{
     msal::MsalToken,
     secret::Secret,
     state::AuthState,
-    streaming::StreamingToken,
+    streaming::{Offering, StreamingToken},
     xbox::{RelyingParty, XboxToken},
 };
 
@@ -54,6 +54,24 @@ struct Tokens {
     web: Option<XboxToken>,
     gssv: Option<XboxToken>,
     streaming: Option<Expiring<StreamingToken>>,
+    cloud: Option<Expiring<StreamingToken>>,
+}
+
+impl Tokens {
+    /// The streaming token held for `offering`.
+    fn streaming(&self, offering: Offering) -> &Option<Expiring<StreamingToken>> {
+        match offering {
+            Offering::Home => &self.streaming,
+            Offering::Cloud => &self.cloud,
+        }
+    }
+
+    fn streaming_mut(&mut self, offering: Offering) -> &mut Option<Expiring<StreamingToken>> {
+        match offering {
+            Offering::Home => &mut self.streaming,
+            Offering::Cloud => &mut self.cloud,
+        }
+    }
 }
 
 struct Expiring<T> {
@@ -159,18 +177,19 @@ impl TokenManager {
         self.xsts_token(&mut tokens, RelyingParty::Web).await
     }
 
-    /// Returns a valid token for the streaming API.
-    pub async fn streaming_token(&self) -> Result<StreamingToken, AuthError> {
+    /// Returns a valid token for the streaming API of `offering`. Each
+    /// offering has a token of its own.
+    pub async fn streaming_token(&self, offering: Offering) -> Result<StreamingToken, AuthError> {
         let mut tokens = self.tokens.lock().await;
-        if let Some(held) = &tokens.streaming
+        if let Some(held) = tokens.streaming(offering)
             && self.is_valid(held.expires_at)
         {
             return Ok(held.value.clone());
         }
 
         let gssv = self.xsts_token(&mut tokens, RelyingParty::Gssv).await?;
-        let streaming = self.client.request_streaming_token(&gssv).await?;
-        tokens.streaming = Some(Expiring {
+        let streaming = self.client.request_streaming_token(&gssv, offering).await?;
+        *tokens.streaming_mut(offering) = Some(Expiring {
             expires_at: self.expiry_after(streaming.expires_in),
             value: streaming.clone(),
         });

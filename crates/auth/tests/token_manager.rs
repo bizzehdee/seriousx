@@ -4,7 +4,7 @@ mod support;
 
 use std::time::Duration;
 
-use seriousx_auth::{AuthError, AuthState};
+use seriousx_auth::{AuthError, AuthState, Offering};
 use support::*;
 use wiremock::MockServer;
 
@@ -26,7 +26,7 @@ async fn before_sign_in_every_token_call_reports_not_signed_in() {
         Err(AuthError::NotSignedIn)
     ));
     assert!(matches!(
-        manager.streaming_token().await,
+        manager.streaming_token(Offering::Home).await,
         Err(AuthError::NotSignedIn)
     ));
     assert!(matches!(
@@ -128,7 +128,7 @@ async fn a_held_token_is_returned_without_a_request() {
     sign_in(&manager).await;
 
     for _ in 0..2 {
-        let streaming = manager.streaming_token().await.unwrap();
+        let streaming = manager.streaming_token(Offering::Home).await.unwrap();
         assert_eq!(streaming.token.expose(), STREAMING_TOKEN);
         let web = manager.web_token().await.unwrap();
         assert_eq!(web.token.expose(), WEB_TOKEN);
@@ -153,9 +153,9 @@ async fn an_expired_streaming_token_is_requested_again_and_nothing_else() {
     let manager = manager(&server, &MemoryStore::default(), &clock);
     sign_in(&manager).await;
 
-    manager.streaming_token().await.unwrap();
+    manager.streaming_token(Offering::Home).await.unwrap();
     clock.advance(STREAMING_LIFETIME);
-    manager.streaming_token().await.unwrap();
+    manager.streaming_token(Offering::Home).await.unwrap();
 }
 
 #[tokio::test]
@@ -175,15 +175,15 @@ async fn a_token_in_its_last_minute_is_requested_again() {
     let clock = TestClock::at_start();
     let manager = manager(&server, &MemoryStore::default(), &clock);
     sign_in(&manager).await;
-    manager.streaming_token().await.unwrap();
+    manager.streaming_token(Offering::Home).await.unwrap();
 
     // Two minutes before the expiry the held token is still used.
     clock.advance(STREAMING_LIFETIME - Duration::from_secs(120));
-    manager.streaming_token().await.unwrap();
+    manager.streaming_token(Offering::Home).await.unwrap();
 
     // Thirty seconds before the expiry it is not.
     clock.advance(Duration::from_secs(90));
-    manager.streaming_token().await.unwrap();
+    manager.streaming_token(Offering::Home).await.unwrap();
 }
 
 #[tokio::test]
@@ -219,10 +219,10 @@ async fn expired_tokens_are_renewed_from_the_refresh_token() {
     let (store, clock) = (MemoryStore::default(), TestClock::at_start());
     let manager = manager(&server, &store, &clock);
     sign_in(&manager).await;
-    manager.streaming_token().await.unwrap();
+    manager.streaming_token(Offering::Home).await.unwrap();
 
     clock.advance(FIVE_DAYS);
-    manager.streaming_token().await.unwrap();
+    manager.streaming_token(Offering::Home).await.unwrap();
 
     assert_eq!(store.stored().as_deref(), Some(REFRESH_TWO));
     assert_eq!(manager.state(), AuthState::SignedIn);
@@ -251,7 +251,7 @@ async fn a_rejected_refresh_signs_out_and_empties_the_store() {
     sign_in(&manager).await;
     clock.advance(FIVE_DAYS);
 
-    let result = manager.streaming_token().await;
+    let result = manager.streaming_token(Offering::Home).await;
 
     assert!(
         matches!(&result, Err(AuthError::RefreshRejected { code }) if code == "invalid_grant"),

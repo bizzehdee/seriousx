@@ -7,7 +7,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use seriousx_auth::{AuthError, AuthState, CallOutcome};
+use seriousx_auth::{AuthError, AuthState, CallOutcome, Offering};
 use support::*;
 use wiremock::MockServer;
 
@@ -54,7 +54,7 @@ async fn an_accepted_call_runs_once_without_a_refresh() {
     let calls = AtomicUsize::new(0);
 
     let result = manager
-        .call_with_streaming_token(|token| {
+        .call_with_streaming_token(Offering::Home, |token| {
             assert_eq!(token.token.expose(), STREAMING_TOKEN);
             ready(outcome_after(&calls, 0))
         })
@@ -85,7 +85,7 @@ async fn a_call_rejected_once_is_retried_after_one_refresh() {
     let calls = AtomicUsize::new(0);
 
     let result = manager
-        .call_with_streaming_token(|_| ready(outcome_after(&calls, 1)))
+        .call_with_streaming_token(Offering::Home, |_| ready(outcome_after(&calls, 1)))
         .await;
 
     assert_eq!(result.unwrap(), "the caller's result");
@@ -115,7 +115,7 @@ async fn a_call_rejected_twice_signs_out() {
     let calls = AtomicUsize::new(0);
 
     let result = manager
-        .call_with_streaming_token(|_| ready(outcome_after(&calls, 2)))
+        .call_with_streaming_token(Offering::Home, |_| ready(outcome_after(&calls, 2)))
         .await;
 
     assert!(matches!(result, Err(AuthError::Unauthorized)), "{result:?}");
@@ -123,7 +123,7 @@ async fn a_call_rejected_twice_signs_out() {
     assert_eq!(manager.state(), AuthState::SignedOut);
     assert_eq!(store.stored(), None);
     assert!(matches!(
-        manager.streaming_token().await,
+        manager.streaming_token(Offering::Home).await,
         Err(AuthError::NotSignedIn)
     ));
 }
@@ -149,7 +149,7 @@ async fn a_rejected_refresh_ends_the_call_without_a_retry() {
     let calls = AtomicUsize::new(0);
 
     let result = manager
-        .call_with_streaming_token(|_| ready(outcome_after(&calls, 1)))
+        .call_with_streaming_token(Offering::Home, |_| ready(outcome_after(&calls, 1)))
         .await;
 
     assert!(

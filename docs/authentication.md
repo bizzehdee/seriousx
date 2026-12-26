@@ -27,6 +27,7 @@ If Microsoft rejects the refresh, the client deletes the stored refresh token an
 |---|---|---|
 | Web token | Calls to the Xbox web APIs. The console list does not use it: see [Protocol](protocol.md). | After sign-in. |
 | Streaming token (xHome) | Access to the streaming API. | After sign-in. |
+| Streaming token (Xbox Cloud Gaming) | Access to the streaming API of the cloud. An account without cloud gaming is refused it, and keeps its sign-in and its consoles. A cloud token that is rejected twice with HTTP 401 is forgotten alone: rule 3 is for the other services. | When the cloud is first used. |
 | MSAL token | Sent to the streaming service to log in on the console. It expires within 15 minutes. | Immediately before each session start. |
 
 The token names come from [`xal-node`](https://unknownskl.github.io/xal-node/docs/api), the TypeScript library that Greenlight uses. The client sends every request of the chain itself. Port each request from `xal-node`. The requests are listed in [the extract](../research/extracts/xal-node-sign-in-requests.md).
@@ -63,6 +64,7 @@ None. The unverified assumptions about sign-in (A1 to A3) are in [Risks](risks.m
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | The streaming token of Xbox Cloud Gaming, and what a rejected one leaves in place (#234). |
 | 2026-12-12 | Changed | Rule 2 names the redacted capture of replies for fixtures (#13). |
 | 2026-12-10 | Changed | The web token is not used for the console list. |
 | 2026-12-10 | Changed | The fallback store is `FileStore`: its protection, when the client uses it, and what happens to a left token file. |

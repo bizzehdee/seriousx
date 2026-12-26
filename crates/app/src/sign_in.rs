@@ -6,7 +6,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use seriousx_auth::{AuthError, TokenManager};
+use seriousx_auth::{AuthError, Offering, TokenManager};
 
 use crate::utc_time::{OUT_OF_RANGE, format_utc};
 
@@ -60,7 +60,7 @@ where
     let web = manager.web_token().await?;
     // The streaming token may be a held one, whose lifetime began earlier.
     // Here it is new: nothing has requested one since the manager was made.
-    let streaming = manager.streaming_token().await?;
+    let streaming = manager.streaming_token(Offering::Home).await?;
     let streaming_expiry = now().checked_add(streaming.expires_in);
 
     writeln!(out, "Each token expires at:")?;

@@ -5,7 +5,7 @@ mod support;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use seriousx_auth::{AuthClient, AuthError, Secret};
+use seriousx_auth::{AuthClient, AuthError, Offering, Secret};
 use support::*;
 use wiremock::{
     Mock, MockServer,
@@ -85,7 +85,7 @@ async fn each_reply_of_the_chain_is_handed_over_by_name_without_its_secrets() {
 
     sign_in(&manager).await;
     manager.web_token().await.unwrap();
-    manager.streaming_token().await.unwrap();
+    manager.streaming_token(Offering::Home).await.unwrap();
     manager.msal_token().await.unwrap();
 
     assert_eq!(

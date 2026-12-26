@@ -11,7 +11,7 @@ use reqwest::{
 };
 use serde_json::Value;
 use seriousx_auth::{
-    CallOutcome, Http, InvalidEndpoint, Reply, Service, StreamingToken, TokenManager,
+    CallOutcome, Http, InvalidEndpoint, Offering, Reply, Service, StreamingToken, TokenManager,
     checked_base_url,
 };
 
@@ -20,13 +20,13 @@ use crate::{
     error::SignallingError,
 };
 
-const SERVICE: Service = Service::XhomeStreaming;
 const JSON: &str = "application/json";
 
 /// Receives the name of an exchange and the raw body of the console's reply.
 type ReplyCapture = Box<dyn Fn(&'static str, &[u8]) + Send + Sync>;
 
-/// Sends the requests to the xHome streaming service.
+/// Sends the requests to the streaming service of the account's consoles, or
+/// to that of Xbox Cloud Gaming.
 ///
 /// Every request carries the streaming token, and goes to the default
 /// region that the service named when it issued the token. Each request
@@ -34,6 +34,7 @@ type ReplyCapture = Box<dyn Fn(&'static str, &[u8]) + Send + Sync>;
 pub struct SignallingClient {
     http: Http,
     tokens: Arc<TokenManager>,
+    offering: Offering,
     base_url: Option<Url>,
     capture: Option<ReplyCapture>,
     resolution: StreamResolution,
@@ -58,11 +59,26 @@ pub(crate) enum Request<'a> {
 }
 
 impl SignallingClient {
-    /// Creates a client that takes its tokens from `tokens`.
+    /// Creates a client for the account's consoles that takes its tokens
+    /// from `tokens`.
     pub fn new(tokens: Arc<TokenManager>) -> Result<Self, SignallingError> {
+        Self::for_offering(tokens, Offering::Home)
+    }
+
+    /// Creates a client for Xbox Cloud Gaming that takes its tokens from
+    /// `tokens` (#234).
+    pub fn for_cloud(tokens: Arc<TokenManager>) -> Result<Self, SignallingError> {
+        Self::for_offering(tokens, Offering::Cloud)
+    }
+
+    fn for_offering(
+        tokens: Arc<TokenManager>,
+        offering: Offering,
+    ) -> Result<Self, SignallingError> {
         Ok(Self {
             http: Http::new()?,
             tokens,
+            offering,
             base_url: None,
             capture: None,
             resolution: StreamResolution::default(),
@@ -121,7 +137,8 @@ impl SignallingClient {
     /// to `read`.
     ///
     /// After an HTTP 401 the tokens are refreshed and the request is sent
-    /// one more time; after a second one the sign-in is forgotten.
+    /// one more time. After a second one the sign-in is forgotten, or for
+    /// Xbox Cloud Gaming its token only.
     pub(crate) async fn exchange<T>(
         &self,
         request: Request<'_>,
@@ -129,7 +146,7 @@ impl SignallingClient {
     ) -> Result<T, SignallingError> {
         let (request, read) = (&request, &read);
         self.tokens
-            .call_with_streaming_token(move |token| async move {
+            .call_with_streaming_token(self.offering, move |token| async move {
                 match self.send(&token, request).await {
                     Ok(reply) if reply.status == StatusCode::UNAUTHORIZED => {
                         CallOutcome::Unauthorized
@@ -164,7 +181,15 @@ impl SignallingClient {
             Some(body) => builder.json(body),
             None => builder,
         };
-        Ok(self.http.send(SERVICE, builder).await?)
+        Ok(self.http.send(self.service(), builder).await?)
+    }
+
+    /// The service that an error names.
+    fn service(&self) -> Service {
+        match self.offering {
+            Offering::Home => Service::XhomeStreaming,
+            Offering::Cloud => Service::XcloudStreaming,
+        }
     }
 
     fn url(&self, token: &StreamingToken, path: &str) -> Result<Url, SignallingError> {

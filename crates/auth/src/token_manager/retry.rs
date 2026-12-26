@@ -3,7 +3,12 @@
 use std::future::Future;
 
 use super::{TokenManager, Tokens};
-use crate::{error::AuthError, secret::Secret, streaming::StreamingToken, xbox::XboxToken};
+use crate::{
+    error::AuthError,
+    secret::Secret,
+    streaming::{Offering, StreamingToken},
+    xbox::XboxToken,
+};
 
 /// What a caller's request reports back to the manager.
 #[derive(Debug, PartialEq, Eq)]
@@ -38,25 +43,64 @@ impl TokenManager {
         self.accept_or_sign_out(call(token).await).await
     }
 
-    /// Runs `call` with a valid streaming token, with the same handling of
-    /// HTTP 401 as [`TokenManager::call_with_web_token`].
-    pub async fn call_with_streaming_token<T, F, Fut>(&self, call: F) -> Result<T, AuthError>
+    /// Runs `call` with a valid streaming token of `offering`, with the same
+    /// handling of HTTP 401 as [`TokenManager::call_with_web_token`].
+    ///
+    /// Only the console's service can end the sign-in: a cloud token that is
+    /// rejected twice is forgotten, and the consoles still work.
+    pub async fn call_with_streaming_token<T, F, Fut>(
+        &self,
+        offering: Offering,
+        call: F,
+    ) -> Result<T, AuthError>
     where
         F: Fn(StreamingToken) -> Fut,
         Fut: Future<Output = CallOutcome<T>>,
     {
-        let token = self.streaming_token().await?;
+        let token = self.streaming_token(offering).await?;
         let rejected = token.token.clone();
         if let CallOutcome::Done(value) = call(token).await {
             return Ok(value);
         }
 
-        self.drop_derived_tokens(&rejected, |tokens| {
-            tokens.streaming.as_ref().map(|held| &held.value.token)
-        })
-        .await;
-        let token = self.streaming_token().await?;
-        self.accept_or_sign_out(call(token).await).await
+        match offering {
+            Offering::Home => {
+                self.drop_derived_tokens(&rejected, |tokens| {
+                    tokens.streaming.as_ref().map(|held| &held.value.token)
+                })
+                .await;
+            }
+            Offering::Cloud => self.drop_cloud_chain(&rejected).await,
+        }
+        let token = self.streaming_token(offering).await?;
+        let rejected = token.token.clone();
+        match (offering, call(token).await) {
+            (Offering::Cloud, CallOutcome::Unauthorized) => {
+                self.drop_cloud_chain(&rejected).await;
+                Err(AuthError::Unauthorized)
+            }
+            (_, outcome) => self.accept_or_sign_out(outcome).await,
+        }
+    }
+
+    /// Drops the cloud token and the tokens it came from, as
+    /// `drop_derived_tokens` does, and keeps the tokens that the consoles
+    /// use.
+    async fn drop_cloud_chain(&self, rejected: &Secret) {
+        let mut tokens = self.tokens.lock().await;
+        if tokens
+            .cloud
+            .as_ref()
+            .is_some_and(|held| held.value.token.expose() == rejected.expose())
+        {
+            let held = std::mem::take(&mut *tokens);
+            *tokens = Tokens {
+                refresh_token: held.refresh_token,
+                web: held.web,
+                streaming: held.streaming,
+                ..Tokens::default()
+            };
+        }
     }
 
     /// Drops every token except the refresh token, so that the next token

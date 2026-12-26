@@ -2,7 +2,7 @@
 
 mod support;
 
-use seriousx_auth::{AuthError, AuthState};
+use seriousx_auth::{AuthError, AuthState, Offering};
 use support::*;
 use wiremock::MockServer;
 
@@ -32,7 +32,7 @@ async fn sign_out_deletes_the_stored_token_and_drops_the_tokens() {
     assert_eq!(manager.state(), AuthState::SignedOut);
     assert_eq!(store.stored(), None);
     assert!(matches!(
-        manager.streaming_token().await,
+        manager.streaming_token(Offering::Home).await,
         Err(AuthError::NotSignedIn)
     ));
     assert!(matches!(

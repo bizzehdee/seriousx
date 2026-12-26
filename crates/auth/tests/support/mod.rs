@@ -155,6 +155,8 @@ pub fn client(server: &MockServer) -> AuthClient {
         Service::XboxUserAuth,
         Service::XboxXsts,
         Service::XhomeStreaming,
+        Service::XcloudStreaming,
+        Service::XcloudFreeStreaming,
     ] {
         endpoints = endpoints.with_base_url(service, &server.uri()).unwrap();
     }

@@ -17,7 +17,7 @@ use std::{
 };
 
 use serde_json::Value;
-use seriousx_auth::AuthState;
+use seriousx_auth::{AuthState, Offering};
 use support::*;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
@@ -100,7 +100,7 @@ async fn a_recorded_sign_in_with_a_code_is_read() {
     let code = manager.start_sign_in().await.unwrap();
     manager.complete_sign_in(&code, no_wait).await.unwrap();
     let web = manager.web_token().await.unwrap();
-    let streaming = manager.streaming_token().await.unwrap();
+    let streaming = manager.streaming_token(Offering::Home).await.unwrap();
 
     assert_eq!(code.verification_uri(), "https://www.microsoft.com/link");
     assert_eq!(code.expires_in(), Duration::from_secs(900));
@@ -140,7 +140,7 @@ async fn a_recorded_refresh_restores_the_sign_in() {
 
     assert!(manager.restore().await.unwrap());
     manager.web_token().await.unwrap();
-    manager.streaming_token().await.unwrap();
+    manager.streaming_token(Offering::Home).await.unwrap();
 
     assert_eq!(manager.state(), AuthState::SignedIn);
     assert_eq!(store.stored(), Some(field(REFRESH_REPLY, "refresh_token")));

@@ -19,6 +19,12 @@ pub enum Service {
     XboxXsts,
     /// The xHome streaming service.
     XhomeStreaming,
+    /// Xbox Cloud Gaming's streaming service, for the games of Game Pass and
+    /// those the account owns (#234).
+    XcloudStreaming,
+    /// Xbox Cloud Gaming's streaming service, for an account that may play
+    /// only its free games (#234).
+    XcloudFreeStreaming,
     /// Xbox Live's title service, which names titles.
     XboxTitleHub,
     /// Xbox Live's console command service, which turns a console off
@@ -39,6 +45,8 @@ impl fmt::Display for Service {
             Service::XboxUserAuth => "the Xbox user token service",
             Service::XboxXsts => "the Xbox XSTS service",
             Service::XhomeStreaming => "the Xbox streaming service",
+            Service::XcloudStreaming => "Xbox Cloud Gaming",
+            Service::XcloudFreeStreaming => "Xbox Cloud Gaming's service for free games",
             Service::XboxTitleHub => "the Xbox title service",
             Service::XboxConsoleCommands => "the Xbox console command service",
             Service::XboxStoreImages => "the Microsoft store image service",

@@ -11,6 +11,8 @@ const MICROSOFT_LIVE: &str = "https://login.live.com";
 const XBOX_USER_AUTH: &str = "https://user.auth.xboxlive.com";
 const XBOX_XSTS: &str = "https://xsts.auth.xboxlive.com";
 const XHOME_STREAMING: &str = "https://xhome.gssv-play-prod.xboxlive.com";
+const XCLOUD_STREAMING: &str = "https://xgpuweb.gssv-play-prod.xboxlive.com";
+const XCLOUD_FREE_STREAMING: &str = "https://xgpuwebf2p.gssv-play-prod.xboxlive.com";
 const XBOX_TITLE_HUB: &str = "https://titlehub.xboxlive.com";
 const XBOX_CONSOLE_COMMANDS: &str = "https://xccs.xboxlive.com";
 const XBOX_STORE_IMAGES: &str = "https://store-images.s-microsoft.com";
@@ -27,6 +29,8 @@ pub struct Endpoints {
     xbox_user_auth: Url,
     xbox_xsts: Url,
     xhome_streaming: Url,
+    xcloud_streaming: Url,
+    xcloud_free_streaming: Url,
     xbox_title_hub: Url,
     xbox_console_commands: Url,
     xbox_store_images: Url,
@@ -49,6 +53,8 @@ impl Endpoints {
             xbox_user_auth: parse(XBOX_USER_AUTH),
             xbox_xsts: parse(XBOX_XSTS),
             xhome_streaming: parse(XHOME_STREAMING),
+            xcloud_streaming: parse(XCLOUD_STREAMING),
+            xcloud_free_streaming: parse(XCLOUD_FREE_STREAMING),
             xbox_title_hub: parse(XBOX_TITLE_HUB),
             xbox_console_commands: parse(XBOX_CONSOLE_COMMANDS),
             xbox_store_images: parse(XBOX_STORE_IMAGES),
@@ -74,6 +80,8 @@ impl Endpoints {
             Service::XboxUserAuth => &self.xbox_user_auth,
             Service::XboxXsts => &self.xbox_xsts,
             Service::XhomeStreaming => &self.xhome_streaming,
+            Service::XcloudStreaming => &self.xcloud_streaming,
+            Service::XcloudFreeStreaming => &self.xcloud_free_streaming,
             Service::XboxTitleHub => &self.xbox_title_hub,
             Service::XboxConsoleCommands => &self.xbox_console_commands,
             Service::XboxStoreImages => &self.xbox_store_images,
@@ -91,6 +99,8 @@ impl Endpoints {
             Service::XboxUserAuth => &mut self.xbox_user_auth,
             Service::XboxXsts => &mut self.xbox_xsts,
             Service::XhomeStreaming => &mut self.xhome_streaming,
+            Service::XcloudStreaming => &mut self.xcloud_streaming,
+            Service::XcloudFreeStreaming => &mut self.xcloud_free_streaming,
             Service::XboxTitleHub => &mut self.xbox_title_hub,
             Service::XboxConsoleCommands => &mut self.xbox_console_commands,
             Service::XboxStoreImages => &mut self.xbox_store_images,
@@ -161,6 +171,8 @@ mod tests {
             Service::XboxUserAuth,
             Service::XboxXsts,
             Service::XhomeStreaming,
+            Service::XcloudStreaming,
+            Service::XcloudFreeStreaming,
         ] {
             assert_eq!(endpoints.url(service, "/").scheme(), "https", "{service}");
         }

@@ -18,6 +18,14 @@ Microsoft does not document this API. The source of truth is the code of [`xbox-
 
 To end a session, the client sends a delete request for the path of the session.
 
+### A cloud session
+
+Xbox Cloud Gaming uses the same flow, checked with one stream ([record](decisions/cloud-gaming.md)). The differences are:
+
+- The streaming token is that of the offering `xgpuweb`, or of `xgpuwebf2p`, the free games, when the first refuses the account. Each has a server of its own that issues it, and names the regions.
+- There is no console list. The "play" request goes to `/v5/sessions/cloud/play` with the game's `titleId` and an empty `serverId`.
+- Every later request uses the path that the answer gives.
+
 ## Media
 
 - Video: H.264.
@@ -47,6 +55,7 @@ None. The unverified assumptions about the protocol (A4 to A6, A9, A10) are in [
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | How a session of Xbox Cloud Gaming differs from one on a console (#234). |
 | 2026-12-10 | Changed | Step 8: the two messages that the console sends after the handshake. |
 | 2026-12-10 | Changed | Steps 5 and 6: the shape of the replies, from the recorded ones. |
 | 2026-12-10 | Changed | The console closes the `chat` channel, from the owner's run. |

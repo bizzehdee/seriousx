@@ -2,7 +2,7 @@
 
 mod support;
 
-use seriousx_auth::{AuthError, AuthState};
+use seriousx_auth::{AuthError, AuthState, Offering};
 use support::*;
 use wiremock::{MockServer, ResponseTemplate};
 
@@ -57,7 +57,7 @@ async fn a_stored_token_signs_in_without_a_device_code() {
 
     assert_eq!(manager.state(), AuthState::SignedIn);
     assert_eq!(store.stored().as_deref(), Some(REFRESH_TWO));
-    let streaming = manager.streaming_token().await.unwrap();
+    let streaming = manager.streaming_token(Offering::Home).await.unwrap();
     assert_eq!(streaming.token.expose(), STREAMING_TOKEN);
 }
 
