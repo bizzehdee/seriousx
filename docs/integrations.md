@@ -12,6 +12,8 @@ Microsoft does not document the Xbox streaming API. Take every endpoint, header 
 | Microsoft store image server | The library's art, as a PNG of 300 by 300 pixels, fetched over HTTPS with no token, only from `store-images.s-microsoft.com` ([record](decisions/library.md), #212). |
 | Microsoft store catalogue | The URLs of the library's art for the games that TitleHub has none for, by store product ID, with no token, from `displaycatalog.mp.microsoft.com` ([record](decisions/library.md), #240). |
 | xHome streaming service | Session start, session state, MSAL token delivery, SDP and ICE exchange, keepalive. |
+| Xbox Cloud Gaming streaming service | Not used yet. A probe signed in and read the list of cloud games, with the XSTS token for the streaming service ([record](decisions/cloud-gaming.md), #233). |
+| Game Pass catalogue | Not used yet. A probe read the names and art of cloud games by product ID, with no token, from `catalog.gamepass.com` ([record](decisions/cloud-gaming.md), #233). |
 | Xbox console | WebRTC peer. Video, audio and data channels travel directly between the console and the client. |
 | Operating system credential store | Storage of the refresh token: Secret Service on Linux, Credential Manager on Windows. |
 
@@ -25,6 +27,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | The cloud streaming service and the Game Pass catalogue, checked by a probe and not used yet (#233). |
 | 2026-12-22 | Added | The store catalogue, for the art that TitleHub does not have (#240). |
 | 2026-12-20 | Added | TitleHub, which was used since T113 and not listed, and the store image server, for the library's art (#212). |
 | 2026-12-20 | Changed | The console command service also lists a console's games and launches one (#212). |
