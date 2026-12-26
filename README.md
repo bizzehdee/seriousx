@@ -49,6 +49,40 @@ Start SeriousX from your applications menu.
 
 **Any other Linux:** download the file that ends in `.tar.gz`, unpack it, and run `seriousx` from the folder it makes.
 
+### Build it from source
+
+You need [Git](https://git-scm.com/downloads) and [Rust](https://rustup.rs) 1.97 or later.
+
+**Windows:** the Rust installer offers to install the Visual Studio C++ Build Tools. Accept it, as the build needs them. Then run in PowerShell:
+
+```
+git clone https://github.com/bizzehdee/seriousx.git
+cd seriousx
+cargo build --release --locked
+.\target\release\seriousx.exe
+```
+
+**Linux:** install a C compiler, `pkg-config` and the ALSA development files. On Ubuntu and Debian:
+
+```
+sudo apt install build-essential pkg-config libasound2-dev
+```
+
+On Fedora:
+
+```
+sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel
+```
+
+Then run:
+
+```
+git clone https://github.com/bizzehdee/seriousx.git
+cd seriousx
+cargo build --release --locked
+./target/release/seriousx
+```
+
 ## New versions
 
 With the Ubuntu PPA, your system updates SeriousX. On any other system, SeriousX asks once whether it may check GitHub for new versions when it starts, and then shows a line when there is one. You can change this in **Settings**, under **Network**.
