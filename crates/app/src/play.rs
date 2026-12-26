@@ -8,6 +8,7 @@
 //! queue between them (docs/decisions/m7-ui-structure.md).
 
 use std::{
+    borrow::Cow,
     error::Error,
     future::Future,
     io::{self, Write},
@@ -105,7 +106,7 @@ use crate::{
     stall_watch::StallWatch,
     stored_sign_in::{self, StoredSignInError},
     stream_bar::{self, BarAction, BarState, StreamBar},
-    theme,
+    text, theme,
     title_hub::TitleHub,
     title_info::TitleInfo,
     ui_draw::UiDraw,
@@ -1114,7 +1115,7 @@ impl Screen {
                 let battery = self.session_battery.get();
                 if self.low_battery.due(battery) {
                     self.save_notice
-                        .set(battery::LOW.to_owned(), Instant::now());
+                        .set(text::battery_is_low().to_owned(), Instant::now());
                 }
                 let mut bar = self.bar.take();
                 if let Some(bar) = &mut bar {
@@ -1196,7 +1197,7 @@ impl Screen {
                 }
                 if let Some(summary) = self.meter.record(received_at, decoded_at, now) {
                     self.connection.period(summary.frames_per_second(), now);
-                    self.delay_lines = summary.lines();
+                    self.delay_lines = delay_overlay::lines(&summary);
                     let bits = self.data_rate.take(now);
                     if let Some(bits) = bits {
                         self.delay_lines.push(seriousx_pipeline::bitrate_line(bits));
@@ -1346,7 +1347,7 @@ impl Screen {
                 }
                 None => self
                     .save_notice
-                    .set(save_notice::REPLAY_OFF.to_owned(), now),
+                    .set(text::notice_replay_off().to_owned(), now),
             }
         }
         if let Some(outcome) = self.replay.as_ref().and_then(Replay::outcome) {
@@ -2181,10 +2182,10 @@ async fn run_screens(
                         if let Some(number) = attempt {
                             tracing::info!(number, of = reconnect::TRIES, "reconnecting");
                             // Beneath "Loading" while it waits and tries.
-                            screen.loading_detail = Some(format!(
-                                "Reconnecting to {}, try {number} of {}",
-                                console.name,
-                                reconnect::TRIES
+                            screen.loading_detail = Some(text::loading_reconnecting(
+                                &console.name,
+                                number,
+                                reconnect::TRIES,
                             ));
                             screen.progress = Progress::default();
                             if !wait_to_reconnect(
@@ -2300,7 +2301,7 @@ async fn run_screens(
                             reconnect::Next::GiveUp => {
                                 tracing::warn!("the tries to reconnect failed");
                                 break Ended::WithReason {
-                                    reason: session_end::RECONNECT_FAILED,
+                                    reason: text::end_reconnect_failed(),
                                     stage,
                                 };
                             }
@@ -2385,7 +2386,7 @@ async fn run_screens(
                         let _ = screen.proxy.send_event(ToWindow::SetMode(mode));
                         let _ = screen.proxy.send_event(ToWindow::SetKeys(settings.keys));
                     }
-                    (screens::after_save(&shown, result), None)
+                    (screens::after_save(&shown, result.map_err(Cow::from)), None)
                 }
                 done => screens::after_action(&shown, done),
             };
@@ -2537,7 +2538,10 @@ fn settings_draft(state: &WindowState, controllers: &ControllerList) -> Settings
         Ok(config) => (Settings::of(&config), None),
         Err(error) => {
             tracing::warn!(%error, "the settings could not be read");
-            (Settings::default(), Some(SaveError::Unreadable.line()))
+            (
+                Settings::default(),
+                Some(SaveError::Unreadable.line().into()),
+            )
         }
     };
     // Those known now; the open settings take what this finds (#241).

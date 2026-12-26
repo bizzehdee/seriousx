@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::{replay::SaveOutcome, screenshot::ScreenshotOutcome, theme};
+use crate::{replay::SaveOutcome, screenshot::ScreenshotOutcome, text, theme};
 
 /// How long the notice shows.
 pub(crate) const SHOWN_FOR: Duration = Duration::from_secs(3);
@@ -12,37 +12,24 @@ pub(crate) const SHOWN_FOR: Duration = Duration::from_secs(3);
 /// below the stream bar and the window-mode notice.
 const MARGIN: f32 = 84.0;
 
-/// The notice of the replay's key while the session keeps no replay.
-pub(crate) const REPLAY_OFF: &str = "Instant replay is off. Turn it on in Settings.";
-
 /// The notice's text for the replay's `outcome`.
 pub(crate) fn replay_text(outcome: &SaveOutcome) -> String {
     match outcome {
-        SaveOutcome::Saved(name) => format!("Replay saved as {name}"),
-        SaveOutcome::Empty => {
-            "Nothing to save yet: the replay starts at the next keyframe.".to_owned()
-        }
-        SaveOutcome::Busy => "A replay is still being saved.".to_owned(),
-        SaveOutcome::NoFolder => {
-            "The replay was not saved: set the recordings folder in Settings.".to_owned()
-        }
-        SaveOutcome::Failed(reason) => {
-            format!("The replay was not saved: {}", after_colon(reason))
-        }
+        SaveOutcome::Saved(name) => text::notice_replay_saved(name),
+        SaveOutcome::Empty => text::notice_replay_empty().to_owned(),
+        SaveOutcome::Busy => text::notice_replay_busy().to_owned(),
+        SaveOutcome::NoFolder => text::notice_replay_no_folder().to_owned(),
+        SaveOutcome::Failed(reason) => text::notice_replay_failed(after_colon(reason)),
     }
 }
 
 /// The notice's text for a screenshot's `outcome`.
 pub(crate) fn screenshot_text(outcome: &ScreenshotOutcome) -> String {
     match outcome {
-        ScreenshotOutcome::Saved(name) => format!("Screenshot saved as {name}"),
-        ScreenshotOutcome::Busy => "A screenshot is still being saved.".to_owned(),
-        ScreenshotOutcome::NoFolder => {
-            "The screenshot was not saved: set the screenshots folder in Settings.".to_owned()
-        }
-        ScreenshotOutcome::Failed(reason) => {
-            format!("The screenshot was not saved: {}", after_colon(reason))
-        }
+        ScreenshotOutcome::Saved(name) => text::notice_screenshot_saved(name),
+        ScreenshotOutcome::Busy => text::notice_screenshot_busy().to_owned(),
+        ScreenshotOutcome::NoFolder => text::notice_screenshot_no_folder().to_owned(),
+        ScreenshotOutcome::Failed(reason) => text::notice_screenshot_failed(after_colon(reason)),
     }
 }
 
@@ -170,7 +157,9 @@ mod tests {
             "The screenshot was not saved: set the screenshots folder in Settings."
         );
         assert_eq!(
-            screenshot_text(&ScreenshotOutcome::Failed(crate::screenshot::CANNOT_TAKE)),
+            screenshot_text(&ScreenshotOutcome::Failed(
+                text::notice_screenshot_cannot_take()
+            )),
             "The screenshot was not saved: the renderer cannot take one."
         );
     }
@@ -181,12 +170,15 @@ mod tests {
         let mut notice = SaveNotice::default();
         assert_eq!(notice.current(start), None);
 
-        notice.set(REPLAY_OFF.to_owned(), start);
+        notice.set(text::notice_replay_off().to_owned(), start);
 
-        assert_eq!(notice.current(start), Some((REPLAY_OFF, SHOWN_FOR)));
+        assert_eq!(
+            notice.current(start),
+            Some((text::notice_replay_off(), SHOWN_FOR))
+        );
         assert_eq!(
             notice.current(start + Duration::from_secs(2)),
-            Some((REPLAY_OFF, Duration::from_secs(1)))
+            Some((text::notice_replay_off(), Duration::from_secs(1)))
         );
         assert_eq!(notice.current(start + SHOWN_FOR), None);
     }
@@ -195,7 +187,7 @@ mod tests {
     fn a_new_text_replaces_the_last_and_shows_from_its_time() {
         let start = Instant::now();
         let mut notice = SaveNotice::default();
-        notice.set(REPLAY_OFF.to_owned(), start);
+        notice.set(text::notice_replay_off().to_owned(), start);
 
         let later = start + Duration::from_secs(2);
         notice.set(replay_text(&SaveOutcome::Busy), later);

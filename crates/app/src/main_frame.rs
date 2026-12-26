@@ -4,7 +4,7 @@
 
 use egui::{Align, Layout, vec2};
 
-use crate::{library_view::Tab, logo, theme};
+use crate::{library_view::Tab, logo, text, theme};
 
 /// The width under which a window has the narrow margins, in points.
 const NARROW: f32 = 900.0;
@@ -20,17 +20,26 @@ const HINTS: f32 = 48.0;
 pub(crate) const PREVIOUS_TAB: egui::Key = egui::Key::PageUp;
 pub(crate) const NEXT_TAB: egui::Key = egui::Key::PageDown;
 
-const TABS: [(Tab, &str); 3] = [
-    (Tab::Consoles, "Consoles"),
-    (Tab::Library, "My library"),
-    (Tab::Settings, "Settings"),
-];
+const TABS: [Tab; 3] = [Tab::Consoles, Tab::Library, Tab::Settings];
+
+fn name(tab: Tab) -> &'static str {
+    match tab {
+        Tab::Consoles => text::tab_consoles(),
+        Tab::Library => text::tab_library(),
+        Tab::Settings => text::tab_settings(),
+    }
+}
 
 /// A controller button, and what it does on the screen.
 pub(crate) type Hint = (&'static str, &'static str);
 
 /// The hints of the tabs, which every tab ends with.
-pub(crate) const TAB_HINTS: [Hint; 2] = [("LB", "Previous tab"), ("RB", "Next tab")];
+pub(crate) fn tab_hints() -> [Hint; 2] {
+    [
+        ("LB", text::hint_previous_tab()),
+        ("RB", text::hint_next_tab()),
+    ]
+}
 
 /// Draws the frame with the tab `open`, or without tabs, and `contents`
 /// in it. Gives the tab the user chose, if another, and what `contents`
@@ -92,14 +101,14 @@ fn show_header(ui: &mut egui::Ui, open: Option<Tab>, battery: Option<&str>) -> O
         return None;
     };
     let mut chosen = None;
-    for (tab, name) in TABS {
+    for tab in TABS {
         let colour = if tab == open {
             theme::TEXT
         } else {
             theme::QUIET
         };
         let button = ui.add(
-            egui::Button::new(theme::semibold(name, theme::HEADING).color(colour))
+            egui::Button::new(theme::semibold(name(tab), theme::HEADING).color(colour))
                 .fill(egui::Color32::TRANSPARENT)
                 .min_size(vec2(0.0, theme::CONTROL)),
         );
@@ -131,13 +140,13 @@ fn tab_by_key(ui: &egui::Ui, open: Tab) -> Option<Tab> {
     }
     let (previous, next) =
         ui.input(|input| (input.key_pressed(PREVIOUS_TAB), input.key_pressed(NEXT_TAB)));
-    let at = TABS.iter().position(|(tab, _)| *tab == open)?;
+    let at = TABS.iter().position(|tab| *tab == open)?;
     let to = match (previous, next) {
         (true, false) => at.checked_sub(1)?,
         (false, true) => at + 1,
         _ => return None,
     };
-    TABS.get(to).map(|(tab, _)| *tab)
+    TABS.get(to).copied()
 }
 
 /// Draws the hints, the last at the right.
@@ -177,7 +186,7 @@ mod tests {
         };
         let mut chosen = None;
         let mut output = context.run_ui(input, |ui| {
-            chosen = show(ui, Some(open), None, &TAB_HINTS, |_| ()).0;
+            chosen = show(ui, Some(open), None, &tab_hints(), |_| ()).0;
         });
         output.textures_delta.clear();
         chosen

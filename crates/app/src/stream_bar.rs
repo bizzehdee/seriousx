@@ -8,7 +8,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::theme;
+use crate::{text, theme};
 
 /// How long the bar stays after the pointer last moved.
 const SHOWN_FOR: Duration = Duration::from_secs(3);
@@ -156,40 +156,53 @@ impl StreamBar {
                 }
                 theme::over_video().show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        if ui.add(theme::danger_button("End session")).clicked() {
+                        if ui
+                            .add(theme::danger_button(text::bar_end_session()))
+                            .clicked()
+                        {
                             action = Some(BarAction::EndSession);
                         }
                         if recording {
-                            if ui.button("Stop recording").clicked() {
+                            if ui.button(text::bar_stop_recording()).clicked() {
                                 action = Some(BarAction::StopRecording);
                             }
-                        } else if ui.add_enabled(!open, egui::Button::new("Record")).clicked() {
+                        } else if ui
+                            .add_enabled(!open, egui::Button::new(text::bar_record()))
+                            .clicked()
+                        {
                             self.field = Some(NameField {
                                 name: default_name(),
                                 failure: None,
                                 focus: true,
                             });
                         }
-                        if replay && ui.button("Save replay").clicked() {
+                        if replay && ui.button(text::bar_save_replay()).clicked() {
                             action = Some(BarAction::SaveReplay);
                         }
-                        if ui.button("Screenshot").clicked() {
+                        if ui.button(text::bar_screenshot()).clicked() {
                             action = Some(BarAction::SaveScreenshot);
                         }
-                        if ui.button(if muted { "Unmute" } else { "Mute" }).clicked() {
+                        if ui
+                            .button(if muted {
+                                text::bar_unmute()
+                            } else {
+                                text::bar_mute()
+                            })
+                            .clicked()
+                        {
                             action = Some(BarAction::ToggleMute);
                         }
                         if let Some(volume) = volume_slider(ui, volume) {
                             action = Some(volume);
                         }
                         if ui
-                            .add_enabled(!settings_open, egui::Button::new("Library"))
+                            .add_enabled(!settings_open, egui::Button::new(text::bar_library()))
                             .clicked()
                         {
                             action = Some(BarAction::OpenLibrary);
                         }
                         if ui
-                            .add_enabled(!settings_open, egui::Button::new("Settings"))
+                            .add_enabled(!settings_open, egui::Button::new(text::bar_settings()))
                             .clicked()
                         {
                             action = Some(BarAction::OpenSettings);
@@ -233,7 +246,8 @@ impl StreamBar {
 /// if any.
 fn volume_slider(ui: &mut egui::Ui, mut percent: u8) -> Option<BarAction> {
     ui.spacing_mut().slider_width = VOLUME_WIDTH;
-    let slider = theme::slider(ui, &mut percent, 0..=100, 1.0, " %").on_hover_text("Volume");
+    let slider =
+        theme::slider(ui, &mut percent, 0..=100, 1.0, " %").on_hover_text(text::bar_volume());
     let store = slider.drag_stopped() || (slider.changed() && !slider.dragged());
     (slider.changed() || store).then_some(BarAction::Volume { percent, store })
 }
@@ -245,7 +259,7 @@ enum FieldOutcome {
     Cancel,
 }
 
-/// Draws the field for a recording's name, with "Start" and "Cancel", and
+/// Draws the field for a recording's name, with text::bar_start() and text::button_cancel(), and
 /// why the last start failed. Enter starts and Escape cancels.
 fn name_field(ui: &mut egui::Ui, field: &mut NameField) -> FieldOutcome {
     let mut outcome = FieldOutcome::Nothing;
@@ -263,10 +277,10 @@ fn name_field(ui: &mut egui::Ui, field: &mut NameField) -> FieldOutcome {
             )
         });
         let left = edit.lost_focus();
-        if ui.add(theme::main_button("Start")).clicked() || (left && enter) {
+        if ui.add(theme::main_button(text::bar_start())).clicked() || (left && enter) {
             outcome = FieldOutcome::Start;
         }
-        if ui.button("Cancel").clicked() || (left && escape) {
+        if ui.button(text::button_cancel()).clicked() || (left && escape) {
             outcome = FieldOutcome::Cancel;
         }
     });

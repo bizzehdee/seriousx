@@ -19,6 +19,7 @@ use seriousx_transport::ReceiveBuffer;
 
 use crate::{
     key_bindings::{Binding, ClientAction, KeyBindings, KeysError, is_pad_key},
+    text,
     user_dirs::user_config_dir,
 };
 
@@ -1008,8 +1009,18 @@ pub enum EndCombinationError {
 }
 
 impl EndCombinationError {
-    /// The line that the settings screen and the file's error give.
-    pub fn line(self) -> &'static str {
+    /// The line that the settings screen shows.
+    pub(crate) fn shown(self) -> &'static str {
+        match self {
+            Self::TooFew => text::combination_too_few(),
+            Self::ViewAndMenu => text::combination_view_and_menu(),
+            Self::Guide => text::combination_guide(),
+            Self::Unknown => text::combination_unknown(),
+        }
+    }
+
+    /// The line that the file's error gives, in English.
+    fn line(self) -> &'static str {
         match self {
             Self::TooFew => "Choose at least two buttons for the end-session combination.",
             Self::ViewAndMenu => {

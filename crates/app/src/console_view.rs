@@ -9,7 +9,7 @@ use crate::{
     library_view::LibraryView,
     logo,
     screens::{Action, ConsoleEntry},
-    settings_screen, theme,
+    settings_screen, text, theme,
 };
 
 /// The key that the controller's X is given to egui as.
@@ -30,9 +30,6 @@ const GREEN_DIM: Color32 = Color32::from_rgb(0x18, 0x30, 0x23);
 /// The service's word `word`, such as "XboxSeriesX", as the picker shows
 /// it: with a space before each capital that starts a word.
 pub(crate) fn spaced(word: &str) -> String {
-    if word == "ConnectedStandby" {
-        return "Standby".to_owned();
-    }
     let mut spaced = String::with_capacity(word.len() + 4);
     let mut before: Option<char> = None;
     for letter in word.chars() {
@@ -45,13 +42,26 @@ pub(crate) fn spaced(word: &str) -> String {
     spaced
 }
 
+/// The service's power state `word` as the picker shows it; one that no
+/// reference names as the service gives it.
+fn power_state(word: &str) -> String {
+    match word {
+        POWERED_ON => text::console_on().to_owned(),
+        "Off" => text::console_off().to_owned(),
+        "ConnectedStandby" => text::console_standby().to_owned(),
+        "SystemUpdate" => text::console_updating().to_owned(),
+        "Unknown" => text::console_unknown().to_owned(),
+        _ => spaced(word),
+    }
+}
+
 /// The state of `entry` as the picker shows it. The service goes on
-/// reporting "On" for a while after "Turn off" (#228).
+/// reporting "On" for a while after text::button_turn_off() (#228).
 fn state(entry: &ConsoleEntry) -> String {
     match entry.turn_off {
-        TurnOff::NotAsked => spaced(&entry.power_state),
-        TurnOff::Waiting => "Turning off…".to_owned(),
-        TurnOff::StillOn => "Still reported as on".to_owned(),
+        TurnOff::NotAsked => power_state(&entry.power_state),
+        TurnOff::Waiting => text::console_turning_off().to_owned(),
+        TurnOff::StillOn => text::console_still_on().to_owned(),
     }
 }
 
@@ -101,7 +111,7 @@ pub(crate) fn show(
             if !library.games.is_empty() {
                 ui.add_space(GAP);
                 ui.label(theme::semibold(
-                    format!("Last played on {}", entry.name),
+                    text::console_last_played(&entry.name),
                     theme::HEADING,
                 ));
                 ui.add_space(8.0);
@@ -142,7 +152,10 @@ fn show_selected(
                 let asked = on && asks_to_turn_off(ui, entry);
                 if !asked
                     && ui
-                        .add(theme::main_button("Play").min_size(vec2(130.0, theme::CONTROL)))
+                        .add(
+                            theme::main_button(text::button_play())
+                                .min_size(vec2(130.0, theme::CONTROL)),
+                        )
                         .clicked()
                 {
                     action = Some(Action::Choose(index));
@@ -240,19 +253,22 @@ fn asks_to_turn_off(ui: &egui::Ui, entry: &ConsoleEntry) -> bool {
         == Some(&entry.server_id)
 }
 
-/// A "Turn off" button for `entry` that asks first, in its place (#211).
+/// A text::button_turn_off() button for `entry` that asks first, in its place (#211).
 /// True when the user confirms. Escape, or B on a controller, cancels.
 fn turn_off_control(ui: &mut egui::Ui, entry: &ConsoleEntry) -> bool {
     if !asks_to_turn_off(ui, entry) {
-        if ui.button("Turn off").clicked() {
+        if ui.button(text::button_turn_off()).clicked() {
             ui.data_mut(|data| data.insert_temp(asked_id(), entry.server_id.clone()));
         }
         return false;
     }
     let escaped = settings_screen::back_pressed(ui);
-    ui.label(format!("Turn off {}?", entry.name));
-    let confirmed = ui.add(theme::danger_button("Turn off")).clicked() && !escaped;
-    let cancelled = ui.button("Cancel").clicked() || escaped;
+    ui.label(text::console_turn_off_question(&entry.name));
+    let confirmed = ui
+        .add(theme::danger_button(text::button_turn_off()))
+        .clicked()
+        && !escaped;
+    let cancelled = ui.button(text::button_cancel()).clicked() || escaped;
     if confirmed || cancelled {
         ui.data_mut(|data| data.remove::<String>(asked_id()));
     }
@@ -298,11 +314,23 @@ mod tests {
         for (word, shown) in [
             ("XboxSeriesX", "Xbox Series X"),
             ("XboxOneS", "Xbox One S"),
-            ("On", "On"),
-            ("ConnectedStandby", "Standby"),
             ("", ""),
         ] {
             assert_eq!(spaced(word), shown);
+        }
+    }
+
+    #[test]
+    fn a_power_state_that_the_client_does_not_know_is_spaced() {
+        for (word, shown) in [
+            ("On", "On"),
+            ("Off", "Off"),
+            ("ConnectedStandby", "Standby"),
+            ("SystemUpdate", "System Update"),
+            ("Unknown", "Unknown"),
+            ("DeepSleep", "Deep Sleep"),
+        ] {
+            assert_eq!(power_state(word), shown);
         }
     }
 

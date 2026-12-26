@@ -12,7 +12,7 @@ use std::{
 
 use seriousx_core::{RenderError, Snapshot};
 
-use crate::{recording, user_dirs, utc_time};
+use crate::{recording, text, user_dirs, utc_time};
 
 /// What became of a request for a screenshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,9 +26,6 @@ pub(crate) enum ScreenshotOutcome {
     /// Not saved, for this reason, as the user is told.
     Failed(&'static str),
 }
-
-/// The reason given when the renderer cannot take a snapshot.
-pub(crate) const CANNOT_TAKE: &str = "The renderer cannot take one.";
 
 /// The folder for screenshots when none is set: the Pictures folder, or
 /// home.
@@ -87,7 +84,9 @@ impl Screenshots {
     /// Drops the screenshot asked for, as the renderer cannot take it.
     pub(crate) fn cannot_take(&mut self) {
         self.stage = Stage::Idle;
-        self.report(ScreenshotOutcome::Failed(CANNOT_TAKE));
+        self.report(ScreenshotOutcome::Failed(
+            text::notice_screenshot_cannot_take(),
+        ));
     }
 
     /// Whether a snapshot is awaited from the renderer.
@@ -107,9 +106,7 @@ impl Screenshots {
             Err(error) => {
                 tracing::warn!(%error, "the screenshot was not read back");
                 self.stage = Stage::Idle;
-                self.report(ScreenshotOutcome::Failed(
-                    "The picture could not be read from the GPU.",
-                ));
+                self.report(ScreenshotOutcome::Failed(text::notice_screenshot_not_read()));
                 return;
             }
         };
@@ -127,7 +124,7 @@ impl Screenshots {
                 tracing::warn!(%error, "the screenshot's thread did not start");
                 self.stage = Stage::Idle;
                 self.report(ScreenshotOutcome::Failed(
-                    "No thread could be started for it.",
+                    text::notice_screenshot_no_thread(),
                 ));
             }
         }
@@ -202,7 +199,7 @@ fn save(snapshot: &Snapshot, folder: Option<PathBuf>, now: SystemTime) -> Screen
         }
         Err(error) => {
             tracing::warn!(%error, "the screenshot file could not be written");
-            ScreenshotOutcome::Failed("The file could not be written.")
+            ScreenshotOutcome::Failed(text::file_not_written())
         }
     }
 }
@@ -398,7 +395,9 @@ mod tests {
 
         assert_eq!(
             screenshots.outcome(),
-            Some(ScreenshotOutcome::Failed(CANNOT_TAKE))
+            Some(ScreenshotOutcome::Failed(
+                text::notice_screenshot_cannot_take()
+            ))
         );
         assert!(screenshots.ask().is_ok());
     }

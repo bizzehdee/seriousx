@@ -13,7 +13,7 @@ use std::{
 
 use crate::{
     h264_units::{ParameterSets, START_CODE, contents},
-    recording_badge, user_dirs, utc_time,
+    recording_badge, text, user_dirs, utc_time,
 };
 
 /// A recording file can hold what the console shows, so on Unix only its
@@ -24,12 +24,12 @@ const FILE_MODE: u32 = 0o600;
 /// Why a recording file could not be created, as the stream bar says it.
 pub(crate) fn create_failure(error: &io::Error) -> &'static str {
     match error.kind() {
-        io::ErrorKind::AlreadyExists => "A file with that name exists.",
-        io::ErrorKind::NotFound => "That folder does not exist.",
+        io::ErrorKind::AlreadyExists => text::file_exists(),
+        io::ErrorKind::NotFound => text::file_no_folder(),
         io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
-            "That folder cannot be written to."
+            text::file_not_writable()
         }
-        _ => "The file could not be created.",
+        _ => text::file_not_created(),
     }
 }
 
@@ -59,7 +59,7 @@ pub(crate) fn default_name(folder: Option<&Path>, now: SystemTime) -> String {
 /// `folder`.
 pub(crate) fn path_of(typed: &str, folder: Option<&Path>) -> Result<PathBuf, &'static str> {
     if typed.trim().is_empty() {
-        return Err("Name a file.");
+        return Err(text::file_name_it());
     }
     let typed = Path::new(typed);
     if typed.is_absolute() {
@@ -67,7 +67,7 @@ pub(crate) fn path_of(typed: &str, folder: Option<&Path>) -> Result<PathBuf, &'s
     }
     folder
         .map(|folder| folder.join(typed))
-        .ok_or("Name the file with its whole path.")
+        .ok_or(text::file_whole_path())
 }
 
 /// Creates the file at `path`, which must not exist.
@@ -235,7 +235,7 @@ impl Recorder {
         }
         self.failed_at
             .filter(|failed| now.saturating_duration_since(*failed) < recording_badge::NOTE_FOR)
-            .map(|_| recording_badge::STOPPED.to_owned())
+            .map(|_| text::badge_recording_stopped().to_owned())
     }
 }
 

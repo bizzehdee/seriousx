@@ -8,6 +8,7 @@ use crate::{
     live_session::{Ending, LiveError},
     play::PlayError,
     session::SessionError,
+    text,
 };
 
 /// The picker's line for a session that ended without an error as
@@ -15,21 +16,14 @@ use crate::{
 pub(crate) fn after_stream(ending: Ending) -> Option<&'static str> {
     match ending {
         Ending::Stopped => None,
-        Ending::ByService => Some("The streaming service ended the session."),
-        Ending::ConnectionLost => Some("The connection to the console was lost."),
+        Ending::ByService => Some(text::end_by_service()),
+        Ending::ConnectionLost => Some(text::end_connection_lost()),
     }
 }
-
-/// The picker's line when the tries to reconnect after a lost connection
-/// all failed.
-pub(crate) const RECONNECT_FAILED: &str =
-    "The connection to the console was lost, and the client used its 3 tries to reconnect.";
 
 /// The service's code when it could not reach the console, for example
 /// one asleep that did not wake (`.learnings/session-start-wns-error.md`).
 const WNS_ERROR: &str = "WNSError";
-/// The picker's line for [`WNS_ERROR`] (T99).
-const WNS_REASON: &str = "The streaming service could not reach the console. It may be asleep and unable to wake: turn it on and try again.";
 
 /// The code and the message that the streaming service gave when it
 /// reported that the session failed, for the log: neither holds an address
@@ -48,27 +42,21 @@ pub(crate) fn reason(error: &PlayError) -> &'static str {
     match error {
         PlayError::Live(LiveError::Session(SessionError::NotReady(
             SignallingError::SessionTimedOut { .. },
-        ))) => "The session did not become ready in time.",
+        ))) => text::end_timed_out(),
         PlayError::Live(LiveError::Session(SessionError::NotReady(
             SignallingError::SessionFailed {
                 code: Some(code), ..
             },
-        ))) if code == WNS_ERROR => WNS_REASON,
-        PlayError::Live(LiveError::Session(SessionError::NotReady(_))) => {
-            "The session did not become ready."
-        }
-        PlayError::Live(LiveError::Session(_)) => "The session could not be started.",
+        ))) if code == WNS_ERROR => text::end_unreachable(),
+        PlayError::Live(LiveError::Session(SessionError::NotReady(_))) => text::end_not_ready(),
+        PlayError::Live(LiveError::Session(_)) => text::end_not_started(),
         PlayError::Transport(_) | PlayError::Live(LiveError::Transport(_)) => {
-            "The connection to the console failed."
+            text::end_connection_failed()
         }
-        PlayError::Live(LiveError::Signalling(_)) => "The streaming service did not answer.",
-        PlayError::Live(LiveError::NoCandidate) => {
-            "The console gave no network address that the client can use."
-        }
-        PlayError::Stream(_) | PlayError::Live(LiveError::Frames(_)) => {
-            "The video could not be shown."
-        }
-        _ => "The session failed.",
+        PlayError::Live(LiveError::Signalling(_)) => text::end_no_answer(),
+        PlayError::Live(LiveError::NoCandidate) => text::end_no_address(),
+        PlayError::Stream(_) | PlayError::Live(LiveError::Frames(_)) => text::end_no_video(),
+        _ => text::end_other(),
     }
 }
 
@@ -112,7 +100,7 @@ mod tests {
                     message: Some("Send command failed".to_owned()),
                 }
             )))),
-            WNS_REASON
+            text::end_unreachable()
         );
         assert_eq!(
             service_reason(&live(LiveError::Session(SessionError::NotReady(

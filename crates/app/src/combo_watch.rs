@@ -10,7 +10,7 @@ use std::{
 
 use seriousx_input::GamepadState;
 
-use crate::ui_pad::Nav;
+use crate::{text, ui_pad::Nav};
 
 /// How long the combination is held before the controller mode starts.
 pub(crate) const OPEN_AFTER: Duration = Duration::from_secs(1);
@@ -159,10 +159,7 @@ pub(crate) fn route(steps: impl IntoIterator<Item = Nav>, settings_open: bool) -
 
 /// The countdown's text for `left`, in tenths of a second.
 pub(crate) fn countdown(left: Duration) -> String {
-    format!(
-        "Keep holding to end the session: {:.1} s",
-        left.as_secs_f32()
-    )
+    text::end_keep_holding(text::tenths(left.as_secs_f64()))
 }
 
 #[cfg(test)]

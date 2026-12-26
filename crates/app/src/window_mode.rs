@@ -18,7 +18,7 @@ use winit::{
     window::{Fullscreen, Window},
 };
 
-use crate::user_dirs;
+use crate::{text, user_dirs};
 
 /// The state file's name, in the client's state folder.
 const FILE_NAME: &str = "window.toml";
@@ -82,9 +82,9 @@ impl WindowMode {
     /// after a switch.
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Windowed => "Windowed",
-            Self::FillScreen => "Windowed full screen",
-            Self::Exclusive => "Exclusive full screen",
+            Self::Windowed => text::window_windowed(),
+            Self::FillScreen => text::window_fill_screen(),
+            Self::Exclusive => text::window_exclusive(),
         }
     }
 

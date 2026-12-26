@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use egui::{pos2, vec2};
 
-use crate::{logo, theme};
+use crate::{logo, text, theme};
 
 /// How often the window is redrawn while the loading screen shows, so that
 /// the bar moves: about 30 times a second.
@@ -25,7 +25,7 @@ const CONTENT_HEIGHT: f32 = 300.0;
 /// What the loading screen says while a session starts on the console
 /// `name`.
 pub(crate) fn connecting_to(name: &str) -> String {
-    format!("Connecting to {name}")
+    text::loading_connecting(name)
 }
 
 /// Draws the loading screen in `ui`, with what it waits for, such as the
@@ -38,7 +38,7 @@ pub(crate) fn show(ui: &mut egui::Ui, waits_for: Option<&str>, progress: &[Strin
         logo::paint(ui.painter(), rect);
         ui.add_space(20.0);
         ui.label(theme::semibold(
-            waits_for.unwrap_or("Loading"),
+            waits_for.unwrap_or(text::loading_loading()),
             theme::TITLE,
         ));
         ui.add_space(12.0);

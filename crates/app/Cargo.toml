@@ -35,6 +35,11 @@ uuid.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 
+# For the language files, which the build script reads (#243).
+[build-dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
 [dev-dependencies]
 seriousx-core = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros"] }

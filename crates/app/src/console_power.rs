@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use crate::{
     console_command::{CommandError, ConsoleCommands},
     screens::ConsoleEntry,
+    text,
 };
 use seriousx_auth::XboxToken;
 
@@ -69,23 +70,15 @@ impl CommandError {
     /// turn off for this reason.
     pub(crate) fn turn_off_line(self) -> &'static str {
         match self {
-            Self::RemoteOff => {
-                "The console did not turn off: its remote features are off. Turn them on in its settings, under Devices & connections, Remote features."
-            }
-            Self::NotFound => {
-                "The console did not turn off: Xbox Live does not know it as one of the account's consoles."
-            }
-            Self::NotPaired => "The console did not turn off: it is not paired with the account.",
-            Self::Refused => "The console did not turn off: Xbox Live refused the request.",
-            Self::Unreachable => "The console did not turn off: Xbox Live could not be reached.",
-            Self::NoToken => "The console did not turn off: the sign-in could not be used.",
+            Self::RemoteOff => text::turn_off_remote_off(),
+            Self::NotFound => text::turn_off_not_found(),
+            Self::NotPaired => text::turn_off_not_paired(),
+            Self::Refused => text::turn_off_refused(),
+            Self::Unreachable => text::turn_off_unreachable(),
+            Self::NoToken => text::turn_off_no_token(),
         }
     }
 }
-
-/// The line that the console picker shows once a console was asked to
-/// turn off.
-pub(crate) const ASKED: &str = "The console was asked to turn off.";
 
 /// Asks the console `server_id`, as the streaming service lists it, to
 /// turn off, with `token`, a token for the Xbox web API.

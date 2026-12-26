@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::{stream_bar, theme};
+use crate::{stream_bar, text, theme};
 
 /// The space between the badge and the window's side, in points.
 const MARGIN: f32 = 8.0;
@@ -11,18 +11,15 @@ const MARGIN: f32 = 8.0;
 /// How long the note of a failed recording stays.
 pub(crate) const NOTE_FOR: Duration = Duration::from_secs(5);
 
-/// The note of a recording that stopped because a write failed.
-pub(crate) const STOPPED: &str = "The recording stopped: the file could not be written.";
-
 /// The badge's text at `now` for a recording whose first frame was
 /// written at `first`, or none yet.
 pub(crate) fn text(first: Option<Instant>, now: Instant) -> String {
     let seconds = first.map_or(0, |first| now.saturating_duration_since(first).as_secs());
     let (hours, minutes, seconds) = (seconds / 3600, seconds % 3600 / 60, seconds % 60);
     if hours > 0 {
-        format!("Recording {hours}:{minutes:02}:{seconds:02}")
+        text::badge_recording(format!("{hours}:{minutes:02}:{seconds:02}"))
     } else {
-        format!("Recording {minutes:02}:{seconds:02}")
+        text::badge_recording(format!("{minutes:02}:{seconds:02}"))
     }
 }
 

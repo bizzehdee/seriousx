@@ -10,7 +10,7 @@ use seriousx_auth::XboxToken;
 
 use crate::{
     console_command::{CommandError, ConsoleCommands},
-    title_hub,
+    text, title_hub,
 };
 
 /// The console command service's list of installed titles.
@@ -71,36 +71,24 @@ impl CommandError {
     /// The line shown when a game was not launched for this reason.
     pub(crate) fn launch_line(self) -> &'static str {
         match self {
-            Self::RemoteOff => {
-                "The game did not start: the console's remote features are off. Turn them on in its settings, under Devices & connections, Remote features."
-            }
-            Self::NotFound => {
-                "The game did not start: Xbox Live does not know the console as one of the account's consoles."
-            }
-            Self::NotPaired => {
-                "The game did not start: the console is not paired with the account."
-            }
-            Self::Refused => "The game did not start: Xbox Live refused the request.",
-            Self::Unreachable => "The game did not start: Xbox Live could not be reached.",
-            Self::NoToken => "The game did not start: the sign-in could not be used.",
+            Self::RemoteOff => text::launch_remote_off(),
+            Self::NotFound => text::launch_not_found(),
+            Self::NotPaired => text::launch_not_paired(),
+            Self::Refused => text::launch_refused(),
+            Self::Unreachable => text::launch_unreachable(),
+            Self::NoToken => text::launch_no_token(),
         }
     }
 
     /// The line shown when the library was not updated for this reason.
     pub(crate) fn library_line(self) -> &'static str {
         match self {
-            Self::RemoteOff => {
-                "The library was not updated: the console's remote features are off. Turn them on in its settings, under Devices & connections, Remote features."
-            }
-            Self::NotFound => {
-                "The library was not updated: Xbox Live does not know the console as one of the account's consoles."
-            }
-            Self::NotPaired => {
-                "The library was not updated: the console is not paired with the account."
-            }
-            Self::Refused => "The library was not updated: Xbox Live refused the request.",
-            Self::Unreachable => "The library was not updated: Xbox Live could not be reached.",
-            Self::NoToken => "The library was not updated: the sign-in could not be used.",
+            Self::RemoteOff => text::library_remote_off(),
+            Self::NotFound => text::library_not_found(),
+            Self::NotPaired => text::library_not_paired(),
+            Self::Refused => text::library_refused(),
+            Self::Unreachable => text::library_unreachable(),
+            Self::NoToken => text::library_no_token(),
         }
     }
 }

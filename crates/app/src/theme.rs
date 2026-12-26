@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Margin, Stroke, TextStyle, vec2};
 
-use crate::system_font;
+use crate::{system_font, text};
 
 /// The window, and panels over the video.
 pub(crate) const GROUND: Color32 = Color32::from_rgb(0x12, 0x14, 0x17);
@@ -349,7 +349,11 @@ pub(crate) fn low_row<R>(
 /// A switch, with "On" or "Off" beside it, named `label` to a screen
 /// reader. Its response says when it changed.
 pub(crate) fn switch(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
-    let word = if *on { "On" } else { "Off" };
+    let word = if *on {
+        text::settings_on()
+    } else {
+        text::settings_off()
+    };
     let galley = ui.painter().layout_no_wrap(
         word.to_owned(),
         FontId::proportional(BODY),

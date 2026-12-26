@@ -5,7 +5,7 @@
 use seriousx_core::PresentMode;
 use seriousx_input::ButtonMaps;
 
-use crate::{config_edit::Settings, settings_screen::InputPick};
+use crate::{config_edit::Settings, settings_screen::InputPick, text};
 
 /// When a saved setting takes effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,8 +95,8 @@ impl Effect {
     pub(crate) fn note(self) -> Option<&'static str> {
         match self {
             Self::AtOnce => None,
-            Self::NextSession => Some("Applies to the next session"),
-            Self::NextStart => Some("Applies when SeriousX next starts"),
+            Self::NextSession => Some(text::settings_next_session()),
+            Self::NextStart => Some(text::settings_next_start()),
         }
     }
 }

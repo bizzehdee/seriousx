@@ -5,7 +5,7 @@ use std::{collections::HashMap, future::Future};
 
 use tokio::sync::mpsc;
 
-use crate::title_info::TitleInfo;
+use crate::{text, title_info::TitleInfo};
 
 /// The window's title with nothing running.
 pub(crate) const APP_TITLE: &str = "SeriousX";
@@ -13,9 +13,6 @@ pub(crate) const APP_TITLE: &str = "SeriousX";
 /// The title ID the console sends for its dashboard, which TitleHub
 /// gives no name for.
 pub(crate) const DASHBOARD_ID: &str = "00000000";
-
-/// What the window shows for the dashboard.
-const DASHBOARD_NAME: &str = "Dashboard";
 
 /// The window's title with `title` running, or none.
 pub(crate) fn text(title: Option<&str>) -> String {
@@ -41,7 +38,7 @@ pub(crate) async fn follow<F, Fut>(
     let mut names: HashMap<String, String> = HashMap::new();
     while let Some(title) = titles.recv().await {
         if title.id == DASHBOARD_ID {
-            show(DASHBOARD_NAME.to_owned());
+            show(text::window_dashboard().to_owned());
             continue;
         }
         if let Some(name) = names.get(&title.id) {

@@ -2,6 +2,7 @@
 //! console picker. The file and the window are changed by the caller.
 
 use std::{
+    borrow::Cow,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -17,15 +18,14 @@ use seriousx_transport::ReceiveBuffer;
 use crate::{
     button_reader::Told,
     config::{
-        CatchUpSetting, EndCombination, EndCombinationError, EndHold, PresentModeSetting, Profile,
-        Profiles, RelayPort, ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart,
-        Volume,
+        CatchUpSetting, EndCombination, EndHold, PresentModeSetting, Profile, Profiles, RelayPort,
+        ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart, Volume,
     },
     config_edit::Settings,
     controller_outline,
-    key_bindings::{Binding, ClientAction, KeyBindings, KeysError},
+    key_bindings::{Binding, ClientAction, KeyBindings},
     setting_effect::{self, Setting},
-    theme,
+    text, theme,
     window_mode::WindowMode,
     window_title::DASHBOARD_ID,
 };
@@ -50,57 +50,6 @@ const PRESS_SHOWN: Duration = Duration::from_millis(1200);
 
 /// The narrowest a binding's button is drawn, in points.
 const KEY_WIDTH: f32 = 200.0;
-
-/// A binding's button while it is being set.
-const CAPTURING: &str = "Press a key or a combination; Escape cancels";
-
-/// The relay row's help (#206).
-const RELAY_HELP: &str = "Sends the game's picture and sound to OBS Studio's Media Source on this computer, as they arrive. Any program on this computer can read it while it is on. Applies from the next session.";
-/// The instant replay row's help (#207).
-const REPLAY_HELP: &str = "Keeps the last stretch of the game's picture and sound, from 10 to 300 seconds, and saves it to the recordings folder when you press its key or \"Save replay\". It holds about 2.5 MB of memory a second at 20 Mbit/s. Applies from the next session.";
-
-/// The help of the settings that had none until each row got one (#221).
-const RESOLUTION_HELP: &str =
-    "The highest resolution to ask the console for. Applies from the next session.";
-const WINDOW_MODE_HELP: &str = "How the window shows: in a window, or over the whole screen.";
-const SCALING_HELP: &str = "How the picture is enlarged to fill the window.";
-const PRESENT_HELP: &str = "When a new picture is shown: at the next refresh of the screen, or, with Immediate, at once, which can tear it.";
-const DECODER_HELP: &str = "What decodes the video. Automatic takes the fastest that works.";
-const RENDERER_HELP: &str = "What draws the picture. Automatic takes the graphics card.";
-const WARNING_HELP: &str = "Shows a note over the game while the connection is poor.";
-const VOLUME_HELP: &str = "The volume of the game. Your system's volume stays as it is.";
-const MUTE_HELP: &str = "Silences the game while you use another window.";
-const CATCH_UP_HELP: &str = "What happens to sound that arrives late.";
-const INPUT_HELP: &str = "What controls the console.";
-const BUTTONS_HELP: &str = "Which button of the console each button of your controller, or key of the virtual pad, presses.";
-const KEYS_HELP: &str = "Choose the key's button, then press the new key or combination.";
-const SESSION_START_HELP: &str = "Whether a session starts by itself when SeriousX opens.";
-const SIGN_OUT_HELP: &str = "Signs out and deletes the stored sign-in from this computer.";
-
-/// The help of the switch of a game's own settings (#214).
-const FOR_GAME_HELP: &str = "Saves the controller buttons, the virtual pad and the scaling filter for the game that is running, and uses them whenever it runs. Off deletes the game's own settings.";
-
-/// The help beside turning the console off after a session (#211).
-const TURN_OFF_HELP: &str = "When you end a session with \"End session\" or the controller combination, asks the console to turn off. What it does then follows its own power mode. Not after a lost connection.";
-
-/// The help beside "Clear library" (#212).
-const CLEAR_LIBRARY_HELP: &str = "Deletes the list of each console's games and their art, which the library keeps on this computer so that it shows at once. The library asks Xbox Live again when it next opens.";
-/// The text that replaces "Clear library" once it was pressed (#212).
-pub(crate) const LIBRARY_CLEARED: &str = "Library cleared";
-
-/// The help beside the end-session combination (#210).
-const END_COMBINATION_HELP: &str = "In a session, hold these controller buttons together for 1 second to open the stream bar for the controller, and keep holding to end the session. Until 1 second the buttons still reach the game. Applies from the next session.";
-/// The help beside the time the combination is held (#239).
-const END_HOLD_HELP: &str = "How long the end session combination is held before the session ends, from 2 to 10 seconds; 3 by default. A countdown shows the time left. Applies from the next session.";
-/// The receive buffer row's help (#194).
-const RECEIVE_BUFFER_HELP: &str = "The network socket's receive buffer for the stream, from 256 to 16384 KiB; 2048 by default. A larger one loses fewer packets when SeriousX stalls. The system may give less: Linux caps it at net.core.rmem_max. Applies from the next session.";
-
-/// The virtual pad's name in the input device list and the controller
-/// outline's list (#202).
-const VIRTUAL_PAD_LABEL: &str = "Virtual pad";
-
-const CLIENT_KEY_ON_PAD: &str =
-    "That key does one of SeriousX's own actions, so the pad would never get it.";
 
 /// Which input the client follows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,14 +122,14 @@ impl Section {
 
     fn name(self) -> &'static str {
         match self {
-            Self::Video => "Video",
-            Self::Sound => "Sound",
-            Self::Input => "Input",
-            Self::Keys => "Keys",
-            Self::Recording => "Recording",
-            Self::Network => "Network",
-            Self::Session => "Session",
-            Self::Account => "Account",
+            Self::Video => text::settings_video(),
+            Self::Sound => text::settings_sound(),
+            Self::Input => text::settings_input(),
+            Self::Keys => text::settings_keys(),
+            Self::Recording => text::settings_recording(),
+            Self::Network => text::settings_network(),
+            Self::Session => text::settings_session(),
+            Self::Account => text::settings_account(),
         }
     }
 }
@@ -212,7 +161,7 @@ pub(crate) struct SettingsDraft {
     pub(crate) mute_unfocused: bool,
     /// Whether the poor connection warning shows (#216).
     pub(crate) connection_warning: bool,
-    /// Whether "Clear library" was pressed since the screen opened (#212).
+    /// Whether text::settings_clear_library() was pressed since the screen opened (#212).
     pub(crate) library_cleared: bool,
     /// The socket's receive buffer, in KiB (#194).
     pub(crate) receive_buffer_kib: u32,
@@ -253,7 +202,7 @@ pub(crate) struct SettingsDraft {
     /// The virtual pad's mapping (#202).
     pub(crate) virtual_pad: PadMap,
     /// Why the last save failed.
-    pub(crate) failure: Option<&'static str>,
+    pub(crate) failure: Option<Cow<'static, str>>,
     /// The settings the client runs with, in a session; none from the
     /// picker. A setting that waits for the next session or start is
     /// marked once the draft differs from them (#163).
@@ -333,7 +282,7 @@ pub(crate) enum SettingsAction {
     /// Boxed, as the settings are large beside the other actions.
     Save(Box<Settings>, WindowMode),
     /// Why the options cannot be saved as they are.
-    Refused(&'static str),
+    Refused(Cow<'static, str>),
     /// Choose a folder in the system's folder chooser, for the field
     /// [`SettingsDraft::picking`] names.
     PickFolder,
@@ -458,30 +407,31 @@ impl SettingsDraft {
     pub(crate) fn settings(
         &self,
         is_dir: impl Fn(&Path) -> bool,
-    ) -> Result<Settings, &'static str> {
+    ) -> Result<Settings, Cow<'static, str>> {
         if let Some(path) = typed(&self.folder) {
             if !path.is_absolute() {
-                return Err("Name the recordings folder with its whole path.");
+                return Err(text::settings_recordings_folder_whole_path().into());
             }
             if !is_dir(&path) {
-                return Err("The recordings folder does not exist.");
+                return Err(text::settings_recordings_folder_missing().into());
             }
         }
         if let Some(path) = typed(&self.screenshots_folder) {
             if !path.is_absolute() {
-                return Err("Name the screenshots folder with its whole path.");
+                return Err(text::settings_screenshots_folder_whole_path().into());
             }
             if !is_dir(&path) {
-                return Err("The screenshots folder does not exist.");
+                return Err(text::settings_screenshots_folder_missing().into());
             }
         }
-        EndCombination::new(&buttons_of(self.end_buttons)).map_err(EndCombinationError::line)?;
-        self.keys.check().map_err(KeysError::line)?;
+        EndCombination::new(&buttons_of(self.end_buttons))
+            .map_err(|error| Cow::from(error.shown()))?;
+        self.keys.check().map_err(|error| error.shown())?;
         // The software adapter has no video decoder of its own (T130's record).
         if seriousx_pipeline::is_software_renderer(self.renderer.as_deref())
             && self.decoder.as_deref() == Some(GPU_DECODER)
         {
-            return Err(SOFTWARE_NEEDS_MEMORY_PICTURES);
+            return Err(text::settings_software_renderer().into());
         }
         Ok(self.values())
     }
@@ -638,7 +588,7 @@ impl SettingsDraft {
         if let PadInput::Key(name) = &input
             && self.keys.act_on_key_alone(name)
         {
-            self.failure = Some(CLIENT_KEY_ON_PAD);
+            self.failure = Some(text::remap_client_key().into());
             return;
         }
         self.virtual_pad.set(input, target);
@@ -701,7 +651,7 @@ impl SettingsDraft {
         };
         let Some(pressed) = pressed else {
             remap.waiting = None;
-            self.failure = Some("The controllers could not be read.");
+            self.failure = Some(text::settings_controllers_not_read().into());
             return;
         };
         remap.last_press = Some((pressed, now));
@@ -721,9 +671,9 @@ impl SettingsDraft {
         self.failure = None;
     }
 
-    /// A click on the outline or "Nothing": the next press is set to that.
+    /// A click on the outline or text::remap_nothing(): the next press is set to that.
     /// A second click on the same keeps waiting, so that a click taken
-    /// twice cannot stop the wait; "Cancel" stops it.
+    /// twice cannot stop the wait; text::button_cancel() stops it.
     fn click(&mut self, target: Target) {
         if let Some(remap) = &mut self.remap {
             remap.waiting = Some(target);
@@ -760,7 +710,7 @@ impl SettingsDraft {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 10.0;
-                    ui.heading("Controller buttons");
+                    ui.heading(text::settings_controller_buttons());
                     self.remap_choice(ui, &listed, &mut pick);
                     match &before {
                         Some(controller) => {
@@ -805,18 +755,18 @@ impl SettingsDraft {
             .width(ui.available_width().min(VALUE_WIDTH))
             .selected_text(match &*pick {
                 Some(controller) => controller.clone().unwrap_or_default(),
-                None => VIRTUAL_PAD_LABEL.to_owned(),
+                None => text::settings_virtual_pad().to_owned(),
             })
             .show_ui(ui, |ui| {
                 for name in listed {
                     let text = if self.controllers.contains(name) {
                         name.clone()
                     } else {
-                        format!("{name} (not connected)")
+                        text::settings_not_connected(name)
                     };
                     ui.selectable_value(pick, Some(Some(name.clone())), text);
                 }
-                ui.selectable_value(pick, None, VIRTUAL_PAD_LABEL);
+                ui.selectable_value(pick, None, text::settings_virtual_pad());
             });
     }
 
@@ -877,7 +827,7 @@ impl SettingsDraft {
         if ui
             .add_enabled(
                 controller.is_some(),
-                egui::Button::selectable(waiting == Some(Target::Nothing), "Nothing")
+                egui::Button::selectable(waiting == Some(Target::Nothing), text::remap_nothing())
                     .fill(theme::RAISED),
             )
             .clicked()
@@ -887,15 +837,11 @@ impl SettingsDraft {
         let map = self.map_shown(controller);
         if let Some(pressed) = self.press_shown(remap) {
             ui.label(match map.sends(pressed) {
-                Some(sent) => format!(
-                    "Pressed: the controller's {}, which sends {}.",
+                Some(sent) => text::remap_pressed(
                     controller_outline::label(pressed),
-                    controller_outline::label(sent)
+                    controller_outline::label(sent),
                 ),
-                None => format!(
-                    "Pressed: the controller's {}, which sends nothing.",
-                    controller_outline::label(pressed)
-                ),
+                None => text::remap_pressed_nothing(controller_outline::label(pressed)),
             });
         }
         let changes = map.changes();
@@ -903,12 +849,11 @@ impl SettingsDraft {
             let lines: Vec<String> = changes
                 .into_iter()
                 .map(|(from, to)| match to {
-                    Some(to) => format!(
-                        "{} sends {}",
+                    Some(to) => text::remap_sends(
                         controller_outline::label(from),
-                        controller_outline::label(to)
+                        controller_outline::label(to),
                     ),
-                    None => format!("{} sends nothing", controller_outline::label(from)),
+                    None => text::remap_sends_nothing(controller_outline::label(from)),
                 })
                 .collect();
             ui.label(lines.join(", "));
@@ -925,16 +870,22 @@ impl SettingsDraft {
     ) -> Option<Motor> {
         let mut tested = None;
         ui.add_space(12.0);
-        ui.label(theme::semibold("Rumble test", theme::BODY));
+        ui.label(theme::semibold(text::rumble_test(), theme::BODY));
         let body = !matches!(reach, None | Some(RumbleReach::Nothing));
         let triggers = reach == Some(RumbleReach::BodyAndTriggers);
         let width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
         for (motors, enabled) in [
-            ([(Motor::Strong, "Strong"), (Motor::Weak, "Weak")], body),
             (
                 [
-                    (Motor::LeftTrigger, "Left trigger"),
-                    (Motor::RightTrigger, "Right trigger"),
+                    (Motor::Strong, text::rumble_strong()),
+                    (Motor::Weak, text::rumble_weak()),
+                ],
+                body,
+            ),
+            (
+                [
+                    (Motor::LeftTrigger, text::rumble_left_trigger()),
+                    (Motor::RightTrigger, text::rumble_right_trigger()),
                 ],
                 triggers,
             ),
@@ -967,17 +918,20 @@ impl SettingsDraft {
         let waiting = self.remap.as_ref().and_then(|remap| remap.waiting);
         let mut action = None;
         buttons_row(ui, |ui| {
-            if ui.add(theme::main_button("Save")).clicked() {
+            if ui.add(theme::main_button(text::button_save())).clicked() {
                 action = Some(self.save_action());
             }
             if waiting.is_some()
-                && ui.button("Cancel").clicked()
+                && ui.button(text::button_cancel()).clicked()
                 && let Some(remap) = &mut self.remap
             {
                 remap.waiting = None;
             }
             if ui
-                .add_enabled(controller.is_some(), egui::Button::new("Default"))
+                .add_enabled(
+                    controller.is_some(),
+                    egui::Button::new(text::button_default()),
+                )
                 .clicked()
                 && let Some(name) = &controller
             {
@@ -986,7 +940,7 @@ impl SettingsDraft {
                     remap.waiting = None;
                 }
             }
-            if ui.button("Back").clicked() {
+            if ui.button(text::button_back()).clicked() {
                 self.remap = None;
             }
         });
@@ -1015,13 +969,16 @@ impl SettingsDraft {
         ui.label(pad_remap_line(waiting));
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(waiting.is_some(), egui::Button::new("Left click"))
+                .add_enabled(
+                    waiting.is_some(),
+                    egui::Button::new(text::controller_left_click()),
+                )
                 .clicked()
             {
                 self.take_pad_input(Some(PadInput::Mouse(MouseButton::Left)));
             }
             if ui
-                .add_enabled(waiting.is_some(), egui::Button::new("Nothing"))
+                .add_enabled(waiting.is_some(), egui::Button::new(text::remap_nothing()))
                 .clicked()
                 && let Some(target) = self
                     .remap
@@ -1032,7 +989,7 @@ impl SettingsDraft {
             }
         });
         ui.add_space(8.0);
-        ui.label("Mouse moves");
+        ui.label(text::remap_mouse_moves());
         let mut stick = self.virtual_pad.mouse();
         egui::ComboBox::from_id_salt("virtual pad stick")
             .width(ui.available_width().min(VALUE_WIDTH))
@@ -1043,7 +1000,7 @@ impl SettingsDraft {
                 }
             });
         self.virtual_pad.set_mouse(stick);
-        ui.label("Mouse sensitivity");
+        ui.label(text::remap_mouse_sensitivity());
         let mut sensitivity = self.virtual_pad.sensitivity();
         ui.horizontal(|ui| {
             let range = PadMap::MIN_SENSITIVITY..=PadMap::MAX_SENSITIVITY;
@@ -1062,22 +1019,22 @@ impl SettingsDraft {
         let waiting = self.remap.as_ref().and_then(|remap| remap.pad_waiting);
         let mut action = None;
         buttons_row(ui, |ui| {
-            if ui.add(theme::main_button("Save")).clicked() {
+            if ui.add(theme::main_button(text::button_save())).clicked() {
                 action = Some(self.save_action());
             }
             if waiting.is_some()
-                && ui.button("Cancel").clicked()
+                && ui.button(text::button_cancel()).clicked()
                 && let Some(remap) = &mut self.remap
             {
                 remap.pad_waiting = None;
             }
-            if ui.button("Default").clicked() {
+            if ui.button(text::button_default()).clicked() {
                 self.virtual_pad.reset_layout();
                 if let Some(remap) = &mut self.remap {
                     remap.pad_waiting = None;
                 }
             }
-            if ui.button("Back").clicked() {
+            if ui.button(text::button_back()).clicked() {
                 self.remap = None;
             }
         });
@@ -1108,11 +1065,11 @@ impl SettingsDraft {
         let (field, refused) = match self.picking {
             FolderField::Recordings => (
                 &mut self.folder,
-                "The recordings folder's name cannot be stored.",
+                text::settings_recordings_folder_not_text(),
             ),
             FolderField::Screenshots => (
                 &mut self.screenshots_folder,
-                "The screenshots folder's name cannot be stored.",
+                text::settings_screenshots_folder_not_text(),
             ),
         };
         match path.to_str() {
@@ -1120,7 +1077,7 @@ impl SettingsDraft {
                 *field = text.to_owned();
                 self.failure = None;
             }
-            None => self.failure = Some(refused),
+            None => self.failure = Some(refused.into()),
         }
     }
 
@@ -1164,7 +1121,7 @@ impl SettingsDraft {
             let height = (ui.available_height() - self.footer_height(ui)).max(MIN_ROWS_HEIGHT);
             let mut rows = Rows::default();
             action = egui::ScrollArea::vertical()
-                .id_salt(("settings rows", self.section.name()))
+                .id_salt(("settings rows", self.section as usize))
                 .auto_shrink([false, false])
                 .max_height(height)
                 .show(ui, |ui| self.show_rows(ui, &mut rows))
@@ -1173,10 +1130,10 @@ impl SettingsDraft {
             ui.add_space(BUTTONS_SPACE);
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(theme::main_button("Save")).clicked() {
+                    if ui.add(theme::main_button(text::button_save())).clicked() {
                         action = Some(self.save_action());
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(text::button_cancel()).clicked() {
                         action = Some(SettingsAction::Cancel);
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -1222,8 +1179,8 @@ impl SettingsDraft {
     fn beneath_height(&self, ui: &egui::Ui) -> f32 {
         let spacing = ui.spacing();
         let mut height = 2.0 * spacing.item_spacing.y + BUTTONS_SPACE + button_height(ui);
-        if let Some(failure) = self.failure {
-            let galley = egui::WidgetText::from(failure).into_galley(
+        if let Some(failure) = &self.failure {
+            let galley = egui::WidgetText::from(failure.as_ref()).into_galley(
                 ui,
                 Some(egui::TextWrapMode::Wrap),
                 ui.available_width(),
@@ -1236,9 +1193,9 @@ impl SettingsDraft {
 
     /// The failure of the last save, beneath the rows.
     fn show_failure(&self, ui: &mut egui::Ui) {
-        if let Some(failure) = self.failure {
+        if let Some(failure) = &self.failure {
             ui.add_space(FAILURE_SPACE);
-            ui.label(failure);
+            ui.label(failure.as_ref());
         }
     }
 
@@ -1263,56 +1220,82 @@ impl SettingsDraft {
         self.for_game_row(ui, rows);
         rows.row(
             ui,
-            "Resolution",
-            RESOLUTION_HELP,
+            text::settings_resolution(),
+            text::settings_resolution_help(),
             Some(Setting::MaxResolution),
             |ui| self.resolution_row(ui),
         );
-        rows.row(ui, "Window mode", WINDOW_MODE_HELP, None, |ui| {
-            self.window_mode_row(ui)
-        });
         rows.row(
             ui,
-            "Scaling filter",
-            SCALING_HELP,
+            text::settings_window_mode(),
+            text::settings_window_mode_help(),
+            None,
+            |ui| self.window_mode_row(ui),
+        );
+        rows.row(
+            ui,
+            text::settings_scaling_filter(),
+            text::settings_scaling_filter_help(),
             Some(Setting::ScalingFilter),
             |ui| self.scaling_filter_row(ui),
         );
         rows.row(
             ui,
-            "Present mode",
-            PRESENT_HELP,
+            text::settings_present_mode(),
+            text::settings_present_mode_help(),
             Some(Setting::PresentMode),
             |ui| self.present_mode_row(ui),
         );
-        rows.row(ui, "Decoder", DECODER_HELP, Some(Setting::Decoder), |ui| {
-            backend_row(ui, "Decoder", &mut self.decoder, &self.decoders)
-        });
         rows.row(
             ui,
-            "Renderer",
-            RENDERER_HELP,
-            Some(Setting::Renderer),
-            |ui| backend_row(ui, "Renderer", &mut self.renderer, &self.renderers),
+            text::settings_decoder(),
+            text::settings_decoder_help(),
+            Some(Setting::Decoder),
+            |ui| backend_row(ui, "decoder", &mut self.decoder, &self.decoders),
         );
-        let label = "Poor connection warning";
-        rows.row(ui, label, WARNING_HELP, None, |ui| {
-            theme::switch(ui, &mut self.connection_warning, label);
-        });
+        rows.row(
+            ui,
+            text::settings_renderer(),
+            text::settings_renderer_help(),
+            Some(Setting::Renderer),
+            |ui| backend_row(ui, "renderer", &mut self.renderer, &self.renderers),
+        );
+        let label = text::settings_connection_warning();
+        rows.row(
+            ui,
+            label,
+            text::settings_connection_warning_help(),
+            None,
+            |ui| {
+                theme::switch(ui, &mut self.connection_warning, label);
+            },
+        );
     }
 
     fn sound_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) {
-        rows.row(ui, "Volume", VOLUME_HELP, None, |ui| {
-            theme::slider(ui, &mut self.volume, 0..=Volume::FULL.percent(), 1.0, " %");
-        });
-        let label = "Mute when the window is not focused";
-        rows.row(ui, label, MUTE_HELP, None, |ui| {
-            theme::switch(ui, &mut self.mute_unfocused, label);
-        });
         rows.row(
             ui,
-            "Audio catch up",
-            CATCH_UP_HELP,
+            text::settings_volume(),
+            text::settings_volume_help(),
+            None,
+            |ui| {
+                theme::slider(ui, &mut self.volume, 0..=Volume::FULL.percent(), 1.0, " %");
+            },
+        );
+        let label = text::settings_mute_unfocused();
+        rows.row(
+            ui,
+            label,
+            text::settings_mute_unfocused_help(),
+            None,
+            |ui| {
+                theme::switch(ui, &mut self.mute_unfocused, label);
+            },
+        );
+        rows.row(
+            ui,
+            text::settings_catch_up(),
+            text::settings_catch_up_help(),
             Some(Setting::AudioCatchUp),
             |ui| self.audio_catch_up_row(ui),
         );
@@ -1322,33 +1305,33 @@ impl SettingsDraft {
         self.for_game_row(ui, rows);
         rows.row(
             ui,
-            "Input device",
-            INPUT_HELP,
+            text::settings_input_device(),
+            text::settings_input_device_help(),
             Some(Setting::InputDevice),
             |ui| self.input_row(ui),
         );
         rows.row(
             ui,
-            "Controller buttons",
-            BUTTONS_HELP,
+            text::settings_controller_buttons(),
+            text::settings_controller_buttons_help(),
             Some(Setting::ButtonMaps),
             |ui| {
-                if ui.button("Change").clicked() {
+                if ui.button(text::button_change()).clicked() {
                     self.open_remap();
                 }
             },
         );
         rows.block(
             ui,
-            "End session combination",
-            END_COMBINATION_HELP,
+            text::settings_end_combination(),
+            text::settings_end_combination_help(),
             Some(Setting::EndCombination),
             |ui| self.end_combination_row(ui),
         );
         rows.row(
             ui,
-            "Hold time to end session",
-            END_HOLD_HELP,
+            text::settings_end_hold(),
+            text::settings_end_hold_help(),
             Some(Setting::EndHold),
             |ui| {
                 theme::slider(ui, &mut self.end_hold, EndHold::LIMITS, 1.0, " s");
@@ -1359,15 +1342,15 @@ impl SettingsDraft {
     fn key_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) -> Option<SettingsAction> {
         let mut capture = None;
         for action in ClientAction::ALL {
-            rows.row(ui, action.name(), KEYS_HELP, None, |ui| {
-                if ui.button("Default").clicked() {
+            rows.row(ui, action.name(), text::settings_keys_help(), None, |ui| {
+                if ui.button(text::button_default()).clicked() {
                     self.keys.set(action, action.default_binding());
                     self.capturing = None;
                 }
                 let text = if self.capturing == Some(action) {
-                    CAPTURING.to_owned()
+                    text::settings_press_key().to_owned()
                 } else {
-                    self.keys.of(action).to_string()
+                    self.keys.of(action).shown()
                 };
                 if ui
                     .add(egui::Button::new(text).min_size(egui::vec2(KEY_WIDTH, 0.0)))
@@ -1384,22 +1367,22 @@ impl SettingsDraft {
         let mut picked = false;
         for (label, help, setting, field, hint) in [
             (
-                "Recordings folder",
-                "Where recordings and instant replays are saved.",
+                text::settings_recordings_folder(),
+                text::settings_recordings_folder_help(),
                 Setting::RecordingsFolder,
                 FolderField::Recordings,
-                "The Videos folder",
+                text::settings_videos_folder(),
             ),
             (
-                "Screenshots folder",
-                "Where screenshots are saved.",
+                text::settings_screenshots_folder(),
+                text::settings_screenshots_folder_help(),
                 Setting::ScreenshotsFolder,
                 FolderField::Screenshots,
-                "The Pictures folder",
+                text::settings_pictures_folder(),
             ),
         ] {
             rows.row(ui, label, help, Some(setting), |ui| {
-                if ui.button("Select folder").clicked() {
+                if ui.button(text::settings_select_folder()).clicked() {
                     self.picking = field;
                     picked = true;
                 }
@@ -1418,11 +1401,11 @@ impl SettingsDraft {
         }
         rows.row(
             ui,
-            "Instant replay",
-            REPLAY_HELP,
+            text::settings_replay(),
+            text::settings_replay_help(),
             Some(Setting::Replay),
             |ui| {
-                theme::switch(ui, &mut self.replay, "Instant replay");
+                theme::switch(ui, &mut self.replay, text::settings_replay());
                 ui.add(
                     egui::DragValue::new(&mut self.replay_seconds)
                         .range(ReplaySeconds::LIMITS)
@@ -1430,26 +1413,32 @@ impl SettingsDraft {
                 );
             },
         );
-        rows.row(ui, "Relay to OBS", RELAY_HELP, Some(Setting::Relay), |ui| {
-            theme::switch(ui, &mut self.relay, "Relay to OBS");
-            ui.add(
-                egui::DragValue::new(&mut self.relay_port)
-                    .range(RelayPort::LIMITS)
-                    .prefix("Port "),
-            );
-            ui.add(egui::Label::new(theme::quiet(relay_address(self.relay_port))).selectable(true))
-                .on_hover_text(
-                    "Paste this into the Input field of OBS's Media Source, with Local File off.",
+        rows.row(
+            ui,
+            text::settings_relay(),
+            text::settings_relay_help(),
+            Some(Setting::Relay),
+            |ui| {
+                theme::switch(ui, &mut self.relay, text::settings_relay());
+                ui.add(
+                    egui::DragValue::new(&mut self.relay_port)
+                        .range(RelayPort::LIMITS)
+                        .prefix(format!("{} ", text::settings_port())),
                 );
-        });
+                ui.add(
+                    egui::Label::new(theme::quiet(relay_address(self.relay_port))).selectable(true),
+                )
+                .on_hover_text(text::settings_relay_address_help());
+            },
+        );
         picked.then_some(SettingsAction::PickFolder)
     }
 
     fn network_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) {
         rows.row(
             ui,
-            "Receive buffer",
-            RECEIVE_BUFFER_HELP,
+            text::settings_receive_buffer(),
+            text::settings_receive_buffer_help(),
             Some(Setting::ReceiveBuffer),
             |ui| {
                 ui.add(
@@ -1465,16 +1454,16 @@ impl SettingsDraft {
     fn session_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) {
         rows.row(
             ui,
-            "Session auto start",
-            SESSION_START_HELP,
+            text::settings_session_start(),
+            text::settings_session_start_help(),
             Some(Setting::SessionStart),
             |ui| self.session_start_row(ui),
         );
-        let label = "Turn the console off after a session";
+        let label = text::settings_turn_off_after();
         rows.row(
             ui,
             label,
-            TURN_OFF_HELP,
+            text::settings_turn_off_after_help(),
             Some(Setting::TurnOffAfter),
             |ui| {
                 theme::switch(ui, &mut self.turn_off_after, label);
@@ -1484,21 +1473,33 @@ impl SettingsDraft {
 
     fn account_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) -> Option<SettingsAction> {
         let mut action = None;
-        rows.row(ui, "Library", CLEAR_LIBRARY_HELP, None, |ui| {
-            if self.library_cleared {
-                ui.label(LIBRARY_CLEARED);
-            } else if ui.button("Clear library").clicked() {
-                self.library_cleared = true;
-                action = Some(SettingsAction::ClearLibrary);
-            }
-        });
+        rows.row(
+            ui,
+            text::settings_library(),
+            text::settings_clear_library_help(),
+            None,
+            |ui| {
+                if self.library_cleared {
+                    ui.label(text::settings_library_cleared());
+                } else if ui.button(text::settings_clear_library()).clicked() {
+                    self.library_cleared = true;
+                    action = Some(SettingsAction::ClearLibrary);
+                }
+            },
+        );
         // Not while a session runs on the account.
         if self.session.is_none() {
-            rows.row(ui, "Microsoft account", SIGN_OUT_HELP, None, |ui| {
-                if sign_out_control(ui) {
-                    action = Some(SettingsAction::SignOut);
-                }
-            });
+            rows.row(
+                ui,
+                text::settings_account_section(),
+                text::settings_sign_out_help(),
+                None,
+                |ui| {
+                    if sign_out_control(ui) {
+                        action = Some(SettingsAction::SignOut);
+                    }
+                },
+            );
         }
         action
     }
@@ -1523,9 +1524,18 @@ impl SettingsDraft {
     /// The input devices listed, with their names.
     fn input_picks(&self) -> Vec<(InputPick, String)> {
         let mut picks = vec![
-            (InputPick::FirstController, "First controller".to_owned()),
-            (InputPick::KeyboardMouse, "Keyboard and mouse".to_owned()),
-            (InputPick::VirtualPad, VIRTUAL_PAD_LABEL.to_owned()),
+            (
+                InputPick::FirstController,
+                text::settings_first_controller().to_owned(),
+            ),
+            (
+                InputPick::KeyboardMouse,
+                text::settings_keyboard_mouse().to_owned(),
+            ),
+            (
+                InputPick::VirtualPad,
+                text::settings_virtual_pad().to_owned(),
+            ),
         ];
         picks.extend(
             self.controllers
@@ -1535,7 +1545,7 @@ impl SettingsDraft {
         if let InputPick::Named(name) = &self.input
             && !self.controllers.contains(name)
         {
-            picks.push((self.input.clone(), format!("{name} (not connected)")));
+            picks.push((self.input.clone(), text::settings_not_connected(name)));
         }
         picks
     }
@@ -1568,8 +1578,8 @@ impl SettingsDraft {
             return;
         }
         let mut switched = false;
-        let label = "Use for this game only";
-        rows.row(ui, label, FOR_GAME_HELP, None, |ui| {
+        let label = text::settings_for_game();
+        rows.row(ui, label, text::settings_for_game_help(), None, |ui| {
             switched = theme::switch(ui, &mut self.for_game, label).changed();
         });
         if switched && !self.for_game {
@@ -1610,10 +1620,7 @@ impl SettingsDraft {
     /// What the combination does and how long it is held, above a toggle
     /// for each controller button but the guide button.
     fn end_combination_row(&mut self, ui: &mut egui::Ui) {
-        let line = format!(
-            "Hold these together for {} seconds to end the session. After 1 second they open the stream bar.",
-            self.end_hold
-        );
+        let line = text::settings_end_combination_line(self.end_hold);
         ui.add(egui::Label::new(theme::quiet(&line)).wrap());
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
@@ -1670,24 +1677,16 @@ impl SettingsDraft {
 /// renderer cannot draw from.
 const GPU_DECODER: &str = "gpu-video";
 
-/// Why the software renderer is refused with the GPU decoder.
-const SOFTWARE_NEEDS_MEMORY_PICTURES: &str = "The software renderer needs a decoder that gives pictures in memory, which the GPU decoder does not.";
-
 /// The line above the outline.
 fn remap_line(controller: Option<&str>, waiting: Option<Target>, connected: bool) -> String {
     match (controller, waiting) {
-        (None, _) => "Connect a controller to set its buttons.".to_owned(),
-        (Some(name), Some(_)) if !connected => format!("Connect {name} to set its buttons."),
-        (Some(_), Some(Target::Sends(button))) => format!(
-            "Press the controller button that should send {}.",
-            controller_outline::label(button)
-        ),
-        (Some(_), Some(Target::Nothing)) => {
-            "Press the controller button that should send nothing.".to_owned()
+        (None, _) => text::remap_connect().to_owned(),
+        (Some(name), Some(_)) if !connected => text::remap_connect_named(name),
+        (Some(_), Some(Target::Sends(button))) => {
+            text::remap_press_to_send(controller_outline::label(button))
         }
-        (Some(_), None) => {
-            "Click a button, then press the controller button that should send it.".to_owned()
-        }
+        (Some(_), Some(Target::Nothing)) => text::remap_press_for_nothing().to_owned(),
+        (Some(_), None) => text::remap_click_button().to_owned(),
     }
 }
 
@@ -1696,11 +1695,9 @@ fn remap_line(controller: Option<&str>, waiting: Option<Target>, connected: bool
 fn rumble_line(connected: bool, reach: Option<RumbleReach>) -> Option<&'static str> {
     match reach {
         None if connected => None,
-        None => Some("Connect the controller to test its rumble."),
-        Some(RumbleReach::Nothing) => Some("This controller's motors cannot be reached."),
-        Some(RumbleReach::Body) => Some(
-            "The trigger motors cannot be reached. In games, the weak motor plays their rumble.",
-        ),
+        None => Some(text::rumble_connect()),
+        Some(RumbleReach::Nothing) => Some(text::rumble_unreachable()),
+        Some(RumbleReach::Body) => Some(text::rumble_no_triggers()),
         Some(RumbleReach::BodyAndTriggers) => None,
     }
 }
@@ -1708,11 +1705,8 @@ fn rumble_line(connected: bool, reach: Option<RumbleReach>) -> Option<&'static s
 /// The line above the virtual pad's outline.
 fn pad_remap_line(waiting: Option<PadTarget>) -> String {
     match waiting {
-        Some(target) => format!(
-            "Press the key or mouse button for {}.",
-            controller_outline::pad_label(target)
-        ),
-        None => "Click a part of the pad, then press the key or mouse button for it.".to_owned(),
+        Some(target) => text::remap_press_for_part(controller_outline::pad_label(target)),
+        None => text::remap_click_part().to_owned(),
     }
 }
 
@@ -1723,22 +1717,22 @@ fn pad_changes_line(changes: &[(PadTarget, Vec<PadInput>)]) -> String {
         .iter()
         .map(|(target, inputs)| {
             let inputs: Vec<String> = inputs.iter().map(controller_outline::input_label).collect();
-            let driven = if inputs.is_empty() {
-                "nothing".to_owned()
+            let part = controller_outline::pad_label(*target);
+            if inputs.is_empty() {
+                text::remap_driven_by_nothing(part)
             } else {
-                inputs.join(" or ")
-            };
-            format!("{}: {driven}", controller_outline::pad_label(*target))
+                text::remap_driven_by(part, inputs.join(text::remap_or()))
+            }
         })
         .collect();
-    format!("Changed: {}", parts.join(", "))
+    text::remap_changed(parts.join(", "))
 }
 
 /// A stick as the virtual pad's settings name it.
 fn stick_text(stick: Stick) -> &'static str {
     match stick {
-        Stick::Left => "Left stick",
-        Stick::Right => "Right stick",
+        Stick::Left => text::controller_left_stick(),
+        Stick::Right => text::controller_right_stick(),
     }
 }
 
@@ -1752,20 +1746,22 @@ fn sign_out_id() -> egui::Id {
     egui::Id::unique("sign-out asked")
 }
 
-/// A "Sign out" button that asks first, in its place. True when the user
+/// A text::button_sign_out() button that asks first, in its place. True when the user
 /// confirms. Drawn from the right.
 pub(crate) fn sign_out_control(ui: &mut egui::Ui) -> bool {
     if !sign_out_asked(ui) {
-        if ui.button("Sign out").clicked() {
+        if ui.button(text::button_sign_out()).clicked() {
             ui.data_mut(|data| data.insert_temp(sign_out_id(), true));
         }
         return false;
     }
     // Escape, or B on a controller, cancels (#209).
     let escaped = back_pressed(ui);
-    let cancelled = ui.button("Cancel").clicked();
-    let confirmed = ui.add(theme::danger_button("Sign out")).clicked();
-    ui.label("The next sign-in needs a code.");
+    let cancelled = ui.button(text::button_cancel()).clicked();
+    let confirmed = ui
+        .add(theme::danger_button(text::button_sign_out()))
+        .clicked();
+    ui.label(text::settings_sign_out_question());
     if confirmed || cancelled || escaped {
         ui.data_mut(|data| data.insert_temp(sign_out_id(), false));
     }
@@ -1882,19 +1878,16 @@ fn has_focus_inside(ui: &egui::Ui, rect: egui::Rect) -> bool {
         .is_some_and(|control| rect.contains(control.rect.center()))
 }
 
-/// A row that picks a backend by name, or "Automatic".
-fn backend_row(
-    ui: &mut egui::Ui,
-    label: &str,
-    chosen: &mut Option<String>,
-    names: &[&'static str],
-) {
-    let shown = chosen.clone().unwrap_or_else(|| "Automatic".to_owned());
-    egui::ComboBox::from_id_salt(label)
+/// A row that picks a backend by name, or text::settings_automatic().
+fn backend_row(ui: &mut egui::Ui, id: &str, chosen: &mut Option<String>, names: &[&'static str]) {
+    let shown = chosen
+        .clone()
+        .unwrap_or_else(|| text::settings_automatic().to_owned());
+    egui::ComboBox::from_id_salt(id)
         .width(VALUE_WIDTH)
         .selected_text(shown)
         .show_ui(ui, |ui| {
-            ui.selectable_value(chosen, None, "Automatic");
+            ui.selectable_value(chosen, None, text::settings_automatic());
             for name in names {
                 ui.selectable_value(chosen, Some((*name).to_owned()), *name);
             }
@@ -1911,44 +1904,46 @@ fn backend_row(
 /// of it.
 fn resolution_text(level: ResolutionSetting) -> &'static str {
     match level {
-        ResolutionSetting::Full => "Full",
-        ResolutionSetting::Reduced => "Reduced",
+        ResolutionSetting::Full => text::settings_resolution_full(),
+        ResolutionSetting::Reduced => text::settings_resolution_reduced(),
     }
 }
 
-fn scaling_filter_text(filter: ScalingFilterSetting) -> &'static str {
-    match filter {
+fn scaling_filter_text(filter: ScalingFilterSetting) -> Cow<'static, str> {
+    // The names of the filters are not translated.
+    let name = match filter {
         ScalingFilterSetting::Bilinear => "Bilinear",
         ScalingFilterSetting::CatmullRom => "Catmull-Rom",
         ScalingFilterSetting::Fsr1 => "FSR 1",
-        ScalingFilterSetting::Fsr1Sharpened => "FSR 1 (sharpened)",
+        ScalingFilterSetting::Fsr1Sharpened => return text::settings_sharpened("FSR 1").into(),
         ScalingFilterSetting::Lanczos3 => "Lanczos-3",
         ScalingFilterSetting::Nis => "NIS",
-        ScalingFilterSetting::NisSharpened => "NIS (sharpened)",
-    }
+        ScalingFilterSetting::NisSharpened => return text::settings_sharpened("NIS").into(),
+    };
+    name.into()
 }
 
 fn catch_up_text(catch_up: CatchUpSetting) -> &'static str {
     match catch_up {
-        CatchUpSetting::Drop => "Drop late audio",
-        CatchUpSetting::SpeedUp => "Speed up audio",
+        CatchUpSetting::Drop => text::settings_catch_up_drop(),
+        CatchUpSetting::SpeedUp => text::settings_catch_up_speed(),
     }
 }
 
 fn session_start_text(start: SessionStart) -> &'static str {
     match start {
-        SessionStart::OnlyConsole => "Auto start with single console",
-        SessionStart::LastConsole => "Auto start last connected console",
-        SessionStart::Never => "Off",
+        SessionStart::OnlyConsole => text::settings_session_start_only(),
+        SessionStart::LastConsole => text::settings_session_start_last(),
+        SessionStart::Never => text::settings_off(),
     }
 }
 
 fn present_mode_text(mode: PresentModeSetting) -> &'static str {
     match mode {
-        PresentModeSetting::NoTearing => "No tearing, newest picture",
-        PresentModeSetting::Vsync => "Vsync, every picture",
-        PresentModeSetting::Mailbox => "Mailbox, newest picture",
-        PresentModeSetting::Immediate => "Immediate, can tear",
+        PresentModeSetting::NoTearing => text::settings_present_no_tearing(),
+        PresentModeSetting::Vsync => text::settings_present_vsync(),
+        PresentModeSetting::Mailbox => text::settings_present_mailbox(),
+        PresentModeSetting::Immediate => text::settings_present_immediate(),
     }
 }
 
@@ -2474,7 +2469,7 @@ pub(crate) mod tests {
 
         assert_eq!(
             draft.settings(|_| true),
-            Err(SOFTWARE_NEEDS_MEMORY_PICTURES)
+            Err(text::settings_software_renderer().into())
         );
 
         draft.decoder = None;
@@ -2506,7 +2501,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_scaling_filters_are_listed_with_the_owners_names() {
-        let names: Vec<&str> = ScalingFilterSetting::ALL
+        let names: Vec<_> = ScalingFilterSetting::ALL
             .into_iter()
             .map(scaling_filter_text)
             .collect();
@@ -2561,12 +2556,12 @@ pub(crate) mod tests {
         draft.folder = "clips".to_owned();
         assert_eq!(
             draft.settings(|_| true),
-            Err("Name the recordings folder with its whole path.")
+            Err("Name the recordings folder with its whole path.".into())
         );
         draft.folder = format!("{CLIPS}/no-such-folder");
         assert_eq!(
             draft.settings(|_| false),
-            Err("The recordings folder does not exist.")
+            Err("The recordings folder does not exist.".into())
         );
         draft.folder = "  ".to_owned();
         assert_eq!(draft.settings(|_| false).unwrap().recordings_folder, None);
@@ -2576,7 +2571,7 @@ pub(crate) mod tests {
     fn a_chosen_folder_fills_the_field_and_clears_the_reason() {
         let mut draft = SettingsDraft::new(&Settings::default(), offered());
         draft.folder = "clips".to_owned();
-        draft.failure = Some("Name the recordings folder with its whole path.");
+        draft.failure = Some("Name the recordings folder with its whole path.".into());
 
         assert_eq!(draft.folder_to_open(), None);
         draft.take_folder(Path::new(CLIPS));
@@ -2593,12 +2588,12 @@ pub(crate) mod tests {
         draft.screenshots_folder = "shots".to_owned();
         assert_eq!(
             draft.settings(|_| true),
-            Err("Name the screenshots folder with its whole path.")
+            Err("Name the screenshots folder with its whole path.".into())
         );
         draft.screenshots_folder = format!("{SHOTS}/no-such-folder");
         assert_eq!(
             draft.settings(|_| false),
-            Err("The screenshots folder does not exist.")
+            Err("The screenshots folder does not exist.".into())
         );
         draft.screenshots_folder = SHOTS.to_owned();
         assert_eq!(
@@ -2633,12 +2628,15 @@ pub(crate) mod tests {
         draft.end_buttons = Button::A as u16;
         assert_eq!(
             draft.settings(|_| true),
-            Err("Choose at least two buttons for the end-session combination.")
+            Err("Choose at least two buttons for the end-session combination.".into())
         );
         draft.end_buttons = Button::View as u16 | Button::Menu as u16;
         assert_eq!(
             draft.settings(|_| true),
-            Err("View and Menu together are the guide button, so they cannot be the combination.")
+            Err(
+                "View and Menu together are the guide button, so they cannot be the combination."
+                    .into()
+            )
         );
         draft.end_buttons = Button::Menu as u16 | Button::A as u16;
         assert_eq!(
@@ -2715,7 +2713,7 @@ pub(crate) mod tests {
         assert_eq!(draft.folder, CLIPS);
         assert_eq!(
             draft.failure,
-            Some("The recordings folder's name cannot be stored.")
+            Some("The recordings folder's name cannot be stored.".into())
         );
     }
 
@@ -2741,13 +2739,13 @@ pub(crate) mod tests {
         draft.keys.let_go_pointer = draft.keys.window_mode;
         assert_eq!(
             draft.settings(|_| true),
-            Err("Next window mode and Let go of the pointer have the same key.")
+            Err("Next window mode and Let go of the pointer have the same key.".into())
         );
         draft.keys.let_go_pointer = "Ctrl+Alt".parse().unwrap();
         draft.keys.show_overlay = draft.keys.window_mode;
         assert_eq!(
             draft.settings(|_| true),
-            Err("Next window mode and Show or hide the delay overlay have the same key.")
+            Err("Next window mode and Show or hide the delay overlay have the same key.".into())
         );
     }
 
@@ -2866,7 +2864,7 @@ pub(crate) mod tests {
 
         // F12 is "Next window mode" in the stored settings.
         draft.take_pad_input(Some(PadInput::key("F12")));
-        assert_eq!(draft.failure, Some(CLIENT_KEY_ON_PAD));
+        assert_eq!(draft.failure, Some(text::remap_client_key().into()));
         assert_eq!(draft.virtual_pad, PadMap::default());
 
         let mut draft = waiting_pad(PadTarget::Button(Button::A));
@@ -2995,7 +2993,10 @@ pub(crate) mod tests {
         draft.take_told(None, now);
 
         assert_eq!(draft.remap.as_ref().unwrap().reach, None);
-        assert_eq!(draft.failure, Some("The controllers could not be read."));
+        assert_eq!(
+            draft.failure,
+            Some("The controllers could not be read.".into())
+        );
     }
 
     #[test]
@@ -3030,7 +3031,10 @@ pub(crate) mod tests {
 
         draft.click(Target::Sends(Button::A));
         draft.take_press(None, Instant::now());
-        assert_eq!(draft.failure, Some("The controllers could not be read."));
+        assert_eq!(
+            draft.failure,
+            Some("The controllers could not be read.".into())
+        );
         assert!(draft.map_of("Pad A").is_default());
     }
 
@@ -3113,7 +3117,9 @@ pub(crate) mod tests {
 
         let (_, texts) = frame(&mut draft, Vec::new());
         assert!(
-            texts.iter().any(|(text, _)| text == LIBRARY_CLEARED),
+            texts
+                .iter()
+                .any(|(text, _)| text == text::settings_library_cleared()),
             "{texts:?}"
         );
         assert!(!texts.iter().any(|(text, _)| text == "Clear library"));

@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use seriousx_core::ConnectionFigures;
 
+use crate::text;
+
 /// How long the connection must be poor at every judgement before the
 /// warning shows.
 const POOR_FOR: Duration = Duration::from_secs(3);
@@ -42,11 +44,9 @@ impl Reason {
     /// The warning's text.
     pub(crate) fn text(self) -> String {
         match self {
-            Self::Loss(loss) => format!("Poor connection: {:.0} % packet loss", loss * 100.0),
-            Self::RoundTrip(round_trip) => {
-                format!("Poor connection: {} ms round trip", round_trip.as_millis())
-            }
-            Self::LowRate => "Poor connection: low frame rate".to_owned(),
+            Self::Loss(loss) => text::connection_poor_loss(format!("{:.0}", loss * 100.0)),
+            Self::RoundTrip(round_trip) => text::connection_poor_round_trip(round_trip.as_millis()),
+            Self::LowRate => text::connection_poor_rate().to_owned(),
         }
     }
 }

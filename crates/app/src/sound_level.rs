@@ -1,13 +1,7 @@
 //! The level the client plays a session's sound at: the volume, the mute,
 //! and the mute while the window does not have the focus (#215).
 
-use crate::config::Volume;
-
-/// The notice when the mute is switched on.
-pub(crate) const MUTED: &str = "Sound muted";
-
-/// The notice when the mute is switched off.
-pub(crate) const UNMUTED: &str = "Sound on";
+use crate::{config::Volume, text};
 
 /// The gain for `volume`, silent when `muted` or `unfocused_muted`.
 pub(crate) fn gain(volume: Volume, muted: bool, unfocused_muted: bool) -> f32 {
@@ -57,7 +51,11 @@ impl SoundLevel {
         let notice = (muted != self.muted).then(|| {
             self.muted = muted;
             tracing::info!(muted, "the sound's mute changed");
-            if muted { MUTED } else { UNMUTED }
+            if muted {
+                text::notice_sound_muted()
+            } else {
+                text::notice_sound_on()
+            }
         });
         let unfocused_muted = self.mute_unfocused && unfocused;
         if unfocused_muted != self.unfocused_muted {
@@ -118,14 +116,14 @@ mod tests {
             level.follow(true, false),
             LevelChange {
                 gain: Some(0.0),
-                notice: Some(MUTED),
+                notice: Some(text::notice_sound_muted()),
             }
         );
         assert_eq!(
             level.follow(false, false),
             LevelChange {
                 gain: Some(1.0),
-                notice: Some(UNMUTED),
+                notice: Some(text::notice_sound_on()),
             }
         );
     }

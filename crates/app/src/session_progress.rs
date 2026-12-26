@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::live_session::Stage;
+use crate::{live_session::Stage, text};
 
 /// The stages that a session start has reached, with when each began.
 #[derive(Debug, Default)]
@@ -45,23 +45,23 @@ impl Progress {
 }
 
 fn running_line(stage: Stage, ran: Duration) -> String {
-    let name = match stage {
-        Stage::Starting => "Starting the session",
-        Stage::Connecting => "Connecting to the console",
-        Stage::Connected => "Waiting for the first picture",
-    };
-    format!("{name}: {:.1} s", ran.as_secs_f64())
+    let seconds = text::tenths(ran.as_secs_f64());
+    match stage {
+        Stage::Starting => text::progress_starting(seconds),
+        Stage::Connecting => text::progress_connecting(seconds),
+        Stage::Connected => text::progress_waiting(seconds),
+    }
 }
 
 fn done_line(stage: Stage, took: Duration) -> String {
-    let done = match stage {
-        Stage::Starting => "Session ready after",
-        Stage::Connecting => "Connected after",
+    let seconds = text::tenths(took.as_secs_f64());
+    match stage {
+        Stage::Starting => text::progress_ready(seconds),
+        Stage::Connecting => text::progress_connected(seconds),
         // The loading screen ends with the first picture, so this stage
         // is never shown as done.
-        Stage::Connected => "First picture after",
-    };
-    format!("{done} {:.1} s", took.as_secs_f64())
+        Stage::Connected => text::progress_first_picture(seconds),
+    }
 }
 
 #[cfg(test)]

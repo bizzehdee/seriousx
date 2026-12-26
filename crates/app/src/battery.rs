@@ -9,8 +9,7 @@ use std::{
 
 use seriousx_input::{Battery, BatteryLevel};
 
-/// The notice shown once a session when the battery is low.
-pub(crate) const LOW: &str = "Controller battery low";
+use crate::text;
 
 /// How often a controller thread looks at its controller's battery: the
 /// backend reads it every 10 s.
@@ -99,17 +98,15 @@ impl BatteryFollow {
 /// The text the picker and the stream bar show for `battery`.
 pub(crate) fn text(battery: Battery) -> String {
     match battery {
-        Battery::Percent(percent) => format!("Controller {percent} %"),
-        Battery::Level(level) => format!(
-            "Controller battery {}",
-            match level {
-                BatteryLevel::Critical => "critical",
-                BatteryLevel::Low => "low",
-                BatteryLevel::Normal => "normal",
-                BatteryLevel::High => "high",
-                BatteryLevel::Full => "full",
-            }
-        ),
+        Battery::Percent(percent) => text::battery_percent(percent),
+        Battery::Level(level) => match level {
+            BatteryLevel::Critical => text::battery_critical(),
+            BatteryLevel::Low => text::battery_is_low(),
+            BatteryLevel::Normal => text::battery_normal(),
+            BatteryLevel::High => text::battery_high(),
+            BatteryLevel::Full => text::battery_full(),
+        }
+        .to_owned(),
     }
 }
 

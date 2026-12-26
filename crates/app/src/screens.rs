@@ -6,16 +6,19 @@ use seriousx_input::PadInput;
 use crate::button_reader::Told;
 use crate::key_bindings::Binding;
 use crate::settings_screen::{SettingsAction, SettingsDraft, Target};
-use std::time::{Duration, Instant, SystemTime};
+use std::{
+    borrow::Cow,
+    time::{Duration, Instant, SystemTime},
+};
 
 use seriousx_auth::{AuthError, AuthState};
 use seriousx_signalling::ConsoleList;
 
 use crate::library_view::{LibraryView, Tab};
 use crate::{
-    config::SessionStart, console_command::CommandError, console_power, console_power::TurnOff,
-    console_view, loading, main_frame, platform_output::is_openable,
-    stored_sign_in::StoredSignInError, theme,
+    config::SessionStart, console_command::CommandError, console_power::TurnOff, console_view,
+    loading, main_frame, platform_output::is_openable, stored_sign_in::StoredSignInError, text,
+    theme,
 };
 
 /// How large the sign-in code is drawn, in points: readable from across a
@@ -67,6 +70,9 @@ pub(crate) enum Ended {
     /// off, in one sentence (#211). Like an end, it keeps the picker from
     /// starting a session by itself.
     Told(&'static str),
+    /// A console was asked to turn off, which the picker says until it asks
+    /// for the consoles again.
+    AskedToTurnOff,
 }
 
 /// The console picker at `stage`, after a session that ended as `ended`.
@@ -176,13 +182,9 @@ pub(crate) enum Action {
     Settings(SettingsAction),
 }
 
-/// The note on the sign-in screen when the stored sign-in could not be
-/// deleted.
-const NOT_DELETED: &str = "The stored sign-in could not be deleted. It is still stored, and the next start signs in with it.";
-
 /// The screen and the job after the sign-out.
 pub(crate) fn after_sign_out<E>(result: &Result<(), E>) -> (UiScreen, Option<Job>) {
-    requesting(result.as_ref().err().map(|_| NOT_DELETED))
+    requesting(result.as_ref().err().map(|_| text::sign_in_not_deleted()))
 }
 
 /// The console picker, about to ask for the consoles, after a session
@@ -203,10 +205,7 @@ pub(crate) fn after_list<E>(
 ) -> (UiScreen, Option<Job>) {
     match result {
         Ok(entries) if entries.is_empty() => (
-            picker(
-                ended,
-                PickerStage::Failed("The streaming service lists no console for the account."),
-            ),
+            picker(ended, PickerStage::Failed(text::picker_no_consoles())),
             None,
         ),
         Ok(entries) => {
@@ -224,10 +223,7 @@ pub(crate) fn after_list<E>(
             }
         }
         Err(_) => (
-            picker(
-                ended,
-                PickerStage::Failed("The consoles could not be listed."),
-            ),
+            picker(ended, PickerStage::Failed(text::picker_not_listed())),
             None,
         ),
     }
@@ -251,7 +247,7 @@ pub(crate) fn shows_consoles(screen: &UiScreen) -> bool {
 pub(crate) fn before_relist(screen: &UiScreen) -> UiScreen {
     match screen {
         UiScreen::Consoles {
-            ended: Some(Ended::Told(console_power::ASKED)),
+            ended: Some(Ended::AskedToTurnOff),
             stage,
         } => picker(None, stage.clone()),
         _ => screen.clone(),
@@ -323,11 +319,10 @@ pub(crate) fn asked_to_turn_off<'a>(
 /// The picker, about to list the consoles again, with the line that says
 /// what became of the request to turn a console off (#211).
 pub(crate) fn after_turn_off(result: Result<(), CommandError>) -> (UiScreen, Option<Job>) {
-    let line = match result {
-        Ok(()) => console_power::ASKED,
-        Err(error) => error.turn_off_line(),
-    };
-    listing(Some(Ended::Told(line)))
+    listing(Some(match result {
+        Ok(()) => Ended::AskedToTurnOff,
+        Err(error) => Ended::Told(error.turn_off_line()),
+    }))
 }
 
 fn starting(entry: &ConsoleEntry) -> (UiScreen, Option<Job>) {
@@ -342,11 +337,11 @@ pub(crate) fn after_check(check: &Result<(), StoredSignInError>) -> (UiScreen, O
     let note = match check {
         Ok(()) => return listing(None),
         Err(StoredSignInError::Missing) => None,
-        Err(StoredSignInError::Rejected) => Some("The stored sign-in no longer works."),
+        Err(StoredSignInError::Rejected) => Some(text::sign_in_stored_rejected()),
         Err(StoredSignInError::Auth(AuthError::Transport { .. })) => {
-            Some("Microsoft could not be reached, so the stored sign-in could not be checked.")
+            Some(text::sign_in_not_checked())
         }
-        Err(StoredSignInError::Auth(_)) => Some("The stored sign-in could not be used."),
+        Err(StoredSignInError::Auth(_)) => Some(text::sign_in_stored_not_used()),
     };
     requesting(note)
 }
@@ -467,17 +462,15 @@ pub(crate) fn after_action(screen: &UiScreen, action: Action) -> (UiScreen, Opti
     }
 }
 
-/// Why another tab does not open.
-const SAVE_FIRST: &str = "Save or cancel the changes first.";
-
 /// The screen beneath the settings on `screen`, for another tab to show;
 /// or, with unsaved changes, the settings with why they stay. Any other
 /// screen is as it was.
 pub(crate) fn leave_settings(screen: &UiScreen) -> Result<UiScreen, Box<UiScreen>> {
     match screen {
-        UiScreen::Settings { draft, .. } if draft.changed() => {
-            Err(Box::new(after_save(screen, Err(SAVE_FIRST))))
-        }
+        UiScreen::Settings { draft, .. } if draft.changed() => Err(Box::new(after_save(
+            screen,
+            Err(text::settings_save_first().into()),
+        ))),
         UiScreen::Settings { ended, stage, .. } => Ok(picker(ended.clone(), stage.clone())),
         _ => Ok(screen.clone()),
     }
@@ -618,7 +611,7 @@ pub(crate) fn after_pick(screen: &UiScreen, path: &std::path::Path) -> UiScreen 
 
 /// The screen after the settings on `screen` were saved, or were not for
 /// the reason given: the picker, or the settings with the reason.
-pub(crate) fn after_save(screen: &UiScreen, result: Result<(), &'static str>) -> UiScreen {
+pub(crate) fn after_save(screen: &UiScreen, result: Result<(), Cow<'static, str>>) -> UiScreen {
     match (screen, result) {
         (UiScreen::Settings { ended, stage, .. }, Ok(())) => UiScreen::Consoles {
             ended: ended.clone(),
@@ -663,10 +656,10 @@ fn failed(note: Option<&'static str>, error: &AuthError) -> UiScreen {
 /// The reason shown when the sign-in fails.
 pub(crate) fn failure_reason(error: &AuthError) -> &'static str {
     match error {
-        AuthError::SignInExpired => "The code expired before the sign-in.",
-        AuthError::SignInDeclined => "The sign-in was declined.",
-        AuthError::Transport { .. } => "Microsoft could not be reached.",
-        _ => "The sign-in failed.",
+        AuthError::SignInExpired => text::sign_in_expired(),
+        AuthError::SignInDeclined => text::sign_in_declined(),
+        AuthError::Transport { .. } => text::sign_in_unreachable(),
+        _ => text::sign_in_failed(),
     }
 }
 
@@ -675,9 +668,8 @@ pub(crate) fn minutes_left(expires_at: SystemTime, now: SystemTime) -> String {
     let left = expires_at.duration_since(now).unwrap_or(Duration::ZERO);
     let minutes = left.as_secs() / 60;
     match minutes {
-        0 => "The code works for less than a minute.".to_owned(),
-        1 => "The code works for 1 more minute.".to_owned(),
-        _ => format!("The code works for {minutes} more minutes."),
+        0 => text::sign_in_code_under_a_minute().to_owned(),
+        _ => text::sign_in_code_minutes(minutes),
     }
 }
 
@@ -708,13 +700,13 @@ pub(crate) fn show(
                 None
             }
             UiScreen::SigningOut => {
-                loading::show(ui, Some("Signing out"), &[]);
+                loading::show(ui, Some(text::loading_signing_out()), &[]);
                 None
             }
             UiScreen::SignIn { note, stage } => {
                 let hints: &[main_frame::Hint] = match stage {
                     SignInStage::Requesting => &[],
-                    SignInStage::Waiting | SignInStage::Failed(_) => &[("A", "Select")],
+                    SignInStage::Waiting | SignInStage::Failed(_) => &[("A", text::hint_select())],
                 };
                 main_frame::show(ui, None, None, hints, |ui| {
                     show_sign_in(ui, *stage, *note, auth)
@@ -741,8 +733,8 @@ pub(crate) fn show(
                 chosen.map(Action::ShowTab).or(action)
             }
             UiScreen::Settings { draft, .. } => {
-                let mut hints = vec![("A", "Change"), ("B", "Cancel")];
-                hints.extend(main_frame::TAB_HINTS);
+                let mut hints = vec![("A", text::hint_change()), ("B", text::hint_cancel())];
+                hints.extend(main_frame::tab_hints());
                 let (chosen, action) =
                     main_frame::show(ui, Some(Tab::Settings), battery, &hints, |ui| {
                         draft.show(ui)
@@ -756,10 +748,12 @@ pub(crate) fn show(
 /// What the controller's buttons do on `tab` of the picker.
 fn picker_hints(tab: Tab) -> Vec<main_frame::Hint> {
     let mut hints = match tab {
-        Tab::Library => vec![("A", "Play")],
-        Tab::Consoles | Tab::Settings => vec![("A", "Select"), ("X", "Turn off")],
+        Tab::Library => vec![("A", text::hint_play())],
+        Tab::Consoles | Tab::Settings => {
+            vec![("A", text::hint_select()), ("X", text::hint_turn_off())]
+        }
     };
-    hints.extend(main_frame::TAB_HINTS);
+    hints.extend(main_frame::tab_hints());
     hints
 }
 
@@ -770,12 +764,13 @@ fn show_ended(ui: &mut egui::Ui, ended: Option<&Ended>) {
         Some(Ended::WithReason {
             reason,
             stage: Some(stage),
-        }) => format!("{reason} ({stage})"),
+        }) => text::end_reason_and_stage(reason, stage),
         Some(Ended::WithReason {
             reason,
             stage: None,
         }) => (*reason).to_owned(),
         Some(Ended::Told(line)) => (*line).to_owned(),
+        Some(Ended::AskedToTurnOff) => text::turn_off_asked().to_owned(),
         Some(Ended::ByUser) | None => return,
     };
     egui::Frame::new()
@@ -793,17 +788,17 @@ fn show_ended(ui: &mut egui::Ui, ended: Option<&Ended>) {
 fn show_stage(ui: &mut egui::Ui, stage: &PickerStage) -> Option<Action> {
     match stage {
         PickerStage::Listing => {
-            ui.label("Asking for the consoles on the account");
+            ui.label(text::picker_listing());
             None
         }
         PickerStage::TurningOff(entry) => {
-            ui.label(format!("Asking {} to turn off", entry.name));
+            ui.label(text::picker_asking_to_turn_off(&entry.name));
             None
         }
         PickerStage::Failed(reason) => {
             ui.label(*reason);
             ui.add_space(12.0);
-            ui.add(theme::main_button("Try again"))
+            ui.add(theme::main_button(text::button_try_again()))
                 .clicked()
                 .then_some(Action::TryAgain)
         }
@@ -838,12 +833,12 @@ fn show_sign_in(
             ui.add_space(((ui.available_height() - SIGN_IN_HEIGHT) / 2.0).max(0.0));
             let wide = ui.available_width() >= 900.0;
             let what = |ui: &mut egui::Ui| {
-                ui.label(theme::semibold("Sign in with Microsoft", theme::TITLE));
+                ui.label(theme::semibold(text::sign_in_title(), theme::TITLE));
                 if let Some(note) = note {
                     ui.label(note);
                 }
                 ui.add_space(8.0);
-                ui.label("On a phone or computer, open");
+                ui.label(text::sign_in_open());
                 let address = theme::semibold(url, theme::HEADING);
                 if is_openable(url) {
                     // The column would stretch it.
@@ -851,7 +846,7 @@ fn show_sign_in(
                 } else {
                     ui.label(address);
                 }
-                ui.label("and enter the code.");
+                ui.label(text::sign_in_enter());
             };
             let the_code = |ui: &mut egui::Ui| {
                 egui::Frame::new()
@@ -860,13 +855,13 @@ fn show_sign_in(
                     .inner_margin(36)
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
-                        ui.label(theme::quiet("Your code"));
+                        ui.label(theme::quiet(text::sign_in_your_code()));
                         ui.label(theme::semibold(code, CODE_SIZE));
                         ui.add_space(12.0);
                         copy_button(ui, code);
                         ui.add_space(16.0);
                         ui.label(theme::quiet(minutes_left(*expires_at, SystemTime::now())));
-                        ui.label(theme::quiet("Waiting for the sign-in."));
+                        ui.label(theme::quiet(text::sign_in_waiting()));
                     });
             };
             if wide {
@@ -886,7 +881,7 @@ fn show_sign_in(
 
 /// The sign-in while there is no code to show.
 fn show_no_code(ui: &mut egui::Ui, stage: SignInStage, note: Option<&str>) -> Option<Action> {
-    ui.label(theme::semibold("Sign in with Microsoft", theme::TITLE));
+    ui.label(theme::semibold(text::sign_in_title(), theme::TITLE));
     ui.add_space(8.0);
     if let Some(note) = note {
         ui.label(note);
@@ -895,23 +890,27 @@ fn show_no_code(ui: &mut egui::Ui, stage: SignInStage, note: Option<&str>) -> Op
         SignInStage::Failed(reason) => {
             ui.label(reason);
             ui.add_space(12.0);
-            ui.add(theme::main_button("Get a new code"))
+            ui.add(theme::main_button(text::sign_in_new_code()))
                 .clicked()
                 .then_some(Action::NewCode)
         }
         SignInStage::Requesting | SignInStage::Waiting => {
-            ui.label("Asking Microsoft for a sign-in code");
+            ui.label(text::sign_in_asking());
             None
         }
     }
 }
 
-/// A button that copies `code`, and reads "Copied" once that code is
+/// A button that copies `code`, and reads text::sign_in_copied() once that code is
 /// copied.
 fn copy_button(ui: &mut egui::Ui, code: &str) {
     let id = egui::Id::unique("copied sign-in code");
     let copied = ui.data(|data| data.get_temp::<String>(id)).as_deref() == Some(code);
-    let label = if copied { "Copied" } else { "Copy the code" };
+    let label = if copied {
+        text::sign_in_copied()
+    } else {
+        text::sign_in_copy()
+    };
     let button = theme::main_button(label).min_size(egui::vec2(180.0, theme::CONTROL));
     // The column would stretch it.
     if ui.horizontal(|ui| ui.add(button)).inner.clicked() {
@@ -991,7 +990,7 @@ mod tests {
     #[test]
     fn asking_again_drops_the_turn_off_line_but_not_a_failure() {
         let choosing = PickerStage::Choosing(vec![entry("Loft")]);
-        let asked = picker(Some(Ended::Told(console_power::ASKED)), choosing.clone());
+        let asked = picker(Some(Ended::AskedToTurnOff), choosing.clone());
         assert_eq!(before_relist(&asked), picker(None, choosing.clone()));
 
         let refused = CommandError::RemoteOff.turn_off_line();
@@ -1030,17 +1029,19 @@ mod tests {
     #[test]
     fn each_outcome_lists_the_consoles_again_with_its_line_and_starts_nothing() {
         for (result, line) in [
-            (Ok(()), "The console was asked to turn off."),
+            (Ok(()), Ended::AskedToTurnOff),
             (
                 Err(CommandError::RemoteOff),
-                "The console did not turn off: its remote features are off. Turn them on in its settings, under Devices & connections, Remote features.",
+                Ended::Told(
+                    "The console did not turn off: its remote features are off. Turn them on in its settings, under Devices & connections, Remote features.",
+                ),
             ),
             (
                 Err(CommandError::Unreachable),
-                "The console did not turn off: Xbox Live could not be reached.",
+                Ended::Told("The console did not turn off: Xbox Live could not be reached."),
             ),
         ] {
-            let told = Some(Ended::Told(line));
+            let told = Some(line);
             assert_eq!(
                 after_turn_off(result),
                 (
@@ -1475,7 +1476,7 @@ mod tests {
         };
         match leave_settings(&settings).map_err(|screen| *screen) {
             Err(UiScreen::Settings { draft, .. }) => {
-                assert_eq!(draft.failure, Some(SAVE_FIRST));
+                assert_eq!(draft.failure, Some(text::settings_save_first().into()));
                 assert_eq!(draft.volume, 5);
             }
             other => panic!("the changes are lost: {other:?}"),
@@ -1576,7 +1577,7 @@ mod tests {
         assert_eq!(
             after_sign_out(&Err(())),
             (
-                sign_in(Some(NOT_DELETED), SignInStage::Requesting),
+                sign_in(Some(text::sign_in_not_deleted()), SignInStage::Requesting),
                 Some(Job::RequestCode)
             )
         );
@@ -1710,12 +1711,15 @@ mod tests {
         };
 
         assert_eq!(
-            after_action(&settings, Action::Settings(SettingsAction::Refused("No."))),
-            (with("No."), None)
+            after_action(
+                &settings,
+                Action::Settings(SettingsAction::Refused("No.".into()))
+            ),
+            (with("No.".into()), None)
         );
         assert_eq!(
-            after_save(&settings, Err("The settings could not be saved.")),
-            with("The settings could not be saved.")
+            after_save(&settings, Err("The settings could not be saved.".into())),
+            with("The settings could not be saved.".into())
         );
     }
 
@@ -1827,7 +1831,7 @@ mod tests {
         let (_, texts) = main_window_frame(&context, &entries, &mut library, Vec::new());
         let shown: Vec<&str> = texts.iter().map(|(text, _)| text.as_str()).collect();
         assert!(!shown.contains(&"Select"), "{shown:?}");
-        assert!(shown.contains(&crate::library::NO_GAMES), "{shown:?}");
+        assert!(shown.contains(&text::library_no_games()), "{shown:?}");
         let tab = texts.iter().find(|(text, _)| text == "Consoles").unwrap().1;
         let (action, _) =
             main_window_frame(&context, &entries, &mut library, click_at(tab.center()));

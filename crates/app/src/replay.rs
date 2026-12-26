@@ -21,7 +21,7 @@ use seriousx_core::{EncodedAudioPacket, EncodedVideoFrame};
 
 use crate::{
     h264_units::{Contents, ParameterSets, contents},
-    recording,
+    recording, text,
     transport_stream::{Clock, Gate, TS_CLOCK, TsMuxer},
     utc_time,
 };
@@ -197,7 +197,7 @@ fn run(
                 }
                 Err(error) => {
                     tracing::warn!(kind = ?error.kind(), "the replay's save could not start");
-                    let _ = outcomes.send(SaveOutcome::Failed("The replay could not be saved."));
+                    let _ = outcomes.send(SaveOutcome::Failed(text::notice_replay_not_started()));
                 }
             }
         }
@@ -439,7 +439,7 @@ fn save(entries: &[Entry], folder: Option<PathBuf>, now: SystemTime) -> SaveOutc
         }
         Err(error) => {
             tracing::warn!(kind = ?error.kind(), "the replay file could not be written");
-            SaveOutcome::Failed("The file could not be written.")
+            SaveOutcome::Failed(text::file_not_written())
         }
     }
 }

@@ -6,6 +6,8 @@ use std::fmt;
 
 use winit::keyboard::KeyCode;
 
+use crate::{key_names, text};
+
 /// Each key that can be bound, with the name that `winit` gives it, which
 /// is its W3C UI Events `code` value.
 macro_rules! bindable {
@@ -246,6 +248,26 @@ impl fmt::Display for Binding {
     }
 }
 
+impl Binding {
+    /// The binding as the settings name it, in the language shown.
+    pub(crate) fn shown(&self) -> String {
+        let mut parts = Vec::new();
+        if self.modifiers.ctrl {
+            parts.push(text::key_ctrl().to_owned());
+        }
+        if self.modifiers.alt {
+            parts.push(text::key_alt().to_owned());
+        }
+        if self.modifiers.shift {
+            parts.push(text::key_shift().to_owned());
+        }
+        if let Some(name) = self.key.and_then(name_of) {
+            parts.push(key_names::full(name));
+        }
+        parts.join("+")
+    }
+}
+
 /// Why the text of a binding cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("a key binding is written as Ctrl, Alt and Shift in that order, then one key, joined by +")]
@@ -317,6 +339,19 @@ impl ClientAction {
 
     /// The action as the settings name it.
     pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::NextWindowMode => text::action_next_window_mode(),
+            Self::LetGoPointer => text::action_let_go_pointer(),
+            Self::ShowOverlay => text::action_show_overlay(),
+            Self::SaveReplay => text::action_save_replay(),
+            Self::SaveScreenshot => text::action_save_screenshot(),
+            Self::Mute => text::action_mute(),
+        }
+    }
+
+    /// The action in English, as an error of the configuration file names
+    /// it.
+    fn english(self) -> &'static str {
         match self {
             Self::NextWindowMode => "Next window mode",
             Self::LetGoPointer => "Let go of the pointer",
@@ -454,66 +489,32 @@ impl Default for KeyBindings {
 pub(crate) struct KeysError(ClientAction, ClientAction);
 
 impl KeysError {
-    /// The line that the settings screen shows.
-    pub(crate) fn line(self) -> &'static str {
-        use ClientAction::{
-            LetGoPointer, Mute, NextWindowMode, SaveReplay, SaveScreenshot, ShowOverlay,
-        };
-        match (self.0, self.1) {
-            (NextWindowMode, LetGoPointer) | (LetGoPointer, NextWindowMode) => {
-                "Next window mode and Let go of the pointer have the same key."
-            }
-            (NextWindowMode, ShowOverlay) | (ShowOverlay, NextWindowMode) => {
-                "Next window mode and Show or hide the delay overlay have the same key."
-            }
-            (LetGoPointer, ShowOverlay) | (ShowOverlay, LetGoPointer) => {
-                "Let go of the pointer and Show or hide the delay overlay have the same key."
-            }
-            (NextWindowMode, SaveReplay) | (SaveReplay, NextWindowMode) => {
-                "Next window mode and Save an instant replay have the same key."
-            }
-            (LetGoPointer, SaveReplay) | (SaveReplay, LetGoPointer) => {
-                "Let go of the pointer and Save an instant replay have the same key."
-            }
-            (ShowOverlay, SaveReplay) | (SaveReplay, ShowOverlay) => {
-                "Show or hide the delay overlay and Save an instant replay have the same key."
-            }
-            (NextWindowMode, SaveScreenshot) | (SaveScreenshot, NextWindowMode) => {
-                "Next window mode and Save a screenshot have the same key."
-            }
-            (LetGoPointer, SaveScreenshot) | (SaveScreenshot, LetGoPointer) => {
-                "Let go of the pointer and Save a screenshot have the same key."
-            }
-            (ShowOverlay, SaveScreenshot) | (SaveScreenshot, ShowOverlay) => {
-                "Show or hide the delay overlay and Save a screenshot have the same key."
-            }
-            (SaveReplay, SaveScreenshot) | (SaveScreenshot, SaveReplay) => {
-                "Save an instant replay and Save a screenshot have the same key."
-            }
-            (NextWindowMode, Mute) | (Mute, NextWindowMode) => {
-                "Next window mode and Mute the sound have the same key."
-            }
-            (LetGoPointer, Mute) | (Mute, LetGoPointer) => {
-                "Let go of the pointer and Mute the sound have the same key."
-            }
-            (ShowOverlay, Mute) | (Mute, ShowOverlay) => {
-                "Show or hide the delay overlay and Mute the sound have the same key."
-            }
-            (SaveReplay, Mute) | (Mute, SaveReplay) => {
-                "Save an instant replay and Mute the sound have the same key."
-            }
-            (SaveScreenshot, Mute) | (Mute, SaveScreenshot) => {
-                "Save a screenshot and Mute the sound have the same key."
-            }
-            // `check` never pairs an action with itself.
-            _ => "Two actions have the same key.",
+    /// The two actions in the order in which the settings list them.
+    fn ordered(self) -> (ClientAction, ClientAction) {
+        let place = |action| ClientAction::ALL.iter().position(|one| *one == action);
+        if place(self.0) <= place(self.1) {
+            (self.0, self.1)
+        } else {
+            (self.1, self.0)
         }
+    }
+
+    /// The line that the settings screen shows.
+    pub(crate) fn shown(self) -> String {
+        let (first, second) = self.ordered();
+        text::settings_same_key(first.name(), second.name())
     }
 }
 
 impl fmt::Display for KeysError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.line())
+        let (first, second) = self.ordered();
+        write!(
+            f,
+            "{} and {} have the same key.",
+            first.english(),
+            second.english()
+        )
     }
 }
 
@@ -867,13 +868,13 @@ mod tests {
     fn every_pair_of_actions_has_a_line_that_names_both() {
         for (index, &first) in ClientAction::ALL.iter().enumerate() {
             for &second in &ClientAction::ALL[index + 1..] {
-                let line = KeysError(first, second).line();
+                let line = KeysError(first, second).shown();
 
                 assert_eq!(
                     line,
                     format!("{} and {} have the same key.", first.name(), second.name()),
                 );
-                assert_eq!(KeysError(second, first).line(), line);
+                assert_eq!(KeysError(second, first).shown(), line);
             }
         }
     }

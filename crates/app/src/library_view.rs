@@ -1,4 +1,4 @@
-//! The "My library" tab of the main window (#212,
+//! The text::tab_library() tab of the main window (#212,
 //! [record](../../../docs/decisions/library.md)): a console's games as a
 //! grid of tiles, with their art, from the list kept on disk at once and
 //! then from Xbox Live. Choosing a tile starts a session that launches the
@@ -9,10 +9,9 @@ use std::{collections::HashMap, fs};
 use crate::{
     console_library::Game,
     game_art,
-    library::NO_GAMES,
     library_store::LibraryStore,
     screens::{Action, ConsoleEntry},
-    theme,
+    text, theme,
 };
 
 /// The least width and height of a tile's picture, in points: a row's tiles
@@ -24,8 +23,6 @@ const TILE_GAP: f32 = 20.0;
 const TILE_NAME: f32 = 32.0;
 /// The space left at the right for the scroll bar.
 const SCROLL_BAR: f32 = 14.0;
-/// The line shown while Xbox Live is asked.
-pub(crate) const UPDATING: &str = "Updating the library";
 
 /// The share of the window's height that the overlay in a session takes
 /// at most.
@@ -38,7 +35,7 @@ const OVERLAY_SHARE_OF_WIDTH: f32 = 0.8;
 pub(crate) enum Overlay {
     /// Still open.
     Open,
-    /// Closed with "Close", Escape or B.
+    /// Closed with text::button_close(), Escape or B.
     Closed,
     /// Closed by choosing the game of this product ID.
     Chosen(String),
@@ -167,9 +164,10 @@ impl LibraryView {
     /// has nothing to say.
     pub(crate) fn state_line(&self) -> Option<&'static str> {
         if self.updating {
-            Some(UPDATING)
+            Some(text::library_updating())
         } else {
-            self.line.or(self.games.is_empty().then_some(NO_GAMES))
+            self.line
+                .or(self.games.is_empty().then_some(text::library_no_games()))
         }
     }
 
@@ -177,7 +175,7 @@ impl LibraryView {
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, entries: &[ConsoleEntry]) -> Option<Action> {
         let mut action = None;
         ui.horizontal(|ui| {
-            ui.heading("My library");
+            ui.heading(text::tab_library());
             if let Some(line) = self.state_line() {
                 ui.add_space(12.0);
                 ui.label(theme::quiet(line));
@@ -185,7 +183,7 @@ impl LibraryView {
             if entries.len() > 1 {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     action = self.console_list(ui, entries);
-                    ui.label(theme::quiet("Games on"));
+                    ui.label(theme::quiet(text::library_games_on()));
                 });
             }
         });
@@ -285,7 +283,7 @@ impl LibraryView {
                         ui.set_min_width(size.x);
                         ui.set_max_size(size);
                         ui.horizontal(|ui| {
-                            ui.heading("My library");
+                            ui.heading(text::tab_library());
                             if let Some(line) = self.state_line() {
                                 ui.add_space(12.0);
                                 ui.label(theme::quiet(line));
@@ -293,7 +291,7 @@ impl LibraryView {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if ui.button("Close").clicked() {
+                                    if ui.button(text::button_close()).clicked() {
                                         outcome = Overlay::Closed;
                                     }
                                 },
@@ -546,7 +544,12 @@ mod tests {
         let mut view = view_with(Vec::new());
 
         let (_, texts) = frame(&context, &mut view, &entries, Vec::new());
-        assert!(texts.iter().any(|(text, _)| text == NO_GAMES), "{texts:?}");
+        assert!(
+            texts
+                .iter()
+                .any(|(text, _)| text == text::library_no_games()),
+            "{texts:?}"
+        );
         click_text(&context, &mut view, &entries, &texts, "Den");
         frame(&context, &mut view, &entries, Vec::new());
         let (_, texts) = frame(&context, &mut view, &entries, Vec::new());

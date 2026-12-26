@@ -30,6 +30,7 @@ pub mod input_delay;
 #[cfg(test)]
 mod interface_pictures;
 mod key_bindings;
+mod key_names;
 mod keyboard_mouse_window;
 mod last_console;
 mod library;
@@ -71,6 +72,15 @@ mod store_catalog;
 pub mod stored_sign_in;
 mod stream_bar;
 mod system_font;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        unused_imports,
+        reason = "the language setting chooses the language"
+    )
+)]
+mod text;
 mod theme;
 mod title_hub;
 pub mod title_info;
@@ -78,10 +88,13 @@ mod transport_stream;
 mod ui_draw;
 mod ui_pad;
 mod ui_painter;
-// The build script's icon resource, compiled here for its tests.
+// The build script's own modules, compiled here for their tests.
 #[cfg(test)]
 #[path = "../build/icon_resource.rs"]
 mod icon_resource;
+#[cfg(test)]
+#[path = "../build/language_texts.rs"]
+mod language_texts;
 mod user_dirs;
 mod utc_time;
 mod virtual_keys;

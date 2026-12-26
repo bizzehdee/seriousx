@@ -140,7 +140,7 @@ impl SessionSettings {
                     tracing::info!("the settings were saved in a session");
                     return Some(Closed::Saved(settings, mode));
                 }
-                Err(failure) => self.draft.failure = Some(failure),
+                Err(failure) => self.draft.failure = Some(failure.into()),
             },
             SettingsAction::Refused(failure) => self.draft.failure = Some(failure),
             // A second press while the chooser is open is ignored.
@@ -347,7 +347,10 @@ mod tests {
         );
 
         assert_eq!(closed, None);
-        assert_eq!(window.draft.failure, Some(SaveError::Unwritable.line()));
+        assert_eq!(
+            window.draft.failure,
+            Some(SaveError::Unwritable.line().into())
+        );
     }
 
     #[test]
@@ -356,14 +359,14 @@ mod tests {
         let mut window = SessionSettings::new(draft(), Some(file.0.clone()));
 
         let closed = window.act(
-            SettingsAction::Refused("The recordings folder does not exist."),
+            SettingsAction::Refused("The recordings folder does not exist.".into()),
             no_chooser,
         );
 
         assert_eq!(closed, None);
         assert_eq!(
             window.draft.failure,
-            Some("The recordings folder does not exist.")
+            Some("The recordings folder does not exist.".into())
         );
         assert!(!file.0.exists());
     }

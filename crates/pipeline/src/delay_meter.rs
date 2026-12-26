@@ -27,28 +27,6 @@ impl DelaySummary {
     pub fn frames_per_second(&self) -> f64 {
         f64::from(self.frames) / self.period.as_secs_f64()
     }
-
-    /// The lines of the overlay.
-    pub fn lines(&self) -> Vec<String> {
-        let row = |name: &str, stage: StageDelay| {
-            format!(
-                "{name:<8}{:>6.1} {:>6.1} ms",
-                millis(stage.mean),
-                millis(stage.max)
-            )
-        };
-        vec![
-            format!("{:<8}{:>6} {:>6}", "delay", "mean", "max"),
-            row("decode", self.decode),
-            row("present", self.present),
-            row("total", self.total),
-            format!("{:.0} frames per second", self.frames_per_second()),
-        ]
-    }
-}
-
-fn millis(duration: Duration) -> f64 {
-    duration.as_secs_f64() * 1000.0
 }
 
 /// Measures the delay of each stage of the frames that are shown, the same
@@ -177,36 +155,5 @@ mod tests {
 
         assert_eq!(next.decode.max, MS);
         assert_eq!(next.frames, 101);
-    }
-
-    #[test]
-    fn the_lines_give_each_stage_and_the_rate() {
-        let summary = DelaySummary {
-            frames: 60,
-            period: Duration::from_secs(1),
-            decode: StageDelay {
-                mean: Duration::from_micros(1400),
-                max: Duration::from_micros(2100),
-            },
-            present: StageDelay {
-                mean: Duration::from_micros(300),
-                max: Duration::from_micros(900),
-            },
-            total: StageDelay {
-                mean: Duration::from_micros(1700),
-                max: Duration::from_micros(2800),
-            },
-        };
-
-        assert_eq!(
-            summary.lines(),
-            [
-                "delay     mean    max",
-                "decode     1.4    2.1 ms",
-                "present    0.3    0.9 ms",
-                "total      1.7    2.8 ms",
-                "60 frames per second",
-            ]
-        );
     }
 }

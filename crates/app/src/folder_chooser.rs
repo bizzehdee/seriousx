@@ -5,7 +5,7 @@ use std::{future::Future, path::PathBuf, pin::Pin};
 
 use winit::window::Window;
 
-use crate::recording;
+use crate::{recording, text};
 
 /// The system's folder chooser, open for the recordings folder: the
 /// folder chosen, or none when the user closed it.
@@ -23,7 +23,7 @@ pub(crate) async fn next_pick(pick: &mut Option<FolderPick>) -> Option<rfd::File
 /// at the Videos folder.
 pub(crate) fn pick_folder(window: &Window, folder: Option<PathBuf>) -> FolderPick {
     let mut dialog = rfd::AsyncFileDialog::new()
-        .set_title("Recordings folder")
+        .set_title(text::settings_folder_chooser())
         .set_parent(window);
     if let Some(folder) = folder.or_else(recording::folder) {
         dialog = dialog.set_directory(folder);

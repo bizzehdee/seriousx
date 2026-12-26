@@ -21,6 +21,7 @@ use crate::{
         SessionStart, Volume,
     },
     key_bindings::{ClientAction, KeyBindings},
+    text,
 };
 
 /// A new configuration folder and file are for the user alone.
@@ -145,9 +146,9 @@ impl SaveError {
     /// The line that the settings screen shows.
     pub(crate) fn line(&self) -> &'static str {
         match self {
-            Self::Unreadable => "The configuration file could not be read.",
-            Self::Invalid => "These settings are not valid.",
-            Self::Unwritable => "The settings could not be saved.",
+            Self::Unreadable => text::settings_file_not_read(),
+            Self::Invalid => text::settings_invalid(),
+            Self::Unwritable => text::settings_not_saved(),
         }
     }
 }

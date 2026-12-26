@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// The line printed for a console with no games.
-pub(crate) const NO_GAMES: &str = "The console lists no games.";
+const NO_GAMES: &str = "The console lists no games.";
 
 /// A game could not be chosen from the console's list.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]

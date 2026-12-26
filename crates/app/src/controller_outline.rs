@@ -9,7 +9,7 @@ use seriousx_input::{
     PadTarget, Stick,
 };
 
-use crate::theme;
+use crate::{key_names, text, theme};
 
 /// A point in the layout's units.
 type Point = (f32, f32);
@@ -143,15 +143,15 @@ pub(crate) fn label(button: Button) -> &'static str {
         Button::Y => "Y",
         Button::LeftShoulder => "LB",
         Button::RightShoulder => "RB",
-        Button::View => "View",
-        Button::Menu => "Menu",
-        Button::Nexus => "Guide",
-        Button::LeftThumb => "Left stick",
-        Button::RightThumb => "Right stick",
-        Button::DPadUp => "Up",
-        Button::DPadDown => "Down",
-        Button::DPadLeft => "Left",
-        Button::DPadRight => "Right",
+        Button::View => text::controller_view(),
+        Button::Menu => text::controller_menu(),
+        Button::Nexus => text::controller_guide(),
+        Button::LeftThumb => text::controller_left_stick(),
+        Button::RightThumb => text::controller_right_stick(),
+        Button::DPadUp => text::controller_up(),
+        Button::DPadDown => text::controller_down(),
+        Button::DPadLeft => text::controller_left(),
+        Button::DPadRight => text::controller_right(),
     }
 }
 
@@ -292,7 +292,7 @@ pub(crate) fn show(ui: &mut egui::Ui, shown: &Shown<'_>) -> Option<Button> {
                 arrow: dpad_arrow(button),
                 used: !senders.is_empty(),
                 note: (senders != [button] && !senders.is_empty())
-                    .then(|| format!("from {}", names.join("+"))),
+                    .then(|| text::controller_from(names.join("+"))),
                 side: pad_side(PadTarget::Button(button)),
                 lit: shown.lit == Some(button),
                 waiting: shown.waiting == Some(button),
@@ -622,19 +622,17 @@ pub(crate) fn pad_label(target: PadTarget) -> String {
         PadTarget::Button(button) => label(button).to_owned(),
         PadTarget::LeftTrigger => "LT".to_owned(),
         PadTarget::RightTrigger => "RT".to_owned(),
-        PadTarget::Stick(stick, direction) => {
-            let stick = match stick {
-                Stick::Left => "Left stick",
-                Stick::Right => "Right stick",
-            };
-            let direction = match direction {
-                Direction::Up => "up",
-                Direction::Down => "down",
-                Direction::Left => "left",
-                Direction::Right => "right",
-            };
-            format!("{stick} {direction}")
+        PadTarget::Stick(stick, direction) => match (stick, direction) {
+            (Stick::Left, Direction::Up) => text::controller_left_stick_up(),
+            (Stick::Left, Direction::Down) => text::controller_left_stick_down(),
+            (Stick::Left, Direction::Left) => text::controller_left_stick_left(),
+            (Stick::Left, Direction::Right) => text::controller_left_stick_right(),
+            (Stick::Right, Direction::Up) => text::controller_right_stick_up(),
+            (Stick::Right, Direction::Down) => text::controller_right_stick_down(),
+            (Stick::Right, Direction::Left) => text::controller_right_stick_left(),
+            (Stick::Right, Direction::Right) => text::controller_right_stick_right(),
         }
+        .to_owned(),
     }
 }
 
@@ -642,14 +640,14 @@ pub(crate) fn pad_label(target: PadTarget) -> String {
 pub(crate) fn input_label(input: &PadInput) -> String {
     match input {
         PadInput::Mouse(button) => match button {
-            MouseButton::Left => "Left click",
-            MouseButton::Right => "Right click",
-            MouseButton::Middle => "Middle click",
-            MouseButton::Back => "Back button",
-            MouseButton::Forward => "Forward button",
+            MouseButton::Left => text::controller_left_click(),
+            MouseButton::Right => text::controller_right_click(),
+            MouseButton::Middle => text::controller_middle_click(),
+            MouseButton::Back => text::controller_back_click(),
+            MouseButton::Forward => text::controller_forward_click(),
         }
         .to_owned(),
-        PadInput::Key(name) => key_label(name),
+        PadInput::Key(name) => key_names::short(name),
     }
 }
 
@@ -657,52 +655,26 @@ pub(crate) fn input_label(input: &PadInput) -> String {
 fn input_short_label(input: &PadInput) -> String {
     match input {
         PadInput::Mouse(button) => match button {
-            MouseButton::Left => "LMB",
-            MouseButton::Right => "RMB",
-            MouseButton::Middle => "MMB",
-            MouseButton::Back => "Mouse 4",
-            MouseButton::Forward => "Mouse 5",
+            MouseButton::Left => text::controller_left_click_short(),
+            MouseButton::Right => text::controller_right_click_short(),
+            MouseButton::Middle => text::controller_middle_click_short(),
+            MouseButton::Back => text::controller_mouse_4(),
+            MouseButton::Forward => text::controller_mouse_5(),
         }
         .to_owned(),
-        PadInput::Key(name) => key_label(name),
-    }
-}
-
-/// A key's W3C `code` name as a person names the key: `KeyW` as W,
-/// `ArrowUp` as Up, `ShiftLeft` as LShift.
-fn key_label(name: &str) -> String {
-    for prefix in ["Key", "Digit", "Arrow"] {
-        if let Some(rest) = name.strip_prefix(prefix) {
-            return rest.to_owned();
-        }
-    }
-    for (side, short) in [("Left", "L"), ("Right", "R")] {
-        for modifier in ["Shift", "Control", "Alt"] {
-            if name == format!("{modifier}{side}") {
-                let modifier = if modifier == "Control" {
-                    "Ctrl"
-                } else {
-                    modifier
-                };
-                return format!("{short}{modifier}");
-            }
-        }
-    }
-    match name {
-        "Escape" => "Esc".to_owned(),
-        other => other.replace("Numpad", "Num "),
+        PadInput::Key(name) => key_names::short(name),
     }
 }
 
 /// The text inside a button's shape.
 fn short_label(button: Button) -> &'static str {
     match button {
-        Button::LeftThumb => "LS",
-        Button::RightThumb => "RS",
-        Button::DPadUp => "Up",
-        Button::DPadDown => "Dn",
-        Button::DPadLeft => "Lt",
-        Button::DPadRight => "Rt",
+        Button::LeftThumb => text::controller_left_stick_short(),
+        Button::RightThumb => text::controller_right_stick_short(),
+        Button::DPadUp => text::controller_up_short(),
+        Button::DPadDown => text::controller_down_short(),
+        Button::DPadLeft => text::controller_left_short(),
+        Button::DPadRight => text::controller_right_short(),
         other => label(other),
     }
 }

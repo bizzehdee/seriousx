@@ -4,59 +4,42 @@
 
 use seriousx_pipeline::{GraphicsError, SelectionError};
 
-use crate::{cli::CliError, library::LibraryError, play::PlayError, session_end};
-
-/// The line under every reason.
-const DETAILS: &str = "Run `seriousx --verbose` in a terminal for the details.";
+use crate::{cli::CliError, library::LibraryError, play::PlayError, session_end, text};
 
 /// The sentence that says why the window's run ended with `error`.
 pub(crate) fn reason(error: &CliError) -> String {
     match error {
-        CliError::Config(error) => format!("The configuration file could not be read: {error}."),
+        CliError::Config(error) => text::error_config(error),
         CliError::Play(error) => play_reason(error).to_owned(),
         CliError::StoredSignIn(_) => stored_sign_in_reason().to_owned(),
-        _ => "SeriousX could not start.".to_owned(),
+        _ => text::error_not_started().to_owned(),
     }
 }
 
 fn stored_sign_in_reason() -> &'static str {
-    "The stored sign-in could not be used. Run `seriousx` to sign in again."
+    text::error_stored_sign_in()
 }
 
 fn play_reason(error: &PlayError) -> &'static str {
     match error {
-        PlayError::EventLoop(_) | PlayError::Window(_) => "The window could not be opened.",
-        PlayError::Surface(_) => "The GPU cannot draw in the window. Check the graphics driver.",
-        PlayError::Graphics(GraphicsError::NoAdapter(_)) => {
-            "No GPU on this computer can draw the window. Check the graphics driver."
-        }
-        PlayError::Graphics(GraphicsError::Device(_)) => {
-            "The GPU stopped working. Check the graphics driver."
-        }
+        PlayError::EventLoop(_) | PlayError::Window(_) => text::error_window(),
+        PlayError::Surface(_) => text::error_surface(),
+        PlayError::Graphics(GraphicsError::NoAdapter(_)) => text::error_no_gpu(),
+        PlayError::Graphics(GraphicsError::Device(_)) => text::error_gpu_stopped(),
         PlayError::Selection(SelectionError::UnknownDecoder { .. }) => {
-            "The decoder named in seriousx.toml or on the command line is not in this build."
+            text::error_unknown_decoder()
         }
         PlayError::Selection(SelectionError::UnknownRenderer { .. }) => {
-            "The renderer named in seriousx.toml or on the command line is not in this build."
+            text::error_unknown_renderer()
         }
-        PlayError::Selection(SelectionError::NoDecoder(_)) => {
-            "No video decoder works on this computer. Installing FFmpeg adds one that decodes without the GPU's video decoder."
-        }
-        PlayError::Selection(SelectionError::NoRenderer(_)) => {
-            "No renderer works on this computer. Check the graphics driver."
-        }
+        PlayError::Selection(SelectionError::NoDecoder(_)) => text::error_no_decoder(),
+        PlayError::Selection(SelectionError::NoRenderer(_)) => text::error_no_renderer(),
         PlayError::StoredSignIn(_) => stored_sign_in_reason(),
-        PlayError::Runtime(_) | PlayError::Setup(_) => "SeriousX could not start.",
-        PlayError::StreamThreadLost => "The video stopped unexpectedly.",
-        PlayError::Library(LibraryError::List(_)) => {
-            "The console's games could not be listed. Check that its remote features are on."
-        }
-        PlayError::Library(LibraryError::NoGame) => {
-            "The console lists no game with that name or product ID. Run `seriousx library` to see them."
-        }
-        PlayError::Library(LibraryError::SeveralGames(_)) => {
-            "Several of the console's games have that name. Give the product ID that `seriousx library` prints."
-        }
+        PlayError::Runtime(_) | PlayError::Setup(_) => text::error_not_started(),
+        PlayError::StreamThreadLost => text::error_video_stopped(),
+        PlayError::Library(LibraryError::List(_)) => text::error_no_games_listed(),
+        PlayError::Library(LibraryError::NoGame) => text::error_no_game(),
+        PlayError::Library(LibraryError::SeveralGames(_)) => text::error_several_games(),
         PlayError::Transport(_) | PlayError::Stream(_) | PlayError::Live(_) => {
             session_end::reason(error)
         }
@@ -65,7 +48,7 @@ fn play_reason(error: &PlayError) -> &'static str {
 
 /// The message box's text for `error`.
 pub(crate) fn message(error: &CliError) -> String {
-    format!("{}\n\n{DETAILS}", reason(error))
+    format!("{}\n\n{}", reason(error), text::error_details())
 }
 
 /// Shows `error`'s reason in a system message box, and returns when the
