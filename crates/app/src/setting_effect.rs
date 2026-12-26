@@ -52,6 +52,8 @@ pub(crate) enum Setting {
     MuteUnfocused,
     /// The poor connection warning (#216).
     ConnectionWarning,
+    /// The window's language (#243).
+    Language,
     /// The settings of each game (#214).
     Profiles,
 }
@@ -67,6 +69,7 @@ impl Setting {
             | Self::Volume
             | Self::MuteUnfocused
             | Self::ConnectionWarning
+            | Self::Language
             // A game's profile applies at once in a session.
             | Self::Profiles
             // Read when a session ends, after a save in it has applied.
@@ -130,6 +133,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         volume,
         mute_unfocused,
         connection_warning_off,
+        language,
         profiles,
     } = draft;
     let Settings {
@@ -157,6 +161,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         volume: running_volume,
         mute_unfocused: running_mute_unfocused,
         connection_warning_off: running_connection_warning_off,
+        language: running_language,
         profiles: running_profiles,
     } = running;
     let present = |mode: &Option<_>| mode.map(PresentMode::from).unwrap_or_default();
@@ -240,6 +245,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
             Setting::ConnectionWarning,
             connection_warning_off != running_connection_warning_off,
         ),
+        (Setting::Language, language != running_language),
         (Setting::Profiles, profiles != running_profiles),
     ]
     .into_iter()
@@ -286,6 +292,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         volume,
         mute_unfocused,
         connection_warning_off,
+        language,
         profiles,
     } = saved.clone();
     Settings {
@@ -313,6 +320,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         volume,
         mute_unfocused,
         connection_warning_off,
+        language,
         profiles,
     }
 }
@@ -340,6 +348,7 @@ mod tests {
             Volume,
         },
         key_bindings::{Binding, ClientAction},
+        text::Language,
     };
 
     /// Each setting, and settings that differ from the default in it alone.
@@ -512,6 +521,13 @@ mod tests {
                 },
             ),
             (
+                Setting::Language,
+                Settings {
+                    language: Some(Language::ENGLISH),
+                    ..base.clone()
+                },
+            ),
+            (
                 Setting::Profiles,
                 Settings {
                     profiles: Profiles::from([("66591171".to_owned(), Profile::default())]),
@@ -553,6 +569,7 @@ mod tests {
                 (Setting::Volume, Effect::AtOnce),
                 (Setting::MuteUnfocused, Effect::AtOnce),
                 (Setting::ConnectionWarning, Effect::AtOnce),
+                (Setting::Language, Effect::AtOnce),
                 (Setting::Profiles, Effect::AtOnce),
             ]
         );

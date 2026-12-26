@@ -106,7 +106,8 @@ use crate::{
     stall_watch::StallWatch,
     stored_sign_in::{self, StoredSignInError},
     stream_bar::{self, BarAction, BarState, StreamBar},
-    text, theme,
+    text::{self, Language},
+    theme,
     title_hub::TitleHub,
     title_info::TitleInfo,
     ui_draw::UiDraw,
@@ -196,6 +197,8 @@ pub struct PlayOptions {
     pub mute_unfocused: bool,
     /// Whether the poor connection warning is turned off (#216).
     pub connection_warning_off: bool,
+    /// The window's language; none for the system's (#243).
+    pub(crate) language: Option<Language>,
     /// The client's own keys.
     pub keys: KeyBindings,
     /// The controllers' button mappings, by controller name.
@@ -287,6 +290,7 @@ fn run_window(options: PlayOptions, sign_in: SignIn, mode: Mode) -> Result<(), P
     let event_loop = EventLoop::<ToWindow>::with_user_event()
         .build()
         .map_err(PlayError::EventLoop)?;
+    text::show_in(Language::wanted(options.language));
     let keys = options.keys;
     let mut app = PlayWindow {
         start: Some((options, sign_in, mode)),
@@ -1228,7 +1232,7 @@ impl Screen {
 
 impl Screen {
     /// Applies the settings saved in a session that take effect at once
-    /// (#163): the window mode, the client's keys, the scaling filter,
+    /// (#163): the language, the window mode, the client's keys, the scaling filter,
     /// the sound's catch-up, the screenshots folder, the volume and the
     /// mute while the window is not focused. The session bar
     /// keeps the recordings folder.
@@ -1237,6 +1241,7 @@ impl Screen {
         self.sound_level.volume = settings.volume.unwrap_or_default();
         self.sound_level.mute_unfocused = settings.mute_unfocused;
         self.connection_warning = !settings.connection_warning_off;
+        text::show_in(Language::wanted(settings.language));
         // The window thread has gone when the window is closing.
         let _ = self.proxy.send_event(ToWindow::SetMode(mode));
         let _ = self.proxy.send_event(ToWindow::SetKeys(settings.keys));
@@ -2621,6 +2626,7 @@ fn adopt_saved(
 ) -> SessionStart {
     let in_use = window_form(&options.input);
     apply_settings(saved, options);
+    text::show_in(Language::wanted(saved.language));
     *running = setting_effect::applied(running, saved);
     let wanted = window_form(&options.input);
     if let Some(sender) = follow_keyboard_mouse(keyboard_mouse, in_use, wanted) {
@@ -2667,6 +2673,7 @@ fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.volume = settings.volume.unwrap_or_default();
     options.mute_unfocused = settings.mute_unfocused;
     options.connection_warning_off = settings.connection_warning_off;
+    options.language = settings.language;
     options.button_maps = settings.button_maps.clone();
     options.virtual_pad = settings.virtual_pad.clone();
     options.profiles = settings.profiles.clone();

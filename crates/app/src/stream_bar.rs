@@ -154,8 +154,13 @@ impl StreamBar {
                     ui.spacing_mut().button_padding.x = 14.0;
                     ui.spacing_mut().item_spacing.x = 10.0;
                 }
-                theme::over_video().show(ui, |ui| {
-                    ui.horizontal(|ui| {
+                let frame = theme::over_video();
+                let sides = 2.0 * MARGIN + frame.total_margin().sum().x;
+                frame.show(ui, |ui| {
+                    // A second row takes what has no room, as a language
+                    // with longer words needs (#243).
+                    ui.set_max_width(ui.ctx().content_rect().width() - sides);
+                    ui.horizontal_wrapped(|ui| {
                         if ui
                             .add(theme::danger_button(text::bar_end_session()))
                             .clicked()
@@ -208,7 +213,8 @@ impl StreamBar {
                             action = Some(BarAction::OpenSettings);
                         }
                         if let Some(battery) = battery {
-                            ui.label(battery);
+                            // Whole on the next row, not wrapped within.
+                            ui.add(egui::Label::new(battery).extend());
                         }
                     });
                     if let Some(field) = &mut self.field {
@@ -259,7 +265,7 @@ enum FieldOutcome {
     Cancel,
 }
 
-/// Draws the field for a recording's name, with text::bar_start() and text::button_cancel(), and
+/// Draws the field for a recording's name, with "Start" and "Cancel", and
 /// why the last start failed. Enter starts and Escape cancels.
 fn name_field(ui: &mut egui::Ui, field: &mut NameField) -> FieldOutcome {
     let mut outcome = FieldOutcome::Nothing;

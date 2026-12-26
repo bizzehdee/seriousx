@@ -1,4 +1,4 @@
-//! The text::tab_library() tab of the main window (#212,
+//! The "My library" tab of the main window (#212,
 //! [record](../../../docs/decisions/library.md)): a console's games as a
 //! grid of tiles, with their art, from the list kept on disk at once and
 //! then from Xbox Live. Choosing a tile starts a session that launches the
@@ -35,7 +35,7 @@ const OVERLAY_SHARE_OF_WIDTH: f32 = 0.8;
 pub(crate) enum Overlay {
     /// Still open.
     Open,
-    /// Closed with text::button_close(), Escape or B.
+    /// Closed with "Close", Escape or B.
     Closed,
     /// Closed by choosing the game of this product ID.
     Chosen(String),

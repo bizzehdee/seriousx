@@ -17,6 +17,7 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 - Video, audio, gamepad input and rumble.
 - Keyboard and mouse input, and a choice of the input device.
 - A minimal UI: sign-in screen, console picker, stream view, latency overlay, settings window. The stream window runs windowed or fills the screen.
+- The window in more than one language: English, French, Spanish and Brazilian Portuguese (#243). See [Features](docs/features.md#language).
 - Packages for Windows and Linux. See [Features](docs/features.md#packages).
 - A software decoder and a software renderer, which the user can force, and a choice of the highest stream resolution if the service offers one.
 - A controller input system of the client's own, on each system's interfaces, in place of `gilrs`, which the owner decided on 2026-12-12 to remove (#193). See [Features](docs/features.md#controller-input-system).
@@ -59,6 +60,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | The window in more than one language is in scope, as the owner asked (#243). |
 | 2026-12-20 | Added | Android is planned after version 1, as an APK and an Android App Bundle, as the owner asked (#220). |
 | 2026-12-12 | Changed | The client's own controller input system replaces `gilrs`, as the owner decided (#193). |
 | 2026-12-11 | Changed | Links to tasks, bugs, specs and summaries point at their GitHub issues and milestones, where they moved. |

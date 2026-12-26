@@ -5,6 +5,8 @@
 
 use std::fmt::Display;
 
+use crate::system_language;
+
 include!(concat!(env!("OUT_DIR"), "/language_texts.rs"));
 
 /// A language that the window can show.
@@ -21,12 +23,37 @@ impl Language {
 
     /// Its tag, such as `pt-BR`.
     pub(crate) fn tag(self) -> &'static str {
-        TAGS.get(self.0).copied().unwrap_or(TAGS[0])
+        TAGS.get(self.0).copied().unwrap_or("marked")
     }
 
     /// Its own name for itself.
     pub(crate) fn name(self) -> &'static str {
         NAMES.get(self.0).copied().unwrap_or(NAMES[0])
+    }
+
+    /// The language with `tag`, in any case of its letters.
+    pub(crate) fn of_tag(tag: &str) -> Option<Self> {
+        Self::all().find(|language| language.tag().eq_ignore_ascii_case(tag))
+    }
+
+    /// The language for a user who likes those of `tags`, the best first:
+    /// the first of them that there is a file for, with its region or else
+    /// with any; English when there is none.
+    fn best_of(tags: &[String]) -> Self {
+        let primary = |tag: &str| tag.split('-').next().map(str::to_ascii_lowercase);
+        tags.iter()
+            .find_map(|tag| {
+                Self::of_tag(tag).or_else(|| {
+                    Self::all().find(|language| primary(language.tag()) == primary(tag))
+                })
+            })
+            .unwrap_or(Self::ENGLISH)
+    }
+
+    /// The language to show for the setting `chosen`; that of the system
+    /// for none.
+    pub(crate) fn wanted(chosen: Option<Self>) -> Self {
+        chosen.unwrap_or_else(|| Self::best_of(&system_language::tags()))
     }
 
     /// Whether `count` takes the form for one: also none, in French and in
@@ -121,6 +148,16 @@ pub(crate) fn tenths(value: f64) -> String {
     format!("{value:.1}").replace('.', number_decimal_point())
 }
 
+/// `line`, if it is one of the window's texts in any language, in the
+/// language shown now: for a line kept from before the language changed.
+/// A line with values in it stays as it was.
+pub(crate) fn again(line: &'static str) -> &'static str {
+    TEXTS
+        .iter()
+        .find_map(|texts| texts.iter().position(|text| *text == Some(line)))
+        .map_or(line, text)
+}
+
 /// A made-up language for tests, in which each text is marked and about 40%
 /// longer than in English.
 #[cfg(test)]
@@ -181,11 +218,60 @@ mod tests {
     }
 
     #[test]
+    fn none_takes_the_form_for_one_where_the_language_says_so() {
+        for (tag, line) in [
+            ("en", "The code works for 0 more minutes."),
+            ("es", "El código sirve durante 0 minutos más."),
+            ("fr", "Le code est valable encore 0 minute."),
+            ("pt-BR", "O código vale por mais 0 minuto."),
+        ] {
+            show_in(Language::of_tag(tag).unwrap());
+            assert_eq!(sign_in_code_minutes(0), line);
+        }
+    }
+
+    #[test]
+    fn a_decimal_number_has_the_languages_point() {
+        assert_eq!(tenths(1.25), "1.2");
+        show_in(Language::of_tag("fr").unwrap());
+        assert_eq!(tenths(1.25), "1,2");
+    }
+
+    #[test]
     fn a_marked_text_is_longer() {
         show_in(marked::MARKED);
         let text = settings_receive_buffer();
         assert!(text.starts_with("«Receive buffer "), "{text}");
         assert!(text.chars().count() >= 19, "{text}");
+    }
+
+    #[test]
+    fn the_systems_language_is_matched_with_its_region_and_then_without() {
+        for (tags, wanted) in [
+            (vec!["en-GB"], "en"),
+            (vec!["de-DE"], "en"),
+            (vec!["de-DE", "fr-CA", "en-US"], "fr"),
+            (vec!["fr-FR"], "fr"),
+            (vec!["es-MX"], "es"),
+            (vec!["pt-br"], "pt-BR"),
+            (vec!["pt-PT"], "pt-BR"),
+            (vec!["C"], "en"),
+            (vec![], "en"),
+        ] {
+            let tags: Vec<String> = tags.into_iter().map(str::to_owned).collect();
+            assert_eq!(Language::best_of(&tags).tag(), wanted, "{tags:?}");
+        }
+        assert_eq!(Language::wanted(Some(Language::ENGLISH)), Language::ENGLISH);
+    }
+
+    #[test]
+    fn a_kept_line_follows_the_language() {
+        let line = end_connection_lost();
+        assert_eq!(again(line), line);
+        assert_eq!(again("No text of the window."), "No text of the window.");
+        show_in(marked::MARKED);
+        assert_eq!(again(line), end_connection_lost());
+        assert_ne!(again(line), line);
     }
 
     /// The texts that a language lacks show in English; they are listed

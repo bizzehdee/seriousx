@@ -72,14 +72,7 @@ mod store_catalog;
 pub mod stored_sign_in;
 mod stream_bar;
 mod system_font;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        unused_imports,
-        reason = "the language setting chooses the language"
-    )
-)]
+mod system_language;
 mod text;
 mod theme;
 mod title_hub;

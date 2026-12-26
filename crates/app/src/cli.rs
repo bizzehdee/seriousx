@@ -40,6 +40,7 @@ use crate::{
     startup_error,
     store::{self, OpenedStore},
     stored_sign_in::{self, StoredSignInError},
+    text::{self, Language},
 };
 
 /// The owner's default for the wait of the `session` subcommand.
@@ -842,6 +843,7 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
         volume: config.audio.volume.unwrap_or_default(),
         mute_unfocused: config.audio.mute_unfocused,
         connection_warning_off: !config.session.connection_warning,
+        language: config.interface.language(),
         keys: config.keys.bindings(),
         profiles: config.profiles.profiles(),
         button_maps: config.buttons.maps(),
@@ -940,6 +942,10 @@ pub fn run(cli: Cli) -> ExitCode {
     logging::init(cli.verbose);
     // The window's runs, which a launcher may start with no terminal.
     let in_window = matches!(cli.command, None | Some(Command::Play { .. }));
+    if in_window {
+        // Until the configuration has said which, and when it cannot be read.
+        text::show_in(Language::wanted(None));
+    }
     let result = match cli.command {
         Some(Command::SignIn { capture, config }) => {
             run_sign_in(capture.as_deref(), config.as_deref())

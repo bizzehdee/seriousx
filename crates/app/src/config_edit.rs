@@ -21,7 +21,7 @@ use crate::{
         SessionStart, Volume,
     },
     key_bindings::{ClientAction, KeyBindings},
-    text,
+    text::{self, Language},
 };
 
 /// A new configuration folder and file are for the user alone.
@@ -74,6 +74,8 @@ pub(crate) struct Settings {
     pub(crate) mute_unfocused: bool,
     /// Whether the poor connection warning is turned off (#216).
     pub(crate) connection_warning_off: bool,
+    /// The window's language; `None` for the system's (#243).
+    pub(crate) language: Option<Language>,
     /// The settings of each game, by title ID (#214).
     pub(crate) profiles: Profiles,
 }
@@ -126,6 +128,7 @@ impl Settings {
             volume: config.audio.volume,
             mute_unfocused: config.audio.mute_unfocused,
             connection_warning_off: !config.session.connection_warning,
+            language: config.interface.language(),
             profiles: config.profiles.profiles(),
         }
     }
@@ -325,6 +328,12 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         "session",
         "connection_warning",
         settings.connection_warning_off.then_some(false),
+    );
+    set(
+        document,
+        "interface",
+        "language",
+        settings.language.map(|language| language.tag().to_owned()),
     );
     set_table(document, "buttons", buttons_table(&settings.button_maps));
     set_table(
@@ -584,6 +593,7 @@ mod tests {
             volume: Volume::new(40),
             mute_unfocused: true,
             connection_warning_off: true,
+            language: Some(Language::ENGLISH),
             profiles: Profiles::from([(
                 "6659117A".to_owned(),
                 Profile {
@@ -652,7 +662,7 @@ mod tests {
         assert!(!text.contains("scaling_filter"));
         assert!(!text.contains("catch_up"));
         assert!(!text.contains("volume") && !text.contains("mute"));
-        assert!(!text.contains("connection_warning"));
+        assert!(!text.contains("connection_warning") && !text.contains("language ="));
         assert!(!text.contains("receive_buffer_kib"));
         assert!(!text.contains("enabled =") && !text.contains("port ="));
         assert!(!text.contains("seconds ="));

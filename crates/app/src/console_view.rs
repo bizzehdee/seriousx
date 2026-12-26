@@ -56,7 +56,7 @@ fn power_state(word: &str) -> String {
 }
 
 /// The state of `entry` as the picker shows it. The service goes on
-/// reporting "On" for a while after text::button_turn_off() (#228).
+/// reporting "On" for a while after "Turn off" (#228).
 fn state(entry: &ConsoleEntry) -> String {
     match entry.turn_off {
         TurnOff::NotAsked => power_state(&entry.power_state),
@@ -253,7 +253,7 @@ fn asks_to_turn_off(ui: &egui::Ui, entry: &ConsoleEntry) -> bool {
         == Some(&entry.server_id)
 }
 
-/// A text::button_turn_off() button for `entry` that asks first, in its place (#211).
+/// A "Turn off" button for `entry` that asks first, in its place (#211).
 /// True when the user confirms. Escape, or B on a controller, cancels.
 fn turn_off_control(ui: &mut egui::Ui, entry: &ConsoleEntry) -> bool {
     if !asks_to_turn_off(ui, entry) {

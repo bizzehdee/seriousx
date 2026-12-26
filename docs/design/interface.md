@@ -47,6 +47,10 @@ The margin at the window's sides is 56 points, and 24 on a window narrower than 
 
 The controller buttons view shows a controller drawn by the client (`crates/app/src/controller_outline.rs`), not a picture file. The left half is laid out and the right half mirrors it. The body is Surface and its buttons are Raised, with lines 2 wide in Text, or in Quiet text for what nothing drives. The triggers and bumpers rise from behind the body, and the D-pad is one cross.
 
+## Languages
+
+Every text of the window is in the language files ([record](../decisions/languages.md)), never in the sources. A screen has to have room for each language in the default window, 1280 by 720 points, and for a test language 40% longer than English: a test draws every screen in each and fails on a text that is cut or lies over another. The controller drawings have short labels of their own (`controller.*_short`, `key.arrow_*_short`). The stream bar takes a second row when its buttons need it, and the notices move beneath it.
+
 ## Pictures
 
 To see every screen after a change, run the ignored test `pictures` as `crates/app/src/interface_pictures.rs` says; it writes one picture for each, with made-up consoles and games.
@@ -62,3 +66,4 @@ None.
 | 2026-12-22 | Added | The design the owner chose (#221). |
 | 2026-12-22 | Added | The pressed look ([#242](https://github.com/bizzehdee/seriousx/issues/242)). |
 | 2026-12-22 | Added | The controller of the controller buttons view (#232). |
+| 2026-12-26 | Added | Languages, and room for longer texts (#243). |

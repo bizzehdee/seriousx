@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::json;
 use seriousx_auth::{AuthError, Endpoints, Http, Reply, Service, XboxToken};
 
-use crate::title_info::TitleInfo;
+use crate::{system_language, title_info::TitleInfo};
 
 const SERVICE: Service = Service::XboxTitleHub;
 const CONTRACT_HEADER: &str = "x-xbl-contract-version";
@@ -253,40 +253,12 @@ pub(crate) fn clean_name(name: &str) -> Option<String> {
 }
 
 /// The language of the user's locale for `Accept-Language`: on Unix that
-/// of `LC_ALL`, else `LC_MESSAGES`, else `LANG` (`en_GB.UTF-8` gives
-/// `en-GB`); `en-US` otherwise.
+/// of the environment (`en_GB.UTF-8` gives `en-GB`); `en-US` otherwise.
 fn accept_language(get_env: impl Fn(&str) -> Option<OsString>) -> String {
     if cfg!(windows) {
         return DEFAULT_LANGUAGE.to_owned();
     }
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .into_iter()
-        .filter_map(|name| get_env(name)?.into_string().ok())
-        .find(|value| !value.is_empty())
-        .and_then(|value| language_tag(&value))
-        .unwrap_or_else(|| DEFAULT_LANGUAGE.to_owned())
-}
-
-/// `en_GB.UTF-8@euro` gives `en-GB`; `C` and `POSIX` give none.
-fn language_tag(locale: &str) -> Option<String> {
-    let base = locale.split(['.', '@']).next()?;
-    let mut parts = base.split('_');
-    let language = parts.next()?;
-    let region = parts.next();
-    let letters = |text: &str, len: std::ops::RangeInclusive<usize>| {
-        len.contains(&text.len()) && text.bytes().all(|b| b.is_ascii_alphabetic())
-    };
-    if !letters(language, 2..=3) {
-        return None;
-    }
-    Some(match region.filter(|region| letters(region, 2..=2)) {
-        Some(region) => format!(
-            "{}-{}",
-            language.to_ascii_lowercase(),
-            region.to_ascii_uppercase()
-        ),
-        None => language.to_ascii_lowercase(),
-    })
+    system_language::from_env(get_env).unwrap_or_else(|| DEFAULT_LANGUAGE.to_owned())
 }
 
 #[cfg(test)]

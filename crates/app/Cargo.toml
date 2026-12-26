@@ -35,6 +35,10 @@ uuid.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 
+# The user's languages (#243).
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["std", "System_UserProfile"] }
+
 # For the language files, which the build script reads (#243).
 [build-dependencies]
 serde.workspace = true

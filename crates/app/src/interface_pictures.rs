@@ -3,11 +3,20 @@
 //! graphics adapter:
 //!
 //! `SERIOUSX_PICTURES=<folder> cargo test -p seriousx-app pictures -- --ignored`
+//!
+//! With `SERIOUSX_LANGUAGE=<tag>` they are in that language (#243). The same
+//! screens are drawn without a graphics adapter in a test language, to find
+//! text that is not in the language files or has no room.
 
-use std::{fs, path::Path, time::Instant};
+use std::{
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 use seriousx_auth::AuthState;
 use seriousx_core::{OverPainter, PaintTarget};
+use seriousx_pipeline::{DelaySummary, StageDelay};
 
 use crate::{
     config_edit::Settings,
@@ -19,6 +28,7 @@ use crate::{
     session_settings::SessionSettings,
     settings_screen::{Offered, Section, SettingsDraft},
     stream_bar::{BarState, StreamBar},
+    text::{self, Language, marked::MARKED},
     theme,
     ui_draw::UiDraw,
     ui_pad::events_for_key,
@@ -47,7 +57,7 @@ impl Pictures {
         name: &str,
         size: (u32, u32),
         presses: usize,
-        mut draw: impl FnMut(&mut egui::Ui),
+        mut draw: &mut dyn FnMut(&mut egui::Ui),
     ) {
         let mut ui = UiDraw::new(theme::new_context(), &self.device, FORMAT);
         let target = self.device.create_texture(&wgpu::TextureDescriptor {
@@ -197,27 +207,12 @@ fn library(tab: Tab) -> LibraryView {
     library
 }
 
-#[tokio::test]
-#[ignore = "writes pictures of every screen to look at"]
-async fn pictures() {
-    let folder = std::env::var_os("SERIOUSX_PICTURES").expect("SERIOUSX_PICTURES names a folder");
-    fs::create_dir_all(Path::new(&folder)).unwrap();
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter = instance
-        .request_adapter(&wgpu::RequestAdapterOptions::default())
-        .await
-        .unwrap();
-    let (device, queue) = adapter
-        .request_device(&wgpu::DeviceDescriptor::default())
-        .await
-        .unwrap();
-    let pictures = Pictures {
-        device,
-        queue,
-        folder: folder.into(),
-    };
+/// Gives `take` each screen: its name, the window's size, how many times Tab
+/// is pressed, and what draws it.
+fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mut egui::Ui))) {
     let window = (1280, 720);
-    let battery = Some("Controller 80 %");
+    let battery = text::battery_percent(80);
+    let battery = Some(battery.as_str());
     let consoles = vec![
         console("Living room", "XboxSeriesX", "On"),
         console("Bedroom", "XboxSeriesS", "ConnectedStandby"),
@@ -235,13 +230,13 @@ async fn pictures() {
     ] {
         let (mut screen, mut library) = (choosing(entries), library(Tab::Consoles));
         // The fourth control is the panel's main button.
-        pictures.take(name, size, 4, |ui| {
+        take(name, size, 4, &mut |ui| {
             screens::show(ui, &mut screen, &signed_out, battery, &mut library);
         });
     }
     for (name, size) in [("library", window), ("library-1080p", (1920, 1080))] {
         let (mut screen, mut library) = (choosing(&consoles), library(Tab::Library));
-        pictures.take(name, size, 6, |ui| {
+        take(name, size, 6, &mut |ui| {
             screens::show(ui, &mut screen, &signed_out, battery, &mut library);
         });
     }
@@ -263,21 +258,32 @@ async fn pictures() {
     for (name, draft) in settings {
         let mut screen = screens::open_settings(&choosing(&consoles), draft);
         let mut library = library(Tab::Consoles);
-        pictures.take(&name, window, 13, |ui| {
+        take(&name, window, 13, &mut |ui| {
             screens::show(ui, &mut screen, &signed_out, battery, &mut library);
         });
     }
     let mut over_video = SessionSettings::new(draft(), None);
-    pictures.take("session-settings", window, 0, |ui| {
+    take("session-settings", window, 0, &mut |ui| {
         over_video.show(ui);
     });
+    let stage = StageDelay {
+        mean: Duration::from_micros(1400),
+        max: Duration::from_micros(2100),
+    };
+    let figures = delay_overlay::lines(&DelaySummary {
+        frames: 60,
+        period: Duration::from_secs(1),
+        decode: stage,
+        present: stage,
+        total: stage,
+    });
     let mut in_session = library(Tab::Library);
-    pictures.take("session-library", window, 1, |ui| {
+    take("session-library", window, 1, &mut |ui| {
         in_session.show_overlay(ui);
     });
     for (name, size) in [("session", window), ("session-1080p", (1920, 1080))] {
         let mut bar = StreamBar::default();
-        pictures.take(name, size, 2, |ui| {
+        take(name, size, 2, &mut |ui| {
             let state = BarState {
                 recording: true,
                 replay: true,
@@ -287,10 +293,10 @@ async fn pictures() {
                 ..BarState::default()
             };
             bar.show(ui, Instant::now(), state, String::new);
-            recording_badge::show(ui, "Recording 02:14");
-            let place = (egui::Align2::CENTER_TOP, egui::vec2(0.0, 84.0));
-            save_notice::panel(ui, "notice", place, "Screenshot saved");
-            delay_overlay::show(ui, &["decode 1.4 ms".to_owned(), "60 fps".to_owned()]);
+            recording_badge::show(ui, &text::badge_recording("02:14"));
+            let place = save_notice::place(ui.ctx());
+            save_notice::panel(ui, "notice", place, &text::notice_screenshot_saved("a.png"));
+            delay_overlay::show(ui, &figures);
         });
     }
     let waiting = AuthState::AwaitingUser {
@@ -302,7 +308,7 @@ async fn pictures() {
         note: None,
         stage: SignInStage::Waiting,
     };
-    pictures.take("sign-in", window, 2, |ui| {
+    take("sign-in", window, 2, &mut |ui| {
         screens::show(
             ui,
             &mut sign_in,
@@ -312,12 +318,171 @@ async fn pictures() {
         );
     });
     let progress = [
-        "Waking the console: 4 s".to_owned(),
-        "Starting: 1 s".to_owned(),
+        text::progress_ready(text::tenths(4.0)),
+        text::progress_connecting(text::tenths(1.0)),
     ];
-    pictures.take("loading", window, 0, |ui| {
+    take("loading", window, 0, &mut |ui| {
         egui::CentralPanel::default().show(ui, |ui| {
             loading::show(ui, Some(&loading::connecting_to("Living room")), &progress)
         });
     });
+}
+
+#[tokio::test]
+#[ignore = "writes pictures of every screen to look at"]
+async fn pictures() {
+    let folder = std::env::var_os("SERIOUSX_PICTURES").expect("SERIOUSX_PICTURES names a folder");
+    fs::create_dir_all(Path::new(&folder)).unwrap();
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions::default())
+        .await
+        .unwrap();
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor::default())
+        .await
+        .unwrap();
+    let pictures = Pictures {
+        device,
+        queue,
+        folder: folder.into(),
+    };
+    if let Some(tag) = std::env::var_os("SERIOUSX_LANGUAGE") {
+        let language = tag.to_str().and_then(Language::of_tag);
+        text::show_in(language.expect("SERIOUSX_LANGUAGE names a language"));
+    }
+    every_screen(|name, size, presses, draw| pictures.take(name, size, presses, draw));
+}
+
+/// What the screens show that is not the client's text: names, and what is
+/// written the same in every language.
+const NAMES: [&str; 30] = [
+    "Bilinear",
+    "https://www.microsoft.com/link",
+    "udp://127.0.0.1:23550",
+    " s",
+    " KiB",
+    "F3",
+    "F8",
+    "F9",
+    "F11",
+    "F12",
+    "F7",
+    "SeriousX",
+    "Living room",
+    "Bedroom",
+    "Loft",
+    "Xbox Series X",
+    "Xbox Series S",
+    "Xbox One X",
+    "Generic pad",
+    "FSR 1",
+    "NIS",
+    "LB",
+    "RB",
+    "LT",
+    "RT",
+    "A",
+    "B",
+    "X",
+    "Y",
+    "ABCD1234",
+];
+
+/// What a screen shows in its last frame.
+struct Shown {
+    screen: String,
+    width: f32,
+    texts: Vec<(String, egui::Rect)>,
+}
+
+/// Draws each screen as its picture is taken.
+fn texts_of_every_screen() -> Vec<Shown> {
+    let mut screens = Vec::new();
+    every_screen(|name, size, presses, draw| {
+        let context = theme::new_context();
+        let mut texts = Vec::new();
+        for frame in 0..presses + 5 {
+            let events = if (1..=presses).contains(&frame) {
+                events_for_key(egui::Key::Tab)
+            } else {
+                Vec::new()
+            };
+            let size = egui::vec2(size.0 as f32, size.1 as f32);
+            texts = theme::testing::frame(&context, size, events, &mut *draw);
+        }
+        screens.push(Shown {
+            screen: name.to_owned(),
+            width: size.0 as f32,
+            texts,
+        });
+    });
+    screens
+}
+
+#[test]
+fn every_text_of_the_window_is_in_the_language_files() {
+    text::show_in(MARKED);
+    let games: Vec<String> = library(Tab::Library)
+        .games
+        .into_iter()
+        .map(|game| game.name)
+        .collect();
+    let mut unmarked = Vec::new();
+    for Shown { screen, texts, .. } in texts_of_every_screen() {
+        for (text, _) in texts {
+            let known = text.contains('«')
+                || !text.chars().any(char::is_alphabetic)
+                // The initials of a game without art.
+                || (text.len() <= 2 && text.chars().all(char::is_uppercase))
+                || NAMES.contains(&text.as_str())
+                || games.contains(&text);
+            if !known {
+                unmarked.push(format!("{screen}: {text}"));
+            }
+        }
+    }
+    assert!(unmarked.is_empty(), "{unmarked:#?}");
+}
+
+/// What has no room in `language`: a text outside the window, or over
+/// another.
+fn without_room(language: Language) -> Vec<String> {
+    text::show_in(language);
+    let tag = language.tag();
+    let mut wrong = Vec::new();
+    for Shown {
+        screen,
+        width,
+        texts,
+    } in texts_of_every_screen()
+    {
+        for (index, (text, rect)) in texts.iter().enumerate() {
+            if rect.left() < 0.0 || rect.right() > width {
+                wrong.push(format!("{tag} {screen}: {text} is cut: {rect:?}"));
+            }
+            for (other, place) in &texts[index + 1..] {
+                let shared = rect.intersect(*place);
+                if shared.width() >= 1.0 && shared.height() >= 6.0 {
+                    wrong.push(format!("{tag} {screen}: {text} is over {other}"));
+                }
+            }
+        }
+    }
+    wrong
+}
+
+#[test]
+fn every_language_has_room_in_the_window() {
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let languages: Vec<_> = Language::all()
+            .chain([MARKED])
+            .map(|language| scope.spawn(move || without_room(language)))
+            .collect();
+        languages
+            .into_iter()
+            .flat_map(|language| language.join().unwrap())
+            .collect()
+    });
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

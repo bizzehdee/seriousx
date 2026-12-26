@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::{replay::SaveOutcome, screenshot::ScreenshotOutcome, text, theme};
+use crate::{replay::SaveOutcome, screenshot::ScreenshotOutcome, stream_bar, text, theme};
 
 /// How long the notice shows.
 pub(crate) const SHOWN_FOR: Duration = Duration::from_secs(3);
@@ -84,14 +84,16 @@ impl SaveNotice {
         let Some((text, left)) = self.current(now) else {
             return;
         };
-        panel(
-            ui,
-            "save notice",
-            (egui::Align2::CENTER_TOP, egui::vec2(0.0, MARGIN)),
-            text,
-        );
+        panel(ui, "save notice", place(ui.ctx()), text);
         ui.ctx().request_repaint_after(left);
     }
+}
+
+/// Where a notice goes: in one place whether the bar shows or not, and
+/// lower beneath a bar of two rows (#243).
+pub(crate) fn place(context: &egui::Context) -> (egui::Align2, egui::Vec2) {
+    let from_top = stream_bar::free_from(context).max(MARGIN);
+    (egui::Align2::CENTER_TOP, egui::vec2(0.0, from_top))
 }
 
 /// Draws `text` in a notice's panel, one line, at `place`: an anchor and

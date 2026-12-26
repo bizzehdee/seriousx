@@ -671,6 +671,7 @@ fn short_label(button: Button) -> &'static str {
     match button {
         Button::LeftThumb => text::controller_left_stick_short(),
         Button::RightThumb => text::controller_right_stick_short(),
+        Button::View => text::controller_view_short(),
         Button::DPadUp => text::controller_up_short(),
         Button::DPadDown => text::controller_down_short(),
         Button::DPadLeft => text::controller_left_short(),

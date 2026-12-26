@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, de::Error as _};
 use seriousx_audio::CatchUp;
 use seriousx_auth::ClientId;
 use seriousx_core::{PresentMode, ScalingFilter};
@@ -19,7 +19,7 @@ use seriousx_transport::ReceiveBuffer;
 
 use crate::{
     key_bindings::{Binding, ClientAction, KeyBindings, KeysError, is_pad_key},
-    text,
+    text::{self, Language},
     user_dirs::user_config_dir,
 };
 
@@ -82,6 +82,9 @@ pub struct Config {
     /// The `[screenshot]` table (#208).
     #[serde(default)]
     pub screenshot: ScreenshotSection,
+    /// The `[interface]` table (#243).
+    #[serde(default)]
+    pub interface: InterfaceSection,
     /// The `[controller]` table (#210).
     #[serde(default)]
     pub controller: ControllerSection,
@@ -715,6 +718,31 @@ impl From<CatchUpSetting> for CatchUp {
             CatchUpSetting::SpeedUp => CatchUp::SpeedUp,
         }
     }
+}
+
+/// The `[interface]` table of the configuration file (#243).
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct InterfaceSection {
+    /// The window's language, by its tag. Without it, the system's.
+    #[serde(default, deserialize_with = "language")]
+    language: Option<Language>,
+}
+
+impl InterfaceSection {
+    pub(crate) fn language(&self) -> Option<Language> {
+        self.language
+    }
+}
+
+/// The language that a tag names; an error that lists the tags when there
+/// is no file for it.
+fn language<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Language>, D::Error> {
+    let tag = String::deserialize(deserializer)?;
+    Language::of_tag(&tag).map(Some).ok_or_else(|| {
+        let tags: Vec<&str> = Language::all().map(Language::tag).collect();
+        D::Error::custom(format!("the language is one of: {}", tags.join(", ")))
+    })
 }
 
 /// The `[session]` table of the configuration file.
@@ -1872,6 +1900,23 @@ mod tests {
                 "{refused}"
             );
         }
+    }
+
+    #[test]
+    fn a_language_is_named_by_its_tag_and_an_unknown_one_is_refused() {
+        let language = |text: &str| {
+            toml_edit::de::from_str::<Config>(text).map(|config| config.interface.language())
+        };
+        assert_eq!(language("").unwrap(), None);
+        assert_eq!(
+            language("[interface]\nlanguage = \"en\"\n").unwrap(),
+            Some(Language::ENGLISH)
+        );
+        let error = language("[interface]\nlanguage = \"xx\"\n").unwrap_err();
+        assert!(
+            error.to_string().contains("the language is one of: en"),
+            "{error}"
+        );
     }
 
     #[test]

@@ -75,6 +75,20 @@ pub(crate) enum Ended {
     AskedToTurnOff,
 }
 
+impl Ended {
+    /// The same end, with its line in the language shown now.
+    fn again(self) -> Self {
+        match self {
+            Self::WithReason { reason, stage } => Self::WithReason {
+                reason: text::again(reason),
+                stage,
+            },
+            Self::Told(line) => Self::Told(text::again(line)),
+            Self::ByUser | Self::AskedToTurnOff => self,
+        }
+    }
+}
+
 /// The console picker at `stage`, after a session that ended as `ended`.
 pub(crate) fn picker(ended: Option<Ended>, stage: PickerStage) -> UiScreen {
     UiScreen::Consoles { ended, stage }
@@ -614,7 +628,8 @@ pub(crate) fn after_pick(screen: &UiScreen, path: &std::path::Path) -> UiScreen 
 pub(crate) fn after_save(screen: &UiScreen, result: Result<(), Cow<'static, str>>) -> UiScreen {
     match (screen, result) {
         (UiScreen::Settings { ended, stage, .. }, Ok(())) => UiScreen::Consoles {
-            ended: ended.clone(),
+            // The save may have changed the language.
+            ended: ended.clone().map(Ended::again),
             stage: stage.clone(),
         },
         (
@@ -901,7 +916,7 @@ fn show_no_code(ui: &mut egui::Ui, stage: SignInStage, note: Option<&str>) -> Op
     }
 }
 
-/// A button that copies `code`, and reads text::sign_in_copied() once that code is
+/// A button that copies `code`, and reads "Copied" once that code is
 /// copied.
 fn copy_button(ui: &mut egui::Ui, code: &str) {
     let id = egui::Id::unique("copied sign-in code");
@@ -1024,6 +1039,28 @@ mod tests {
             asked_to_turn_off(&turning, &Err(CommandError::Refused)),
             None
         );
+    }
+
+    #[test]
+    fn a_save_shows_the_kept_line_in_the_new_language() {
+        let ended = |line| {
+            Some(Ended::WithReason {
+                reason: line,
+                stage: None,
+            })
+        };
+        let consoles = picker(
+            ended(text::end_connection_lost()),
+            PickerStage::Choosing(vec![entry("Den")]),
+        );
+        let settings = open_settings(&consoles, draft());
+        text::show_in(text::marked::MARKED);
+
+        let UiScreen::Consoles { ended: shown, .. } = after_save(&settings, Ok(())) else {
+            panic!("the picker shows after a save");
+        };
+
+        assert_eq!(shown, ended(text::end_connection_lost()));
     }
 
     #[test]

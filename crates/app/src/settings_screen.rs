@@ -25,7 +25,8 @@ use crate::{
     controller_outline,
     key_bindings::{Binding, ClientAction, KeyBindings},
     setting_effect::{self, Setting},
-    text, theme,
+    text::{self, Language},
+    theme,
     window_mode::WindowMode,
     window_title::DASHBOARD_ID,
 };
@@ -161,7 +162,9 @@ pub(crate) struct SettingsDraft {
     pub(crate) mute_unfocused: bool,
     /// Whether the poor connection warning shows (#216).
     pub(crate) connection_warning: bool,
-    /// Whether text::settings_clear_library() was pressed since the screen opened (#212).
+    /// The window's language; none for the system's (#243).
+    pub(crate) language: Option<Language>,
+    /// Whether "Clear library" was pressed since the screen opened (#212).
     pub(crate) library_cleared: bool,
     /// The socket's receive buffer, in KiB (#194).
     pub(crate) receive_buffer_kib: u32,
@@ -330,6 +333,7 @@ impl SettingsDraft {
             volume: settings.volume.unwrap_or_default().percent(),
             mute_unfocused: settings.mute_unfocused,
             connection_warning: !settings.connection_warning_off,
+            language: settings.language,
             library_cleared: false,
             receive_buffer_kib: settings.receive_buffer.unwrap_or_default().kib(),
             relay: settings.relay,
@@ -497,6 +501,7 @@ impl SettingsDraft {
             volume: Volume::new(self.volume).filter(|volume| *volume != Volume::default()),
             mute_unfocused: self.mute_unfocused,
             connection_warning_off: !self.connection_warning,
+            language: self.language,
             profiles: self.profiles.clone(),
             receive_buffer: ReceiveBuffer::from_kib(self.receive_buffer_kib)
                 .filter(|size| *size != ReceiveBuffer::default()),
@@ -671,9 +676,9 @@ impl SettingsDraft {
         self.failure = None;
     }
 
-    /// A click on the outline or text::remap_nothing(): the next press is set to that.
+    /// A click on the outline or "Nothing": the next press is set to that.
     /// A second click on the same keeps waiting, so that a click taken
-    /// twice cannot stop the wait; text::button_cancel() stops it.
+    /// twice cannot stop the wait; "Cancel" stops it.
     fn click(&mut self, target: Target) {
         if let Some(remap) = &mut self.remap {
             remap.waiting = Some(target);
@@ -1469,6 +1474,13 @@ impl SettingsDraft {
                 theme::switch(ui, &mut self.turn_off_after, label);
             },
         );
+        rows.row(
+            ui,
+            text::settings_language(),
+            text::settings_language_help(),
+            Some(Setting::Language),
+            |ui| self.language_row(ui),
+        );
     }
 
     fn account_rows(&mut self, ui: &mut egui::Ui, rows: &mut Rows) -> Option<SettingsAction> {
@@ -1661,6 +1673,18 @@ impl SettingsDraft {
             });
     }
 
+    /// The system's language first, then each by its own name.
+    fn language_row(&mut self, ui: &mut egui::Ui) {
+        egui::ComboBox::from_id_salt("language")
+            .width(VALUE_WIDTH)
+            .selected_text(language_text(self.language))
+            .show_ui(ui, |ui| {
+                for language in std::iter::once(None).chain(Language::all().map(Some)) {
+                    ui.selectable_value(&mut self.language, language, language_text(language));
+                }
+            });
+    }
+
     fn present_mode_row(&mut self, ui: &mut egui::Ui) {
         egui::ComboBox::from_id_salt("present mode")
             .width(VALUE_WIDTH)
@@ -1676,6 +1700,10 @@ impl SettingsDraft {
 /// The name of the decoder that decodes on the GPU, which the software
 /// renderer cannot draw from.
 const GPU_DECODER: &str = "gpu-video";
+
+fn language_text(language: Option<Language>) -> &'static str {
+    language.map_or_else(text::settings_language_system, Language::name)
+}
 
 /// The line above the outline.
 fn remap_line(controller: Option<&str>, waiting: Option<Target>, connected: bool) -> String {
@@ -1746,7 +1774,7 @@ fn sign_out_id() -> egui::Id {
     egui::Id::unique("sign-out asked")
 }
 
-/// A text::button_sign_out() button that asks first, in its place. True when the user
+/// A "Sign out" button that asks first, in its place. True when the user
 /// confirms. Drawn from the right.
 pub(crate) fn sign_out_control(ui: &mut egui::Ui) -> bool {
     if !sign_out_asked(ui) {
@@ -1878,7 +1906,7 @@ fn has_focus_inside(ui: &egui::Ui, rect: egui::Rect) -> bool {
         .is_some_and(|control| rect.contains(control.rect.center()))
 }
 
-/// A row that picks a backend by name, or text::settings_automatic().
+/// A row that picks a backend by name, or "Automatic".
 fn backend_row(ui: &mut egui::Ui, id: &str, chosen: &mut Option<String>, names: &[&'static str]) {
     let shown = chosen
         .clone()
@@ -2089,6 +2117,7 @@ pub(crate) mod tests {
             volume: Volume::new(60),
             mute_unfocused: true,
             connection_warning_off: true,
+            language: Some(Language::ENGLISH),
             profiles: Profiles::new(),
         }
     }
