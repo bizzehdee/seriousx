@@ -149,7 +149,7 @@ The setting "View mode" (`[video] view_mode`) chooses how the picture fills a wi
 Status: built, with drawn pixels checked for each mode and filter on Linux. The owner's look at it is to come.
 
 ### Highest stream resolution
-The setting "Resolution" (`[video] max_resolution`, and `--max-resolution` of `play` and `record`) asks the service for "Full", the console's own output size, or "Reduced", 720p. The service chooses by the system the client reports, Windows or Android, as both reference projects do ([record](decisions/m9-stream-resolution.md)); no size in between exists. Without a choice it is Full, and Reduced in the Android app. A change applies from the next session ([#274](https://github.com/bizzehdee/seriousx/issues/274)).
+The setting "Resolution" (`[video] max_resolution`, and `--max-resolution` of `play` and `record`) asks the service for "Full", the console's own output size, or "Reduced", 720p. The service chooses by the system the client reports, Windows or Android, as both reference projects do ([record](decisions/m9-stream-resolution.md)); no size in between exists. Without a choice it is Full, and Reduced in the Android app, to save the battery. A change applies from the next session ([#274](https://github.com/bizzehdee/seriousx/issues/274)).
 Status: done (M9, T132 and T133); what "Reduced" gives the owner's console is unverified.
 
 ### Window modes

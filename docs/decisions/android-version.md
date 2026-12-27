@@ -128,6 +128,8 @@ On an older phone with Android 12, on the same day:
 - The app closed as it opened, as the driver allows no view of the surface in another format ([#270](https://github.com/bizzehdee/seriousx/issues/270)). With that fixed it opens and gives a sign-in code.
 - Its decoder took 7.4 ms for a synthetic picture of 720p in the middle, and 11.7 ms for one of 1080p, with 299 of 300 pictures in both. It is faster than the newer phone's.
 - The phone is set to ignore the direction that an app asks for. Held upright, it shows the app as a strip across the middle; turned on its side, the app fills the screen.
+- With the changes of [#272](https://github.com/bizzehdee/seriousx/issues/272) a session of 720p took 3.6 ms to decode and 5.3 ms in all, and one of 1440p 7 ms and 9 ms, both at 60 frames per second. Its screen refreshes 60 times per second: 58.6 and 56.9 new pictures per second reached it.
+- Both phones can show 1440p at 60 frames per second. 720p stays the default on phones to save the battery, as the owner decided, and "Full" is a choice.
 
 ### Not done
 

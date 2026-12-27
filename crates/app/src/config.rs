@@ -930,8 +930,9 @@ impl Default for ResolutionSetting {
 }
 
 impl ResolutionSetting {
-    /// The value without a setting. On a phone 1440p came to 40 frames per
-    /// second, and the service offers nothing between it and 720p (#267).
+    /// The value without a setting. A phone can show 1440p at 60 frames per
+    /// second, but 720p saves its battery, and the service offers nothing
+    /// between them (#267).
     fn default_for(phone: bool) -> Self {
         if phone { Self::Reduced } else { Self::Full }
     }
