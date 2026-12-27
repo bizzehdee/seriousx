@@ -9,6 +9,7 @@
 #![cfg(windows)]
 
 use std::{
+    io::Write,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -64,7 +65,12 @@ fn submit(decoder: &mut dyn VideoDecoder, data: &[u8]) -> Option<VideoFrame> {
 #[tokio::test]
 async fn each_frame_gives_its_picture_at_once_on_another_thread() {
     if !installed() {
-        eprintln!("this Windows has no Media Foundation, so nothing was tested");
+        // Written past the test's capture, which hides what a passed test
+        // prints.
+        let _ = writeln!(
+            std::io::stderr(),
+            "NOT TESTED: this Windows has no Media Foundation"
+        );
         return;
     }
     let mut decoder = open().await;
