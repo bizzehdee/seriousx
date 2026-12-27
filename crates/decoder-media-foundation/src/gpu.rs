@@ -7,12 +7,15 @@ use windows::{
         Graphics::{
             Direct3D::D3D_DRIVER_TYPE_HARDWARE,
             Direct3D11::{
-                D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_MAP_READ,
-                D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
-                D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
-                ID3D11Multithread, ID3D11Texture2D,
+                D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+                D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
+                D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING, D3D11CreateDevice,
+                ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
             },
-            Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_SAMPLE_DESC},
+            Dxgi::{
+                Common::{DXGI_FORMAT_NV12, DXGI_SAMPLE_DESC},
+                DXGI_ERROR_WAS_STILL_DRAWING,
+            },
         },
         Media::MediaFoundation::{IMFDXGIBuffer, IMFDXGIDeviceManager},
     },
@@ -26,12 +29,30 @@ use crate::{
     platform::Platform,
 };
 
-/// A device of the first GPU, and a texture that the processor can read.
+/// A picture on its way from the GPU into memory.
+pub(crate) struct Copy {
+    texture: ID3D11Texture2D,
+    size: (u32, u32),
+    area: Area,
+}
+
+/// What reading a copy gives.
+pub(crate) enum Read {
+    Picture(Nv12Planes),
+    /// The GPU is not done with it.
+    Working,
+    /// The picture's area does not lie in the texture.
+    Outside,
+}
+
+/// A device of the first GPU, and textures that the processor can read.
 pub(crate) struct Gpu {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     pub(crate) manager: IMFDXGIDeviceManager,
-    readable: Option<(ID3D11Texture2D, (u32, u32))>,
+    /// The textures that no copy uses, each of `size`.
+    free: Vec<ID3D11Texture2D>,
+    size: (u32, u32),
 }
 
 impl Gpu {
@@ -68,17 +89,16 @@ impl Gpu {
             device,
             context,
             manager,
-            readable: None,
+            free: Vec::new(),
+            size: (0, 0),
         })
     }
 
-    /// The picture in `area` of the decoder's texture. It waits until the
-    /// GPU has decoded it. None when the area does not lie in the texture.
-    pub(crate) fn read(
-        &mut self,
-        decoded: &IMFDXGIBuffer,
-        area: Area,
-    ) -> Result<Option<Nv12Planes>> {
+    /// Copies the picture in `area` of the decoder's texture to where the
+    /// processor can read it. The GPU does so after it has decoded the
+    /// picture, and this does not wait for either. None when the texture is
+    /// not NV12.
+    pub(crate) fn start(&mut self, decoded: &IMFDXGIBuffer, area: Area) -> Result<Option<Copy>> {
         let mut texture: Option<ID3D11Texture2D> = None;
         // SAFETY: the buffer writes a reference to its texture, of the type
         // asked for by its ID.
@@ -93,32 +113,77 @@ impl Gpu {
         if shape.Format != DXGI_FORMAT_NV12 {
             return Ok(None);
         }
-        let readable = self.readable((shape.Width, shape.Height))?;
+        let size = (shape.Width, shape.Height);
+        let readable = self.readable(size)?;
         // SAFETY: both textures are NV12 and of the same size, and belong to
-        // this device. The mapped memory is read before it is unmapped: for
-        // NV12 it has the rows of luma and half as many of chroma, each
-        // `RowPitch` bytes long.
+        // this device.
         unsafe {
             self.context
                 .CopySubresourceRegion(&readable, 0, 0, 0, 0, &texture, index, None);
-            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            // Without it the GPU can leave the copy for later.
+            self.context.Flush();
+        }
+        Ok(Some(Copy {
+            texture: readable,
+            size,
+            area,
+        }))
+    }
+
+    /// Waits until the GPU is done with `copy`.
+    pub(crate) fn finish(&self, copy: &Copy) -> Result<()> {
+        // SAFETY: the memory is not read.
+        unsafe {
             self.context
-                .Map(&readable, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
-            let (stride, rows) = (mapped.RowPitch as usize, shape.Height as usize);
+                .Map(&copy.texture, 0, D3D11_MAP_READ, 0, None)?;
+            self.context.Unmap(&copy.texture, 0);
+        }
+        Ok(())
+    }
+
+    /// The picture that `copy` holds, when the GPU is done with it.
+    pub(crate) fn read(&self, copy: &Copy) -> Result<Read> {
+        let flags = D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32;
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        // SAFETY: the mapped memory is read before it is unmapped: for NV12
+        // it has the rows of luma and half as many of chroma, each
+        // `RowPitch` bytes long.
+        unsafe {
+            match self
+                .context
+                .Map(&copy.texture, 0, D3D11_MAP_READ, flags, Some(&mut mapped))
+            {
+                Err(error) if error.code() == DXGI_ERROR_WAS_STILL_DRAWING => {
+                    return Ok(Read::Working);
+                }
+                mapped => mapped?,
+            }
+            let (stride, rows) = (mapped.RowPitch as usize, copy.size.1 as usize);
             let picture = (!mapped.pData.is_null()).then(|| {
                 let length = stride * (rows + rows / 2);
                 let bytes = std::slice::from_raw_parts(mapped.pData.cast::<u8>(), length);
-                cut(bytes, stride, rows, area)
+                cut(bytes, stride, rows, copy.area)
             });
-            self.context.Unmap(&readable, 0);
-            Ok(picture.flatten())
+            self.context.Unmap(&copy.texture, 0);
+            Ok(picture.flatten().map_or(Read::Outside, Read::Picture))
         }
     }
 
-    /// The texture of `size` that the processor can read.
+    /// Takes back the texture of a copy that is not needed any more.
+    pub(crate) fn give_back(&mut self, copy: Copy) {
+        if copy.size == self.size {
+            self.free.push(copy.texture);
+        }
+    }
+
+    /// A texture of `size` that the processor can read and nothing uses.
     fn readable(&mut self, size: (u32, u32)) -> Result<ID3D11Texture2D> {
-        if let Some((texture, _)) = self.readable.as_ref().filter(|(_, of)| *of == size) {
-            return Ok(texture.clone());
+        if size != self.size {
+            self.free.clear();
+            self.size = size;
+        }
+        if let Some(texture) = self.free.pop() {
+            return Ok(texture);
         }
         let shape = D3D11_TEXTURE2D_DESC {
             Width: size.0,
@@ -140,8 +205,6 @@ impl Gpu {
             self.device
                 .CreateTexture2D(&shape, None, Some(&mut texture))?;
         }
-        let texture = texture.ok_or_else(Error::empty)?;
-        self.readable = Some((texture.clone(), size));
-        Ok(texture)
+        texture.ok_or_else(Error::empty)
     }
 }

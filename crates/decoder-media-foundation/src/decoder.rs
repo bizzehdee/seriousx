@@ -1,8 +1,14 @@
 //! Windows' H.264 decoder, with each picture copied to NV12 in memory.
 
-use std::{collections::VecDeque, mem::ManuallyDrop, time::Instant};
+use std::{
+    collections::VecDeque,
+    mem::ManuallyDrop,
+    time::{Duration, Instant},
+};
 
-use seriousx_core::{DecodeError, EncodedVideoFrame, FrameData, VideoDecoder, VideoFrame};
+use seriousx_core::{
+    DecodeError, EncodedVideoFrame, FrameData, Nv12Planes, VideoDecoder, VideoFrame,
+};
 use windows::{
     Win32::{
         Media::MediaFoundation::{
@@ -21,7 +27,7 @@ use windows::{
 };
 
 use crate::{
-    gpu::Gpu,
+    gpu::{Copy, Gpu, Read},
     picture::{Area, cut},
     platform::{self, Platform},
 };
@@ -34,6 +40,12 @@ const FRAME_TIME: i64 = 166_667;
 /// The most frames whose pictures are waited for. The oldest are given up, as
 /// a frame that could not be decoded has none.
 const MAX_WAITING: usize = 32;
+/// The most pictures that the GPU works on at once. With more, the decoder
+/// waits for the oldest, so that the frames it cannot keep up with wait where
+/// their number is limited, and not in the GPU's own queue.
+const MOST_AT_WORK: usize = 4;
+/// How long the wait for the GPU rests between two looks.
+const LOOK: Duration = Duration::from_micros(500);
 
 /// How the pictures of the present stream lie in memory.
 #[derive(Debug, Clone, Copy)]
@@ -53,6 +65,9 @@ pub struct MediaFoundationDecoder {
     /// The frames in the decoder: the time of each, and its arrival.
     waiting: VecDeque<(i64, Instant)>,
     next: i64,
+    /// The pictures that the GPU still works on, oldest first, each with the
+    /// arrival of its frame.
+    at_work: VecDeque<(Copy, Instant)>,
     ready: Option<VideoFrame>,
     /// Whether the log has said what decodes.
     told: bool,
@@ -113,6 +128,7 @@ impl MediaFoundationDecoder {
             shape: None,
             waiting: VecDeque::new(),
             next: 0,
+            at_work: VecDeque::new(),
             ready: None,
             told: false,
         };
@@ -261,35 +277,92 @@ impl MediaFoundationDecoder {
         let shape = self
             .shape
             .ok_or_else(|| DecodeError::Failed("the picture's size is not known".to_owned()))?;
-        let picture = self
-            .read(sample, shape)
-            .map_err(failed)?
-            .ok_or_else(|| DecodeError::Failed("the picture's layout is not taken".to_owned()))?;
-        if let Some(received_at) = received_at {
-            self.ready = Some(VideoFrame {
-                data: FrameData::Cpu(picture),
-                received_at,
-                decoded_at: Instant::now(),
-            });
+        let Some(received_at) = received_at else {
+            return Ok(());
+        };
+        if self.start_copy(sample, shape, received_at)? {
+            return Ok(());
         }
+        let picture = Self::read(sample, shape)
+            .map_err(failed)?
+            .ok_or_else(layout_not_taken)?;
+        self.give(picture, received_at);
         Ok(())
     }
 
-    fn read(
+    fn give(&mut self, picture: Nv12Planes, received_at: Instant) {
+        self.ready = Some(VideoFrame {
+            data: FrameData::Cpu(picture),
+            received_at,
+            decoded_at: Instant::now(),
+        });
+    }
+
+    /// Starts the copy of a picture that is on the GPU, and says whether it
+    /// is.
+    fn start_copy(
         &mut self,
         sample: &IMFSample,
         shape: Shape,
-    ) -> WindowsResult<Option<seriousx_core::Nv12Planes>> {
+        received_at: Instant,
+    ) -> Result<bool, DecodeError> {
         // SAFETY: a decoded sample has one buffer.
-        let first = unsafe { sample.GetBufferByIndex(0)? };
+        let first = unsafe { sample.GetBufferByIndex(0) }.map_err(failed)?;
         let on_gpu = first.cast::<IMFDXGIBuffer>().ok();
         if !self.told {
             self.told = true;
             tracing::info!(gpu = on_gpu.is_some(), ?shape, "Windows' decoder decodes");
         }
-        if let (Some(gpu), Some(decoded)) = (&mut self.gpu, on_gpu) {
-            return gpu.read(&decoded, shape.area);
+        let (Some(gpu), Some(decoded)) = (&mut self.gpu, on_gpu) else {
+            return Ok(false);
+        };
+        let mut waited_for = None;
+        if self.at_work.len() == MOST_AT_WORK
+            && let Some((oldest, arrived)) = self.at_work.pop_front()
+        {
+            gpu.finish(&oldest).map_err(failed)?;
+            // Kept, as a GPU that is always behind may have no newer one done.
+            if let Read::Picture(picture) = gpu.read(&oldest).map_err(failed)? {
+                waited_for = Some((picture, arrived));
+            }
+            gpu.give_back(oldest);
         }
+        let copy = gpu
+            .start(&decoded, shape.area)
+            .map_err(failed)?
+            .ok_or_else(layout_not_taken)?;
+        self.at_work.push_back((copy, received_at));
+        if let Some((picture, arrived)) = waited_for {
+            self.give(picture, arrived);
+        }
+        Ok(true)
+    }
+
+    /// Reads the newest picture that the GPU is done with, and passes over
+    /// those before it. Says whether there was one.
+    fn collect(&mut self) -> Result<bool, DecodeError> {
+        let Some(gpu) = &mut self.gpu else {
+            return Ok(false);
+        };
+        for index in (0..self.at_work.len()).rev() {
+            let (copy, received_at) = &self.at_work[index];
+            let received_at = *received_at;
+            let picture = match gpu.read(copy).map_err(failed)? {
+                Read::Working => continue,
+                Read::Outside => return Err(layout_not_taken()),
+                Read::Picture(picture) => picture,
+            };
+            for (copy, _) in self.at_work.drain(..=index) {
+                gpu.give_back(copy);
+            }
+            self.give(picture, received_at);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// The picture in a sample that the processor decoded.
+    fn read(sample: &IMFSample, shape: Shape) -> WindowsResult<Option<Nv12Planes>> {
         // SAFETY: the locked memory holds `length` bytes, which are read
         // before it is unlocked.
         unsafe {
@@ -342,6 +415,10 @@ fn shape_of(offered: &IMFMediaType) -> Option<Shape> {
     })
 }
 
+fn layout_not_taken() -> DecodeError {
+    DecodeError::Failed("the picture's layout is not taken".to_owned())
+}
+
 /// An error that a keyframe does not mend.
 fn failed(error: Error) -> DecodeError {
     DecodeError::Failed(format!("Windows' decoder gave {error}"))
@@ -358,10 +435,27 @@ impl VideoDecoder for MediaFoundationDecoder {
             return Ok(());
         }
         self.send(&frame.data, frame.received_at)?;
-        self.receive()
+        self.receive()?;
+        self.collect().map(|_| ())
     }
 
     fn next_frame(&mut self) -> Option<VideoFrame> {
         self.ready.take()
+    }
+
+    fn is_working(&self) -> bool {
+        !self.at_work.is_empty()
+    }
+
+    fn wait(&mut self, most: Duration) -> Result<(), DecodeError> {
+        let until = Instant::now() + most;
+        while !self.collect()? && !self.at_work.is_empty() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            std::thread::sleep(left.min(LOOK));
+        }
+        Ok(())
     }
 }

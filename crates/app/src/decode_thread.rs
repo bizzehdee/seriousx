@@ -12,6 +12,8 @@ use seriousx_core::EncodedVideoFrame;
 use seriousx_pipeline::{Decoded, RecoveringDecoder, RecoveryError};
 use tokio::sync::mpsc;
 
+use crate::decode_backlog::{DecodeBacklog, Next};
+
 /// How long the thread waits for a picture before it looks for another
 /// frame: the most that a frame can wait while the decoder works on others.
 const TURN: Duration = Duration::from_millis(2);
@@ -24,7 +26,8 @@ pub(crate) struct Outcome {
 
 /// The thread "seriousx decode", which runs a [`RecoveringDecoder`]: frames
 /// go in, in order, and what it makes of each comes back, in order. A
-/// decoder that gives its pictures later takes frames in the meantime. The
+/// decoder that gives its pictures later takes frames in the meantime. Frames
+/// that wait too long are given up, and a keyframe is asked for (#284). The
 /// thread ends after a failure that recovery could not mend, and when this
 /// is dropped.
 pub(crate) struct DecodeThread {
@@ -41,30 +44,40 @@ impl DecodeThread {
         let thread = thread::Builder::new()
             .name("seriousx decode".to_owned())
             .spawn(move || {
+                let mut backlog = DecodeBacklog::default();
                 loop {
-                    let frame = if decoder.is_working() {
+                    let ended = loop {
                         match incoming.try_recv() {
-                            Ok(frame) => Some(frame),
-                            Err(TryRecvError::Empty) => None,
-                            Err(TryRecvError::Disconnected) => break,
-                        }
-                    } else {
-                        match incoming.recv() {
-                            Ok(frame) => Some(frame),
-                            Err(RecvError) => break,
+                            Ok(frame) => backlog.push(frame),
+                            Err(TryRecvError::Empty) => break false,
+                            Err(TryRecvError::Disconnected) => break true,
                         }
                     };
-                    let decoded = if let Some(frame) = frame {
-                        let started = Instant::now();
-                        let decoded = decoder.submit(&frame);
-                        crate::play::note_slow_stream_step("decode the frame", started);
-                        decoded
-                    } else {
-                        let decoded = decoder.wait(TURN);
-                        if matches!(decoded, Ok(Decoded::Nothing)) {
-                            continue;
+                    if ended {
+                        break;
+                    }
+                    let decoded = match backlog.next(Instant::now()) {
+                        Next::Decode(frame) => {
+                            let started = Instant::now();
+                            let decoded = decoder.submit(&frame);
+                            crate::play::note_slow_stream_step("decode the frame", started);
+                            decoded
                         }
-                        decoded
+                        Next::AskForKeyframe => Ok(Decoded::KeyframeWanted),
+                        Next::Nothing if decoder.is_working() => {
+                            let decoded = decoder.wait(TURN);
+                            if matches!(decoded, Ok(Decoded::Nothing)) {
+                                continue;
+                            }
+                            decoded
+                        }
+                        Next::Nothing => match incoming.recv() {
+                            Ok(frame) => {
+                                backlog.push(frame);
+                                continue;
+                            }
+                            Err(RecvError) => break,
+                        },
                     };
                     let failed = decoded.is_err();
                     let outcome = Outcome {
@@ -126,6 +139,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::decode_backlog::MOST_BEHIND;
 
     fn frame(received_at: Instant) -> EncodedVideoFrame {
         EncodedVideoFrame {
@@ -237,6 +251,68 @@ mod tests {
         }
         assert_eq!(pictures, arrivals);
         assert!(most_at_once.load(Ordering::Relaxed) > 1);
+    }
+
+    /// Takes a while for each frame, and gives its picture at once.
+    struct Slow(Duration, Option<VideoFrame>);
+
+    struct SlowBackend(Duration);
+
+    impl DecoderBackend for SlowBackend {
+        fn name(&self) -> &'static str {
+            "slow"
+        }
+
+        fn probe(&self, _gfx: &GraphicsContext) -> Result<Box<dyn VideoDecoder>, Unsupported> {
+            Ok(Box::new(Slow(self.0, None)))
+        }
+    }
+
+    impl VideoDecoder for Slow {
+        fn submit(&mut self, frame: &EncodedVideoFrame) -> Result<(), DecodeError> {
+            std::thread::sleep(self.0);
+            let planes = Nv12Planes::new((2, 2), vec![16; 4], vec![128; 2]);
+            self.1 = Some(VideoFrame {
+                data: FrameData::Cpu(planes.unwrap()),
+                received_at: frame.received_at,
+                decoded_at: Instant::now(),
+            });
+            Ok(())
+        }
+
+        fn next_frame(&mut self) -> Option<VideoFrame> {
+            self.1.take()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_decoder_that_is_too_slow_does_not_fall_behind_without_end() {
+        const EACH: Duration = Duration::from_millis(20);
+        let gfx = graphics_without_gpu().await;
+        let decoder = RecoveringDecoder::of_backend(&gfx, Box::new(SlowBackend(EACH))).unwrap();
+        let mut thread = DecodeThread::start(decoder).unwrap();
+
+        // Two frames in the time that one takes, for a second.
+        for _ in 0..100 {
+            thread.submit(frame(Instant::now()));
+            std::thread::sleep(EACH / 2);
+        }
+        thread.frames = None;
+
+        let (mut wanted, mut longest) = (0, Duration::ZERO);
+        while let Some(outcome) = thread.next().await {
+            match outcome.decoded.unwrap() {
+                Decoded::Picture(picture) => {
+                    longest = longest.max(picture.decoded_at - picture.received_at);
+                }
+                Decoded::KeyframeWanted => wanted += 1,
+                Decoded::Nothing => {}
+            }
+        }
+        assert!(wanted > 0, "a keyframe is asked for");
+        // One frame can be at the limit when it is taken. A busy computer
+        // sleeps longer than it is told.
+        assert!(longest < MOST_BEHIND + EACH * 10, "{longest:?} behind");
     }
 
     #[tokio::test]

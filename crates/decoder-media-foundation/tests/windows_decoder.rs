@@ -23,6 +23,8 @@ use seriousx_decoder_media_foundation::{MediaFoundationBackend, installed};
 const SMALL: &[u8] = include_bytes!("fixtures/testsrc-320x180.h264");
 /// The time from one frame to the next, as the console sends them.
 const FRAME: Duration = Duration::from_micros(16_667);
+/// How long each wait for a picture lasts, as in the client.
+const TURN: Duration = Duration::from_millis(2);
 
 /// Splits an Annex B stream after each slice.
 fn frames(stream: &[u8]) -> Vec<&[u8]> {
@@ -59,11 +61,16 @@ fn submit(decoder: &mut dyn VideoDecoder, data: &[u8]) -> Option<VideoFrame> {
         contiguous: true,
     };
     decoder.submit(&frame).expect("the frame is decoded");
-    decoder.next_frame()
+    let mut picture = decoder.next_frame();
+    while picture.is_none() && decoder.is_working() {
+        decoder.wait(TURN).expect("the decoder goes on");
+        picture = decoder.next_frame();
+    }
+    picture
 }
 
 #[tokio::test]
-async fn each_frame_gives_its_picture_at_once_on_another_thread() {
+async fn each_frame_gives_its_picture_before_the_next_on_another_thread() {
     if !installed() {
         // Written past the test's capture, which hides what a passed test
         // prints.

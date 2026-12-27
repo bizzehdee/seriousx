@@ -38,6 +38,7 @@ mod controller_hold;
 mod controller_list;
 mod controller_outline;
 pub mod controllers;
+mod decode_backlog;
 mod decode_thread;
 mod delay_overlay;
 mod favourite_icon;
