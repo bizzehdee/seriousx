@@ -118,6 +118,7 @@ Tried later on 2026-12-27, on one recent phone with Android 17, with the decoder
 - Waiting 14 ms for each picture lost 20 of 300. The decoder now waits until a frame is 33 ms old, which lost 2. Frames behind a slow decoder wait less, so no queue grows.
 - `low-latency` made it about 1.5 ms slower on this phone, which does not claim to support it. It stays on until a real stream was measured.
 - In a session, a console's stream of 1440p came to 38 to 42 frames per second: about 36 ms to decode a frame, 46 ms from its arrival to the screen, and no packet lost. So the owner chose 720p as the phone's default.
+- At 720p over Wi-Fi, five minutes came to 57 to 61 frames per second, about 24 ms from a frame's arrival to the screen, with no packet lost. The owner finds it stable. The sound had 39 short gaps, many of them when the round trip rose from about 7 ms to 20 to 35 ms.
 
 ### Not done
 

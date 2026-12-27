@@ -472,6 +472,7 @@
   "settings.decoder_ffmpeg": "FFmpeg",
   "settings.decoder_help": "O que decodifica o vídeo. Automático usa o mais rápido que funcionar.",
   "settings.decoder_internal": "Interno",
+  "settings.decoder_mediacodec": "MediaCodec",
   "settings.end_combination": "Combinação para encerrar a sessão",
   "settings.end_combination_help": "Durante uma sessão, segure estes botões do controle juntos por 1 segundo para abrir a barra com o controle, e continue segurando para encerrar a sessão. No primeiro segundo, o jogo ainda recebe os botões. Vale a partir da próxima sessão.",
   "settings.end_combination_line": "Segure-os juntos por {seconds} segundos para encerrar a sessão. Após 1 segundo, a barra se abre.",

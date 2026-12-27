@@ -484,6 +484,7 @@
   "settings.decoder_ffmpeg": "FFmpeg",
   "settings.decoder_help": "What decodes the video. Automatic takes the fastest that works.",
   "settings.decoder_internal": "Internal",
+  "settings.decoder_mediacodec": "MediaCodec",
   "settings.end_combination": "End session combination",
   "settings.end_combination_help": "In a session, hold these controller buttons together for 1 second to open the stream bar for the controller, and keep holding to end the session. Until 1 second the buttons still reach the game. Applies from the next session.",
   "settings.end_combination_line": "Hold these together for {seconds} seconds to end the session. After 1 second they open the stream bar.",

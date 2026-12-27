@@ -472,6 +472,7 @@
   "settings.decoder_ffmpeg": "FFmpeg",
   "settings.decoder_help": "Lo que decodifica el vídeo. Automático usa el más rápido que funcione.",
   "settings.decoder_internal": "Interno",
+  "settings.decoder_mediacodec": "MediaCodec",
   "settings.end_combination": "Combinación para terminar la sesión",
   "settings.end_combination_help": "Durante una sesión, mantén pulsados a la vez estos botones del mando 1 segundo para abrir la barra con el mando, y sigue pulsando para terminar la sesión. Durante el primer segundo, el juego aún recibe los botones. Se aplica en la próxima sesión.",
   "settings.end_combination_line": "Mantenlos pulsados a la vez {seconds} segundos para terminar la sesión. Tras 1 segundo se abre la barra.",
