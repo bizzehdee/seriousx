@@ -7,6 +7,7 @@ A keyring unit test fails at times because a read reports `NoEntry` directly aft
 What is known:
 
 - It is not caused by tests that run in parallel. It also happened with `--test-threads=1`.
+- It did not happen in 6,000 runs of the test binary on GitHub's Windows Server 2025 on 2026-12-27, neither with the code before #164 nor with the code after it. So those runs show no harm from the change, and do not show that it helps.
 - It did not happen in 6,000 write-then-read cycles of a throwaway program, so it cannot be produced on demand.
 - The crate's documentation (`src/lib.rs`, "Warnings") says that operations on one entry are not reliably ordered across threads, and that a read can fail when the Credential Manager is busy.
 - The write is not lost. In failed runs the credential existed afterwards, although the read and the clean-up deletion directly after the write both reported "no entry". A failed run of `the_windows_credential_stays_on_the_machine` therefore leaves a test credential behind.
