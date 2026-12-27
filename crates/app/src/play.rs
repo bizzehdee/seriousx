@@ -27,7 +27,8 @@ use seriousx_audio::{AudioDecoder, AudioOutput, CatchUp};
 use seriousx_auth::{AuthError, AuthState, DeviceCode, Offering, TokenManager};
 use seriousx_core::{
     ConnectionFigures, EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, PresentMode,
-    RenderError, Renderer, SLOW_PRESENT_STEP, ScalingFilter, TransportError, WindowSurface,
+    RenderError, Renderer, SLOW_PRESENT_STEP, ScalingFilter, TransportError, ViewMode,
+    WindowSurface,
 };
 use seriousx_desktop_notifications::Notifier;
 use seriousx_input::{
@@ -183,6 +184,8 @@ pub struct PlayOptions {
     pub present_mode: PresentMode,
     /// How the picture is scaled to the window.
     pub scaling_filter: ScalingFilter,
+    /// How the picture is placed in the window (#269).
+    pub view_mode: ViewMode,
     /// How the sound catches up when it is late.
     pub audio_catch_up: CatchUp,
     /// The socket's receive buffer that the transport asks for (#194).
@@ -1389,6 +1392,8 @@ impl Screen {
         // The normal filter, which a game's profile may replace (#214); the
         // normal mappings wait for the next session.
         self.normal.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
+        self.renderer
+            .set_view_mode(settings.view_mode.unwrap_or_default().into());
         self.profiles = settings.profiles.clone();
         self.follow_profile();
         if let Some(sound) = &self.sound {
@@ -3641,10 +3646,12 @@ fn adopt_saved(
 }
 
 /// Readies `renderer`, which scales with `in_use`, for a session with
-/// `options`: the session scales with the options' filter (#195), and with
+/// `options`: the session scales with the options' filter (#195)
+/// and view mode, and with
 /// `--measure` the renderer measures the session's frames.
 fn ready_renderer(renderer: &mut dyn Renderer, in_use: &mut ScalingFilter, options: &PlayOptions) {
     follow_scaling_filter(renderer, in_use, options.scaling_filter);
+    renderer.set_view_mode(options.view_mode);
     if options.measure {
         renderer.measure();
         // The times of frames drawn before the session are not its own.
@@ -3683,6 +3690,7 @@ fn apply_settings(settings: &Settings, options: &mut PlayOptions) {
     options.virtual_pad = settings.virtual_pad.clone();
     options.profiles = settings.profiles.clone();
     options.scaling_filter = settings.scaling_filter.unwrap_or_default().into();
+    options.view_mode = settings.view_mode.unwrap_or_default().into();
     options.audio_catch_up = settings.audio_catch_up.unwrap_or_default().into();
     options.receive_buffer = settings.receive_buffer.unwrap_or_default();
     options.relay = settings
@@ -4617,6 +4625,7 @@ mod tests {
     #[derive(Default)]
     struct TestRenderer {
         filters: Vec<ScalingFilter>,
+        view_mode: ViewMode,
         measuring: bool,
     }
 
@@ -4650,18 +4659,23 @@ mod tests {
             self.filters.push(filter);
         }
 
+        fn set_view_mode(&mut self, mode: ViewMode) {
+            self.view_mode = mode;
+        }
+
         fn measure(&mut self) {
             self.measuring = true;
         }
     }
 
     #[test]
-    fn a_session_scales_with_the_filter_of_its_options() {
+    fn a_session_draws_with_the_filter_and_view_mode_of_its_options() {
         // Bug #195: a filter saved from the picker waited for the next start.
         let mut renderer = TestRenderer::default();
         let mut in_use = ScalingFilter::Bilinear;
         let options = PlayOptions {
             scaling_filter: ScalingFilter::Lanczos3,
+            view_mode: ViewMode::Crop,
             ..PlayOptions::default()
         };
 
@@ -4669,6 +4683,7 @@ mod tests {
 
         assert_eq!(renderer.filters, [ScalingFilter::Lanczos3]);
         assert_eq!(in_use, ScalingFilter::Lanczos3);
+        assert_eq!(renderer.view_mode, ViewMode::Crop);
     }
 
     #[test]

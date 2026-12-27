@@ -21,7 +21,7 @@ use crate::{
     config::{
         CatchUpSetting, CloudGames, CloudRegion, EndCombination, EndHold, PresentModeSetting,
         Profile, Profiles, RelayPort, ReplaySeconds, ResolutionSetting, ScalingFilterSetting,
-        SessionStart, Volume,
+        SessionStart, ViewModeSetting, Volume,
     },
     config_edit::Settings,
     controller_outline,
@@ -202,6 +202,8 @@ pub(crate) struct SettingsDraft {
     pub(crate) replay_seconds: u16,
     /// The highest stream resolution.
     pub(crate) max_resolution: ResolutionSetting,
+    /// How the picture is placed in the window (#269).
+    pub(crate) view_mode: ViewModeSetting,
     /// When the picker starts a session by itself.
     pub(crate) session_start: SessionStart,
     /// The recordings folder as typed; empty for the Videos folder.
@@ -354,6 +356,7 @@ impl SettingsDraft {
                 .unwrap_or(PresentModeSetting::NoTearing),
             session_start: settings.session_start.unwrap_or_default(),
             max_resolution: settings.max_resolution.unwrap_or_default(),
+            view_mode: settings.view_mode.unwrap_or_default(),
             scaling_filter: settings.scaling_filter.unwrap_or_default(),
             audio_catch_up: settings.audio_catch_up.unwrap_or_default(),
             volume: settings.volume.unwrap_or_default().percent(),
@@ -528,6 +531,7 @@ impl SettingsDraft {
             turn_off_after: self.turn_off_after,
             max_resolution: (self.max_resolution != ResolutionSetting::default())
                 .then_some(self.max_resolution),
+            view_mode: (self.view_mode != ViewModeSetting::default()).then_some(self.view_mode),
             scaling_filter: (self.scaling_filter != ScalingFilterSetting::default())
                 .then_some(self.scaling_filter),
             audio_catch_up: (self.audio_catch_up != CatchUpSetting::default())
@@ -1317,6 +1321,13 @@ impl SettingsDraft {
         }
         rows.row(
             ui,
+            text::settings_view_mode(),
+            text::settings_view_mode_help(),
+            Some(Setting::ViewMode),
+            |ui| self.view_mode_row(ui),
+        );
+        rows.row(
+            ui,
             text::settings_scaling_filter(),
             text::settings_scaling_filter_help(),
             Some(Setting::ScalingFilter),
@@ -1735,6 +1746,17 @@ impl SettingsDraft {
         }
     }
 
+    fn view_mode_row(&mut self, ui: &mut egui::Ui) {
+        egui::ComboBox::from_id_salt("view mode")
+            .width(VALUE_WIDTH)
+            .selected_text(view_mode_text(self.view_mode))
+            .show_ui(ui, |ui| {
+                for mode in ViewModeSetting::ALL {
+                    ui.selectable_value(&mut self.view_mode, mode, view_mode_text(mode));
+                }
+            });
+    }
+
     fn scaling_filter_row(&mut self, ui: &mut egui::Ui) {
         egui::ComboBox::from_id_salt("scaling filter")
             .width(VALUE_WIDTH)
@@ -2138,6 +2160,14 @@ fn resolution_text(level: ResolutionSetting) -> &'static str {
     }
 }
 
+fn view_mode_text(mode: ViewModeSetting) -> &'static str {
+    match mode {
+        ViewModeSetting::Native => text::settings_view_mode_native(),
+        ViewModeSetting::Stretch => text::settings_view_mode_stretch(),
+        ViewModeSetting::Crop => text::settings_view_mode_crop(),
+    }
+}
+
 fn scaling_filter_text(filter: ScalingFilterSetting) -> Cow<'static, str> {
     // The names of the filters are not translated.
     let name = match filter {
@@ -2312,6 +2342,7 @@ pub(crate) mod tests {
             button_maps: ButtonMaps::new(),
             session_start: Some(SessionStart::Never),
             max_resolution: Some(ResolutionSetting::Reduced),
+            view_mode: Some(ViewModeSetting::Crop),
             scaling_filter: Some(ScalingFilterSetting::Lanczos3),
             audio_catch_up: Some(CatchUpSetting::SpeedUp),
             receive_buffer: ReceiveBuffer::from_kib(512),
@@ -2540,6 +2571,7 @@ pub(crate) mod tests {
         let mut draft = SettingsDraft::new(&stored(), offered());
         draft.session = Some(stored());
         draft.scaling_filter = ScalingFilterSetting::Bilinear;
+        draft.view_mode = ViewModeSetting::Stretch;
         draft.audio_catch_up = CatchUpSetting::Drop;
         draft.folder = String::new();
 

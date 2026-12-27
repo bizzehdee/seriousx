@@ -18,7 +18,7 @@ use crate::{
     config::{
         CatchUpSetting, CloudGames, CloudRegion, Config, EndCombination, EndHold,
         PresentModeSetting, Profile, Profiles, RelayPort, ReplaySeconds, ResolutionSetting,
-        SENDS_NOTHING, ScalingFilterSetting, SessionStart, Volume,
+        SENDS_NOTHING, ScalingFilterSetting, SessionStart, ViewModeSetting, Volume,
     },
     key_bindings::{ClientAction, KeyBindings},
     text::{self, Language},
@@ -40,6 +40,7 @@ pub(crate) struct Settings {
     pub(crate) present_mode: Option<PresentModeSetting>,
     pub(crate) max_resolution: Option<ResolutionSetting>,
     pub(crate) scaling_filter: Option<ScalingFilterSetting>,
+    pub(crate) view_mode: Option<ViewModeSetting>,
     pub(crate) audio_catch_up: Option<CatchUpSetting>,
     /// The socket's receive buffer; `None` for the default (#194).
     pub(crate) receive_buffer: Option<ReceiveBuffer>,
@@ -115,6 +116,7 @@ impl Settings {
             present_mode: config.video.present_mode,
             max_resolution: config.video.max_resolution,
             scaling_filter: config.video.scaling_filter,
+            view_mode: config.video.view_mode,
             audio_catch_up: config.audio.catch_up,
             receive_buffer: config.network.receive_buffer_kib,
             cloud_region: config.cloud.region.clone(),
@@ -261,6 +263,12 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         settings
             .scaling_filter
             .map(|filter| filter.name().to_owned()),
+    );
+    set(
+        document,
+        "video",
+        "view_mode",
+        settings.view_mode.map(|mode| mode.name().to_owned()),
     );
     set(
         document,
@@ -622,6 +630,7 @@ mod tests {
             present_mode: Some(PresentModeSetting::Vsync),
             max_resolution: Some(ResolutionSetting::Reduced),
             scaling_filter: Some(ScalingFilterSetting::Fsr1Sharpened),
+            view_mode: Some(ViewModeSetting::Crop),
             audio_catch_up: Some(CatchUpSetting::SpeedUp),
             receive_buffer: ReceiveBuffer::from_kib(4096),
             cloud_region: CloudRegion::new("RegionOne").unwrap(),
@@ -758,6 +767,7 @@ mod tests {
         assert!(!text.contains("start ="));
         assert!(!text.contains("max_resolution"));
         assert!(!text.contains("scaling_filter"));
+        assert!(!text.contains("view_mode"));
         assert!(!text.contains("catch_up"));
         assert!(!text.contains("volume") && !text.contains("mute"));
         assert!(!text.contains("connection_warning") && !text.contains("language ="));

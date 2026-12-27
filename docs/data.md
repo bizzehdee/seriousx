@@ -14,6 +14,7 @@ The client has no database. It holds these items.
 | Settings that the client does not know | Tables and keys of `seriousx.toml` that this version does not know, as a newer one can write them, are ignored, and stay when the settings are saved, except inside `[buttons]`, `[virtual_pad]` and `[profiles]`, which are written whole ([#265](https://github.com/bizzehdee/seriousx/issues/265)). | A key with a typing error is ignored too. A known key with a wrong value stops the client with an error. |
 | Input system | No longer stored (#193). A `system` key left in the `[input]` table of `seriousx.toml` is ignored, and the settings window removes it when it saves. | Never sent. |
 | Highest stream resolution | The key `max_resolution` in the `[video]` table of `seriousx.toml`, optional: `full` or `reduced`. Without it, `full`, and `reduced` in the Android app. `--max-resolution` of `play` and `record` replaces it. | Sent to the service only as the system name in `x-ms-device-info`. |
+| View mode | The key `view_mode` in the `[video]` table of `seriousx.toml`, optional: `native` (the default), `stretch` or `crop` ([#269](https://github.com/bizzehdee/seriousx/issues/269)). | Used only by the renderer; never sent. |
 | Scaling filter | The key `scaling_filter` in the `[video]` table of `seriousx.toml`, optional: `bilinear` (the default), `catmull-rom`, `fsr1`, `fsr1-sharpened`, `lanczos3`, `nis` or `nis-sharpened`. `--scaling-filter` of `play` replaces it. | Used only by the renderer; never sent. |
 | Audio catch-up | The key `catch_up` in the `[audio]` table of `seriousx.toml`, optional: `drop` (the default) or `speed-up`. `--audio-catch-up` of `play` replaces it. | Used only by the sound's output; never sent. |
 | Network receive buffer | The key `receive_buffer_kib` in the `[network]` table of `seriousx.toml`, optional: a whole number of KiB from 256 to 16384; without it, 2048. `--receive-buffer` of `play` replaces it. (#194) | Used only by the client's own socket; never sent. |
@@ -53,6 +54,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Added | The view mode setting (#269). |
 | 2026-12-27 | Changed | The resolution without a setting on Android (#267). |
 | 2026-12-27 | Added | The refresh token and the folders on Android (#267). |
 | 2026-12-27 | Added | The captures of the user's consoles (#266). |

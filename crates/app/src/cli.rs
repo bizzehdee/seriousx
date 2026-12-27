@@ -894,6 +894,7 @@ fn video_options(overrides: Overrides, config: &Config) -> PlayOptions {
             .or(video.scaling_filter)
             .unwrap_or_default()
             .into(),
+        view_mode: video.view_mode.unwrap_or_default().into(),
         audio_catch_up: overrides
             .audio_catch_up
             .or(config.audio.catch_up)
@@ -1551,7 +1552,7 @@ fn write_error(out: &mut impl Write, error: &dyn Error) -> io::Result<()> {
 mod tests {
     use super::*;
     use seriousx_audio::CatchUp;
-    use seriousx_core::ScalingFilter;
+    use seriousx_core::{ScalingFilter, ViewMode};
 
     /// A whole path on this platform, as text that needs no escaping in TOML.
     const CLIPS: &str = if cfg!(windows) {
@@ -2380,7 +2381,7 @@ mod tests {
     #[test]
     fn the_file_gives_the_video_options_and_the_recordings_folder() {
         let config = config_from(&format!(
-            "[video]\ndecoder = \"gpu-video\"\nrenderer = \"wgpu\"\npresent_mode = \"vsync\"\nscaling_filter = \"fsr1\"\n[recording]\nfolder = \"{CLIPS}\"\n"
+            "[video]\ndecoder = \"gpu-video\"\nrenderer = \"wgpu\"\npresent_mode = \"vsync\"\nscaling_filter = \"fsr1\"\nview_mode = \"crop\"\n[recording]\nfolder = \"{CLIPS}\"\n"
         ));
 
         let options = video_options(Overrides::default(), &config);
@@ -2389,6 +2390,7 @@ mod tests {
         assert_eq!(options.renderer.as_deref(), Some("wgpu"));
         assert_eq!(options.present_mode, PresentMode::Vsync);
         assert_eq!(options.scaling_filter, ScalingFilter::Fsr1);
+        assert_eq!(options.view_mode, ViewMode::Crop);
         assert_eq!(options.recordings_folder, Some(PathBuf::from(CLIPS)));
     }
 
@@ -2427,6 +2429,7 @@ mod tests {
         assert_eq!(options.renderer, None);
         assert_eq!(options.present_mode, PresentMode::NoTearing);
         assert_eq!(options.scaling_filter, ScalingFilter::Bilinear);
+        assert_eq!(options.view_mode, ViewMode::Native);
         assert_eq!(options.audio_catch_up, CatchUp::Drop);
         assert_eq!(options.recordings_folder, None);
     }

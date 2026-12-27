@@ -27,6 +27,8 @@ pub(crate) enum Setting {
     PresentMode,
     MaxResolution,
     ScalingFilter,
+    /// How the picture is placed in the window (#269).
+    ViewMode,
     AudioCatchUp,
     ReceiveBuffer,
     /// The region of the cloud servers (#238).
@@ -74,6 +76,7 @@ impl Setting {
     pub(crate) fn effect(self) -> Effect {
         match self {
             Self::ScalingFilter
+            | Self::ViewMode
             | Self::AudioCatchUp
             | Self::RecordingsFolder
             | Self::Keys
@@ -133,6 +136,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         present_mode,
         max_resolution,
         scaling_filter,
+        view_mode,
         audio_catch_up,
         receive_buffer,
         cloud_region,
@@ -167,6 +171,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         present_mode: running_present_mode,
         max_resolution: running_max_resolution,
         scaling_filter: running_scaling_filter,
+        view_mode: running_view_mode,
         audio_catch_up: running_audio_catch_up,
         receive_buffer: running_receive_buffer,
         cloud_region: running_cloud_region,
@@ -214,6 +219,10 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         (
             Setting::ScalingFilter,
             scaling_filter.unwrap_or_default() != running_scaling_filter.unwrap_or_default(),
+        ),
+        (
+            Setting::ViewMode,
+            view_mode.unwrap_or_default() != running_view_mode.unwrap_or_default(),
         ),
         (
             Setting::AudioCatchUp,
@@ -322,6 +331,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         present_mode: _,
         max_resolution: _,
         scaling_filter,
+        view_mode,
         audio_catch_up,
         receive_buffer,
         cloud_region,
@@ -356,6 +366,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         present_mode: running.present_mode,
         max_resolution: running.max_resolution,
         scaling_filter,
+        view_mode,
         audio_catch_up,
         receive_buffer,
         cloud_region,
@@ -405,7 +416,7 @@ mod tests {
         config::{
             CatchUpSetting, EndCombination, EndHold, PresentModeSetting, Profile, Profiles,
             RelayPort, ReplaySeconds, ResolutionSetting, ScalingFilterSetting, SessionStart,
-            Volume,
+            ViewModeSetting, Volume,
         },
         key_bindings::{Binding, ClientAction},
         text::Language,
@@ -461,6 +472,13 @@ mod tests {
                 Setting::ScalingFilter,
                 Settings {
                     scaling_filter: Some(ScalingFilterSetting::Lanczos3),
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::ViewMode,
+                Settings {
+                    view_mode: Some(ViewModeSetting::Stretch),
                     ..base.clone()
                 },
             ),
@@ -655,6 +673,7 @@ mod tests {
                 (Setting::PresentMode, Effect::NextStart),
                 (Setting::MaxResolution, Effect::NextStart),
                 (Setting::ScalingFilter, Effect::AtOnce),
+                (Setting::ViewMode, Effect::AtOnce),
                 (Setting::AudioCatchUp, Effect::AtOnce),
                 (Setting::ReceiveBuffer, Effect::NextSession),
                 (Setting::CloudRegion, Effect::NextSession),
@@ -703,6 +722,7 @@ mod tests {
             present_mode: Some(PresentModeSetting::NoTearing),
             max_resolution: Some(ResolutionSetting::Full),
             scaling_filter: Some(ScalingFilterSetting::default()),
+            view_mode: Some(ViewModeSetting::default()),
             audio_catch_up: Some(CatchUpSetting::default()),
             receive_buffer: Some(ReceiveBuffer::default()),
             session_start: Some(SessionStart::default()),

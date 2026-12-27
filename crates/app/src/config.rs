@@ -10,7 +10,7 @@ use std::{
 use serde::{Deserialize, Deserializer, de::Error as _};
 use seriousx_audio::CatchUp;
 use seriousx_auth::{ClientId, is_region_name};
-use seriousx_core::{PresentMode, ScalingFilter};
+use seriousx_core::{PresentMode, ScalingFilter, ViewMode};
 use seriousx_input::{
     ALL_BUTTONS, Button, ButtonMap, ButtonMaps, MouseButton, PadInput, PadMap, PadTarget, Stick,
 };
@@ -645,6 +645,9 @@ pub struct VideoSection {
     /// How the picture is scaled to the window. Without it, bilinear.
     #[serde(default)]
     pub scaling_filter: Option<ScalingFilterSetting>,
+    /// How the picture is placed in the window. Without it, native.
+    #[serde(default)]
+    pub view_mode: Option<ViewModeSetting>,
 }
 
 /// The name of a decoder or a renderer in the file.
@@ -947,6 +950,40 @@ impl ResolutionSetting {
     /// The value of `name`, as the file and the command line hold it.
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|setting| setting.name() == name)
+    }
+}
+
+/// The view mode as the file names it (#269).
+#[derive(Debug, Default, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ViewModeSetting {
+    #[default]
+    Native,
+    Stretch,
+    Crop,
+}
+
+impl ViewModeSetting {
+    /// Every value, in the order the settings window lists them.
+    pub const ALL: [Self; 3] = [Self::Native, Self::Stretch, Self::Crop];
+
+    /// The value as the file holds it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Native => "native",
+            Self::Stretch => "stretch",
+            Self::Crop => "crop",
+        }
+    }
+}
+
+impl From<ViewModeSetting> for ViewMode {
+    fn from(setting: ViewModeSetting) -> Self {
+        match setting {
+            ViewModeSetting::Native => Self::Native,
+            ViewModeSetting::Stretch => Self::Stretch,
+            ViewModeSetting::Crop => Self::Crop,
+        }
     }
 }
 
@@ -1891,6 +1928,22 @@ mod tests {
         assert!(toml_edit::de::from_str::<Config>("[audio]\ncatch_up = \"skip\"\n").is_err());
         assert_eq!(CatchUpSetting::from_name("skip"), None);
         assert_eq!(CatchUp::from(CatchUpSetting::SpeedUp), CatchUp::SpeedUp);
+    }
+
+    #[test]
+    fn each_view_mode_has_its_name_in_the_file() {
+        assert_eq!(Config::default().video.view_mode, None);
+        for (setting, mode) in ViewModeSetting::ALL.into_iter().zip([
+            ViewMode::Native,
+            ViewMode::Stretch,
+            ViewMode::Crop,
+        ]) {
+            let text = format!("[video]\nview_mode = \"{}\"\n", setting.name());
+            let config: Config = toml_edit::de::from_str(&text).unwrap();
+            assert_eq!(config.video.view_mode, Some(setting));
+            assert_eq!(ViewMode::from(setting), mode);
+        }
+        assert!(toml_edit::de::from_str::<Config>("[video]\nview_mode = \"zoom\"\n").is_err());
     }
 
     #[test]

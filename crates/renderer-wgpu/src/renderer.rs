@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use seriousx_core::{
     FrameData, GraphicsContext, OverPainter, PaintTarget, PresentMode, PresentSteps, RenderError,
     Renderer, RendererMeasures, SLOW_PRESENT_STEP, ScalingFilter, Snapshot, Unsupported,
-    VideoFrame, WindowSurface,
+    VideoFrame, ViewMode, WindowSurface,
 };
 
 use crate::{
@@ -26,6 +26,8 @@ pub struct WgpuRenderer {
     /// configured before the next frame.
     configured: Option<u64>,
     painter: Nv12Painter,
+    /// How pictures are placed: a new painter is told again.
+    view_mode: ViewMode,
     /// With measuring asked for: what is measured of each frame (T153,
     /// T155).
     measure: Option<FrameMeasure>,
@@ -92,6 +94,7 @@ impl WgpuRenderer {
             queue: gfx.queue.clone(),
             surface,
             painter: Nv12Painter::new(&gfx.device, &gfx.queue, target_format, scaling),
+            view_mode: ViewMode::default(),
             config,
             has_area: false,
             configured: None,
@@ -299,7 +302,13 @@ impl Renderer for WgpuRenderer {
 
     fn set_scaling_filter(&mut self, filter: ScalingFilter) {
         self.painter = Nv12Painter::new(&self.device, &self.queue, self.target_format(), filter);
+        self.painter.set_view_mode(self.view_mode);
         tracing::info!(scaling_filter = ?filter, "the scaling filter changed");
+    }
+
+    fn set_view_mode(&mut self, mode: ViewMode) {
+        self.view_mode = mode;
+        self.painter.set_view_mode(mode);
     }
 
     fn measure(&mut self) {

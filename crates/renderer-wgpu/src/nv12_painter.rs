@@ -1,4 +1,4 @@
-use seriousx_core::{GpuTexture, Nv12Planes, ScalingFilter};
+use seriousx_core::{GpuTexture, Nv12Planes, ScalingFilter, ViewMode};
 
 use crate::{
     fit::{Viewport, fit},
@@ -31,6 +31,7 @@ pub struct Nv12Painter {
     /// RCAS, for "FSR 1 (sharpened)".
     sharpen: Option<Sharpen>,
     planes: Option<PlaneTextures>,
+    view_mode: ViewMode,
 }
 
 struct PlaneTextures {
@@ -72,6 +73,18 @@ fn entry_points(filter: ScalingFilter) -> (&'static str, &'static str) {
 /// Whether `picture` is drawn at its size or larger in `viewport`.
 fn enlarges(picture: (u32, u32), viewport: Viewport) -> bool {
     viewport.width >= picture.0 as f32 && viewport.height >= picture.1 as f32
+}
+
+/// Where a picture of `picture` pixels is drawn by `mode`. A cropped picture
+/// that is larger than `largest`, the device's longest side, is shown whole:
+/// only a window of an extreme shape asks for one.
+fn place(picture: (u32, u32), target: (u32, u32), mode: ViewMode, largest: u32) -> Viewport {
+    let viewport = fit(picture, target, mode);
+    if viewport.width.max(viewport.height) > largest as f32 {
+        fit(picture, target, ViewMode::Native)
+    } else {
+        viewport
+    }
 }
 
 /// The texture size of a viewport: its size rounded, at least one pixel.
@@ -166,7 +179,13 @@ impl Nv12Painter {
             nis_coefficients,
             sharpen,
             planes: None,
+            view_mode: ViewMode::default(),
         }
+    }
+
+    /// Places the next pictures by `mode`.
+    pub fn set_view_mode(&mut self, mode: ViewMode) {
+        self.view_mode = mode;
     }
 
     /// Copies a picture to the GPU. The next `draw` shows it.
@@ -190,7 +209,7 @@ impl Nv12Painter {
     }
 
     /// Records the passes that clear `target` to black and draw the last
-    /// uploaded picture into it, scaled to fit with its shape kept. Without
+    /// uploaded picture into it, placed by the view mode. Without
     /// an uploaded picture the target is only cleared.
     pub fn draw(
         &mut self,
@@ -249,7 +268,8 @@ impl Nv12Painter {
         target_size: (u32, u32),
         (planes, size): (&wgpu::BindGroup, (u32, u32)),
     ) {
-        let viewport = fit(size, target_size);
+        let largest = device.limits().max_texture_dimension_2d;
+        let viewport = place(size, target_size, self.view_mode, largest);
         let larger = enlarges(size, viewport);
         let chroma = (size.0.div_ceil(2) as f32, size.1.div_ceil(2) as f32);
         let picture = (size.0 as f32, size.1 as f32);
@@ -618,6 +638,7 @@ mod tests {
         })
     }
 
+    const MODES: [ViewMode; 3] = [ViewMode::Native, ViewMode::Stretch, ViewMode::Crop];
     const FILTERS: [ScalingFilter; 7] = [
         ScalingFilter::Bilinear,
         ScalingFilter::CatmullRom,
@@ -629,15 +650,16 @@ mod tests {
     ];
 
     /// Uploads each picture and draws it into a target of `target_size`
-    /// with `filter`, and returns the first validation error of `wgpu`.
+    /// with `filter` and `mode`, and returns the first validation error of `wgpu`.
     async fn paint(
         gfx: &GraphicsContext,
         pictures: &[Nv12Planes],
         target_size: (u32, u32),
-        filter: ScalingFilter,
+        (filter, mode): (ScalingFilter, ViewMode),
     ) -> (wgpu::Texture, Option<wgpu::Error>) {
         let scope = gfx.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let mut painter = Nv12Painter::new(&gfx.device, &gfx.queue, TARGET_FORMAT, filter);
+        painter.set_view_mode(mode);
         let target = target(&gfx.device, target_size);
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         if pictures.is_empty() {
@@ -659,12 +681,13 @@ mod tests {
     }
 
     /// Puts a picture in plane textures of its own, as a decoder does, and
-    /// draws it from their views into a target of `target_size` with `filter`.
+    /// draws it from their views into a target of `target_size` with `filter`
+    /// and `mode`.
     async fn paint_gpu_picture(
         gfx: &GraphicsContext,
         picture: &Nv12Planes,
         target_size: (u32, u32),
-        filter: ScalingFilter,
+        (filter, mode): (ScalingFilter, ViewMode),
     ) -> (wgpu::Texture, Option<wgpu::Error>) {
         let scope = gfx.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let (width, height) = picture.size();
@@ -696,6 +719,7 @@ mod tests {
             device: gfx.device.clone(),
         };
         let mut painter = Nv12Painter::new(&gfx.device, &gfx.queue, TARGET_FORMAT, filter);
+        painter.set_view_mode(mode);
         let target = target(&gfx.device, target_size);
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = gfx
@@ -750,6 +774,16 @@ mod tests {
     }
 
     #[test]
+    fn a_cropped_picture_too_large_for_the_device_is_shown_whole() {
+        let window = (100, 1000);
+        let whole = fit((1920, 1080), window, ViewMode::Native);
+        let cropped = fit((1920, 1080), window, ViewMode::Crop);
+
+        assert_eq!(place((1920, 1080), window, ViewMode::Crop, 1024), whole);
+        assert_eq!(place((1920, 1080), window, ViewMode::Crop, 2048), cropped);
+    }
+
+    #[test]
     fn a_drawn_size_rounds_to_at_least_one_pixel() {
         assert_eq!(rounded((1279.6, 719.4)), (1280, 719));
         assert_eq!(rounded((0.2, 0.0)), (1, 1));
@@ -762,8 +796,14 @@ mod tests {
 
         for filter in FILTERS {
             for target_size in [(12, 4), (3, 2)] {
-                let (_, error) = paint_gpu_picture(&gfx, &picture, target_size, filter).await;
-                assert!(error.is_none(), "{filter:?} {target_size:?}: {error:?}");
+                for mode in MODES {
+                    let (_, error) =
+                        paint_gpu_picture(&gfx, &picture, target_size, (filter, mode)).await;
+                    assert!(
+                        error.is_none(),
+                        "{filter:?} {mode:?} {target_size:?}: {error:?}"
+                    );
+                }
             }
         }
     }
@@ -778,8 +818,13 @@ mod tests {
 
         for filter in FILTERS {
             for target_size in [(12, 4), (3, 2)] {
-                let (_, error) = paint(&gfx, &pictures, target_size, filter).await;
-                assert!(error.is_none(), "{filter:?} {target_size:?}: {error:?}");
+                for mode in MODES {
+                    let (_, error) = paint(&gfx, &pictures, target_size, (filter, mode)).await;
+                    assert!(
+                        error.is_none(),
+                        "{filter:?} {mode:?} {target_size:?}: {error:?}"
+                    );
+                }
             }
         }
     }
@@ -789,7 +834,7 @@ mod tests {
         let gfx = graphics_without_gpu().await;
 
         for filter in FILTERS {
-            let (_, error) = paint(&gfx, &[], (4, 4), filter).await;
+            let (_, error) = paint(&gfx, &[], (4, 4), (filter, ViewMode::Native)).await;
             assert!(error.is_none(), "{filter:?}: {error:?}");
         }
     }
@@ -895,9 +940,10 @@ mod tests {
             for (picture_size, target_size, inside, bar) in cases {
                 for (name, nv12, rgba) in colours {
                     let picture = uniform_picture(picture_size, nv12);
+                    let how = (filter, ViewMode::Native);
                     let from_memory =
-                        paint(&gfx, std::slice::from_ref(&picture), target_size, filter).await;
-                    let from_gpu = paint_gpu_picture(&gfx, &picture, target_size, filter).await;
+                        paint(&gfx, std::slice::from_ref(&picture), target_size, how).await;
+                    let from_gpu = paint_gpu_picture(&gfx, &picture, target_size, how).await;
 
                     for (path, (target, error)) in
                         [("system memory", from_memory), ("GPU memory", from_gpu)]
@@ -913,6 +959,63 @@ mod tests {
                         assert_close(at(inside), rgba, &what);
                         assert_close(at(bar), [0, 0, 0, 255], &format!("the bar: {what}"));
                     }
+                }
+            }
+        }
+    }
+
+    /// White, with a red band at the top and a blue one at the bottom. Each
+    /// ends well before a quarter of the picture's height, as the filters
+    /// carry an edge a few pixels on.
+    fn banded_picture(side: u32) -> Nv12Planes {
+        let band = side / 8;
+        let colour = |row: u32| match row {
+            row if row < band => (63, [102, 240]),
+            row if row >= side - band => (32, [240, 118]),
+            _ => (235, [128, 128]),
+        };
+        let y = (0..side)
+            .flat_map(|row| vec![colour(row).0; side as usize])
+            .collect();
+        let uv = (0..side / 2)
+            .flat_map(|row| colour(row * 2).1.repeat(side as usize / 2))
+            .collect();
+        Nv12Planes::new((side, side), y, uv).unwrap()
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a GPU; run with --ignored"]
+    async fn each_view_mode_shows_its_part_of_the_picture_with_each_filter() {
+        const RED: [u8; 4] = [255, 0, 0, 255];
+        const BLUE: [u8; 4] = [0, 0, 255, 255];
+        const WHITE: [u8; 4] = [255; 4];
+        const BLACK: [u8; 4] = [0, 0, 0, 255];
+        let gfx = graphics_with_gpu().await;
+
+        for filter in FILTERS {
+            // Enlarged, and made smaller, in a window twice as wide as high.
+            for (side, (width, height)) in [(64, (256, 128)), (256, (128, 64))] {
+                let picture = banded_picture(side);
+                // The top and the bottom in the middle, and the left edge.
+                for (mode, top, bottom, left) in [
+                    (ViewMode::Native, RED, BLUE, BLACK),
+                    (ViewMode::Stretch, RED, BLUE, WHITE),
+                    (ViewMode::Crop, WHITE, WHITE, WHITE),
+                ] {
+                    let what = format!("{filter:?} {mode:?} {side}");
+                    let (target, error) = paint(
+                        &gfx,
+                        std::slice::from_ref(&picture),
+                        (width, height),
+                        (filter, mode),
+                    )
+                    .await;
+                    assert!(error.is_none(), "{what}: {error:?}");
+                    let pixels = read_pixels(&gfx, &target).await;
+                    let at = |row: u32, column: u32| pixels[(row * width + column) as usize];
+                    assert_close(at(1, width / 2), top, &format!("{what} top"));
+                    assert_close(at(height - 2, width / 2), bottom, &format!("{what} bottom"));
+                    assert_close(at(height / 2, 1), left, &format!("{what} left"));
                 }
             }
         }
