@@ -71,6 +71,8 @@ With the `ffmpeg` decoder, step 3 runs on a thread of its own, "seriousx decode"
 
 The window thread handles `winit`'s events. The draw thread owns the window's GPU surface from the moment the window opens: it draws every screen with `egui`, and during a stream the video and the overlay, so steps 3 and 4 above stay on one thread, apart from FFmpeg's decoding (see the data path). The window thread turns `winit`'s events into `egui` input with `egui-winit` and sends them to the draw thread. See the [UI decision record](decisions/m7-ui-structure.md).
 
+A decoder can say that it still works on frames it took (`VideoDecoder::is_working`). The decode thread then gives it the next frames as they arrive, and takes its pictures in between (`wait`), so that a decoder with a long delay still keeps up with the stream ([#272](https://github.com/bizzehdee/seriousx/issues/272)). Android's does. Every other decoder has its picture ready when `submit` returns.
+
 On Android the system takes the window's surface away when the app leaves the screen, and gives another when it comes back ([#267](https://github.com/bizzehdee/seriousx/issues/267)). So `GraphicsContext` has a `WindowSurface`, which the window thread changes and the renderer holds while it draws. A change waits for the frame being drawn. Without a surface the renderer draws nothing, and it configures a new one before its next frame.
 
 ## Core interfaces
@@ -210,6 +212,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Changed | A decoder can take frames while it works on others ([#272](https://github.com/bizzehdee/seriousx/issues/272)). |
 | 2026-12-27 | Added | The Android crates, dependency rules 13 and 14, and a window surface that can go and come back ([#267](https://github.com/bizzehdee/seriousx/issues/267)). |
 | 2026-12-18 | Added | Workspace layout and dependency rule 9: the `terminal-attach` backend crate ([#204](https://github.com/bizzehdee/seriousx/issues/204)). |
 | 2026-12-15 | Added | Workspace layout and dependency rule 8: the `keep-awake` backend crate ([#203](https://github.com/bizzehdee/seriousx/issues/203)). |

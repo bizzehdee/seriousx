@@ -61,6 +61,19 @@ impl RecoveringDecoder {
         Self::from_candidates(gfx, candidates::decoders(), wanted)
     }
 
+    /// A decoder of `backend`, with no other to take its place: for the
+    /// tests of what drives a decoder.
+    pub fn of_backend(
+        gfx: &GraphicsContext,
+        backend: Box<dyn DecoderBackend>,
+    ) -> Result<Self, SelectionError> {
+        let only = Candidate {
+            backend,
+            override_only: false,
+        };
+        Self::from_candidates(gfx, vec![only], None)
+    }
+
     pub(crate) fn from_candidates(
         gfx: &GraphicsContext,
         candidates: Vec<Candidate<dyn DecoderBackend>>,
@@ -120,11 +133,29 @@ impl RecoveringDecoder {
             let forced = DecodeError::Failed("forced by --force-decoder-error".to_owned());
             return self.recover(&forced).map(|()| Decoded::KeyframeWanted);
         }
-        match self.decoder.submit(frame) {
+        let taken = self.decoder.submit(frame);
+        self.outcome(taken)
+    }
+
+    /// Whether the decoder still works on frames it took, so that `wait`
+    /// can give their pictures.
+    pub fn is_working(&self) -> bool {
+        self.decoder.is_working()
+    }
+
+    /// The picture of a frame taken earlier, waiting for `most` at the
+    /// longest.
+    pub fn wait(&mut self, most: Duration) -> Result<Decoded, RecoveryError> {
+        let waited = self.decoder.wait(most);
+        self.outcome(waited)
+    }
+
+    fn outcome(&mut self, done: Result<(), DecodeError>) -> Result<Decoded, RecoveryError> {
+        match done {
             Ok(()) => Ok(match self.decoder.next_frame() {
                 Some(picture) => {
                     self.built_again = false;
-                    self.picture_arrived(frame.received_at);
+                    self.picture_arrived(picture.received_at);
                     Decoded::Picture(picture)
                 }
                 None => Decoded::Nothing,

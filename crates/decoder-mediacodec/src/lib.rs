@@ -10,6 +10,8 @@ mod layout;
 mod backend;
 #[cfg(target_os = "android")]
 mod decoder;
+#[cfg(target_os = "android")]
+mod memory;
 
 #[cfg(target_os = "android")]
 pub use backend::MediaCodecBackend;

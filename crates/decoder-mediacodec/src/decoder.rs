@@ -28,12 +28,16 @@ const FLEXIBLE: i32 = 0x7F42_0888;
 /// How long the decoder may take to have room for a frame. Only the first
 /// frames wait, while it starts: 50 ms was too short for a busy emulator.
 const INPUT_WAIT: Duration = Duration::from_millis(500);
-/// How old a frame may be while its picture is waited for. A later picture
-/// is taken with the next frame, or lost to a newer one. It counts from the
-/// frame's arrival and not from its turn, so that frames behind a slow
-/// decoder wait less, and no queue grows. Two frames' time: on a phone a
-/// picture took up to 20 ms, and 14 ms lost one in 15 (#267).
-const OUTPUT_LIMIT: Duration = Duration::from_millis(33);
+/// How long the decoder is asked for room before its pictures are taken,
+/// which can make some.
+const INPUT_TURN: Duration = Duration::from_millis(5);
+/// How long after the last frame its picture can still come. One that takes
+/// longer comes with the next frame.
+const PICTURE_WAIT: Duration = Duration::from_millis(250);
+/// The start of the names of the decoders of Google's own chips. They are
+/// asked for no low latency: with it, one took 14.5 ms for a picture of 720p
+/// where it took 11.5 ms without (#272).
+const FASTER_WITHOUT_LOW_LATENCY: &str = "c2.google.";
 /// The most frames whose pictures are waited for. The oldest are given up,
 /// as a frame that could not be decoded has none.
 const MAX_WAITING: usize = 32;
@@ -67,7 +71,10 @@ pub struct MediaCodecDecoder {
 
 impl MediaCodecDecoder {
     pub(crate) fn open() -> Result<Self, String> {
+        crate::memory::keep_large_blocks();
         let codec = MediaCodec::from_decoder_type(MIME).ok_or("this phone has no H.264 decoder")?;
+        let name = codec.name().unwrap_or_default();
+        let low_latency = !name.starts_with(FASTER_WITHOUT_LOW_LATENCY);
         let mut format = MediaFormat::new();
         format.set_str("mime", MIME);
         for (key, value) in [
@@ -77,7 +84,7 @@ impl MediaCodecDecoder {
             ("color-format", FLEXIBLE),
             // Unknown keys are ignored: no picture is held back for another,
             // and the decoder works at once rather than saving power.
-            ("low-latency", 1),
+            ("low-latency", low_latency.into()),
             ("priority", 0),
         ] {
             format.set_i32(key, value);
@@ -86,10 +93,7 @@ impl MediaCodecDecoder {
             .configure(&format, None, MediaCodecDirection::Decoder)
             .and_then(|()| codec.start())
             .map_err(|error| format!("the decoder did not start: {error}"))?;
-        tracing::info!(
-            name = codec.name().unwrap_or_default(),
-            "the phone's decoder is open"
-        );
+        tracing::info!(name, low_latency, "the phone's decoder is open");
         Ok(Self {
             codec: Codec(codec),
             shape: None,
@@ -101,15 +105,23 @@ impl MediaCodecDecoder {
 
     /// Gives `data` to the decoder.
     fn send(&mut self, data: &[u8], received_at: Instant) -> Result<(), DecodeError> {
-        let input = self
-            .codec
-            .0
-            .dequeue_input_buffer(INPUT_WAIT)
-            .map_err(failed)?;
-        let DequeuedInputBufferResult::Buffer(mut buffer) = input else {
-            return Err(DecodeError::KeyframeRequired(
-                "the decoder had no room for the frame".to_owned(),
-            ));
+        let until = Instant::now() + INPUT_WAIT;
+        let mut buffer = loop {
+            let input = self
+                .codec
+                .0
+                .dequeue_input_buffer(INPUT_TURN)
+                .map_err(failed)?;
+            if let DequeuedInputBufferResult::Buffer(buffer) = input {
+                break buffer;
+            }
+            if Instant::now() >= until {
+                return Err(DecodeError::KeyframeRequired(
+                    "the decoder had no room for the frame".to_owned(),
+                ));
+            }
+            // Pictures that nobody takes can keep it from taking a frame.
+            self.receive(Duration::ZERO)?;
         };
         let room = buffer.buffer_mut();
         if room.len() < data.len() {
@@ -132,10 +144,10 @@ impl MediaCodecDecoder {
         Ok(())
     }
 
-    /// Takes every picture that is ready, keeping the newest, and waits a
-    /// little for that of the last frame.
-    fn receive(&mut self, received_at: Instant) -> Result<(), DecodeError> {
-        let until = received_at + OUTPUT_LIMIT;
+    /// Takes every picture that is ready, keeping the newest. When none is,
+    /// waits for the next one, for `most` at the longest.
+    fn receive(&mut self, most: Duration) -> Result<(), DecodeError> {
+        let mut until = Instant::now() + most;
         while !self.waiting.is_empty() {
             let left = until.saturating_duration_since(Instant::now());
             match self.codec.0.dequeue_output_buffer(left).map_err(failed)? {
@@ -162,6 +174,7 @@ impl MediaCodecDecoder {
                             received_at,
                             decoded_at: Instant::now(),
                         });
+                        until = Instant::now();
                     }
                 }
                 DequeuedOutputBufferInfoResult::OutputFormatChanged => self.shape = None,
@@ -229,10 +242,20 @@ fn shape_of(format: &MediaFormat) -> Option<Shape> {
 impl VideoDecoder for MediaCodecDecoder {
     fn submit(&mut self, frame: &EncodedVideoFrame) -> Result<(), DecodeError> {
         self.send(&frame.data, frame.received_at)?;
-        self.receive(frame.received_at)
+        self.receive(Duration::ZERO)
     }
 
     fn next_frame(&mut self) -> Option<VideoFrame> {
         self.ready.take()
+    }
+
+    fn is_working(&self) -> bool {
+        self.waiting
+            .back()
+            .is_some_and(|(_, received_at)| received_at.elapsed() < PICTURE_WAIT)
+    }
+
+    fn wait(&mut self, most: Duration) -> Result<(), DecodeError> {
+        self.receive(most)
     }
 }

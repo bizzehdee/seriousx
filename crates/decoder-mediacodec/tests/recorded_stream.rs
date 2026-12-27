@@ -16,11 +16,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-use seriousx_core::{DecoderBackend, EncodedVideoFrame, FrameData, graphics_without_gpu};
+use seriousx_core::{
+    DecoderBackend, EncodedVideoFrame, FrameData, VideoDecoder, VideoFrame, graphics_without_gpu,
+};
 use seriousx_decoder_mediacodec::MediaCodecBackend;
 
 /// The time from one frame to the next, as the console sends them.
 const FRAME: Duration = Duration::from_micros(16_667);
+/// How long each wait for a picture lasts, as in the client.
+const TURN: Duration = Duration::from_millis(2);
 
 unsafe extern "C" {
     fn dlopen(file: *const c_char, flags: c_int) -> *mut c_void;
@@ -76,6 +80,14 @@ fn frames(stream: &[u8]) -> Vec<&[u8]> {
     frames
 }
 
+/// Keeps the picture that is ready, if any, and how long it took.
+fn take(decoder: &mut dyn VideoDecoder, times: &mut Vec<Duration>, last: &mut Option<VideoFrame>) {
+    if let Some(picture) = decoder.next_frame() {
+        times.push(picture.decoded_at - picture.received_at);
+        *last = Some(picture);
+    }
+}
+
 #[tokio::test]
 #[ignore = "needs a stream; see the file's comment"]
 async fn each_frame_of_a_stream_is_decoded_in_time() {
@@ -91,20 +103,31 @@ async fn each_frame_of_a_stream_is_decoded_in_time() {
     let split = frames(&stream);
     let mut times = Vec::new();
     let mut last = None;
-    for data in &split {
-        let started = Instant::now();
+    let start = Instant::now();
+    for (data, due) in split.iter().zip((0..).map(|index| start + FRAME * index)) {
+        // As the client's decode thread does: pictures are taken until the
+        // next frame arrives.
+        while Instant::now() < due {
+            if decoder.is_working() {
+                decoder.wait(TURN).expect("the decoder goes on");
+            } else {
+                std::thread::sleep(due.saturating_duration_since(Instant::now()));
+            }
+            take(decoder.as_mut(), &mut times, &mut last);
+        }
         let frame = EncodedVideoFrame {
             data: Arc::from(*data),
             timestamp: 0,
-            received_at: started,
+            received_at: due,
             contiguous: true,
         };
         decoder.submit(&frame).expect("the frame is decoded");
-        if let Some(picture) = decoder.next_frame() {
-            times.push(picture.decoded_at - picture.received_at);
-            last = Some(picture);
-        }
-        std::thread::sleep(FRAME.saturating_sub(started.elapsed()));
+        take(decoder.as_mut(), &mut times, &mut last);
+    }
+    println!("sent in {:?}", start.elapsed());
+    while decoder.is_working() {
+        decoder.wait(TURN).expect("the decoder goes on");
+        take(decoder.as_mut(), &mut times, &mut last);
     }
 
     println!("first pictures {:?}", times.get(..times.len().min(10)));
