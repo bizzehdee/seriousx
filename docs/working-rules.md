@@ -21,7 +21,7 @@ During development the automated build runs only when a person starts it by hand
 
 A build on Linux needs two system packages, which the Linux job installs: `pkg-config` and `libasound2-dev` (ALSA, for `cpal`). On Ubuntu: `sudo apt-get install pkg-config libasound2-dev`. Windows needs none.
 
-The Android app's APK is built by hand with `packaging/android/apk.sh`; the release workflow builds its bundle for Google Play (#279). Its comment names what it needs. The Java libraries are pinned by checksum in `packaging/android/gradle/verification-metadata.xml`; after a change of one, write the file again with `--write-verification-metadata sha256`. The APK of the kind `debug` is only for a phone of one's own: its key is not secret. The one of the kind `release` is not signed, and is not offered: Google signs what it hands out.
+The Android app's APK is built by hand with `packaging/android/apk.sh`; the release workflow builds its bundle for Google Play (#279). Its comment names what it needs. The Java libraries are pinned by checksum in `packaging/android/gradle/verification-metadata.xml`; after a change of one, write the file again with `--write-verification-metadata sha256` and an empty `GRADLE_USER_HOME`, as Gradle leaves out what its cache holds (#282). Compare what is new with the official server. `packaging/android/apk.sh check` tells in a minute whether Gradle has all it needs; it too shows a gap only with an empty cache. The APK of the kind `debug` is only for a phone of one's own: its key is not secret. The one of the kind `release` is not signed, and is not offered: Google signs what it hands out.
 
 To satisfy rule 10, start one run at the end of each milestone and record its result in the task summary.
 
@@ -41,6 +41,7 @@ A release is published as soon as its tag is pushed, so it needs the owner's wor
 - **Two jobs.** "Android bundle" builds, and has no secret. "Google Play" signs and uploads, and builds nothing, so that no code of a dependency runs beside the upload key. It runs only when the repository's variable `GOOGLE_PLAY` is `on`.
 - **The keys.** The upload key is a secret of the environment `google-play`, which only the tags `release/*` reach, and only once the owner approved the run. Google can replace it. Google makes and keeps the app signing key.
 - **Google** gives access to that environment of this repository by GitHub's own proof, so no key of Google's is stored. The service account can release this app to test tracks, and nothing else.
+- **Without a bundle** the release is still good: a failure of "Android bundle" shows on the run's page, and "Google Play" does not run (#282).
 - **`PLAY_STATUS`**, a variable of the environment, is `draft` or `completed`. Google takes only drafts until the app was published once.
 - **By hand:** `packaging/android/apk.sh bundle`, then `packaging/android/sign-bundle.sh`. The first bundle has to go this way, as the upload needs an app that has one.
 - Google Play takes each version code once, and only a higher one. A bundle's code is the seconds since 2020-01-01, so that a run that failed can be repeated for the same version.
@@ -65,6 +66,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Changed | The checksums of the Java libraries come from an empty cache, and a release does not fail with its Android bundle (#282). |
 | 2026-12-27 | Added | How the Android app is built (#267). |
 | 2026-12-27 | Added | The Android bundle in a release, and its keys (#279). |
 | 2026-12-26 | Added | The steps of a release, with the PPA (#219). |

@@ -1,4 +1,6 @@
 /target/
+# Gradle's reports of files that failed their check.
+/packaging/android/build/
 # Recordings of the console screen (`seriousx record`). They are private.
 *.h264
 # Except the relay's fixture: FFmpeg's synthetic test picture (#206).

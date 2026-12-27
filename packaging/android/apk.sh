@@ -2,12 +2,14 @@
 # Builds the Android app's APK, or its bundle for Google Play, into
 # target/android.
 #
-# Usage: packaging/android/apk.sh [debug|release|bundle] [ABI...]
+# Usage: packaging/android/apk.sh [debug|release|bundle|check] [ABI...]
 #
 # debug (the default) is signed with the SDK's debug key, to try the app on a
 # phone of one's own. release is not signed, and nor is bundle, which
 # sign-bundle.sh signs. ABI is arm64-v8a, which phones have, or x86_64, which
 # the emulator has. When none is given, a bundle has the first and an APK both.
+# check makes a bundle without the library, to find in a minute what stops
+# Gradle, such as a file whose checksum is not known (#282).
 #
 # Needs ANDROID_HOME with platforms;android-36, build-tools;36.1.0 and
 # ndk;29.0.14206865, the Rust targets of the ABIs, a JDK of 17 or later, and
@@ -21,10 +23,12 @@ shift || true
 case "$kind" in
     debug) task=assembleDebug ;;
     release) task=assembleRelease ;;
-    bundle) task=bundleRelease ;;
-    *) echo "the first argument is debug, release or bundle; got '$kind'" >&2; exit 1 ;;
+    bundle | check) task=bundleRelease ;;
+    *) echo "the first argument is debug, release, bundle or check; got '$kind'" >&2; exit 1 ;;
 esac
-if [ "$#" -eq 0 ]; then
+if [ "$kind" = check ]; then
+    set --
+elif [ "$#" -eq 0 ]; then
     set -- arm64-v8a
     [ "$kind" = bundle ] || set -- "$@" x86_64
 fi
@@ -42,7 +46,13 @@ tools=("$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin)
 export SERIOUSX_UPDATED_BY_REPOSITORY=1
 
 libraries="$target/android/libraries"
+output="$target/android/app"
+if [ "$kind" = check ]; then
+    libraries="$target/android/check/libraries"
+    output="$target/android/check/app"
+fi
 rm -rf "$libraries"
+mkdir -p "$libraries"
 for abi in "$@"; do
     case "$abi" in
         arm64-v8a) triple=aarch64-linux-android ;;
@@ -74,10 +84,12 @@ fi
 gradle --project-dir "$root/packaging/android" --no-daemon --console=plain --quiet \
     --project-cache-dir "$target/android/gradle" \
     -Pseriousx.libraries="$libraries" \
-    -Pseriousx.output="$target/android/app" \
+    -Pseriousx.output="$output" \
     -Pseriousx.version="$version" "${code[@]}" \
     "$task"
-if [ "$kind" = bundle ]; then
+if [ "$kind" = check ]; then
+    echo "Gradle can make the bundle."
+elif [ "$kind" = bundle ]; then
     find "$target/android/app/outputs/bundle/release" -name '*.aab'
 else
     find "$target/android/app/outputs/apk/$kind" -name '*.apk'
