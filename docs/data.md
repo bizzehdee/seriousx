@@ -13,7 +13,7 @@ The client has no database. It holds these items.
 | Virtual pad | The `[virtual_pad]` table of `seriousx.toml`, optional: `mouse` (`left_stick` or `right_stick`, the default), `sensitivity` (0.1 to 10 in steps of 0.1; without it, 1), and in `[virtual_pad.keys]` each part of the pad whose keys differ from the default layout, as a list of W3C `code` key names and `MouseLeft`, `MouseRight`, `MouseMiddle`, `MouseBack` or `MouseForward` (`a = ["KeyR", "Space"]`, `guide = []` for none). The settings window writes only what differs from the default. ([#202](https://github.com/bizzehdee/seriousx/issues/202)) | Used only to make gamepad states from the window's keys and mouse; the keys pressed are never logged or sent, only the gamepad state. |
 | Settings that the client does not know | Tables and keys of `seriousx.toml` that this version does not know, as a newer one can write them, are ignored, and stay when the settings are saved, except inside `[buttons]`, `[virtual_pad]` and `[profiles]`, which are written whole ([#265](https://github.com/bizzehdee/seriousx/issues/265)). | A key with a typing error is ignored too. A known key with a wrong value stops the client with an error. |
 | Input system | No longer stored (#193). A `system` key left in the `[input]` table of `seriousx.toml` is ignored, and the settings window removes it when it saves. | Never sent. |
-| Highest stream resolution | The key `max_resolution` in the `[video]` table of `seriousx.toml`, optional: `full` (the default) or `reduced`. `--max-resolution` of `play` and `record` replaces it. | Sent to the service only as the system name in `x-ms-device-info`. |
+| Highest stream resolution | The key `max_resolution` in the `[video]` table of `seriousx.toml`, optional: `full` or `reduced`. Without it, `full`, and `reduced` in the Android app. `--max-resolution` of `play` and `record` replaces it. | Sent to the service only as the system name in `x-ms-device-info`. |
 | Scaling filter | The key `scaling_filter` in the `[video]` table of `seriousx.toml`, optional: `bilinear` (the default), `catmull-rom`, `fsr1`, `fsr1-sharpened`, `lanczos3`, `nis` or `nis-sharpened`. `--scaling-filter` of `play` replaces it. | Used only by the renderer; never sent. |
 | Audio catch-up | The key `catch_up` in the `[audio]` table of `seriousx.toml`, optional: `drop` (the default) or `speed-up`. `--audio-catch-up` of `play` replaces it. | Used only by the sound's output; never sent. |
 | Network receive buffer | The key `receive_buffer_kib` in the `[network]` table of `seriousx.toml`, optional: a whole number of KiB from 256 to 16384; without it, 2048. `--receive-buffer` of `play` replaces it. (#194) | Used only by the client's own socket; never sent. |
@@ -53,6 +53,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Changed | The resolution without a setting on Android (#267). |
 | 2026-12-27 | Added | The refresh token and the folders on Android (#267). |
 | 2026-12-27 | Added | The captures of the user's consoles (#266). |
 | 2026-12-27 | Changed | Settings that the client does not know are ignored (#265). |

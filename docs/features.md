@@ -145,7 +145,7 @@ The setting "Scaling Filter" (`[video] scaling_filter`, and `--scaling-filter` o
 Status: done (M9, T139 and T140), as the owner asked. NIS: done ([#199](https://github.com/bizzehdee/seriousx/issues/199)); the owner tried both entries on Windows with the NVIDIA GPU; Linux is unchecked. The [record](decisions/m9-scaling-filter.md) compares bilinear, Catmull-Rom, Lanczos, AMD's FSR 1 and NIS, with their time per frame on the Windows target machine, the owner's choice and what stays unverified.
 
 ### Highest stream resolution
-The setting "Resolution" (`[video] max_resolution`, and `--max-resolution` of `play` and `record`) asks the service for "Full", the console's own output size, or "Reduced", 720p. The service chooses by the system the client reports, Windows or Android, as both reference projects do ([record](decisions/m9-stream-resolution.md)); no size in between exists. It applies from the next start of the client.
+The setting "Resolution" (`[video] max_resolution`, and `--max-resolution` of `play` and `record`) asks the service for "Full", the console's own output size, or "Reduced", 720p. The service chooses by the system the client reports, Windows or Android, as both reference projects do ([record](decisions/m9-stream-resolution.md)); no size in between exists. Without a choice it is Full, and Reduced in the Android app. It applies from the next start of the client.
 Status: done (M9, T132 and T133); what "Reduced" gives the owner's console is unverified.
 
 ### Window modes
@@ -235,7 +235,7 @@ An APK to install by hand, for Android 12 or later ([#267](https://github.com/bi
 When the app leaves the screen, a running session ends, and the app says so on return. A sign-in that is under way goes on. Screenshots, recordings and replays go to the app's folder in the phone's shared media, where gallery apps find them, and uninstalling the app deletes them. A deleted capture is deleted for good, as an app has no bin there.
 
 Left out: the relay to OBS, game shortcuts, notifications, the choice of folders, the window modes, the client's keys, the FFmpeg decoder, and the check for new versions.
-Status: in progress: it runs in the emulator, with a synthetic picture. A session with a console, and a real phone, are still to be tried.
+Status: in progress: on a phone, sign-in works and a session with a console connects. Controllers, sound and other phones are still to be confirmed.
 
 ## Open questions
 
@@ -245,6 +245,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Changed | The Android app asks for 720p unless the user chooses otherwise (#267). |
 | 2026-12-27 | Added | The Android app (#267). |
 | 2026-12-27 | Added | The captures of the user's consoles (#266). |
 | 2026-12-26 | Added | Turning a console in standby on (#263). |

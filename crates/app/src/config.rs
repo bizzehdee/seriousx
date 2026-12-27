@@ -638,7 +638,8 @@ pub struct VideoSection {
     /// How finished pictures reach the display. Without it, no tearing.
     #[serde(default)]
     pub present_mode: Option<PresentModeSetting>,
-    /// The highest stream resolution. Without it, full.
+    /// The highest stream resolution. Without it, full, and reduced on a
+    /// phone.
     #[serde(default)]
     pub max_resolution: Option<ResolutionSetting>,
     /// How the picture is scaled to the window. Without it, bilinear.
@@ -910,17 +911,28 @@ impl SessionStart {
 
 /// The highest stream resolution as the file names it
 /// (`docs/decisions/m9-stream-resolution.md`).
-#[derive(Debug, Default, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ResolutionSetting {
     /// The console's own output size.
-    #[default]
     Full,
     /// 720p.
     Reduced,
 }
 
+impl Default for ResolutionSetting {
+    fn default() -> Self {
+        Self::default_for(crate::phone::IS_PHONE)
+    }
+}
+
 impl ResolutionSetting {
+    /// The value without a setting. On a phone 1440p came to 40 frames per
+    /// second, and the service offers nothing between it and 720p (#267).
+    fn default_for(phone: bool) -> Self {
+        if phone { Self::Reduced } else { Self::Full }
+    }
+
     /// Every value, in the order the settings window lists them.
     pub const ALL: [Self; 2] = [Self::Full, Self::Reduced];
 
@@ -1915,6 +1927,14 @@ mod tests {
     #[test]
     fn each_resolution_has_its_name_in_the_file() {
         assert_eq!(Config::default().video.max_resolution, None);
+        assert_eq!(
+            ResolutionSetting::default_for(false),
+            ResolutionSetting::Full
+        );
+        assert_eq!(
+            ResolutionSetting::default_for(true),
+            ResolutionSetting::Reduced
+        );
         for setting in ResolutionSetting::ALL {
             let text = format!("[video]\nmax_resolution = \"{}\"\n", setting.name());
             let config: Config = toml_edit::de::from_str(&text).unwrap();

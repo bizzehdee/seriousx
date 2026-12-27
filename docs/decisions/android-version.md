@@ -111,12 +111,13 @@ Desk check of `android-native-keyring-store` 2.0.0: MIT or Apache-2.0, 1,906 lin
 
 ### What a phone showed
 
-Tried later on 2026-12-27, on one recent phone with Android 17, with the decoder's test and a synthetic 1080p stream. A session with a console has not been tried.
+Tried later on 2026-12-27, on one recent phone with Android 17, with the decoder's test and a synthetic 1080p stream.
 
 - The phone's own decoder needs 13 to 16 ms for a picture in the middle, and up to 21 ms at the 95th percentile. That is two to three times the emulator's figure.
 - The copy into memory takes about 1.5 ms of this, so the forms B and C would save little there.
 - Waiting 14 ms for each picture lost 20 of 300. The decoder now waits until a frame is 33 ms old, which lost 2. Frames behind a slow decoder wait less, so no queue grows.
 - `low-latency` made it about 1.5 ms slower on this phone, which does not claim to support it. It stays on until a real stream was measured.
+- In a session, a console's stream of 1440p came to 38 to 42 frames per second: about 36 ms to decode a frame, 46 ms from its arrival to the screen, and no packet lost. So the owner chose 720p as the phone's default.
 
 ### Not done
 
