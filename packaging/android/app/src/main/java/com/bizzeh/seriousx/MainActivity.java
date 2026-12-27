@@ -37,6 +37,9 @@ public final class MainActivity extends GameActivity {
         System.loadLibrary("seriousx_android");
     }
 
+    /** Whether this process has had an activity. */
+    private static boolean used;
+
     private Controllers controllers;
     private WifiManager.WifiLock wifiLock;
     /** Whether a dialog tells why the client ended. */
@@ -54,6 +57,14 @@ public final class MainActivity extends GameActivity {
 
     @Override
     protected void onCreate(Bundle state) {
+        if (used) {
+            // Android may open the app again before it destroys the activity
+            // before this one. That one's client still runs, and a second
+            // would never start (#268). As the manifest says that no state is
+            // needed, Android makes this activity again in a new process.
+            Runtime.getRuntime().halt(0);
+        }
+        used = true;
         // The client starts within super.onCreate, and asks for these.
         nativeStarted(
                 this,

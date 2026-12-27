@@ -4,6 +4,7 @@ Established: 2026-12-27, while building the app (#267).
 
 - `winit` 0.30 passes a stick's movement on as a finger's. The activity takes a controller's events before `winit` sees them (`Controllers.java`).
 - `winit` allows one event loop in a process, and Android keeps the process when the activity is destroyed. So the activity ends the process.
+- Android may make a new activity before it destroys the old one, as with `--activity-clear-task`. The second one then waits for ever in `GameActivity.onCreate` (#268). It ends the process instead, and `stateNotNeeded` in the manifest makes Android start it again.
 - A finger does not move the pointer before it presses, so what waits for `pointer.delta()` never shows. The session bar did not.
 - The Android 12 emulator's Vulkan driver reports `max_buffer_size` 0, and `wgpu` then gives no device. Use the image of Android 16.
 - A program run with `adb shell` is not like an app: it has no binder threads, so a phone's MediaCodec takes a few frames and then has no room, and freed memory goes back at once, so each 3 MB picture costs 4 ms more. The decoder's test sets both. The emulator shows neither.
