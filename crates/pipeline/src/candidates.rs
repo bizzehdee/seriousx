@@ -34,6 +34,12 @@ pub(crate) fn decoders() -> Vec<Candidate<dyn DecoderBackend>> {
             backend: Box::new(seriousx_decoder_gpu_video::GpuVideoBackend),
             override_only: false,
         },
+        // Before FFmpeg, as there is nothing to install for it (#283).
+        #[cfg(windows)]
+        Candidate {
+            backend: Box::new(seriousx_decoder_media_foundation::MediaFoundationBackend),
+            override_only: false,
+        },
         // Where the user has installed FFmpeg; refused with the reason
         // elsewhere. A phone has none to load.
         #[cfg(all(feature = "ffmpeg", not(target_os = "android")))]
@@ -78,8 +84,8 @@ pub(crate) fn renderers(
 }
 
 /// The names of the decoders that the selection tries without an
-/// override, in order. FFmpeg's is among them only where it is installed, so that
-/// the settings window offers it only then.
+/// override, in order. FFmpeg's and Windows' own are among them only where
+/// they are installed, so that the settings window offers them only then.
 pub fn decoder_names() -> Vec<&'static str> {
     decoders()
         .iter()
@@ -94,6 +100,11 @@ fn present(name: &str) -> bool {
     #[cfg(feature = "ffmpeg")]
     if name == seriousx_decoder_ffmpeg::FfmpegBackend::NAME {
         return seriousx_decoder_ffmpeg::installed();
+    }
+    // The editions "N" of Windows lack it.
+    #[cfg(windows)]
+    if name == seriousx_decoder_media_foundation::MediaFoundationBackend::NAME {
+        return seriousx_decoder_media_foundation::installed();
     }
     let _ = name;
     true
@@ -119,12 +130,16 @@ pub fn renderer_choices() -> Vec<&'static str> {
 }
 
 /// Whether the decoder named `name` decodes on the processor, or is waited
-/// for as MediaCodec is, for long enough that the client runs it on a thread of its own, so that the
-/// socket is read meanwhile (T155). FFmpeg took a median 6.7 ms a frame
+/// for as MediaCodec and Windows' own are, for long enough that the client
+/// runs it on a thread of its own, so that the socket is read meanwhile (T155). FFmpeg took a median 6.7 ms a frame
 /// at 1440p; the GPU decoders take a fraction of a millisecond.
 pub fn decodes_on_processor(name: &str) -> bool {
     #[cfg(target_os = "android")]
     if name == seriousx_decoder_mediacodec::MediaCodecBackend::NAME {
+        return true;
+    }
+    #[cfg(windows)]
+    if name == seriousx_decoder_media_foundation::MediaFoundationBackend::NAME {
         return true;
     }
     #[cfg(feature = "ffmpeg")]
@@ -158,9 +173,18 @@ mod names_tests {
         let decoders: Vec<&str> = vec![
             #[cfg(feature = "gpu-video")]
             "gpu-video",
+            #[cfg(windows)]
+            "media-foundation",
             #[cfg(feature = "ffmpeg")]
             "ffmpeg",
         ];
+        #[cfg(windows)]
+        let decoders: Vec<&str> = decoders
+            .into_iter()
+            .filter(|name| {
+                *name != "media-foundation" || seriousx_decoder_media_foundation::installed()
+            })
+            .collect();
         #[cfg(feature = "ffmpeg")]
         let decoders: Vec<&str> = decoders
             .into_iter()
@@ -176,7 +200,8 @@ mod names_tests {
     }
 
     #[test]
-    fn only_ffmpeg_decodes_on_the_processor() {
+    fn only_a_decoder_that_is_waited_for_gets_its_own_thread() {
+        assert_eq!(decodes_on_processor("media-foundation"), cfg!(windows));
         assert_eq!(decodes_on_processor("ffmpeg"), cfg!(feature = "ffmpeg"));
         assert!(!decodes_on_processor("gpu-video"));
         assert!(!decodes_on_processor("test-pattern"));

@@ -4002,6 +4002,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "seriousx-decoder-media-foundation"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "seriousx-core",
+ "tokio",
+ "tracing",
+ "windows",
+]
+
+[[package]]
 name = "seriousx-decoder-mediacodec"
 version = "0.1.0"
 dependencies = [
@@ -4074,6 +4085,7 @@ dependencies = [
  "seriousx-core",
  "seriousx-decoder-ffmpeg",
  "seriousx-decoder-gpu-video",
+ "seriousx-decoder-media-foundation",
  "seriousx-decoder-mediacodec",
  "seriousx-decoder-test-pattern",
  "seriousx-renderer-wgpu",

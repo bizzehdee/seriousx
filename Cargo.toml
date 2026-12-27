@@ -60,6 +60,7 @@ seriousx-auth = { path = "crates/auth" }
 seriousx-core = { path = "crates/core" }
 seriousx-decoder-ffmpeg = { path = "crates/decoder-ffmpeg" }
 seriousx-controllers-native = { path = "crates/controllers-native" }
+seriousx-decoder-media-foundation = { path = "crates/decoder-media-foundation" }
 seriousx-decoder-mediacodec = { path = "crates/decoder-mediacodec" }
 seriousx-decoder-gpu-video = { path = "crates/decoder-gpu-video" }
 seriousx-decoder-test-pattern = { path = "crates/decoder-test-pattern" }

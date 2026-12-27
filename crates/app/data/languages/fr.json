@@ -472,6 +472,7 @@
   "settings.decoder_ffmpeg": "FFmpeg",
   "settings.decoder_help": "Ce qui décode la vidéo. Automatique prend le plus rapide qui fonctionne.",
   "settings.decoder_internal": "Interne",
+  "settings.decoder_media_foundation": "Media Foundation",
   "settings.decoder_mediacodec": "MediaCodec",
   "settings.end_combination": "Combinaison de fin de session",
   "settings.end_combination_help": "Pendant une session, maintenez ces boutons de la manette ensemble pendant 1 seconde pour ouvrir la barre à la manette, et continuez pour terminer la session. Pendant la première seconde, le jeu reçoit encore les boutons. S'applique à la prochaine session.",

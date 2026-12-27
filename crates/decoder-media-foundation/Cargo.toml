@@ -1,0 +1,34 @@
+[package]
+name = "seriousx-decoder-media-foundation"
+description = "Decoder backend for SeriousX that uses the H.264 decoder of Windows."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+libloading.workspace = true
+seriousx-core.workspace = true
+tracing.workspace = true
+windows = { workspace = true, features = [
+    "std",
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+] }
+
+[dev-dependencies]
+seriousx-core.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+seriousx-core = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+# Empty on purpose: a backend crate does not inherit the workspace lint that
+# forbids unsafe code (docs/architecture.md, dependency rule 5). This crate
+# calls Media Foundation and Direct3D 11.
+[lints]

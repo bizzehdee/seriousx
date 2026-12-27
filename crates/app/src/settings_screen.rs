@@ -2146,6 +2146,7 @@ fn backend_text(name: &str) -> &str {
         GPU_DECODER => text::settings_decoder_internal(),
         "ffmpeg" => text::settings_decoder_ffmpeg(),
         "mediacodec" => text::settings_decoder_mediacodec(),
+        "media-foundation" => text::settings_decoder_media_foundation(),
         "wgpu" => text::settings_renderer_hardware(),
         "software" => text::settings_renderer_software(),
         name => name,
@@ -2840,9 +2841,12 @@ pub(crate) mod tests {
 
     #[test]
     fn each_decoder_is_shown_by_its_own_name() {
-        let names = ["gpu-video", "ffmpeg", "mediacodec"].map(backend_text);
+        let names = ["gpu-video", "ffmpeg", "mediacodec", "media-foundation"].map(backend_text);
 
-        assert_eq!(names, ["Internal", "FFmpeg", "MediaCodec"]);
+        assert_eq!(
+            names,
+            ["Internal", "FFmpeg", "MediaCodec", "Media Foundation"]
+        );
     }
 
     #[test]

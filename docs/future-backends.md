@@ -8,6 +8,7 @@ None of this work is part of version 1, except the software H.264 decoder and th
 |---|---|---|---|
 | libva through [`cros-codecs`](https://docs.rs/crate/cros-codecs/latest) | Linux | `Cpu` first, DMA-BUF later | A Linux driver has no Vulkan Video. |
 | FFmpeg (software; VA-API on Linux, D3D11VA on Windows later) | Linux, Windows | `Cpu` first | Version 1, for software decoding, as the owner chose: loaded at run time from an installed FFmpeg, never shipped (T128, T129). Hardware decoding through it later. |
+| Media Foundation, with a Direct3D 11 device | Windows | `Cpu` first, the decoder's texture later | Built as `decoder-media-foundation` (#283). |
 | MediaCodec, through the NDK | Android | `Cpu` first ([record](decisions/android-version.md#video)) | Built as `decoder-mediacodec` (#267). |
 | VideoToolbox | macOS | `Cpu` first, IOSurface later | macOS work starts. `gpu-video` may already cover this. |
 | Software H.264 | All | `Cpu` | Version 1, through FFmpeg (row above), as the owner chose. |
@@ -39,7 +40,7 @@ A fallback decoder starts with `FrameData::Cpu`. A 1080p NV12 frame is about 3 M
 ## Notes on the fallback crates
 
 - `cros-codecs` is at version 0.0.6. Support for systems other than Linux is a stated non-goal of that crate.
-- libva also exists on Windows, as a layer on top of Direct3D 12. It gives no benefit there, so FFmpeg is the Windows fallback.
+- libva also exists on Windows, as a layer on top of Direct3D 12. It gives no benefit there, so Media Foundation is the Windows fallback, and FFmpeg the one after it.
 - FFmpeg uses the LGPL licence. The owner must check the licence terms before distribution.
 
 ## Open questions
@@ -50,6 +51,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Changed | Windows: Media Foundation is the first fallback decoder (#283). |
 | 2026-12-27 | Changed | Android: the MediaCodec decoder is built, for the APK (#267). |
 | 2026-12-27 | Changed | Android requires a controller, as the owner decided (#220). |
 | 2026-12-27 | Changed | Android: what the research recommends, with the MediaCodec output as `Cpu` first (#220). |

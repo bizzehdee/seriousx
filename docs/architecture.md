@@ -28,6 +28,7 @@ crates/
   decoder-gpu-video/        first decoder backend
   decoder-ffmpeg/            FFmpeg's decoder, loaded at run time when installed
   decoder-mediacodec/       Android's own H.264 decoder
+  decoder-media-foundation/ Windows' own H.264 decoder
   decoder-test-pattern/     generates NV12 frames in system memory
   renderer-wgpu/            first renderer backend
   app/                      window, UI, wiring
@@ -212,6 +213,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Changed | Workspace layout: the `decoder-media-foundation` crate (#283). |
 | 2026-12-27 | Changed | A decoder can take frames while it works on others ([#272](https://github.com/bizzehdee/seriousx/issues/272)). |
 | 2026-12-27 | Added | The Android crates, dependency rules 13 and 14, and a window surface that can go and come back ([#267](https://github.com/bizzehdee/seriousx/issues/267)). |
 | 2026-12-18 | Added | Workspace layout and dependency rule 9: the `terminal-attach` backend crate ([#204](https://github.com/bizzehdee/seriousx/issues/204)). |

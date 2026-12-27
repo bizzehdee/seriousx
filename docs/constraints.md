@@ -12,7 +12,7 @@ These decisions are fixed. Do not change one without asking the owner.
 | R4 | The lowest added delay has priority over convenience. |
 | R5 | Rendering uses Vulkan on Linux and Windows. |
 | R6 | The first decoder uses Vulkan Video (hardware H.264 decode). |
-| R7 | Fallback decoder order on Linux: libva first, FFmpeg second. Fallback decoder on Windows: FFmpeg. |
+| R7 | Fallback decoder order on Linux: libva first, FFmpeg second. Fallback decoders on Windows: Windows' own through Media Foundation first, FFmpeg second. |
 | R8 | Fallback decoders and fallback renderers are not built in version 1. The first code must let them be added as new crates, without changes to other crates. |
 | R9 | The client must not depend on other client apps. It may port logic from open-source libraries, with attribution. |
 | R10 | Sign-in uses the Microsoft device code flow. The client never handles the password. |
@@ -35,4 +35,5 @@ The project is licensed under `GPL-3.0-or-later`. Every crate declares that SPDX
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Changed | R7: Windows' own decoder comes before FFmpeg on Windows, as the owner decided (#283). |
 | 2026-12-10 | Created | Requirements R1 to R11 from the owner's handover, and the project name and licence the owner confirmed. |

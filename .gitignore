@@ -5,5 +5,6 @@
 *.h264
 # Except the relay's fixture: FFmpeg's synthetic test picture (#206).
 !/crates/app/tests/fixtures/relay/*.h264
+!/crates/decoder-media-foundation/tests/fixtures/*.h264
 # Raw replies of the console (`seriousx record --capture`). They are private.
 /captures/
