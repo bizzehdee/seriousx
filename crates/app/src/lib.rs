@@ -63,6 +63,8 @@ mod library_filter;
 mod library_marks;
 mod library_store;
 mod library_view;
+#[cfg(test)]
+mod listing_pictures;
 pub mod live_session;
 mod loading;
 pub mod logging;

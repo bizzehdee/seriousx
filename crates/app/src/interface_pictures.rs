@@ -10,7 +10,6 @@
 
 use std::{
     fs,
-    path::Path,
     time::{Duration, Instant},
 };
 
@@ -71,19 +70,50 @@ const FADE: std::time::Duration = std::time::Duration::from_millis(40);
 /// The title ID of the game that a friend plays.
 const PLAYED: u32 = 9;
 
-struct Pictures {
+pub(crate) struct Pictures {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    folder: std::path::PathBuf,
+    pub(crate) folder: std::path::PathBuf,
 }
 
 impl Pictures {
+    /// Draws on the machine's graphics adapter, into `folder`.
+    pub(crate) async fn into_folder(folder: std::path::PathBuf) -> Self {
+        fs::create_dir_all(&folder).unwrap();
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .unwrap();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .unwrap();
+        Self {
+            device,
+            queue,
+            folder,
+        }
+    }
+
     /// Draws `draw` for a few frames of `size`, with the Tab key pressed
     /// `presses` times, one a frame, and saves the last as `name`.
-    fn take(
+    pub(crate) fn take(
         &self,
         name: &str,
         size: (u32, u32),
+        presses: usize,
+        draw: &mut dyn FnMut(&mut egui::Ui),
+    ) {
+        self.take_scaled(name, size, 1.0, presses, draw);
+    }
+
+    /// As [`Self::take`], with `scale` pixels for each point.
+    pub(crate) fn take_scaled(
+        &self,
+        name: &str,
+        size: (u32, u32),
+        scale: f32,
         presses: usize,
         mut draw: &mut dyn FnMut(&mut egui::Ui),
     ) {
@@ -118,7 +148,7 @@ impl Pictures {
             if frame > presses {
                 std::thread::sleep(FADE);
             }
-            ui.run(size, 1.0, &mut draw);
+            ui.run(size, scale, &mut draw);
             let mut encoder = self.device.create_command_encoder(&Default::default());
             let _ = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -179,7 +209,7 @@ impl Pictures {
     }
 }
 
-fn console(name: &str, model: &str, power_state: &str) -> ConsoleEntry {
+pub(crate) fn console(name: &str, model: &str, power_state: &str) -> ConsoleEntry {
     ConsoleEntry {
         name: name.to_owned(),
         server_id: name.to_owned(),
@@ -203,7 +233,7 @@ fn draft() -> SettingsDraft {
     )
 }
 
-fn library(tab: Tab) -> LibraryView {
+pub(crate) fn library(tab: Tab) -> LibraryView {
     let names = [
         "Night Circuit",
         "Hollow Tide",
@@ -821,21 +851,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
 #[ignore = "writes pictures of every screen to look at"]
 async fn pictures() {
     let folder = std::env::var_os("SERIOUSX_PICTURES").expect("SERIOUSX_PICTURES names a folder");
-    fs::create_dir_all(Path::new(&folder)).unwrap();
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter = instance
-        .request_adapter(&wgpu::RequestAdapterOptions::default())
-        .await
-        .unwrap();
-    let (device, queue) = adapter
-        .request_device(&wgpu::DeviceDescriptor::default())
-        .await
-        .unwrap();
-    let pictures = Pictures {
-        device,
-        queue,
-        folder: folder.into(),
-    };
+    let pictures = Pictures::into_folder(folder.into()).await;
     if let Some(tag) = std::env::var_os("SERIOUSX_LANGUAGE") {
         let language = tag.to_str().and_then(Language::of_tag);
         text::show_in(language.expect("SERIOUSX_LANGUAGE names a language"));

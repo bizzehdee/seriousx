@@ -71,7 +71,7 @@ Every text of the window is in the language files ([record](../decisions/languag
 
 ## Pictures
 
-To see every screen after a change, run the ignored test `pictures` as `crates/app/src/interface_pictures.rs` says; it writes one picture for each, with made-up consoles and games.
+To see every screen after a change, run the ignored test `pictures` as `crates/app/src/interface_pictures.rs` says; it writes one picture for each, with made-up consoles and games. The pictures of the app's page on Google Play come from the ignored test `listing_pictures`, as [its file](../../packaging/android/listing/store-page.md#pictures) says.
 
 ## Open questions
 
@@ -94,3 +94,4 @@ None.
 | 2026-12-26 | Added | The question before an uninstall (#253). |
 | 2026-12-26 | Added | The captures, and a fifth tab (#261). |
 | 2026-12-27 | Added | The two places of the captures (#266). |
+| 2026-12-27 | Added | Where the pictures for Google Play come from (#278). |
