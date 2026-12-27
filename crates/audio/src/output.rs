@@ -10,6 +10,7 @@ use cpal::{
 
 use crate::{
     AudioBlock, CatchUp, Playout, PlayoutStats, SAMPLE_RATE,
+    dry_watch::DryWatch,
     sound_measure::{Callback, SoundFigures, SoundMeasure},
 };
 
@@ -79,6 +80,7 @@ pub(crate) fn choose(offers: &[Offer]) -> Result<Offer, AudioOutputError> {
 struct Shared {
     playout: Playout,
     measure: Option<SoundMeasure>,
+    dry: DryWatch,
 }
 
 /// Plays samples on the system's default output device.
@@ -111,6 +113,7 @@ impl AudioOutput {
         let shared = Arc::new(Mutex::new(Shared {
             playout: Playout::new(catch_up),
             measure: measure.then(SoundMeasure::new),
+            dry: DryWatch::new(),
         }));
         let mut refused = None;
         for buffer_size in buffer_sizes() {
@@ -157,6 +160,23 @@ impl AudioOutput {
         shared.playout.push(&block.samples);
         if let Some(measure) = &mut shared.measure {
             measure.push(wait);
+        }
+        // A block that stands in for lost sound goes before its packet's.
+        let dry = if block.filled {
+            None
+        } else {
+            shared.dry.packet(block.received_at, Instant::now())
+        };
+        drop(shared);
+        if let Some(dry) = dry {
+            let ms = |time: Duration| time.as_secs_f64() * 1000.0;
+            tracing::debug!(
+                packet_gap_ms = format_args!("{:.1}", ms(dry.packet_gap)),
+                handover_ms = format_args!("{:.1}", ms(dry.handover)),
+                block_ms = format_args!("{:.1}", ms(dry.block)),
+                asked_ms = format_args!("{:.1}", ms(dry.asked)),
+                "the sound ran dry"
+            );
         }
     }
 
@@ -225,7 +245,11 @@ where
                 let mut shared = shared.lock().unwrap_or_else(PoisonError::into_inner);
                 let locked = Instant::now();
                 let level = shared.playout.is_playing().then(|| shared.playout.level());
+                let ran_dry = shared.playout.stats().underruns;
                 shared.playout.fill(&mut scratch, channels);
+                let ran_dry = shared.playout.stats().underruns > ran_dry;
+                let frames = output.len() / channels.max(1);
+                shared.dry.called(called, frames, ran_dry);
                 let measuring = match &mut shared.measure {
                     Some(measure) => {
                         let timestamp = info.timestamp();

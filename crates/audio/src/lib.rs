@@ -1,6 +1,7 @@
 //! Opus decode and audio output.
 
 mod decoder;
+mod dry_watch;
 mod output;
 mod playout;
 mod sound_measure;
