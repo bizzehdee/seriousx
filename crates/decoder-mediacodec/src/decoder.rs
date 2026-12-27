@@ -41,6 +41,10 @@ const FASTER_WITHOUT_LOW_LATENCY: &str = "c2.google.";
 /// The most frames whose pictures are waited for. The oldest are given up,
 /// as a frame that could not be decoded has none.
 const MAX_WAITING: usize = 32;
+/// The most pictures kept until they are taken: two can come at once, and
+/// both can be shown on a fast screen (#275). With more, the oldest is passed
+/// over, so that no queue forms.
+const MOST_READY: usize = 2;
 
 /// How the pictures of the present stream lie in the decoder's buffers.
 struct Shape {
@@ -64,9 +68,12 @@ pub struct MediaCodecDecoder {
     /// The frames in the decoder: the number of each, and its arrival.
     waiting: VecDeque<(u64, Instant)>,
     next: u64,
-    /// At most one picture waits: a newer one replaces it, so no queue
-    /// forms.
-    ready: Option<VideoFrame>,
+    /// The pictures not yet taken, oldest first, at most [`MOST_READY`].
+    ready: VecDeque<VideoFrame>,
+    /// How many pictures were taken, and how many were passed over for
+    /// newer ones.
+    given: u64,
+    passed_over: u64,
 }
 
 impl MediaCodecDecoder {
@@ -99,7 +106,9 @@ impl MediaCodecDecoder {
             shape: None,
             waiting: VecDeque::new(),
             next: 0,
-            ready: None,
+            ready: VecDeque::new(),
+            given: 0,
+            passed_over: 0,
         })
     }
 
@@ -144,7 +153,7 @@ impl MediaCodecDecoder {
         Ok(())
     }
 
-    /// Takes every picture that is ready, keeping the newest. When none is,
+    /// Takes every picture that is ready, keeping the newest ones. When none is,
     /// waits for the next one, for `most` at the longest.
     fn receive(&mut self, most: Duration) -> Result<(), DecodeError> {
         let mut until = Instant::now() + most;
@@ -169,7 +178,11 @@ impl MediaCodecDecoder {
                         DecodeError::Failed("the picture's layout is not taken".to_owned())
                     })?;
                     if let Some(received_at) = received_at {
-                        self.ready = Some(VideoFrame {
+                        if self.ready.len() == MOST_READY {
+                            self.ready.pop_front();
+                            self.passed_over += 1;
+                        }
+                        self.ready.push_back(VideoFrame {
                             data: FrameData::Cpu(data),
                             received_at,
                             decoded_at: Instant::now(),
@@ -188,6 +201,11 @@ impl MediaCodecDecoder {
 
 impl Drop for MediaCodecDecoder {
     fn drop(&mut self) {
+        tracing::debug!(
+            given = self.given,
+            passed_over = self.passed_over,
+            "the phone's decoder closes"
+        );
         let _ = self.codec.0.stop();
     }
 }
@@ -246,16 +264,23 @@ impl VideoDecoder for MediaCodecDecoder {
     }
 
     fn next_frame(&mut self) -> Option<VideoFrame> {
-        self.ready.take()
+        let picture = self.ready.pop_front();
+        self.given += u64::from(picture.is_some());
+        picture
     }
 
     fn is_working(&self) -> bool {
-        self.waiting
-            .back()
-            .is_some_and(|(_, received_at)| received_at.elapsed() < PICTURE_WAIT)
+        let working = |(_, received_at): &(u64, Instant)| received_at.elapsed() < PICTURE_WAIT;
+        !self.ready.is_empty() || self.waiting.back().is_some_and(working)
     }
 
     fn wait(&mut self, most: Duration) -> Result<(), DecodeError> {
+        // A picture that is ready does not wait for the next one.
+        let most = if self.ready.is_empty() {
+            most
+        } else {
+            Duration::ZERO
+        };
         self.receive(most)
     }
 }

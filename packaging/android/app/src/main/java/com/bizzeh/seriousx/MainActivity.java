@@ -11,9 +11,11 @@ import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.text.InputType;
 import android.util.Log;
+import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.Surface;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -202,7 +204,51 @@ public final class MainActivity extends GameActivity {
         });
     }
 
-    /** During a session the screen stays on, and the Wi-Fi does not save power. */
+    /**
+     * Asks for the fast rate of a screen that has one, or takes the wish
+     * back. Android holds games to 60 refreshes per second otherwise, and a
+     * stream of 60 frames, which is not in step with them, then loses some
+     * (#275).
+     */
+    private void refreshFast(boolean on) {
+        Surface surface = mSurfaceView == null ? null : mSurfaceView.getHolder().getSurface();
+        if (surface == null || !surface.isValid()) {
+            return;
+        }
+        float rate = on ? fastRate(getDisplay()) : 0;
+        try {
+            surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+            Log.i("SeriousX", "asked for a screen rate of " + rate + " (0: Android's choice)");
+        } catch (IllegalStateException | IllegalArgumentException error) {
+            Log.w("SeriousX", "the screen's rate could not be asked for", error);
+        }
+    }
+
+    /**
+     * The highest rate of the screen, at its present size, that shows each
+     * frame of 60 per second equally often; 0 when that is no more than 60.
+     */
+    private static float fastRate(Display display) {
+        if (display == null) {
+            return 0;
+        }
+        Display.Mode now = display.getMode();
+        float best = 0;
+        for (Display.Mode mode : display.getSupportedModes()) {
+            int rate = Math.round(mode.getRefreshRate());
+            boolean sameSize = mode.getPhysicalWidth() == now.getPhysicalWidth()
+                    && mode.getPhysicalHeight() == now.getPhysicalHeight();
+            if (sameSize && rate > 60 && rate % 60 == 0 && rate > best) {
+                best = mode.getRefreshRate();
+            }
+        }
+        return best;
+    }
+
+    /**
+     * During a session the screen stays on and refreshes fast, and the Wi-Fi
+     * does not save power.
+     */
     void keepScreenOn(boolean on) {
         runOnUiThread(() -> {
             if (on) {
@@ -210,6 +256,7 @@ public final class MainActivity extends GameActivity {
             } else {
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             }
+            refreshFast(on);
             if (wifiLock != null && wifiLock.isHeld() != on) {
                 if (on) {
                     wifiLock.acquire();
