@@ -71,3 +71,76 @@ jobs:
       - name: Test with the oldest Rust toolchain
         if: runner.os == 'Linux'
         run: cargo +${{ env.OLDEST_RUST_TOOLCHAIN }} test --workspace --locked
+
+  # A program to try on a Windows computer before a release. It is kept with
+  # the run and published nowhere.
+  windows-zip:
+    name: Windows zip
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install ${{ env.RUST_TOOLCHAIN }} --profile minimal
+
+      - name: Select Rust toolchain
+        run: rustup default ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Build
+        run: cargo build --release --locked -p seriousx-app
+
+      - name: Make the zip archive
+        run: ./packaging/windows/zip.ps1 -Version test
+
+      - name: Keep the zip archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-zip
+          path: target/package/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  # As the release workflow makes it, so that a gap shows before a release
+  # (#282).
+  android:
+    name: Android bundle
+    runs-on: ubuntu-24.04
+    env:
+      GRADLE_VERSION: "9.9.4"
+      GRADLE_SHA256: b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install ${{ env.RUST_TOOLCHAIN }} --profile minimal --target aarch64-linux-android
+
+      - name: Select Rust toolchain
+        run: rustup default ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Install Gradle
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/gradle.zip" \
+            "https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip"
+          echo "$GRADLE_SHA256  $RUNNER_TEMP/gradle.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin" >> "$GITHUB_PATH"
+
+      # Before the library, which takes minutes to compile.
+      - name: Check the Java side
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          packaging/android/apk.sh check
+
+      - name: Build the bundle
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          packaging/android/apk.sh bundle
