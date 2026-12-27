@@ -8,4 +8,5 @@ Established: 2026-12-27, while building the app (#267).
 - A finger does not move the pointer before it presses, so what waits for `pointer.delta()` never shows. The session bar did not.
 - The Android 12 emulator's Vulkan driver reports `max_buffer_size` 0, and `wgpu` then gives no device. Use the image of Android 16.
 - A program run with `adb shell` is not like an app: it has no binder threads, so a phone's MediaCodec takes a few frames and then has no room, and freed memory goes back at once, so each 3 MB picture costs 4 ms more. The decoder's test sets both. The emulator shows neither.
+- Not every phone's Vulkan driver allows a view of the surface in another format (`DownlevelFlags::SURFACE_VIEW_FORMATS`). `wgpu` then panics in `Surface::configure`, so take a surface format that needs no view (#270).
 - `adb shell uinput -` makes a virtual controller for a test, with number codes for the keys and axes. The names in letters gave an error in its parser.

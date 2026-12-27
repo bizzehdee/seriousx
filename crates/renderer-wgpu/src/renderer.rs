@@ -54,19 +54,14 @@ impl WgpuRenderer {
             .as_ref()
             .ok_or_else(|| Unsupported::new("the window has no surface now"))?
             .get_capabilities(&gfx.adapter);
-        let format = capabilities
-            .formats
-            .iter()
-            .copied()
-            .find(|format| {
-                matches!(
-                    format.remove_srgb_suffix(),
-                    wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
-                )
-            })
-            .ok_or_else(|| {
-                Unsupported::new("the GPU cannot present 8-bit colour to this window")
-            })?;
+        let views = gfx
+            .adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS);
+        let format = surface_format(&capabilities.formats, views).ok_or_else(|| {
+            Unsupported::new("the GPU cannot present 8-bit colour to this window")
+        })?;
         let (mode, fell_back) =
             present_mode_choice::choose(present_mode, &capabilities.present_modes);
         if fell_back {
@@ -195,6 +190,20 @@ impl WgpuRenderer {
             measure.presented(&self.queue, steps, (received, presented));
         }
     }
+}
+
+/// The first of the `offered` formats with 8-bit colour. The renderer draws
+/// without sRGB encoding, so an sRGB format needs a view of another format.
+/// Without `views` the adapter allows none, as on a phone with Android 12
+/// (#270), and only a format without sRGB will do.
+fn surface_format(offered: &[wgpu::TextureFormat], views: bool) -> Option<wgpu::TextureFormat> {
+    offered.iter().copied().find(|format| {
+        let drawn = format.remove_srgb_suffix();
+        matches!(
+            drawn,
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
+        ) && (views || drawn == *format)
+    })
 }
 
 /// Logs `step` as slow when it has taken longer than [`SLOW_PRESENT_STEP`]
@@ -352,6 +361,17 @@ mod tests {
     use seriousx_core::{GpuTexture, Nv12Planes, graphics_without_gpu};
 
     use super::*;
+
+    #[test]
+    fn without_views_of_another_format_the_surface_has_none_with_srgb() {
+        use wgpu::TextureFormat::{Bgra8Unorm, Rgb10a2Unorm, Rgba8Unorm, Rgba8UnormSrgb};
+        let offered = [Rgb10a2Unorm, Rgba8UnormSrgb, Rgba8Unorm, Bgra8Unorm];
+
+        assert_eq!(surface_format(&offered, true), Some(Rgba8UnormSrgb));
+        assert_eq!(surface_format(&offered, false), Some(Rgba8Unorm));
+        assert_eq!(surface_format(&[Rgba8UnormSrgb], false), None);
+        assert_eq!(surface_format(&[Rgb10a2Unorm], true), None);
+    }
 
     /// A painter that records the size of each target it is given.
     #[derive(Default)]
