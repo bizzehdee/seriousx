@@ -24,6 +24,7 @@ mod transport_error;
 mod unsupported;
 mod video_decoder;
 mod video_frame;
+mod window_surface;
 
 pub use channel::Channel;
 pub use decode_error::DecodeError;
@@ -52,3 +53,4 @@ pub use transport_error::TransportError;
 pub use unsupported::Unsupported;
 pub use video_decoder::VideoDecoder;
 pub use video_frame::VideoFrame;
+pub use window_surface::{HeldSurface, WindowSurface};

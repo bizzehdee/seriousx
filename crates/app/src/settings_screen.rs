@@ -26,6 +26,7 @@ use crate::{
     config_edit::Settings,
     controller_outline,
     key_bindings::{Binding, ClientAction, KeyBindings},
+    phone,
     release_check::{self, Version},
     setting_effect::{self, Setting},
     text::{self, Language},
@@ -1226,6 +1227,10 @@ impl SettingsDraft {
     fn show_sections(&mut self, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.y = 4.0;
         for section in Section::ALL {
+            // The client's keys are a keyboard's.
+            if phone::IS_PHONE && section == Section::Keys {
+                continue;
+            }
             let shown = section == self.section;
             let (fill, colour) = if shown {
                 (theme::RAISED, theme::TEXT)
@@ -1301,13 +1306,15 @@ impl SettingsDraft {
             Some(Setting::MaxResolution),
             |ui| self.resolution_row(ui),
         );
-        rows.row(
-            ui,
-            text::settings_window_mode(),
-            text::settings_window_mode_help(),
-            None,
-            |ui| self.window_mode_row(ui),
-        );
+        if !phone::IS_PHONE {
+            rows.row(
+                ui,
+                text::settings_window_mode(),
+                text::settings_window_mode_help(),
+                None,
+                |ui| self.window_mode_row(ui),
+            );
+        }
         rows.row(
             ui,
             text::settings_scaling_filter(),
@@ -1457,6 +1464,10 @@ impl SettingsDraft {
                 text::settings_pictures_folder(),
             ),
         ] {
+            // The app writes only to its own folders there.
+            if phone::IS_PHONE {
+                continue;
+            }
             rows.row(ui, label, help, Some(setting), |ui| {
                 if ui.button(text::settings_select_folder()).clicked() {
                     self.picking = field;
@@ -1489,6 +1500,10 @@ impl SettingsDraft {
                 );
             },
         );
+        // OBS runs on a computer.
+        if phone::IS_PHONE {
+            return None;
+        }
         rows.row(
             ui,
             text::settings_relay(),

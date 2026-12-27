@@ -2,10 +2,13 @@
 //! while a session runs (#203). A controller's input does not count as the
 //! user's activity to the desktop, so without this the screen turns off
 //! mid-game. A sleep the user asks for still happens.
-//! It knows no other crate of the project.
+//! It knows no other crate of the project, but for `seriousx-android-host`
+//! on Android, whose window alone can keep the screen on (#267).
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+#[cfg(target_os = "android")]
+mod android;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(windows)]
@@ -18,14 +21,16 @@ pub struct Hold {
     inner: linux::Hold,
     #[cfg(windows)]
     inner: windows::Hold,
+    #[cfg(target_os = "android")]
+    inner: android::Hold,
 }
 
 impl Hold {
     /// What holds the screen awake, for the log.
     pub fn method(&self) -> &'static str {
-        #[cfg(any(target_os = "linux", windows))]
+        #[cfg(any(target_os = "linux", target_os = "android", windows))]
         return self.inner.method();
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
         unreachable!("no hold is made on this system")
     }
 }
@@ -47,7 +52,7 @@ pub enum HoldError {
     #[cfg(windows)]
     #[error("Windows refused the power request: {0}")]
     Windows(::windows::core::Error),
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     #[error("keeping the screen awake is not supported on this system")]
     Unsupported,
 }
@@ -60,7 +65,14 @@ pub fn hold(reason: &str) -> Result<Hold, HoldError> {
     return linux::hold(reason).map(|inner| Hold { inner });
     #[cfg(windows)]
     return windows::hold(reason).map(|inner| Hold { inner });
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "android")]
+    {
+        let _ = reason;
+        Ok(Hold {
+            inner: android::Hold::new(),
+        })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     {
         let _ = reason;
         Err(HoldError::Unsupported)

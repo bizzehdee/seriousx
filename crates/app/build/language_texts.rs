@@ -106,6 +106,9 @@ fn check(language: &Language, english: &Language) -> Result<(), String> {
     Ok(())
 }
 
+/// An Android app has no use for a few of the texts.
+const UNUSED: &str = "#[cfg_attr(target_os = \"android\", allow(dead_code))]\n";
+
 /// The code for `languages`, or why their files are not right.
 pub(crate) fn code(mut languages: Vec<Language>) -> Result<String, String> {
     // English first, as the language that others fall back to, then by tag.
@@ -162,7 +165,7 @@ fn function(key: &str, text: &Text, slot: usize) -> String {
     let places = places(first);
     let help = format!("/// {first:?}\n");
     if places.is_empty() {
-        return format!("{help}pub(crate) fn {name}() -> &'static str {{ text({slot}) }}");
+        return format!("{help}{UNUSED}pub(crate) fn {name}() -> &'static str {{ text({slot}) }}");
     }
     let (arguments, slot) = match text {
         Text::Plain(_) => (
@@ -188,7 +191,7 @@ fn function(key: &str, text: &Text, slot: usize) -> String {
         .map(|place| format!("({place:?}, &{place} as &dyn std::fmt::Display)"))
         .collect();
     format!(
-        "{help}pub(crate) fn {name}({}) -> String {{ fill(text({slot}), &[{}]) }}",
+        "{help}{UNUSED}pub(crate) fn {name}({}) -> String {{ fill(text({slot}), &[{}]) }}",
         arguments.join(", "),
         values.join(", ")
     )

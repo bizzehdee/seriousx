@@ -1,6 +1,4 @@
-use std::sync::Arc;
-
-use seriousx_core::GraphicsContext;
+use seriousx_core::{GraphicsContext, WindowSurface};
 
 /// Why no GPU could be set up.
 ///
@@ -32,16 +30,18 @@ pub fn create_instance() -> wgpu::Instance {
 /// Without a window, any adapter can present.
 pub async fn create_graphics(
     instance: wgpu::Instance,
-    surface: Option<wgpu::Surface<'static>>,
+    surface: Option<WindowSurface>,
     software: bool,
 ) -> Result<GraphicsContext, GraphicsError> {
-    let surface = surface.map(Arc::new);
+    // Held to the end, so that the window's thread waits with taking the
+    // surface away. Nothing else runs on this thread meanwhile.
+    let held = surface.as_ref().map(WindowSurface::hold);
+    let present_to = held.as_ref().and_then(|held| held.surface.as_ref());
 
-    #[cfg(feature = "gpu-video")]
-    if !software
-        && let Some((adapter, device, queue)) = video_device(&instance, surface.as_deref()).await
-    {
+    #[cfg(all(feature = "gpu-video", not(target_os = "android")))]
+    if !software && let Some((adapter, device, queue)) = video_device(&instance, present_to).await {
         tracing::info!(adapter = %adapter.get_info().name, video_decode = true, "GPU selected");
+        drop(held);
         return Ok(GraphicsContext {
             instance,
             adapter,
@@ -55,7 +55,7 @@ pub async fn create_graphics(
         .request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: software,
-            compatible_surface: surface.as_deref(),
+            compatible_surface: present_to,
             // No untrusted content sees the adapter, so its true limits apply.
             apply_limit_buckets: false,
         })
@@ -65,6 +65,7 @@ pub async fn create_graphics(
         .request_device(&wgpu::DeviceDescriptor {
             // For measuring the GPU time of each frame (T153), when offered.
             required_features: adapter.features() & seriousx_core::GPU_TIMER_FEATURES,
+            required_limits: limits_of(&adapter),
             ..Default::default()
         })
         .await
@@ -75,6 +76,7 @@ pub async fn create_graphics(
         software,
         "GPU selected"
     );
+    drop(held);
     Ok(GraphicsContext {
         instance,
         adapter,
@@ -84,9 +86,19 @@ pub async fn create_graphics(
     })
 }
 
+/// The limits that the device is made with: on a phone, those that every
+/// Vulkan driver of one has, with the picture sizes of its own.
+fn limits_of(adapter: &wgpu::Adapter) -> wgpu::Limits {
+    if cfg!(target_os = "android") {
+        wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits())
+    } else {
+        wgpu::Limits::default()
+    }
+}
+
 /// The first adapter that can present to `surface` and gives a device that
 /// decodes video. Each adapter passed over is logged with the reason.
-#[cfg(feature = "gpu-video")]
+#[cfg(all(feature = "gpu-video", not(target_os = "android")))]
 async fn video_device(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'static>>,

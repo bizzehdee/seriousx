@@ -32,17 +32,20 @@ pub(crate) struct GameShortcuts {
 impl GameShortcuts {
     /// The user's own; none when the system names no place for them.
     pub(crate) fn of_user() -> Option<Self> {
+        if crate::phone::IS_PHONE {
+            return None;
+        }
         let program = std::env::current_exe().ok()?;
         #[cfg(windows)]
         let shortcuts = {
-            let state = user_dirs::user_state_dir(|name| std::env::var_os(name))?;
+            let state = user_dirs::user_state_dir(crate::user_dirs::environment)?;
             Shortcuts::on_desktop(&state.join("seriousx"))
                 .inspect_err(|error| tracing::info!(%error, "no shortcuts can be made"))
                 .ok()?
         };
         #[cfg(not(windows))]
         let shortcuts =
-            Shortcuts::in_menu_of(&user_dirs::user_data_dir(|name| std::env::var_os(name))?);
+            Shortcuts::in_menu_of(&user_dirs::user_data_dir(crate::user_dirs::environment)?);
         Some(Self::new(shortcuts, program))
     }
 

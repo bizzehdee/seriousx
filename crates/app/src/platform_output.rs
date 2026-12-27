@@ -32,19 +32,38 @@ pub(crate) fn take_commands(
                 tracing::warn!("a link that is not an https address was not opened");
                 None
             }
+            #[cfg(target_os = "android")]
+            OutputCommand::OpenUrl(open) => {
+                seriousx_android_host::open_link(&open.url);
+                None
+            }
             other => Some(other),
         })
         .collect()
 }
 
+/// The phone's clipboard.
+#[cfg(target_os = "android")]
+#[derive(Default)]
+pub(crate) struct SystemClipboard;
+
+#[cfg(target_os = "android")]
+impl SystemClipboard {
+    pub(crate) fn copy(&mut self, text: String) {
+        seriousx_android_host::copy_text(&text);
+    }
+}
+
 /// The system clipboard, opened at the first copy and kept for the life of
 /// the window: on X11 the copied text is held by the program that copied
 /// it.
+#[cfg(not(target_os = "android"))]
 #[derive(Default)]
 pub(crate) struct SystemClipboard {
     clipboard: Option<arboard::Clipboard>,
 }
 
+#[cfg(not(target_os = "android"))]
 impl SystemClipboard {
     /// Puts `text` on the clipboard. A failure is logged, without the text.
     pub(crate) fn copy(&mut self, text: String) {

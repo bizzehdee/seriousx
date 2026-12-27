@@ -22,8 +22,8 @@ const DOUBT: Duration = Duration::from_secs(2);
 /// How long to wait before asking again.
 const PAUSE: Duration = Duration::from_millis(20);
 
-/// Stores the refresh token in Windows Credential Manager or in the Linux
-/// Secret Service.
+/// Stores the refresh token in Windows Credential Manager, in the Linux
+/// Secret Service, or with a key of the Android Keystore.
 pub struct KeyringStore {
     entry: Entry,
     /// Until when "no entry" is doubted, as this run has just saved.
@@ -129,9 +129,17 @@ fn platform_store() -> Result<Arc<keyring_core::CredentialStore>, StoreError> {
     Ok(store)
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
 fn platform_store() -> Result<Arc<keyring_core::CredentialStore>, StoreError> {
     let store = zbus_secret_service_keyring_store::Store::new().map_err(unavailable)?;
+    Ok(store)
+}
+
+/// Encrypted with a key that the phone's Keystore holds, in the app's own
+/// storage (#267).
+#[cfg(target_os = "android")]
+fn platform_store() -> Result<Arc<keyring_core::CredentialStore>, StoreError> {
+    let store = android_native_keyring_store::Store::new().map_err(unavailable)?;
     Ok(store)
 }
 

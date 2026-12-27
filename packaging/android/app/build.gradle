@@ -1,0 +1,47 @@
+// Built by packaging/android/apk.sh, which builds the libraries first and
+// gives these properties.
+plugins {
+    id 'com.android.application'
+}
+
+def libraries = providers.gradleProperty('seriousx.libraries').get()
+def output = providers.gradleProperty('seriousx.output').get()
+def workspaceVersion = providers.gradleProperty('seriousx.version').get()
+def (major, minor, patch) = workspaceVersion.tokenize('.')*.toInteger()
+
+// The Java half has to be the version of the crate in the lock file.
+def lines = file('../../../Cargo.lock').readLines()
+def at = lines.indexOf('name = "rustls-platform-verifier-android"')
+def verifier = lines[at + 1].split('"')[1]
+
+layout.buildDirectory = file(output)
+
+android {
+    namespace = 'com.bizzeh.seriousx'
+    compileSdk = 36
+    buildToolsVersion = '36.1.0'
+    ndkVersion = '29.0.14206865'
+
+    defaultConfig {
+        applicationId = 'com.bizzeh.seriousx'
+        minSdk = 31
+        targetSdk = 36
+        versionName = workspaceVersion
+        versionCode = major * 1000000 + minor * 1000 + patch
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    sourceSets {
+        main.jniLibs.directories.add(libraries)
+    }
+}
+
+dependencies {
+    // The version whose native half android-activity 0.6.1 has.
+    implementation 'androidx.games:games-activity:4.4.0'
+    // What GameActivity is built on, for its dialogs and theme.
+    implementation 'androidx.appcompat:appcompat:1.7.1'
+    implementation "org.rustls:rustls-platform-verifier:$verifier"
+}

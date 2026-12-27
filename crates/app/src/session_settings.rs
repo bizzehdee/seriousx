@@ -150,7 +150,7 @@ impl SessionSettings {
                 let (sender, chosen) = oneshot::channel();
                 // On the draw thread's runtime, which runs it between frames.
                 tokio::spawn(async move {
-                    let folder = pick.await.map(|handle| handle.path().to_owned());
+                    let folder = pick.await;
                     // The window has closed when nothing waits for it.
                     let _ = sender.send(folder);
                 });

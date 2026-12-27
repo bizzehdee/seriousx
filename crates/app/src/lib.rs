@@ -74,6 +74,7 @@ mod over_video;
 mod overlay_log;
 mod owned_library;
 pub mod performance;
+pub mod phone;
 mod platform_output;
 pub mod play;
 mod play_history;

@@ -40,7 +40,7 @@ The token names come from [`xal-node`](https://unknownskl.github.io/xal-node/doc
 | `TokenManager` | Returns a valid token for each service. Refreshes a token before it expires. |
 | `CredentialStore` trait | Saves, loads and deletes the refresh token. |
 
-`CredentialStore` has two implementations: `KeyringStore` (the operating system's credential store, through `keyring-core`) as the default, and `FileStore` as the fallback on Linux, where some systems have no Secret Service.
+`CredentialStore` has two implementations: `KeyringStore` (the operating system's credential store, through `keyring-core`; on Android, the Android Keystore) as the default, and `FileStore` as the fallback on Linux, where some systems have no Secret Service.
 
 `FileStore` keeps the refresh token in a file that is not encrypted. Its protection is the permission bits: the file has mode 0600 and its directory 0700, and the store refuses a file or a directory that other users can use, a symbolic link in place of either, and a file whose owner differs from the directory's. The client uses it only when the system reports that it has no credential store, and it tells the user. When the credential store is available, the client deletes a token file left from an earlier run. A credential store that exists and fails is not replaced by the file.
 
@@ -64,6 +64,7 @@ None. The unverified assumptions about sign-in (A1 to A3) are in [Risks](risks.m
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Changed | The credential store on Android (#267). |
 | 2026-12-26 | Added | The streaming token of Xbox Cloud Gaming, and what a rejected one leaves in place (#234). |
 | 2026-12-12 | Changed | Rule 2 names the redacted capture of replies for fixtures (#13). |
 | 2026-12-10 | Changed | The web token is not used for the console list. |

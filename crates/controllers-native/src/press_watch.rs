@@ -6,13 +6,15 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver},
+        mpsc::Receiver,
     },
     thread::JoinHandle,
     time::Instant,
 };
 
 use crate::NativeError;
+#[cfg(any(windows, target_os = "linux"))]
+use std::sync::mpsc;
 
 /// Watches every gamepad's A button on a thread of its own until dropped.
 pub struct PressWatch {
@@ -24,24 +26,25 @@ pub struct PressWatch {
 impl PressWatch {
     /// Starts watching. On Linux each press carries the kernel's time of
     /// it; on Windows, the time of the 1 ms poll that first saw A held.
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn start() -> Result<Self, NativeError> {
-        let (sender, presses) = mpsc::channel::<Instant>();
+        let (sender, presses) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         #[cfg(target_os = "linux")]
         let thread = crate::linux::press_watch::watch(sender, Arc::clone(&stop))?;
         #[cfg(windows)]
         let thread = crate::windows::press_watch::watch(sender, Arc::clone(&stop))?;
-        #[cfg(not(any(windows, target_os = "linux")))]
-        {
-            drop(sender);
-            return Err(NativeError::Unsupported);
-        }
-        #[cfg(any(windows, target_os = "linux"))]
         Ok(Self {
             presses,
             stop,
             thread: Some(thread),
         })
+    }
+
+    /// Nothing watches here.
+    #[cfg(not(any(windows, target_os = "linux")))]
+    pub fn start() -> Result<Self, NativeError> {
+        Err(NativeError::Unsupported)
     }
 
     /// The presses seen since the last call, in order.

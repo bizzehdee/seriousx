@@ -8,7 +8,7 @@ None of this work is part of version 1, except the software H.264 decoder and th
 |---|---|---|---|
 | libva through [`cros-codecs`](https://docs.rs/crate/cros-codecs/latest) | Linux | `Cpu` first, DMA-BUF later | A Linux driver has no Vulkan Video. |
 | FFmpeg (software; VA-API on Linux, D3D11VA on Windows later) | Linux, Windows | `Cpu` first | Version 1, for software decoding, as the owner chose: loaded at run time from an installed FFmpeg, never shipped (T128, T129). Hardware decoding through it later. |
-| MediaCodec, through the NDK | Android | `Cpu` first ([record](decisions/android-version.md#video)) | Android work starts. |
+| MediaCodec, through the NDK | Android | `Cpu` first ([record](decisions/android-version.md#video)) | Built as `decoder-mediacodec` (#267). |
 | VideoToolbox | macOS | `Cpu` first, IOSurface later | macOS work starts. `gpu-video` may already cover this. |
 | Software H.264 | All | `Cpu` | Version 1, through FFmpeg (row above), as the owner chose. |
 
@@ -29,6 +29,7 @@ None of this work is part of version 1, except the software H.264 decoder and th
 
 - The owner asked on 2026-12-20 for an Android version, as an APK that users install by hand and an Android App Bundle for Google Play.
 - The research of 2026-12-27 recommends one codebase, starting with a try on a phone ([record](decisions/android-version.md), #220). It requires a controller and has no touch controls, as the owner decided.
+- The APK is being built (#267). See [Features](features.md#android-app). Google Play comes after it.
 - The macOS rules above also keep Android possible.
 
 ## Zero-copy for fallback decoders
@@ -49,6 +50,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Changed | Android: the MediaCodec decoder is built, for the APK (#267). |
 | 2026-12-27 | Changed | Android requires a controller, as the owner decided (#220). |
 | 2026-12-27 | Changed | Android: what the research recommends, with the MediaCodec output as `Cpu` first (#220). |
 | 2026-12-20 | Changed | Two revision rows from 2026-12-11 moved here from the Decoders table, where they had been put by mistake. |

@@ -16,6 +16,9 @@ const MAX_FONT_BYTES: u64 = 16 * 1024 * 1024;
 /// In the `Fonts` folder of Windows: Consolas, Lucida Console, Courier New.
 const WINDOWS_FONTS: [&str; 3] = ["consola.ttf", "lucon.ttf", "cour.ttf"];
 
+/// Android's own.
+const ANDROID_FONT: &str = "/system/fonts/DroidSansMono.ttf";
+
 /// Under a data folder of the XDG Base Directory specification: DejaVu Sans
 /// Mono and Liberation Mono, where Debian and Ubuntu, Fedora, and Arch put
 /// them.
@@ -36,6 +39,8 @@ const XDG_DATA_DIRS_DEFAULT: &str = "/usr/local/share/:/usr/share/";
 pub(crate) fn load_monospace_font() -> Option<(PathBuf, Vec<u8>)> {
     let candidates = if cfg!(windows) {
         windows_candidates(env::var_os("WINDIR"))
+    } else if cfg!(target_os = "android") {
+        vec![PathBuf::from(ANDROID_FONT)]
     } else {
         xdg_candidates(env::var_os("XDG_DATA_DIRS"))
     };

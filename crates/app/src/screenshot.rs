@@ -31,7 +31,7 @@ pub(crate) enum ScreenshotOutcome {
 /// home.
 pub(crate) fn folder() -> Option<PathBuf> {
     user_dirs::user_pictures_dir(
-        |name| std::env::var_os(name),
+        crate::user_dirs::environment,
         |path| std::fs::read_to_string(path).ok(),
         Path::is_dir,
     )

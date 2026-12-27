@@ -234,7 +234,7 @@ impl ModeSwitch {
     pub(crate) fn new(event_loop: &ActiveEventLoop, default_size: LogicalSize<f64>) -> Self {
         let exclusive_offered = exclusive_offered(event_loop);
         let path =
-            user_dirs::user_state_dir(|name| std::env::var_os(name)).map(|dir| state_file(&dir));
+            user_dirs::user_state_dir(crate::user_dirs::environment).map(|dir| state_file(&dir));
         let mode = path.as_deref().map_or(WindowMode::Windowed, load);
         Self {
             mode: mode.offered(exclusive_offered),

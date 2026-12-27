@@ -3,11 +3,17 @@
 //! laid out as an Xbox controller. `seriousx-input` reads the controllers
 //! through it.
 //!
-//! It knows no other crate of the project: it gives plain readings, and
-//! `seriousx-input` turns them into what the console is sent.
+//! It gives plain readings, and `seriousx-input` turns them into what the
+//! console is sent. It knows no other crate of the project, but for
+//! `seriousx-android-host` on Android, where only the activity can read a
+//! controller (#267).
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(any(target_os = "android", test))]
+mod android_reading;
 mod battery;
 #[cfg(target_os = "linux")]
 mod bluetooth_battery;
@@ -176,6 +182,8 @@ pub struct NativeControllers {
     backend: windows::Backend,
     #[cfg(target_os = "linux")]
     backend: linux::Backend,
+    #[cfg(target_os = "android")]
+    backend: android::Backend,
 }
 
 impl NativeControllers {
@@ -190,15 +198,19 @@ impl NativeControllers {
         return Ok(Self {
             backend: linux::Backend::new()?,
         });
-        #[cfg(not(any(windows, target_os = "linux")))]
+        #[cfg(target_os = "android")]
+        return Ok(Self {
+            backend: android::Backend::new(),
+        });
+        #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
         Err(NativeError::Unsupported)
     }
 
     /// The next event, waiting up to `timeout`, or for ever without one.
     pub fn next_event(&mut self, timeout: Option<Duration>) -> Option<Event> {
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "android"))]
         return self.backend.next_event(timeout);
-        #[cfg(not(any(windows, target_os = "linux")))]
+        #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
         {
             let _ = timeout;
             None
@@ -207,18 +219,18 @@ impl NativeControllers {
 
     /// The connected controllers.
     pub fn controllers(&self) -> Vec<Controller> {
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "android"))]
         return self.backend.controllers();
-        #[cfg(not(any(windows, target_os = "linux")))]
+        #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
         Vec::new()
     }
 
     /// Plays `rumble` on `id`, in place of the one playing; a still one
     /// stops it.
     pub fn rumble(&mut self, id: ControllerId, rumble: Rumble) {
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "android"))]
         self.backend.rumble(id, rumble);
-        #[cfg(not(any(windows, target_os = "linux")))]
+        #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
         let _ = (id, rumble);
     }
 }

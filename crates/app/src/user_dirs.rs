@@ -5,6 +5,29 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// The variable `name` of the environment. An Android app has none of those
+/// that name a folder, so there they come from the app's own folders (#267).
+pub(crate) fn environment(name: &str) -> Option<OsString> {
+    #[cfg(target_os = "android")]
+    {
+        let place = seriousx_android_host::place();
+        match name {
+            "HOME" => Some(place.files),
+            VIDEOS_FOLDER => place.videos,
+            PICTURES_FOLDER => place.pictures,
+            _ => None,
+        }
+        .map(PathBuf::into_os_string)
+    }
+    #[cfg(not(target_os = "android"))]
+    std::env::var_os(name)
+}
+
+/// The names of the folders for videos and pictures in [`environment`] on
+/// Android. In a desktop's `user-dirs.dirs` they are keys, not variables.
+const VIDEOS_FOLDER: &str = "XDG_VIDEOS_DIR";
+const PICTURES_FOLDER: &str = "XDG_PICTURES_DIR";
+
 /// Returns the user's configuration directory, or `None` when the
 /// environment does not name one.
 ///
@@ -107,6 +130,15 @@ fn user_media_dir(
     read: impl Fn(&Path) -> Option<String>,
     is_dir: impl Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
+    if cfg!(target_os = "android") {
+        return absolute_path(
+            &get_env,
+            match media {
+                Media::Videos => VIDEOS_FOLDER,
+                Media::Pictures => PICTURES_FOLDER,
+            },
+        );
+    }
     let home = absolute_path(&get_env, if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
     let named = if cfg!(windows) {
         None

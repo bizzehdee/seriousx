@@ -1,6 +1,8 @@
 //! A controller's battery, as each system reports it (#217).
 
-/// How often a connected controller's battery is read again.
+/// How often a connected controller's battery is read again. Android tells
+/// of a change.
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) const BATTERY_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The percentage at or under which a battery is low.

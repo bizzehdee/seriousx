@@ -1,12 +1,9 @@
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use seriousx_core::{
     FrameData, GraphicsContext, OverPainter, PaintTarget, PresentMode, PresentSteps, RenderError,
     Renderer, RendererMeasures, SLOW_PRESENT_STEP, ScalingFilter, Snapshot, Unsupported,
-    VideoFrame,
+    VideoFrame, WindowSurface,
 };
 
 use crate::{
@@ -21,9 +18,13 @@ use crate::{
 pub struct WgpuRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    surface: Arc<wgpu::Surface<'static>>,
+    surface: WindowSurface,
     config: wgpu::SurfaceConfiguration,
-    configured: bool,
+    /// Whether the window has an area.
+    has_area: bool,
+    /// The change of the surface that is configured; none when it has to be
+    /// configured before the next frame.
+    configured: Option<u64>,
     painter: Nv12Painter,
     /// With measuring asked for: what is measured of each frame (T153,
     /// T155).
@@ -45,7 +46,12 @@ impl WgpuRenderer {
             .surface
             .clone()
             .ok_or_else(|| Unsupported::new("the graphics context has no window surface"))?;
-        let capabilities = surface.get_capabilities(&gfx.adapter);
+        let capabilities = surface
+            .hold()
+            .surface
+            .as_ref()
+            .ok_or_else(|| Unsupported::new("the window has no surface now"))?
+            .get_capabilities(&gfx.adapter);
         let format = capabilities
             .formats
             .iter()
@@ -87,7 +93,8 @@ impl WgpuRenderer {
             surface,
             painter: Nv12Painter::new(&gfx.device, &gfx.queue, target_format, scaling),
             config,
-            configured: false,
+            has_area: false,
+            configured: None,
             measure: None,
             presenting: None,
             snapshots: Snapshots::default(),
@@ -95,10 +102,8 @@ impl WgpuRenderer {
     }
 
     fn configure(&mut self) {
-        self.configured = self.config.width > 0 && self.config.height > 0;
-        if self.configured {
-            self.surface.configure(&self.device, &self.config);
-        }
+        self.has_area = self.config.width > 0 && self.config.height > 0;
+        self.configured = None;
     }
 
     /// Draws `picture`, or black without one, and `over`, on the surface's
@@ -108,8 +113,18 @@ impl WgpuRenderer {
         picture: Option<&FrameData>,
         over: &mut dyn OverPainter,
     ) -> Result<(), RenderError> {
+        let shared = self.surface.clone();
+        let held = shared.hold();
+        let Some(surface) = &held.surface else {
+            tracing::trace!("frame dropped: the window has no surface");
+            return Ok(());
+        };
+        if self.configured != Some(held.change) {
+            surface.configure(&self.device, &self.config);
+            self.configured = Some(held.change);
+        }
         let started = Instant::now();
-        let acquired = self.surface.get_current_texture();
+        let acquired = surface.get_current_texture();
         let acquire = started.elapsed();
         note_slow_step("acquire the surface texture", started);
         match acquired {
@@ -246,7 +261,7 @@ impl Renderer for WgpuRenderer {
     ) -> Result<(), RenderError> {
         check_device(&self.device, &frame.data)?;
         self.snapshots.draw(&self.device, &self.queue, &frame.data);
-        if !self.configured {
+        if !self.has_area {
             tracing::debug!("frame dropped: the window has no area");
             return Ok(());
         }
@@ -266,7 +281,7 @@ impl Renderer for WgpuRenderer {
     }
 
     fn redraw(&mut self, over: &mut dyn OverPainter) -> Result<(), RenderError> {
-        if !self.configured {
+        if !self.has_area {
             return Ok(());
         }
         self.show(None, over)

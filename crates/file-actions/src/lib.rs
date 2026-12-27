@@ -1,19 +1,24 @@
 //! What the desktop does with a file of the user's (#261): opens it in the
 //! program for its kind, shows it in its folder, and moves it to the bin.
 //! Each call can take its time, so none is for a thread that draws.
-//! It knows no other crate of the project.
+//! It knows no other crate of the project, but for `seriousx-android-host`
+//! on Android, where only the activity can open another app (#267).
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 mod desktop;
+#[cfg(target_os = "android")]
+mod phone;
 #[cfg(windows)]
 mod shell;
 
 use std::{io, path::Path};
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 use desktop as system;
+#[cfg(target_os = "android")]
+use phone as system;
 #[cfg(windows)]
 use shell as system;
 
@@ -42,7 +47,8 @@ pub fn show_in_folder(path: &Path) -> Result<(), ActionError> {
 }
 
 /// Moves the file at `path` to the system's bin. It is never deleted
-/// instead: without a bin this fails, or Windows asks the user.
+/// instead: without a bin this fails, or Windows asks the user. Android
+/// alone deletes it, as an app has no bin there; the caller has to say so.
 pub fn move_to_bin(path: &Path) -> Result<(), ActionError> {
     system::move_to_bin(full(path)?)
 }

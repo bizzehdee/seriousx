@@ -30,7 +30,7 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 **Out of scope for version 1**
 
 - macOS. It comes later, when the owner has a Mac to test with.
-- Android. It comes after version 1, as an APK to install by hand and an Android App Bundle for Google Play, as the owner asked. Research comes first (#220). See [Future backends](docs/future-backends.md#android).
+- Android. It comes after version 1, as an APK to install by hand and an Android App Bundle for Google Play, as the owner asked. The APK is being built (#267), after the research (#220). See [Future backends](docs/future-backends.md#android).
 - Fallback decoders and fallback renderers other than the software decoder and the software renderer. They are planned, not built. See [Future backends](docs/future-backends.md).
 - Touch controls, text and voice chat, parties, and adding or removing friends.
 
@@ -63,6 +63,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Changed | The Android APK is being built, as the owner asked (#267). |
 | 2026-12-27 | Added | The captures tab, with the captures of the user's consoles, is in scope, as the owner asked (#261, #266). |
 | 2026-12-26 | Added | Uninstalling games is in scope, as the owner asked (#253). |
 | 2026-12-26 | Added | Installing owned games on a console is in scope, as the owner asked (#252). |

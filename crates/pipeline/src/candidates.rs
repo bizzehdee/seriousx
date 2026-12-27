@@ -23,14 +23,20 @@ impl<B: ?Sized> Candidate<B> {
 
 pub(crate) fn decoders() -> Vec<Candidate<dyn DecoderBackend>> {
     vec![
-        #[cfg(feature = "gpu-video")]
+        #[cfg(target_os = "android")]
+        Candidate {
+            backend: Box::new(seriousx_decoder_mediacodec::MediaCodecBackend),
+            override_only: false,
+        },
+        // Which phones have Vulkan Video is not known (#220).
+        #[cfg(all(feature = "gpu-video", not(target_os = "android")))]
         Candidate {
             backend: Box::new(seriousx_decoder_gpu_video::GpuVideoBackend),
             override_only: false,
         },
         // Where the user has installed FFmpeg; refused with the reason
-        // elsewhere.
-        #[cfg(feature = "ffmpeg")]
+        // elsewhere. A phone has none to load.
+        #[cfg(all(feature = "ffmpeg", not(target_os = "android")))]
         Candidate {
             backend: Box::new(seriousx_decoder_ffmpeg::FfmpegBackend),
             override_only: false,
@@ -112,11 +118,15 @@ pub fn renderer_choices() -> Vec<&'static str> {
         .collect()
 }
 
-/// Whether the decoder named `name` decodes on the processor, for long
-/// enough that the client runs it on a thread of its own, so that the
+/// Whether the decoder named `name` decodes on the processor, or is waited
+/// for as MediaCodec is, for long enough that the client runs it on a thread of its own, so that the
 /// socket is read meanwhile (T155). FFmpeg took a median 6.7 ms a frame
 /// at 1440p; the GPU decoders take a fraction of a millisecond.
 pub fn decodes_on_processor(name: &str) -> bool {
+    #[cfg(target_os = "android")]
+    if name == seriousx_decoder_mediacodec::MediaCodecBackend::NAME {
+        return true;
+    }
     #[cfg(feature = "ffmpeg")]
     if name == seriousx_decoder_ffmpeg::FfmpegBackend::NAME {
         return true;

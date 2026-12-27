@@ -1155,6 +1155,17 @@ pub fn run(cli: Cli) -> ExitCode {
     }
 }
 
+/// Opens the UI in the Android app (#267), and says why when it cannot run.
+#[cfg(target_os = "android")]
+pub(crate) fn run_on_phone() {
+    logging::init(false);
+    text::show_in(Language::wanted(None));
+    if let Err(error) = run_ui() {
+        tracing::error!(%error, "the app could not run");
+        startup_error::show(&error);
+    }
+}
+
 /// What every subcommand that calls a service starts from.
 struct Start {
     client: AuthClient,

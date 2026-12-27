@@ -11,7 +11,7 @@ use std::{
 use seriousx_auth::{CredentialStore, KeyringStore, StoreError};
 
 /// The directory of the token file inside the user's data directory.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 const APP_DIR: &str = "seriousx";
 
 /// The store that was chosen.
@@ -38,8 +38,9 @@ impl OpenedStore {
     }
 }
 
-/// Opens the credential store of the system.
-#[cfg(not(unix))]
+/// Opens the credential store of the system. A phone always has one, so the
+/// sign-in is never put in a file there (#267).
+#[cfg(any(not(unix), target_os = "android"))]
 pub fn open_store() -> Result<OpenedStore, StoreError> {
     Ok(OpenedStore {
         store: Box::new(KeyringStore::open()?),
@@ -49,16 +50,16 @@ pub fn open_store() -> Result<OpenedStore, StoreError> {
 
 /// Opens the credential store of the system, or the file store when the
 /// system has none.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 pub fn open_store() -> Result<OpenedStore, StoreError> {
-    let directory = crate::user_dirs::user_data_dir(|name| std::env::var_os(name))
+    let directory = crate::user_dirs::user_data_dir(crate::user_dirs::environment)
         .map(|data_dir| data_dir.join(APP_DIR));
     choose(KeyringStore::open(), directory)
 }
 
 /// `system` is the result of opening the system's store. A parameter so
 /// that a test needs no Secret Service.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 fn choose<S: CredentialStore + 'static>(
     system: Result<S, StoreError>,
     file_directory: Option<PathBuf>,
@@ -140,7 +141,7 @@ mod tests {
         assert!(notice.contains("not encrypted"), "{notice}");
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "android")))]
     mod choice {
         use std::fs;
 

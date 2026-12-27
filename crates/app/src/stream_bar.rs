@@ -1,14 +1,14 @@
 //! The bar over the video of a session started from the UI, with the
 //! controls that end the session, record its video, save its instant
 //! replay, take a screenshot, and set the sound's mute and volume. It shows when the
-//! pointer moves over the window, and hides a few seconds after it stops,
+//! pointer moves over the window or a finger touches it, and hides a few seconds after it stops,
 //! but never while keyboard and mouse hold the pointer for the console. It
 //! stays while the field for a recording's name or the settings window is
 //! open.
 
 use std::time::{Duration, Instant};
 
-use crate::{text, theme};
+use crate::{phone, text, theme};
 
 /// How long the bar stays after the pointer last moved.
 const SHOWN_FOR: Duration = Duration::from_secs(3);
@@ -106,6 +106,15 @@ fn shown(moved: Option<Instant>, now: Instant, over_bar: bool, held: bool) -> bo
         && (over_bar || moved.is_some_and(|moved| now.saturating_duration_since(moved) < SHOWN_FOR))
 }
 
+/// Whether the user moved the pointer, or touched the window: a finger does
+/// not move there first. A phone's Back button, which is Escape here, asks
+/// too (#267).
+fn asks_for_bar(input: &egui::InputState) -> bool {
+    input.pointer.delta() != egui::Vec2::ZERO
+        || input.pointer.any_pressed()
+        || (phone::IS_PHONE && input.key_pressed(egui::Key::Escape))
+}
+
 /// The bar's state from one frame to the next.
 #[derive(Default)]
 pub(crate) struct StreamBar {
@@ -140,7 +149,7 @@ impl StreamBar {
             muted,
             battery,
         } = state;
-        if ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO) {
+        if ui.input(asks_for_bar) {
             self.moved = Some(now);
         }
         let open = self.field.is_some();
@@ -395,6 +404,24 @@ mod tests {
         crate::theme::testing::only_controls_look_pressed(egui::vec2(1280.0, 720.0), |ui| {
             bar.show(ui, now, state, String::new);
         });
+    }
+
+    #[test]
+    fn a_touch_shows_the_bar_though_nothing_moved() {
+        let context = crate::theme::new_context();
+        let mut bar = StreamBar::default();
+        let now = Instant::now();
+        let at = egui::pos2(600.0, 400.0);
+        // As `egui-winit` gives a finger: a press where no pointer was, and
+        // the pointer gone with it.
+        let touch = vec![moved(at), button(at, true)];
+        let lifted = vec![button(at, false), egui::Event::PointerGone];
+
+        frame(&context, &mut bar, touch, now, BarState::default());
+        frame(&context, &mut bar, lifted, now, BarState::default());
+        let (_, texts) = frame(&context, &mut bar, Vec::new(), now, BarState::default());
+
+        assert!(place(&texts, "End session").is_some(), "{texts:?}");
     }
 
     #[test]

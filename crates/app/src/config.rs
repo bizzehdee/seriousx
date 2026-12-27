@@ -2,7 +2,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs,
+    fs,
     io::{self, Read},
     path::{Path, PathBuf},
 };
@@ -1371,7 +1371,7 @@ pub enum ConfigError {
 
 /// Returns the default location of the configuration file.
 pub fn default_path() -> Result<PathBuf, ConfigError> {
-    user_config_dir(|name| env::var_os(name))
+    user_config_dir(crate::user_dirs::environment)
         .map(|dir| dir.join(APP_DIR).join(FILE_NAME))
         .ok_or(ConfigError::NoConfigDir)
 }
@@ -1443,7 +1443,7 @@ mod tests {
 
     impl TempDir {
         fn new(test_name: &str) -> Self {
-            let dir = env::temp_dir().join(format!(
+            let dir = std::env::temp_dir().join(format!(
                 "seriousx-config-test-{}-{test_name}",
                 std::process::id()
             ));

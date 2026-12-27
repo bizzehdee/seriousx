@@ -22,6 +22,7 @@ use linux as system;
 use windows as system;
 
 /// Why a notification was not shown.
+#[cfg(any(target_os = "linux", windows))]
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum NotifyError {
     #[cfg(target_os = "linux")]

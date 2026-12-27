@@ -27,7 +27,7 @@ use seriousx_audio::{AudioDecoder, AudioOutput, CatchUp};
 use seriousx_auth::{AuthError, AuthState, DeviceCode, Offering, TokenManager};
 use seriousx_core::{
     ConnectionFigures, EncodedAudioPacket, EncodedVideoFrame, GraphicsContext, PresentMode,
-    RenderError, Renderer, SLOW_PRESENT_STEP, ScalingFilter, TransportError,
+    RenderError, Renderer, SLOW_PRESENT_STEP, ScalingFilter, TransportError, WindowSurface,
 };
 use seriousx_desktop_notifications::Notifier;
 use seriousx_input::{
@@ -41,7 +41,7 @@ use seriousx_signalling::{KEEPALIVE_INTERVAL, Queue, SignallingClient, Signallin
 use seriousx_transport::{KEYFRAME_INTERVAL, ReceiveBuffer, WebRtcTransport};
 use tokio::{
     runtime::Runtime,
-    sync::{mpsc, oneshot},
+    sync::{mpsc, oneshot, watch},
 };
 use winit::{
     application::ApplicationHandler,
@@ -54,7 +54,6 @@ use winit::{
 };
 
 use crate::{
-    app_icon,
     battery::{self, BatteryCell, BatteryFollow, LowNotice},
     button_reader::{self, ButtonReader, next_told, read_buttons},
     capture_work::CaptureWork,
@@ -103,6 +102,7 @@ use crate::{
     overlay_log::{Figures, OverlayLog},
     owned_library::{OwnedGame, OwnedLibrary},
     performance::{FrameFigures, PerformanceMeter, SoundReport},
+    phone,
     platform_output::{self, SystemClipboard},
     play_history,
     profile::{self, GameSettings},
@@ -334,22 +334,28 @@ enum Mode {
 }
 
 fn run_window(options: PlayOptions, sign_in: SignIn, mode: Mode) -> Result<(), PlayError> {
-    let event_loop = EventLoop::<ToWindow>::with_user_event()
-        .build()
-        .map_err(PlayError::EventLoop)?;
+    let mut event_loop = EventLoop::<ToWindow>::with_user_event();
+    #[cfg(target_os = "android")]
+    if let Some(app) = phone::take() {
+        use winit::platform::android::EventLoopBuilderExtAndroid;
+        event_loop.with_android_app(app);
+    }
+    let event_loop = event_loop.build().map_err(PlayError::EventLoop)?;
     text::show_in(Language::wanted(options.language));
     let keys = options.keys;
     let mut app = PlayWindow {
         start: Some((options, sign_in, mode)),
         proxy: event_loop.create_proxy(),
         window: None,
+        drawn_on: None,
+        touched: false,
         state: Arc::new(WindowState::default()),
         stop: None,
         worker: None,
         error: None,
         keyboard_mouse: None,
         egui: None,
-        clipboard: SystemClipboard::default(),
+        clipboard: Default::default(),
         modes: None,
         keys,
         watch: KeyWatch::default(),
@@ -382,6 +388,9 @@ enum ToWindow {
     KeyboardMouse(Option<(mpsc::UnboundedSender<WindowInput>, Form)>),
     /// The client's own keys that the settings saved.
     SetKeys(KeyBindings),
+    /// A text that the user typed on the phone's keyboard.
+    #[cfg_attr(not(target_os = "android"), expect(dead_code))]
+    Typed(String),
     /// The first frame is presented: the window, hidden until then on
     /// Windows, shows (B17).
     Show,
@@ -391,6 +400,10 @@ struct PlayWindow {
     start: Option<(PlayOptions, SignIn, Mode)>,
     proxy: EventLoopProxy<ToWindow>,
     window: Option<Arc<Window>>,
+    /// The window's surface, and what gives another.
+    drawn_on: Option<(wgpu::Instance, WindowSurface)>,
+    /// Whether the last press was a finger's.
+    touched: bool,
     state: Arc<WindowState>,
     stop: Option<oneshot::Sender<()>>,
     worker: Option<JoinHandle<()>>,
@@ -432,7 +445,11 @@ impl PlayWindow {
         self.modes = Some(modes);
         let inner = window.inner_size();
         self.state.set_size(inner.width, inner.height);
-        self.state.set_scale(window.scale_factor());
+        let context = theme::new_context();
+        let zoom = phone::zoom(&window);
+        context.set_zoom_factor(zoom);
+        self.state
+            .set_scale(window.scale_factor() * f64::from(zoom));
         // The overlay starts hidden; its key shows it (T143).
         // Made here: on Windows, `winit` gives the window's handle only on
         // the window's own thread.
@@ -440,7 +457,15 @@ impl PlayWindow {
         let surface = instance
             .create_surface(Arc::clone(&window))
             .map_err(PlayError::Surface)?;
-        let context = theme::new_context();
+        let surface = WindowSurface::new(surface);
+        self.drawn_on = Some((instance.clone(), surface.clone()));
+        #[cfg(target_os = "android")]
+        {
+            let proxy = self.proxy.clone();
+            seriousx_android_host::take_text_with(move |text| {
+                let _ = proxy.send_event(ToWindow::Typed(text));
+            });
+        }
         let (to_draw, inputs) = mpsc::unbounded_channel();
         self.egui = Some(EguiInput {
             state: egui_winit::State::new(
@@ -490,13 +515,33 @@ impl PlayWindow {
 
 impl ApplicationHandler<ToWindow> for PlayWindow {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            self.came_back();
+            return;
+        }
         if let Err(error) = self.open(event_loop) {
             self.error = Some(error);
             event_loop.exit();
         }
     }
 
+    /// The phone takes the window away, and what is drawn on it with it.
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        tracing::info!("the app left the screen");
+        self.state.away.send_replace(true);
+        if let Some((_, surface)) = &self.drawn_on {
+            surface.replace(None);
+        }
+    }
+
     fn window_event(&mut self, _event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match &event {
+            WindowEvent::Touch(_) => self.touched = true,
+            WindowEvent::MouseInput { .. } | WindowEvent::KeyboardInput { .. } => {
+                self.touched = false;
+            }
+            _ => {}
+        }
         // While a binding is being set, its keys are neither the UI's, nor
         // the client's actions, nor the console's.
         if self.capture_key(&event) {
@@ -559,8 +604,19 @@ impl ApplicationHandler<ToWindow> for PlayWindow {
                     platform_output::take_commands(std::mem::take(&mut output.commands), |text| {
                         clipboard.copy(text)
                     });
+                // A finger chose a text field.
+                if output.ime.is_some() && std::mem::take(&mut self.touched) {
+                    phone::ask_text();
+                }
                 if let (Some(egui), Some(window)) = (&mut self.egui, &self.window) {
                     egui.state.handle_platform_output(window, *output);
+                }
+            }
+            ToWindow::Typed(text) => {
+                if let (Some(egui), Some(window)) = (&mut self.egui, &self.window) {
+                    let input = egui.state.egui_input_mut();
+                    input.events.extend(phone::typed(text));
+                    let _ = egui.to_draw.send(egui.state.take_egui_input(window));
                 }
             }
             ToWindow::SetMode(mode) => {
@@ -599,6 +655,24 @@ impl ApplicationHandler<ToWindow> for PlayWindow {
 }
 
 impl PlayWindow {
+    /// The phone gives the window back, with another surface.
+    fn came_back(&mut self) {
+        tracing::info!("the app is on the screen again");
+        if let (Some((instance, surface)), Some(window)) = (&self.drawn_on, &self.window) {
+            match instance.create_surface(Arc::clone(window)) {
+                Ok(new) => surface.replace(Some(new)),
+                Err(error) => tracing::error!(%error, "the window gives no surface"),
+            }
+            let size = window.inner_size();
+            self.state.set_size(size.width, size.height);
+        }
+        self.state.away.send_replace(false);
+        if let (Some(egui), Some(window)) = (&mut self.egui, &self.window) {
+            // An input wakes the draw thread.
+            let _ = egui.to_draw.send(egui.state.take_egui_input(window));
+        }
+    }
+
     /// Does the client's `action`, which its key made act.
     fn act(&mut self, action: ClientAction) {
         let Some(window) = &self.window else {
@@ -729,7 +803,8 @@ impl PlayWindow {
             }
             WindowEvent::Resized(size) => self.state.set_size(size.width, size.height),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                self.state.set_scale(scale_factor);
+                let zoom = self.window.as_deref().map_or(1.0, phone::zoom);
+                self.state.set_scale(scale_factor * f64::from(zoom));
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let key_use = match event.physical_key {
@@ -834,7 +909,7 @@ impl Drop for EndGuard {
 struct Stream {
     window: Arc<Window>,
     instance: wgpu::Instance,
-    surface: wgpu::Surface<'static>,
+    surface: WindowSurface,
     state: Arc<WindowState>,
     options: PlayOptions,
     sign_in: SignIn,
@@ -1594,7 +1669,8 @@ impl Screen {
         });
         // Most frames ask nothing of the window; only a command or a new
         // pointer shape is sent.
-        if !output.commands.is_empty() || output.cursor_icon != self.cursor {
+        let typing = phone::IS_PHONE && output.ime.is_some();
+        if !output.commands.is_empty() || output.cursor_icon != self.cursor || typing {
             self.cursor = output.cursor_icon;
             // The window thread has gone when the window is closing.
             let _ = self.proxy.send_event(ToWindow::Output(Box::new(output)));
@@ -2609,7 +2685,16 @@ async fn run_screens(
     let mut relist = tokio::time::interval(RELIST_EVERY);
     relist.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     tokio::pin!(stopped);
+    let mut away = screen.state.away.subscribe();
     loop {
+        // Nobody sees the answers, so nothing is asked for but what the user
+        // began, such as the sign-in, which goes on in a browser (#267).
+        if work.is_none() && next_job.is_none() {
+            tokio::select! {
+                _ = &mut stopped => return Ok(()),
+                _ = away.wait_for(|away| !away) => {}
+            }
+        }
         if let Some(job) = next_job.take() {
             // Dropped before anything else is asked: left waiting during a
             // session, it could hold the lock on the tokens.
@@ -2728,6 +2813,9 @@ async fn run_screens(
                             Arc::clone(&signed_in.manager),
                         ));
                         let mut closed = false;
+                        // Whether the phone showed another app (#267).
+                        let mut left = false;
+                        let mut away = screen.state.away.subscribe();
                         // The game starts once, on the first try (#212).
                         screen.pending_launch = game.take();
                         let streamed = stream_console(
@@ -2741,6 +2829,7 @@ async fn run_screens(
                                     _ = &mut stopped => closed = true,
                                     // "End session", or the controller combination.
                                     _ = ended_by_bar => ended_by_user = true,
+                                    Ok(_) = away.wait_for(|away| *away) => left = true,
                                 }
                             },
                             &mut keyboard_mouse,
@@ -2799,10 +2888,14 @@ async fn run_screens(
                                         session_end::after_cloud_stream(received.ending)
                                     }
                                 };
-                                reason.map_or(Ended::ByUser, |reason| Ended::WithReason {
-                                    reason: reason.into(),
-                                    stage: None,
-                                })
+                                match reason {
+                                    _ if left => Ended::Told(text::end_left_app()),
+                                    Some(reason) => Ended::WithReason {
+                                        reason: reason.into(),
+                                        stage: None,
+                                    },
+                                    None => Ended::ByUser,
+                                }
                             }
                             Err(error) => {
                                 tracing::warn!(%error, "the session failed");
@@ -3369,6 +3462,11 @@ async fn run_screens(
                     && !screens::is_capturing_pad(&shown)
                 {
                     let focused = screen.ui.focused();
+                    // A controller has no keys to type with.
+                    let types = step == Nav::Act && screen.ui.typing();
+                    if types || (step == Nav::Search && screens::offers_library(&shown)) {
+                        phone::ask_text();
+                    }
                     screen.ui.add_events(ui_pad::events(step, focused));
                 }
             }
@@ -3381,7 +3479,7 @@ async fn run_screens(
                 // Never the path: it can hold the user's name.
                 tracing::info!(chosen = picked.is_some(), "the folder chooser closed");
                 if let Some(folder) = picked {
-                    shown = screens::after_pick(&shown, folder.path());
+                    shown = screens::after_pick(&shown, &folder);
                 }
             }
             () = screen.next_input() => {}
@@ -4163,7 +4261,7 @@ fn window_attributes() -> WindowAttributes {
         use winit::{platform::windows::WindowAttributesExtWindows, window::Icon};
         // The icon the build script embedded, at the sizes Windows picks
         // for the title bar and the taskbar.
-        let icon = || Icon::from_resource(app_icon::RESOURCE_ID, None).ok();
+        let icon = || Icon::from_resource(crate::app_icon::RESOURCE_ID, None).ok();
         attributes
             .with_visible(false)
             .with_window_icon(icon())
@@ -4174,7 +4272,7 @@ fn window_attributes() -> WindowAttributes {
     #[cfg(target_os = "linux")]
     let attributes = {
         use winit::{platform::wayland::WindowAttributesExtWayland, window::Icon};
-        let pixels = app_icon::rgba(LINUX_ICON_SIZE);
+        let pixels = crate::app_icon::rgba(LINUX_ICON_SIZE);
         attributes
             .with_name(APPLICATION_ID, PROGRAM_NAME)
             .with_window_icon(Icon::from_rgba(pixels, LINUX_ICON_SIZE, LINUX_ICON_SIZE).ok())
@@ -4200,6 +4298,8 @@ struct WindowState {
     /// Whether the sound is muted, by the mute's key or the stream bar
     /// (#215).
     muted: AtomicBool,
+    /// Whether the app is not on a phone's screen (#267).
+    away: watch::Sender<bool>,
     /// Whether the window does not have the focus (#215).
     unfocused: AtomicBool,
     /// Whether keyboard and mouse hold the pointer for the console.

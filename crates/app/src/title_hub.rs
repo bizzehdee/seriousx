@@ -54,7 +54,7 @@ impl TitleHub {
         Ok(Self {
             http: Http::new()?,
             endpoints: Endpoints::production(),
-            language: accept_language(|name| std::env::var_os(name)),
+            language: accept_language(crate::user_dirs::environment),
         })
     }
 

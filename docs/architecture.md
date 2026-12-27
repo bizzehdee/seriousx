@@ -21,14 +21,17 @@ crates/
   desktop-notifications/    shows a line as a notification of the desktop
   game-shortcuts/           the menu entry or desktop icon that starts one game
   file-actions/             opens a file, shows it in its folder, moves it to the bin
+  android-host/             what goes between the client and its Android activity
   terminal-attach/          the Windows GUI binary's standard handles, from the terminal it starts in
   audio/                    Opus decode, audio output
   pipeline/                 backend selection, fallback, keyframe recovery
   decoder-gpu-video/        first decoder backend
   decoder-ffmpeg/            FFmpeg's decoder, loaded at run time when installed
+  decoder-mediacodec/       Android's own H.264 decoder
   decoder-test-pattern/     generates NV12 frames in system memory
   renderer-wgpu/            first renderer backend
   app/                      window, UI, wiring
+  android/                  the library that the Android app loads: only its entry point
 ```
 
 Each package is named `seriousx-<directory>`, for example `seriousx-core`. The `app` package builds the binary `seriousx`.
@@ -47,6 +50,8 @@ Each package is named `seriousx-<directory>`, for example `seriousx-core`. The `
 10. `game-shortcuts` is a backend crate that depends on no project crate. It makes, finds and removes the menu entry or desktop icon that starts one game ([#257](https://github.com/bizzehdee/seriousx/issues/257)). `app` gives it the game and the icon.
 11. `desktop-notifications` is a backend crate that depends on no project crate. It shows a line as a notification of the desktop, from a thread of its own ([#258](https://github.com/bizzehdee/seriousx/issues/258)). `app` decides when, and what it says.
 12. `file-actions` is a backend crate that depends on no project crate. It opens a file in the system's program, shows it in its folder, and moves it to the bin ([#261](https://github.com/bizzehdee/seriousx/issues/261)). On Linux it asks the file manager and the desktop portal over D-Bus, and else runs `xdg-open` and `gio`; on Windows it calls the shell.
+13. `android-host` is a backend crate that depends on no project crate. On Android it holds the calls between Rust and the Java activity in `packaging/android` ([#267](https://github.com/bizzehdee/seriousx/issues/267)): the controllers and their rumble, the clipboard, links, files, the keyboard, and the screen kept on. Android gives these only to the activity, so there `controllers-native`, `keep-awake` and `file-actions` depend on it, as an exception to rules 6, 8 and 12. It is empty on other systems.
+14. `android` holds only the entry point that Android calls, which needs an unsafe attribute. `app` has all the rest, and what differs on a phone goes through its module `phone`.
 
 A future backend is one new crate plus one new entry in the candidate list in `pipeline`.
 
@@ -65,6 +70,8 @@ With the `ffmpeg` decoder, step 3 runs on a thread of its own, "seriousx decode"
 ## Threads of the UI
 
 The window thread handles `winit`'s events. The draw thread owns the window's GPU surface from the moment the window opens: it draws every screen with `egui`, and during a stream the video and the overlay, so steps 3 and 4 above stay on one thread, apart from FFmpeg's decoding (see the data path). The window thread turns `winit`'s events into `egui` input with `egui-winit` and sends them to the draw thread. See the [UI decision record](decisions/m7-ui-structure.md).
+
+On Android the system takes the window's surface away when the app leaves the screen, and gives another when it comes back ([#267](https://github.com/bizzehdee/seriousx/issues/267)). So `GraphicsContext` has a `WindowSurface`, which the window thread changes and the renderer holds while it draws. A change waits for the frame being drawn. Without a surface the renderer draws nothing, and it configures a new one before its next frame.
 
 ## Core interfaces
 
@@ -203,6 +210,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Added | The Android crates, dependency rules 13 and 14, and a window surface that can go and come back ([#267](https://github.com/bizzehdee/seriousx/issues/267)). |
 | 2026-12-18 | Added | Workspace layout and dependency rule 9: the `terminal-attach` backend crate ([#204](https://github.com/bizzehdee/seriousx/issues/204)). |
 | 2026-12-15 | Added | Workspace layout and dependency rule 8: the `keep-awake` backend crate ([#203](https://github.com/bizzehdee/seriousx/issues/203)). |
 | 2026-12-12 | Changed | Data path during a stream: the `ffmpeg` decoder runs on a thread of its own ([T155](https://github.com/bizzehdee/seriousx/issues/155)). |

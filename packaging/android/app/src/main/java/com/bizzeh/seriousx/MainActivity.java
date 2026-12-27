@@ -1,0 +1,258 @@
+package com.bizzeh.seriousx;
+
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.media.MediaScannerConnection;
+import android.net.Uri;
+import android.net.wifi.WifiManager;
+import android.os.Bundle;
+import android.text.InputType;
+import android.util.Log;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+
+import androidx.appcompat.app.AlertDialog;
+
+import com.google.androidgamesdk.GameActivity;
+
+import java.io.File;
+
+/**
+ * The app's only activity (#267). The client is the native library: this
+ * class gives it what only Java reaches, through crates/android-host. The
+ * methods that are not used here are called from there.
+ */
+public final class MainActivity extends GameActivity {
+    static {
+        System.loadLibrary("seriousx_android");
+    }
+
+    private Controllers controllers;
+    private WifiManager.WifiLock wifiLock;
+    /** Whether a dialog tells why the client ended. */
+    private boolean telling;
+    private AlertDialog typing;
+
+    static native void nativeStarted(
+            MainActivity activity, String languages, String files, String videos, String pictures);
+
+    static native void nativeDestroyed();
+
+    static native void nativeLetGo();
+
+    static native void nativeTyped(String text);
+
+    @Override
+    protected void onCreate(Bundle state) {
+        // The client starts within super.onCreate, and asks for these.
+        nativeStarted(
+                this,
+                getResources().getConfiguration().getLocales().toLanguageTags(),
+                getFilesDir().getAbsolutePath(),
+                mediaFolder("Movies"),
+                mediaFolder("Pictures"));
+        super.onCreate(state);
+
+        WindowManager.LayoutParams layout = getWindow().getAttributes();
+        layout.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        getWindow().setAttributes(layout);
+        getWindow().setDecorFitsSystemWindows(false);
+        // Nothing is drawn behind the camera's hole.
+        View content = findViewById(android.R.id.content);
+        content.setOnApplyWindowInsetsListener((view, insets) -> {
+            android.graphics.Insets hole = insets.getInsets(WindowInsets.Type.displayCutout());
+            view.setPadding(hole.left, hole.top, hole.right, hole.bottom);
+            return insets;
+        });
+        hideBars();
+
+        // Sticks are not held back until the next frame of the screen.
+        getWindow().getDecorView()
+                .requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK);
+        controllers = new Controllers(this);
+        controllers.start();
+
+        WifiManager wifi = getApplicationContext().getSystemService(WifiManager.class);
+        if (wifi != null) {
+            wifiLock = wifi.createWifiLock(
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "SeriousX:session");
+            wifiLock.setReferenceCounted(false);
+        }
+    }
+
+    /** The app's folder in the phone's shared media, which gallery apps show. */
+    private String mediaFolder(String name) {
+        File[] shared = getExternalMediaDirs();
+        if (shared.length == 0 || shared[0] == null) {
+            return "";
+        }
+        File folder = new File(shared[0], name);
+        return folder.isDirectory() || folder.mkdirs() ? folder.getAbsolutePath() : "";
+    }
+
+    private void hideBars() {
+        WindowInsetsController bars = getWindow().getInsetsController();
+        if (bars != null) {
+            bars.setSystemBarsBehavior(
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(WindowInsets.Type.systemBars());
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) {
+            hideBars();
+        } else {
+            // The releases go to another window.
+            nativeLetGo();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        controllers.stop();
+        nativeDestroyed();
+        // The client's event loop runs once in a process, so opening the app
+        // again has to start another one. Its settings are saved as they
+        // change, and its session ended when the app left the screen.
+        Runtime.getRuntime().halt(0);
+        super.onDestroy();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            // Back does what Escape does.
+            return super.dispatchKeyEvent(new KeyEvent(
+                    event.getDownTime(), event.getEventTime(), event.getAction(),
+                    KeyEvent.KEYCODE_ESCAPE, event.getRepeatCount()));
+        }
+        return controllers.key(event) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        return controllers.motion(event) || super.dispatchGenericMotionEvent(event);
+    }
+
+    void rumble(int id, float strong, float weak, int on, int off, int times) {
+        controllers.rumble(id, strong, weak, on, off, times);
+    }
+
+    void copyText(String text) {
+        runOnUiThread(() -> {
+            ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+            clipboard.setPrimaryClip(ClipData.newPlainText("SeriousX", text));
+        });
+    }
+
+    void openLink(String address) {
+        Uri link = Uri.parse(address);
+        if (!"https".equals(link.getScheme())) {
+            return;
+        }
+        view(new Intent(Intent.ACTION_VIEW, link).addCategory(Intent.CATEGORY_BROWSABLE));
+    }
+
+    /** Opens a file of the shared media, whose address there Android gives. */
+    void openFile(String path) {
+        MediaScannerConnection.scanFile(this, new String[] {path}, null, (file, address) -> {
+            if (address != null) {
+                view(new Intent(Intent.ACTION_VIEW, address)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            }
+        });
+    }
+
+    private void view(Intent intent) {
+        runOnUiThread(() -> {
+            try {
+                startActivity(intent);
+            } catch (ActivityNotFoundException missing) {
+                Log.w("SeriousX", "no app opens it");
+            }
+        });
+    }
+
+    /** During a session the screen stays on, and the Wi-Fi does not save power. */
+    void keepScreenOn(boolean on) {
+        runOnUiThread(() -> {
+            if (on) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+            if (wifiLock != null && wifiLock.isHeld() != on) {
+                if (on) {
+                    wifiLock.acquire();
+                } else {
+                    wifiLock.release();
+                }
+            }
+        });
+    }
+
+    void askText() {
+        runOnUiThread(() -> {
+            if (typing != null && typing.isShowing()) {
+                return;
+            }
+            EditText field = new EditText(this);
+            field.setSingleLine();
+            // The keyboard does not learn what is typed.
+            field.setInputType(
+                    InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            field.setImeOptions(EditorInfo.IME_ACTION_DONE
+                    | EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                    | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            typing = new AlertDialog.Builder(this)
+                    .setView(field)
+                    .setPositiveButton(android.R.string.ok,
+                            (dialog, which) -> nativeTyped(field.getText().toString()))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .create();
+            field.setOnEditorActionListener((view, action, event) -> {
+                nativeTyped(field.getText().toString());
+                typing.dismiss();
+                return true;
+            });
+            typing.getWindow().setSoftInputMode(
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            typing.show();
+            field.requestFocus();
+        });
+    }
+
+    void showError(String text) {
+        runOnUiThread(() -> {
+            telling = true;
+            new AlertDialog.Builder(this)
+                    .setTitle("SeriousX")
+                    .setMessage(text)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .setOnDismissListener(dialog -> finishAndRemoveTask())
+                    .show();
+        });
+    }
+
+    void closeApp() {
+        runOnUiThread(() -> {
+            if (!telling) {
+                finishAndRemoveTask();
+            }
+        });
+    }
+}

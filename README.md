@@ -83,6 +83,17 @@ cargo build --release --locked
 ./target/release/seriousx
 ```
 
+**Android:** an app to try on your own phone, with Android 12 or later. It is new, and needs a controller to play. On Linux, with the [Android SDK](https://developer.android.com/studio#command-line-tools-only), Gradle 9.9 and a JDK of 17 or later:
+
+```
+sdkmanager "platforms;android-36" "build-tools;36.1.0" "platform-tools" "ndk;29.0.14206865"
+rustup target add aarch64-linux-android
+export ANDROID_HOME=/path/to/your/android/sdk
+packaging/android/apk.sh debug arm64-v8a
+```
+
+The script prints where the APK is. Install it with `adb install`, or copy it to the phone and open it.
+
 ## New versions
 
 With the Ubuntu PPA, your system updates SeriousX. On any other system, SeriousX asks once whether it may check GitHub for new versions when it starts, and then shows a line when there is one. You can change this in **Settings**, under **Network**.

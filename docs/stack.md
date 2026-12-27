@@ -18,6 +18,7 @@ The client is written in Rust. One crate is selected per layer. Versions were co
 | Logging | `tracing`, with the binary's own writer (`crates/app/src/logging.rs`) | Structured logs. The writer puts one line per message on standard error, and writes the messages of the client's own crates only (T126, in place of `tracing-subscriber`). |
 | Tests | `wiremock` (development only) | A local HTTP server, so that tests run the real request code. |
 | Credential storage | `keyring-core`, with `windows-native-keyring-store` and `zbus-secret-service-keyring-store` | Credential Manager on Windows, Secret Service on Linux. The `keyring` crate wraps the same three crates but cannot set the persistence of a Windows credential. |
+| Android | `android-native-keyring-store` 2.0.0, `ndk` 0.9.0, `jni` 0.22.4, `winit` with `GameActivity` 4.4.0 | The token store ([desk check](decisions/android-version.md#the-token-store)), MediaCodec, and the calls into Java. All but the first were in the lock file through `winit`. The Java part is built with Gradle 9.9 and the Android Gradle plugin 9.5.3 ([#267](https://github.com/bizzehdee/seriousx/issues/267)). |
 | Signalling | Own crate | No maintained Rust crate exists. Port the logic from `xbox-xcloud-player`. |
 | Transport (WebRTC) | [`str0m`](https://docs.rs/crate/str0m/latest) | Sans-IO design. No internal threads or queues, so the client controls all timing. Supports data channels with a custom protocol string, opened in-band or with a fixed ID. Pinned at 0.26.0, with default features off and the `aws-lc-rs` feature; see [the desk check](decisions/m3-str0m-desk-check.md). |
 | Video decode | [`gpu-video`](https://docs.rs/crate/gpu-video/latest) 0.5.0 | H.264 decode through Vulkan Video. Returns frames as `wgpu` textures in NV12 format. Frames stay in GPU memory. |
@@ -51,6 +52,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Added | The crates and tools of the Android app ([#267](https://github.com/bizzehdee/seriousx/issues/267)). |
 | 2026-12-22 | Changed | UI: Open Sans is built into the program for all text; only the overlay's monospace font still comes from the system ([#221](https://github.com/bizzehdee/seriousx/issues/221)). |
 | 2026-12-18 | Added | Terminal of the Windows binary: the project's own crate, on `windows` ([#204](https://github.com/bizzehdee/seriousx/issues/204)). |
 | 2026-12-15 | Added | Screen kept awake: the project's own crate, on `zbus` and `windows` ([#203](https://github.com/bizzehdee/seriousx/issues/203)). |

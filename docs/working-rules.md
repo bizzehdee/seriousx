@@ -21,6 +21,8 @@ During development the automated build runs only when a person starts it by hand
 
 A build on Linux needs two system packages, which the Linux job installs: `pkg-config` and `libasound2-dev` (ALSA, for `cpal`). On Ubuntu: `sudo apt-get install pkg-config libasound2-dev`. Windows needs none.
 
+The Android app is built by hand with `packaging/android/apk.sh`, and no workflow builds it yet (#267). Its comment names what it needs. The Java libraries are pinned by checksum in `packaging/android/gradle/verification-metadata.xml`; after a change of one, write the file again with `--write-verification-metadata sha256`. The APK of the kind `debug` is only for a phone of one's own: its key is not secret. The owner signs the `release` one with a key that stays on their computer.
+
 To satisfy rule 10, start one run at the end of each milestone and record its result in the task summary.
 
 ## Releases
@@ -53,6 +55,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Added | How the Android app is built (#267). |
 | 2026-12-26 | Added | The steps of a release, with the PPA (#219). |
 | 2026-12-12 | Changed | Automated build: a Linux build no longer needs `libudev-dev`, which only `gilrs` used (#193). |
 | 2026-12-11 | Changed | Other projects' source code is cited, not stored, as the owner asked. |

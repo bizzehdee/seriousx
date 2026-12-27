@@ -3,7 +3,6 @@
 
 use std::{
     fmt::{self, Write as _},
-    io::{self, Write as _},
     time::SystemTime,
 };
 
@@ -151,8 +150,20 @@ impl Visit for Fields {
     }
 }
 
-/// Starts the log output, to standard error.
+/// Starts the log output, to Android's log.
+#[cfg(target_os = "android")]
 pub fn init(verbose: bool) {
+    use seriousx_android_host as host;
+
+    let writer = LineWriter::new(Filter::new(verbose || host::is_verbose()), host::write_log);
+    let _ = tracing::subscriber::set_global_default(writer);
+}
+
+/// Starts the log output, to standard error.
+#[cfg(not(target_os = "android"))]
+pub fn init(verbose: bool) {
+    use std::io::{self, Write as _};
+
     let writer = LineWriter::new(Filter::new(verbose), |line: &[u8]| {
         // One call per line, under the lock, so that two threads' lines do
         // not mix. A log line that cannot be written is dropped.

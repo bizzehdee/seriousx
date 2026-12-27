@@ -229,6 +229,14 @@ A tag `release/X.Y.Z` starts a release workflow that builds every package at ver
 Ubuntu 24.04, 26.04 and 26.10 also have a PPA, `ppa:bizzehdee/seriousx`, which brings updates with the system's own (#219, [record](decisions/linux-repositories.md)). Launchpad builds its packages from source, with the crates in the source package. They hold the same files as the deb of a release. That deb and the rpm are built on Ubuntu 24.04, and install on Ubuntu 24.04, Debian 13 and Fedora 44, and later ones. A repository on Fedora's COPR comes later, as the owner decided; its files are there (`packaging/linux/seriousx.spec`, `.copr/Makefile`).
 Status: done, except for the Flatpak and COPR; the tools are in [the record](decisions/m8-packaging-tools.md) (T88). The scripts are in `packaging/`, and the release workflow is `.github/workflows/release.yml` (T136).
 
+### Android app
+An APK to install by hand, for Android 12 or later ([#267](https://github.com/bizzehdee/seriousx/issues/267), [record](decisions/android-version.md)). It is the same client, in landscape and full screen, with the UI drawn small enough that its layout fits a phone. A controller is needed to play; the menus work by touch too. During a session a touch shows the session bar. Android's Back does what Escape does, and in a session it shows the bar.
+
+When the app leaves the screen, a running session ends, and the app says so on return. A sign-in that is under way goes on. Screenshots, recordings and replays go to the app's folder in the phone's shared media, where gallery apps find them, and uninstalling the app deletes them. A deleted capture is deleted for good, as an app has no bin there.
+
+Left out: the relay to OBS, game shortcuts, notifications, the choice of folders, the window modes, the client's keys, the FFmpeg decoder, and the check for new versions.
+Status: in progress: it runs in the emulator, with a synthetic picture. A session with a console, and a real phone, are still to be tried.
+
 ## Open questions
 
 None.
@@ -237,6 +245,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Added | The Android app (#267). |
 | 2026-12-27 | Added | The captures of the user's consoles (#266). |
 | 2026-12-26 | Added | Turning a console in standby on (#263). |
 | 2026-12-26 | Added | The game of a friend opens its page (#262). |

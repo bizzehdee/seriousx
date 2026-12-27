@@ -24,6 +24,11 @@ egui-winit = { version = "=0.38.0", default-features = false, features = ["links
 gpu-video = "=0.5.0"
 opus-pure = "=0.2.6"
 keyring-core = "=1.1.0"
+# The versions that `winit` brings on Android, with the features used (#267).
+android-native-keyring-store = "=2.0.0"
+jni = "=0.22.4"
+ndk = { version = "=0.9.0", default-features = false, features = ["media", "api-level-31"] }
+rustls-platform-verifier = "=0.7.1"
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "json", "form"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
@@ -48,11 +53,14 @@ zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-ru
 # the build gains no package and no feature (#203).
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 
+seriousx-android-host = { path = "crates/android-host" }
+seriousx-app = { path = "crates/app" }
 seriousx-audio = { path = "crates/audio" }
 seriousx-auth = { path = "crates/auth" }
 seriousx-core = { path = "crates/core" }
 seriousx-decoder-ffmpeg = { path = "crates/decoder-ffmpeg" }
 seriousx-controllers-native = { path = "crates/controllers-native" }
+seriousx-decoder-mediacodec = { path = "crates/decoder-mediacodec" }
 seriousx-decoder-gpu-video = { path = "crates/decoder-gpu-video" }
 seriousx-decoder-test-pattern = { path = "crates/decoder-test-pattern" }
 seriousx-desktop-notifications = { path = "crates/desktop-notifications" }

@@ -21,7 +21,7 @@ struct StateFile {
 
 /// The state file in the user's state folder, if the system names one.
 pub(crate) fn default_path() -> Option<PathBuf> {
-    user_dirs::user_state_dir(|name| std::env::var_os(name)).map(|dir| state_file(&dir))
+    user_dirs::user_state_dir(crate::user_dirs::environment).map(|dir| state_file(&dir))
 }
 
 /// Remembers `server_id` in the user's state folder; a failure is only

@@ -47,7 +47,7 @@ pub(crate) struct LibraryStore {
 impl LibraryStore {
     /// The library in the user's state folder, if the system names one.
     pub(crate) fn in_state_folder() -> Option<Self> {
-        user_dirs::user_state_dir(|name| std::env::var_os(name))
+        user_dirs::user_state_dir(crate::user_dirs::environment)
             .map(|dir| Self::in_folder(dir.join("seriousx")))
     }
 

@@ -56,6 +56,11 @@ impl UiDraw {
         self.context.memory(|memory| memory.focused().is_some())
     }
 
+    /// Whether a text field has it.
+    pub(crate) fn typing(&self) -> bool {
+        self.context.text_edit_focused()
+    }
+
     /// Runs `draw` for a target of `size` pixels at `scale` pixels for each
     /// point, with the input kept since the last run, and readies the
     /// painter. Gives what the UI asks of the window. Keeps when egui asks to be
@@ -80,7 +85,7 @@ impl UiDraw {
             .viewports
             .entry(egui::ViewportId::ROOT)
             .or_default()
-            .native_pixels_per_point = Some(scale);
+            .native_pixels_per_point = Some(scale / self.context.zoom_factor());
         let mut output = self.context.run_ui(input, |ui| {
             draw(ui);
             theme::show_press(ui.ctx());

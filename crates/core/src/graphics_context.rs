@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use crate::WindowSurface;
 
 /// The GPU handles that every decoder and renderer backend shares.
 ///
@@ -12,5 +12,5 @@ pub struct GraphicsContext {
     pub queue: wgpu::Queue,
     /// The surface of the window. A context without a window has none, and
     /// no renderer works on it.
-    pub surface: Option<Arc<wgpu::Surface<'static>>>,
+    pub surface: Option<WindowSurface>,
 }

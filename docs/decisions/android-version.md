@@ -1,6 +1,6 @@
 # An Android version
 
-Task [#220](https://github.com/bizzehdee/seriousx/issues/220): research of 2026-12-27, from the sources of the crates that the lock file names, this repository, and the pages in [Sources](#sources). **Nothing was compiled or run for Android**: the work computer has neither the NDK nor the Rust target. What follows from reading alone says so.
+Task [#220](https://github.com/bizzehdee/seriousx/issues/220): research of 2026-12-27, from the sources of the crates that the lock file names, this repository, and the pages in [Sources](#sources). What it says comes from reading, except for [what the emulator showed](#what-the-emulator-showed) later.
 
 ## Recommendation
 
@@ -94,6 +94,25 @@ None. The owner decided on 2026-12-27 that the Android version requires a contro
 
 The emulator can show the menus and the sign-in. The delay, the decoder, Bluetooth controllers, rumble and the lifecycle need a real phone with Android 12 or later, on the console's network.
 
+## What the emulator showed
+
+Tried on 2026-12-27 ([#267](https://github.com/bizzehdee/seriousx/issues/267)), in an Android 16 emulator on a computer's GPU. **No phone was used**, so none of the times say what a phone does.
+
+- The whole client compiles and runs as one library, from the same source.
+- MediaCodec decoded a synthetic 1080p stream at 60 frames per second without losing one: 5.6 ms from frame to picture in the middle, 6.6 ms at the 95th percentile. The copy into memory is in these times.
+- Decoders order the colours differently: the emulator's gives three planes, where most phones are said to give two. The decoder's `image-data` tells.
+- The Android 12 emulator cannot run it: its driver reports a largest buffer of 0 bytes. That Android has to be tried on a phone.
+- Sticks come in batches with the screen's frames, unless the view asks for them unbuffered.
+- `allowBackup="false"` does not keep an app's data from a move to a new phone. The rules for data extraction do.
+
+### The token store
+
+Desk check of `android-native-keyring-store` 2.0.0: MIT or Apache-2.0, 1,906 lines, no known advisory. It makes an AES key in the Keystore, encrypts with GCM and a new nonce from the system each time, and keeps the result in the app's private preferences. It logs no secret. It brings `jni` 0.21 beside the 0.22 that `winit` uses. In the emulator the client's store saved, read and deleted a value.
+
+### Not done
+
+- `cpal` asks for Android's low-latency sound only with its feature `realtime`, which adds the crate `audio_thread_priority` (MPL-2.0). It is off until the sound of a phone is measured.
+
 ## Proposed work
 
 1. A try: compile every shared crate, start the window on a phone, decode with form A, and measure it. It ends with "go on" or "stop".
@@ -111,7 +130,7 @@ For the owner:
 1. Whether to go on, with the try first.
 2. Which phone or tablet there is to test on, and its Android version.
 3. Whether Google Play is wanted from the start, or the APK alone.
-4. Whether ending the session is right when the app leaves the screen.
+4. Whether ending the session is right when the app leaves the screen. It is built so.
 
 ## Sources
 

@@ -11,7 +11,7 @@ use crate::{
     capture_work::{Done, FileAction, Wanted},
     captures::{Capture, Kind},
     console_captures_view::ConsoleCapturesView,
-    main_frame,
+    main_frame, phone,
     question::{Question, Words},
     settings_screen::back_pressed,
     size_text::size_text,
@@ -221,7 +221,7 @@ impl CapturesView {
             let words = Words {
                 title: text::captures_delete_title(),
                 text: &panel.capture.name,
-                quiet: text::captures_delete_text(),
+                quiet: delete_text(),
                 no: text::button_cancel(),
                 yes: text::captures_delete(),
             };
@@ -263,7 +263,7 @@ impl CapturesView {
                         self.act(FileAction::Open, &panel.capture);
                         closed = true;
                     }
-                    if ui.button(text::captures_show()).clicked() {
+                    if !phone::IS_PHONE && ui.button(text::captures_show()).clicked() {
                         self.act(FileAction::ShowInFolder, &panel.capture);
                         closed = true;
                     }
@@ -300,6 +300,15 @@ fn kind_text(kind: Kind) -> &'static str {
 /// The day and the size of `capture`.
 fn about(capture: &Capture) -> String {
     format!("{}, {}", capture.day(), size_text(capture.bytes))
+}
+
+/// Where a deleted file goes: a phone has no bin that an app can use alone.
+fn delete_text() -> &'static str {
+    if phone::IS_PHONE {
+        text::captures_delete_for_good()
+    } else {
+        text::captures_delete_text()
+    }
 }
 
 #[cfg(test)]

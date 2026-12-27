@@ -3,11 +3,17 @@
 
 /// The user's languages, the one they like most first. Empty when the
 /// system names none.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 pub(crate) fn tags() -> Vec<String> {
     from_env(|name| std::env::var_os(name))
         .into_iter()
         .collect()
+}
+
+/// The phone's languages, the one the user likes most first.
+#[cfg(target_os = "android")]
+pub(crate) fn tags() -> Vec<String> {
+    seriousx_android_host::place().languages
 }
 
 /// The user's languages, the one they like most first. Empty when Windows

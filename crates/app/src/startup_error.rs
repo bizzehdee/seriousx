@@ -63,12 +63,20 @@ fn play_reason(error: &PlayError) -> Cow<'static, str> {
 }
 
 /// The message box's text for `error`.
+#[cfg(not(target_os = "android"))]
 pub(crate) fn message(error: &CliError) -> String {
     format!("{}\n\n{}", reason(error), text::error_details())
 }
 
+/// Shows `error`'s reason in a dialog of Android's, which closes the app.
+#[cfg(target_os = "android")]
+pub(crate) fn show(error: &CliError) {
+    seriousx_android_host::show_error(&reason(error));
+}
+
 /// Shows `error`'s reason in a system message box, and returns when the
 /// user closes it.
+#[cfg(not(target_os = "android"))]
 pub(crate) fn show(error: &CliError) {
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)

@@ -186,7 +186,7 @@ impl CloudLibrary {
 }
 
 fn file_in_state_folder() -> Option<PathBuf> {
-    user_dirs::user_state_dir(|name| std::env::var_os(name))
+    user_dirs::user_state_dir(crate::user_dirs::environment)
         .map(|dir| dir.join("seriousx").join(FILE_NAME))
 }
 
