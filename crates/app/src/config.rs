@@ -39,9 +39,10 @@ const MAX_BACKEND_NAME_BYTES: usize = 64;
 /// `client_id` in the configuration file replaces it without a new build.
 const DEFAULT_CLIENT_ID: &str = "1f907974-e22b-4810-a9de-d9647380c97e";
 
-/// The content of the configuration file. Every part is optional.
+/// The content of the configuration file. Every part is optional, and a
+/// table or key that the client does not know is ignored: a newer version
+/// may have written it (#265). A known key with a wrong value is an error.
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct Config {
     /// The `[auth]` table.
     #[serde(default)]
@@ -117,7 +118,7 @@ pub type Profiles = BTreeMap<String, Profile>;
 
 /// The `[profiles]` table of the configuration file (#214).
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(try_from = "BTreeMap<String, ProfileTable>")]
+#[serde(from = "BTreeMap<String, ProfileTable>")]
 pub struct ProfilesSection {
     profiles: Profiles,
 }
@@ -130,7 +131,6 @@ impl ProfilesSection {
 
 /// One table of `[profiles]` as written.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct ProfileTable {
     #[serde(default)]
     scaling_filter: Option<ScalingFilterSetting>,
@@ -140,42 +140,31 @@ struct ProfileTable {
     virtual_pad: VirtualPadSection,
 }
 
-/// Why the `[profiles]` table was refused.
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
-#[error("[profiles] names a title that is not eight hexadecimal digits")]
-pub struct ProfileTitleError;
-
 /// Whether `id` is a title ID as the console sends it: eight hexadecimal
 /// digits.
 pub(crate) fn is_title_id(id: &str) -> bool {
     id.len() == 8 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-impl TryFrom<BTreeMap<String, ProfileTable>> for ProfilesSection {
-    type Error = ProfileTitleError;
-
-    fn try_from(tables: BTreeMap<String, ProfileTable>) -> Result<Self, Self::Error> {
-        let mut profiles = Profiles::new();
-        for (id, table) in tables {
-            if !is_title_id(&id) {
-                return Err(ProfileTitleError);
-            }
-            profiles.insert(
-                id.to_ascii_uppercase(),
-                Profile {
+impl From<BTreeMap<String, ProfileTable>> for ProfilesSection {
+    fn from(tables: BTreeMap<String, ProfileTable>) -> Self {
+        let known = tables.into_iter().filter(|(id, _)| is_title_id(id));
+        let profiles = known
+            .map(|(id, table)| {
+                let profile = Profile {
                     scaling_filter: table.scaling_filter,
                     button_maps: table.buttons.maps(),
                     virtual_pad: table.virtual_pad.map(),
-                },
-            );
-        }
-        Ok(Self { profiles })
+                };
+                (id.to_ascii_uppercase(), profile)
+            })
+            .collect();
+        Self { profiles }
     }
 }
 
 /// The `[network]` table of the configuration file (#194).
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct NetworkSection {
     /// The socket's receive buffer, in KiB. Without it, 2 MiB.
     #[serde(default, deserialize_with = "receive_buffer")]
@@ -204,7 +193,6 @@ where
 
 /// The `[notifications]` table of the configuration file (#258).
 #[derive(Debug, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct NotificationsSection {
     /// Whether the desktop is told when an install ends. On by default.
     #[serde(default = "on")]
@@ -227,7 +215,6 @@ impl Default for NotificationsSection {
 
 /// The `[updates]` table of the configuration file (#218).
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct UpdatesSection {
     /// Whether GitHub is asked at each start for a newer release. None while
     /// the user has not been asked, and then it is not.
@@ -236,7 +223,6 @@ pub struct UpdatesSection {
 
 /// The `[cloud]` table of the configuration file (#238).
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct CloudSection {
     /// The region of the cloud servers.
     #[serde(default)]
@@ -312,7 +298,6 @@ pub(crate) const CLOUD_REGION_RULE: &str =
 
 /// The `[relay]` table of the configuration file (#206).
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct RelaySection {
     /// Whether each session relays the stream to OBS. Off by default.
     #[serde(default)]
@@ -372,7 +357,6 @@ where
 
 /// The `[replay]` table of the configuration file (#207).
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct ReplaySection {
     /// Whether each session keeps an instant replay. Off by default.
     #[serde(default)]
@@ -459,8 +443,6 @@ pub enum ButtonsError {
         "a controller's name in [buttons] is empty or longer than {MAX_INPUT_DEVICE_BYTES} bytes"
     )]
     Name,
-    #[error("[buttons] names an unknown controller button: {0}")]
-    Button(String),
     #[error("[buttons] gives a controller button an unknown value: {0}")]
     Value(String),
 }
@@ -476,7 +458,9 @@ impl TryFrom<BTreeMap<String, BTreeMap<String, String>>> for ButtonsSection {
             }
             let mut map = ButtonMap::default();
             for (from, to) in table {
-                let from = Button::named(&from).ok_or(ButtonsError::Button(from))?;
+                let Some(from) = Button::named(&from) else {
+                    continue;
+                };
                 let to = match to.as_str() {
                     SENDS_NOTHING => None,
                     other => Some(Button::named(other).ok_or(ButtonsError::Value(to))?),
@@ -509,7 +493,6 @@ impl VirtualPadSection {
 
 /// The `[virtual_pad]` table as written, before its names are checked.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct VirtualPadTable {
     #[serde(default)]
     mouse: Option<String>,
@@ -530,8 +513,6 @@ pub enum VirtualPadError {
         max = PadMap::MAX_SENSITIVITY
     )]
     Sensitivity(f64),
-    #[error("[virtual_pad.keys] names an unknown part of the pad: {0}")]
-    Target(String),
     #[error("[virtual_pad.keys] names an unknown key or mouse button: {0}")]
     Input(String),
     #[error("[virtual_pad.keys] puts {0} on two parts of the pad")]
@@ -555,7 +536,9 @@ impl TryFrom<VirtualPadTable> for VirtualPadSection {
         }
         let mut listed = BTreeSet::new();
         for (target, names) in table.keys {
-            let target = PadTarget::named(&target).ok_or(VirtualPadError::Target(target))?;
+            let Some(target) = PadTarget::named(&target) else {
+                continue;
+            };
             let mut inputs = Vec::new();
             for name in names {
                 let input = pad_input(&name).ok_or_else(|| VirtualPadError::Input(name.clone()))?;
@@ -595,7 +578,6 @@ impl KeysSection {
 
 /// The `[keys]` table as written, before its bindings are checked together.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct KeysTable {
     #[serde(default)]
     window_mode: Option<Binding>,
@@ -646,7 +628,6 @@ impl TryFrom<KeysTable> for KeysSection {
 
 /// The `[video]` table of the configuration file.
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct VideoSection {
     /// The only decoder to try. Without it, the selection decides.
     #[serde(default)]
@@ -736,7 +717,6 @@ impl From<PresentModeSetting> for PresentMode {
 
 /// The `[audio]` table of the configuration file.
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct AudioSection {
     /// How the sound catches up when it is late. Without it, drop.
     #[serde(default)]
@@ -839,7 +819,6 @@ impl From<CatchUpSetting> for CatchUp {
 
 /// The `[interface]` table of the configuration file (#243).
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct InterfaceSection {
     /// The window's language, by its tag. Without it, the system's.
     #[serde(default, deserialize_with = "language")]
@@ -864,7 +843,6 @@ fn language<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Languag
 
 /// The `[session]` table of the configuration file.
 #[derive(Debug, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct SessionSection {
     /// When the console picker starts a session by itself. Without it,
     /// on the only console.
@@ -1037,7 +1015,6 @@ impl From<ResolutionSetting> for StreamResolution {
 
 /// The `[recording]` table of the configuration file.
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct RecordingSection {
     /// The folder of a recording's default name. Without it, the Videos
     /// folder.
@@ -1080,7 +1057,6 @@ impl TryFrom<String> for RecordingFolder {
 
 /// The `[controller]` table of the configuration file (#210).
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct ControllerSection {
     /// The combination that, held, opens the stream bar and then ends the
     /// session. Without it, [`EndCombination::default`].
@@ -1244,7 +1220,6 @@ impl TryFrom<Vec<String>> for EndCombination {
 
 /// The `[screenshot]` table of the configuration file (#208).
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct ScreenshotSection {
     /// The folder screenshots are saved in. Without it, the Pictures
     /// folder.
@@ -1287,26 +1262,10 @@ impl TryFrom<String> for ScreenshotFolder {
 
 /// The `[input]` table of the configuration file.
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct InputSection {
     /// The controller to follow, by name. Without it, the first controller.
     #[serde(default)]
     pub input_device: Option<InputDeviceName>,
-    /// `system`, which chose the controller input system until `gilrs` was
-    /// removed (#193): a file that still has it loads, and it does nothing.
-    #[serde(default, rename = "system")]
-    pub old_system: Option<IgnoredKey>,
-}
-
-/// A key that an earlier version of the client read, accepted with any value
-/// and ignored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct IgnoredKey;
-
-impl<'de> Deserialize<'de> for IgnoredKey {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        serde::de::IgnoredAny::deserialize(deserializer).map(|_| Self)
-    }
 }
 
 /// The name of a controller, as `seriousx controllers` prints it.
@@ -1354,7 +1313,6 @@ impl TryFrom<String> for InputDeviceName {
 
 /// The `[auth]` table of the configuration file.
 #[derive(Debug, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct AuthSection {
     /// The OAuth client ID that sign-in uses.
     #[serde(default = "default_client_id")]
@@ -1581,13 +1539,39 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_key_in_the_input_table_is_refused() {
-        let dir = TempDir::new("unknown-input-key");
-        let path = dir.file_with("[input]\ndevice = \"Generic X-Box pad\"\n");
-
-        let error = load(&path).unwrap_err();
-
-        assert!(matches!(error, ConfigError::Invalid { .. }), "{error:?}");
+    fn what_the_client_does_not_know_is_ignored_at_every_level() {
+        let known = "[input]\ninput_device = \"Pad\"\n";
+        let expected: Config = toml_edit::de::from_str(known).unwrap();
+        for unknown in [
+            "system = \"compatible\"\n",
+            "[unknown_table]\nkey = [1, 2]\n",
+            "[[unknown_list]]\nkey = 1\n",
+            "[auth]\nunknown = 1\n",
+            "[video]\nunknown = 1\n",
+            "[recording]\nunknown = 1\n",
+            "[screenshot]\nunknown = \"png\"\n",
+            "[keys]\nunknown = \"F3\"\n",
+            "[session]\nunknown = \"x\"\n",
+            "[audio]\nunknown = 1\n",
+            "[interface]\nunknown = 1\n",
+            "[network]\nunknown = 1\n",
+            "[notifications]\nunknown = true\n",
+            "[updates]\nunknown = true\n",
+            "[cloud]\nunknown = 1\n",
+            "[relay]\naddress = \"0.0.0.0\"\n",
+            "[replay]\nunknown = 30\n",
+            "[controller]\nunknown = 1\n",
+            "[buttons.\"Pad\"]\nturbo = \"a\"\n",
+            "[virtual_pad]\nunknown = 1\n",
+            "[virtual_pad.keys]\nturbo = [\"KeyT\"]\n",
+            "[profiles.unknown]\n",
+        ] {
+            let config = toml_edit::de::from_str::<Config>(&format!("{known}{unknown}"));
+            assert_eq!(config.as_ref(), Ok(&expected), "{unknown}");
+        }
+        let profile = "[profiles.12345678]\nunknown = 1\n";
+        let config: Config = toml_edit::de::from_str(profile).unwrap();
+        assert_eq!(config.profiles.profiles()["12345678"], Profile::default());
     }
 
     #[test]
@@ -1628,9 +1612,7 @@ mod tests {
     fn invalid_content_is_rejected() {
         let dir = TempDir::new("invalid");
         for content in [
-            "[auth]\nclient_id = \"0000-test\"\nunknown_key = 1\n",
             "[auth]\nclient_id = \"\"\n",
-            "[unknown_table]\n",
             "[auth]\nclient_id = \"has space\"\n",
             "not toml at all =",
         ] {
@@ -1753,7 +1735,6 @@ mod tests {
             error.contains("the screenshots folder must be a whole path"),
             "{error}"
         );
-        assert!(toml_edit::de::from_str::<Config>("[screenshot]\nformat = \"png\"\n").is_err());
     }
 
     #[test]
@@ -1774,7 +1755,6 @@ mod tests {
                 "long",
                 &format!("[video]\nrenderer = \"{}\"\n", "r".repeat(65)),
             ),
-            ("unknown", "[video]\nscale = 2\n"),
         ] {
             let file = TempDir::new(&format!("t111-bad-{name}"));
 
@@ -1796,25 +1776,6 @@ mod tests {
 
             assert_eq!(config.video.present_mode, Some(setting));
         }
-    }
-
-    #[test]
-    fn the_old_input_system_key_loads_with_any_value_and_does_nothing() {
-        for value in ["\"compatible\"", "\"native\"", "3"] {
-            let text = format!("[input]\ninput_device = \"Pad\"\nsystem = {value}\n");
-            let config: Config = toml_edit::de::from_str(&text).unwrap();
-
-            assert_eq!(config.input.old_system, Some(IgnoredKey), "{value}");
-            assert_eq!(
-                config
-                    .input
-                    .input_device
-                    .as_ref()
-                    .map(InputDeviceName::as_str),
-                Some("Pad")
-            );
-        }
-        assert_eq!(Config::default().input.old_system, None);
     }
 
     #[test]
@@ -1884,7 +1845,6 @@ mod tests {
             assert!(error.to_string().contains("from 10 to 300"), "{error}");
         }
         assert!(read("[replay]\nseconds = \"30\"\n").is_err());
-        assert!(read("[replay]\nlength = 30\n").is_err());
     }
 
     #[test]
@@ -1904,7 +1864,6 @@ mod tests {
             assert!(error.to_string().contains("from 1024 to 65535"), "{error}");
         }
         assert!(read("[relay]\nport = \"23550\"\n").is_err());
-        assert!(read("[relay]\naddress = \"0.0.0.0\"\n").is_err());
     }
 
     #[test]
@@ -1981,12 +1940,8 @@ mod tests {
 
             assert_eq!(config.session.start, Some(start));
         }
-        for text in [
-            "[session]\nstart = \"always\"\n",
-            "[session]\nconsole = \"x\"\n",
-        ] {
-            assert!(toml_edit::de::from_str::<Config>(text).is_err(), "{text}");
-        }
+        let wrong = "[session]\nstart = \"always\"\n";
+        assert!(toml_edit::de::from_str::<Config>(wrong).is_err());
     }
 
     #[test]
@@ -2094,7 +2049,6 @@ mod tests {
         assert_eq!(read("[notifications]\n").unwrap(), (true, false));
         let both = read("[notifications]\ninstalls = false\nfriends = true\n");
         assert_eq!(both.unwrap(), (false, true));
-        assert!(read("[notifications]\nfriend = true\n").is_err());
     }
 
     #[test]
@@ -2107,7 +2061,6 @@ mod tests {
         assert_eq!(check("[updates]\ncheck = true\n").unwrap(), Some(true));
         assert_eq!(check("[updates]\ncheck = false\n").unwrap(), Some(false));
         assert!(check("[updates]\ncheck = \"yes\"\n").is_err());
-        assert!(check("[updates]\nchek = true\n").is_err());
     }
 
     #[test]
@@ -2150,16 +2103,9 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_profile_with_a_bad_title_or_an_unknown_key() {
-        for text in [
-            "[profiles.dashboard]\n",
-            "[profiles.1234567]\n",
-            "[profiles.123456789]\n",
-            "[profiles.12345678]\ninput_device = \"Pad\"\n",
-            "[profiles.12345678]\nscaling_filter = \"sharp\"\n",
-        ] {
-            assert!(toml_edit::de::from_str::<Config>(text).is_err(), "{text}");
-        }
+    fn refuses_a_profile_with_a_bad_value() {
+        let wrong = "[profiles.12345678]\nscaling_filter = \"sharp\"\n";
+        assert!(toml_edit::de::from_str::<Config>(wrong).is_err());
     }
 
     #[test]
@@ -2207,7 +2153,6 @@ mod tests {
             "[keys]\nlet_go_pointer = \"F3\"\n",
             "[keys]\nshow_overlay = \"F11\"\n",
             "[keys]\nsave_replay = \"F3\"\n",
-            "[keys]\nnext = \"F12\"\n",
         ] {
             let file = TempDir::new("t112-bad-keys");
             let path = file.file_with(text);
@@ -2239,7 +2184,6 @@ mod tests {
     #[test]
     fn refuses_unknown_buttons_values_and_names() {
         for text in [
-            "[buttons.\"Pad\"]\nturbo = \"a\"\n",
             "[buttons.\"Pad\"]\na = \"A\"\n",
             "[buttons.\"\"]\na = \"b\"\n",
             "[buttons.\"Pad\"]\na = 1\n",
@@ -2292,8 +2236,6 @@ mod tests {
             "[virtual_pad]\nmouse = \"middle\"\n",
             "[virtual_pad]\nsensitivity = 0.05\n",
             "[virtual_pad]\nsensitivity = 11.0\n",
-            "[virtual_pad]\nturbo = true\n",
-            "[virtual_pad.keys]\nturbo = [\"KeyT\"]\n",
             "[virtual_pad.keys]\na = [\"keyt\"]\n",
             "[virtual_pad.keys]\na = [\"SuperLeft\"]\n",
             "[virtual_pad.keys]\na = [\"KeyT\"]\nb = [\"KeyT\"]\n",

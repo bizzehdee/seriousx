@@ -706,6 +706,21 @@ mod tests {
     }
 
     #[test]
+    fn what_a_newer_version_wrote_stays() {
+        let folder = NewFolder::new("newer");
+        let newer = "[session]\nnewer = 7\n\n[newer_table]\nkey = \"value\"\n";
+        let path = folder.with(newer);
+
+        save(&path, &all()).unwrap();
+        save(&path, &Settings::default()).unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("newer = 7"), "{text}");
+        assert!(text.contains("[newer_table]\nkey = \"value\""), "{text}");
+        assert!(crate::config::load(&path).is_ok());
+    }
+
+    #[test]
     fn the_answer_about_releases_changes_nothing_else() {
         let folder = NewFolder::new("releases");
         let path = folder.with(HAND_WRITTEN);
