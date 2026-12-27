@@ -28,10 +28,12 @@ const FLEXIBLE: i32 = 0x7F42_0888;
 /// How long the decoder may take to have room for a frame. Only the first
 /// frames wait, while it starts: 50 ms was too short for a busy emulator.
 const INPUT_WAIT: Duration = Duration::from_millis(500);
-/// How long to wait for the picture of the frame just given: less than the
-/// time between two frames, so that a slow decoder does not hold up those
-/// that follow. A later picture is taken with the next frame.
-const OUTPUT_WAIT: Duration = Duration::from_millis(14);
+/// How old a frame may be while its picture is waited for. A later picture
+/// is taken with the next frame, or lost to a newer one. It counts from the
+/// frame's arrival and not from its turn, so that frames behind a slow
+/// decoder wait less, and no queue grows. Two frames' time: on a phone a
+/// picture took up to 20 ms, and 14 ms lost one in 15 (#267).
+const OUTPUT_LIMIT: Duration = Duration::from_millis(33);
 /// The most frames whose pictures are waited for. The oldest are given up,
 /// as a frame that could not be decoded has none.
 const MAX_WAITING: usize = 32;
@@ -132,8 +134,8 @@ impl MediaCodecDecoder {
 
     /// Takes every picture that is ready, keeping the newest, and waits a
     /// little for that of the last frame.
-    fn receive(&mut self) -> Result<(), DecodeError> {
-        let until = Instant::now() + OUTPUT_WAIT;
+    fn receive(&mut self, received_at: Instant) -> Result<(), DecodeError> {
+        let until = received_at + OUTPUT_LIMIT;
         while !self.waiting.is_empty() {
             let left = until.saturating_duration_since(Instant::now());
             match self.codec.0.dequeue_output_buffer(left).map_err(failed)? {
@@ -227,7 +229,7 @@ fn shape_of(format: &MediaFormat) -> Option<Shape> {
 impl VideoDecoder for MediaCodecDecoder {
     fn submit(&mut self, frame: &EncodedVideoFrame) -> Result<(), DecodeError> {
         self.send(&frame.data, frame.received_at)?;
-        self.receive()
+        self.receive(frame.received_at)
     }
 
     fn next_frame(&mut self) -> Option<VideoFrame> {

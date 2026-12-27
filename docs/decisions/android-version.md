@@ -109,6 +109,15 @@ Tried on 2026-12-27 ([#267](https://github.com/bizzehdee/seriousx/issues/267)), 
 
 Desk check of `android-native-keyring-store` 2.0.0: MIT or Apache-2.0, 1,906 lines, no known advisory. It makes an AES key in the Keystore, encrypts with GCM and a new nonce from the system each time, and keeps the result in the app's private preferences. It logs no secret. It brings `jni` 0.21 beside the 0.22 that `winit` uses. In the emulator the client's store saved, read and deleted a value.
 
+### What a phone showed
+
+Tried later on 2026-12-27, on one recent phone with Android 17, with the decoder's test and a synthetic 1080p stream. A session with a console has not been tried.
+
+- The phone's own decoder needs 13 to 16 ms for a picture in the middle, and up to 21 ms at the 95th percentile. That is two to three times the emulator's figure.
+- The copy into memory takes about 1.5 ms of this, so the forms B and C would save little there.
+- Waiting 14 ms for each picture lost 20 of 300. The decoder now waits until a frame is 33 ms old, which lost 2. Frames behind a slow decoder wait less, so no queue grows.
+- `low-latency` made it about 1.5 ms slower on this phone, which does not claim to support it. It stays on until a real stream was measured.
+
 ### Not done
 
 - `cpal` asks for Android's low-latency sound only with its feature `realtime`, which adds the crate `audio_thread_priority` (MPL-2.0). It is off until the sound of a phone is measured.
