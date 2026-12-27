@@ -1,0 +1,127 @@
+# An Android version
+
+Task [#220](https://github.com/bizzehdee/seriousx/issues/220): research of 2026-12-27, from the sources of the crates that the lock file names, this repository, and the pages in [Sources](#sources). **Nothing was compiled or run for Android**: the work computer has neither the NDK nor the Rust target. What follows from reading alone says so.
+
+## Recommendation
+
+Go on with one codebase, in this order: a try that compiles and shows a picture on one phone, then an APK to install by hand that needs a controller, then Google Play. The sign-in, console list, session, network and sound code can stay as it is. The video decoder, controllers, token store, app lifecycle and packaging are new work.
+
+Google Play is the uncertain part, not the code. See [Google's rules](#googles-rules).
+
+## What the code needs
+
+| Part | On Android | Work |
+|---|---|---|
+| `core`, `signalling`, `transport`, `input`, `renderer-wgpu` | No code for one system in them. | None expected |
+| `audio` | `cpal` 0.18.2 has an AAudio backend. It asks for the low-latency mode only with its `realtime` feature. | Turn the feature on, and measure |
+| `auth` | Would ask for the Linux Secret Service, which Android does not have. | Another store, below |
+| TLS (`rustls-platform-verifier`) | Uses Android's own certificate check, through a small Kotlin part that Gradle adds, and needs a call at the start. | Small |
+| `decoder-gpu-video` | Its build rules accept Android. Which phones have Vulkan Video for H.264 was not found. | A try only |
+| `decoder-ffmpeg` | Loads an FFmpeg that the user installed. Android has none to load. | Leave out |
+| `controllers-native`, `keep-awake`, `desktop-notifications`, `file-actions`, `process-figures` | Each has a branch for "another system" that does nothing. | Android branches for the first two; the rest can wait |
+| `game-shortcuts`, `terminal-attach` | Mean nothing there. | Leave out |
+| `arboard` (clipboard) | Has no Android part, so it should not compile. | Leave out, or use Android's own |
+| `rfd` (folder chooser) | Made for desktop systems. | Leave out |
+| `app` | The window comes from `winit`, which supports Android. The folders come from XDG variables, which are not set there. The program is an executable, where Android loads a library. | An entry crate, folders, and a layout for small screens |
+
+`app` forbids unsafe code, and Android's entry point needs an unsafe attribute. So the entry goes in a new small crate, and the decoder and the controllers in two more, as the design of [Future backends](../future-backends.md) already asks.
+
+## Video
+
+MediaCodec through the NDK, asked for low latency (`low-latency`, from Android 11). The documents promise no figure, and a phone may not support it. How the picture reaches the screen has three forms:
+
+| | How | For | Against |
+|---|---|---|---|
+| A | Read the decoded picture into memory, and give it as `FrameData::Cpu` | Fits `VideoDecoder` and every renderer unchanged | Copies about 3 MB for each frame at 1080p |
+| B | Take it as a hardware buffer, and import it in Vulkan | No copy | `wgpu` 30 has no import for these buffers, and its Vulkan part has no external textures. It needs Vulkan code of our own, for formats that differ between phones. |
+| C | Let the decoder draw on its own surface, beneath the window's | The shortest way | The video leaves the renderer: no scaling filter or screenshot from it, and the notices need a transparent window |
+
+Start with A, measure it on a phone, and build B or C only if the copy shows. This is the rule that [Future backends](../future-backends.md#zero-copy-for-fallback-decoders) already has.
+
+## Controllers
+
+- `winit` 0.30.13 passes a controller's buttons on as keys without a name. It handles a stick's movement as if it were a finger on the screen, so it cannot be used for sticks and triggers.
+- So a small Android activity takes the controller's events first and hands them to a new controller crate. This needs `GameActivity`, and a little Java or Kotlin.
+- Rumble goes through the controller's own `VibratorManager`, from Android 12. Whether the trigger motors can be reached, and whether the Xbox button reaches an app at all, was not found: a phone has to show it.
+
+## Tokens
+
+`android-native-keyring-store` 2.0.0 (MIT or Apache-2.0) fits the `keyring-core` 1 that the client uses. It encrypts with a key in the Android Keystore, and keeps the result in the app's own storage. This meets [the rule for stored tokens](../data.md), with one addition: the app must be left out of Android's backups. The crate needs a desk check before use. There must be no fallback to a plain file.
+
+## Lifecycle
+
+- Android takes the window's surface away when the app leaves the screen. The client has no handling for that today: it builds its window once.
+- Staying connected in the background needs a foreground service, a notice that stays, and for Google Play a declaration with a video of it.
+- Recommended for the first version: end the session when the app leaves the screen, and say so on return.
+- Keeping the screen on is one flag of the window.
+
+## Building and packaging
+
+- Gradle, with `cargo-ndk` for the Rust library. The APK and the bundle come from the same project and the same library.
+- `arm64-v8a` for phones. `x86_64` too, only for the emulator.
+- Android 12 (API 31) or later, for rumble and the low-latency decoder. Target API 36, which Google Play asks of new apps since 2026-08-31.
+- NDK r28 or later, which gives the 16 KB pages that Google Play asks for.
+- **Signing.** The owner makes the app's signing key and keeps it on their own computer, as for the PPA. Google takes a copy for Play App Signing, so that an APK from GitHub and one from Google Play have the same signature and update each other. CI builds without any key, and the owner signs. If CI has to sign one day, only the upload key goes there, in a GitHub environment that the owner must approve for each run. Google can replace a lost upload key.
+
+## Google's rules
+
+### An APK outside Google Play
+
+- Google now asks that every app on a certified phone comes from a registered developer. It began on 2026-09-30 in Brazil, Indonesia, Singapore and Thailand for the named stores, and is to cover every country and sideloaded apps "in 2027". Google's page gives no day.
+- A full account costs $25 once and asks for a government ID. A free one, without ID, reaches 50 devices, each added by its owner.
+- Without registration a user can still install the APK, after a one-time setup that takes 24 hours. Installing with `adb` is not checked.
+
+An existing Google Play developer account serves instead: its verified identity counts, and Play Console registers apps handed out elsewhere too, by an APK signed with their key. For an APK that anyone can install, the owner needs that or the full account.
+
+### Google Play
+
+| Rule | For this client |
+|---|---|
+| A personal account made after 2023-11-13 needs a closed test with 12 testers for 14 days on end | Asked only of accounts made after that day. With a newer one, the owner has to find 12 people |
+| Reviewers must be given what they need to sign in and use the app | **The largest risk.** They need a Microsoft account with a console that is on, or one that can play from the cloud |
+| No name, logo or text that suggests a link with the owner of a trademark | The name and the logo do not use Microsoft's. The description has to name the console, plainly and with "not made by Microsoft". The rules do not say that such a line is enough |
+| Data safety form and a privacy policy, even for an app that collects nothing | A page to write. How the sign-in and the stream are to be declared needs a careful reading of the form |
+| Account deletion | Asked of apps in which an account can be made. This one makes none |
+| AI-generated content | About apps that make content for their users. No rule was found on how an app's code was written |
+
+Other clients of this kind have been on Google Play, by third-party lists. Whether they are there today could not be confirmed.
+
+## Touch controls
+
+They are outside version 1 in `plan.md`. A phone without a controller could then only show the menus. Recommended: ask for a controller first, and add touch controls before Google Play, where most users would expect them.
+
+## Testing
+
+The emulator can show the menus and the sign-in. The delay, the decoder, Bluetooth controllers, rumble and the lifecycle need a real phone with Android 12 or later, on the console's network.
+
+## Proposed work
+
+1. A try: compile every shared crate, start the window on a phone, decode with form A, and measure it. It ends with "go on" or "stop".
+2. The entry crate, folders, TLS and the token store: sign in and list the consoles.
+3. The MediaCodec decoder and the sound.
+4. Controllers and rumble.
+5. The lifecycle, and a layout for small screens.
+6. The signed APK, and its registration in Play Console.
+7. Touch controls.
+8. Google Play: the privacy policy, the forms, the way in for reviewers, and the bundle.
+
+## Open questions
+
+For the owner:
+
+1. Whether to go on, with the try first.
+2. Which phone or tablet there is to test on, and its Android version.
+3. Whether the first APK may ask for a controller, without touch controls.
+4. Whether Google Play is wanted from the start, or the APK alone.
+5. Whether ending the session is right when the app leaves the screen.
+
+## Sources
+
+Read on 2026-12-27. The pages are not archived: they are Google's and GitHub's living documents.
+
+- [Developer verification](https://developer.android.com/developer-verification/guides), its [page for Play Console](https://developer.android.com/developer-verification/guides/google-play-console), its [FAQ](https://developer.android.com/developer-verification/guides/faq) and [limited distribution](https://developer.android.com/developer-verification/guides/limited-distribution)
+- Google Play: [target API level](https://support.google.com/googleplay/android-developer/answer/11926878), [testing](https://support.google.com/googleplay/android-developer/answer/14151465), [app signing](https://support.google.com/googleplay/android-developer/answer/9842756), [intellectual property](https://support.google.com/googleplay/android-developer/answer/9888072), [impersonation](https://support.google.com/googleplay/android-developer/answer/9888374), [data safety](https://support.google.com/googleplay/android-developer/answer/10787469), [AI-generated content](https://support.google.com/googleplay/android-developer/answer/14094294), [account deletion](https://support.google.com/googleplay/android-developer/answer/13327111), [foreground services](https://support.google.com/googleplay/android-developer/answer/13392821), [review access](https://support.google.com/googleplay/android-developer/answer/9859455)
+- Android: [low-latency decoding](https://source.android.com/docs/core/media/low-latency-media), [page sizes](https://developer.android.com/guide/practices/page-sizes), [controller input](https://developer.android.com/games/sdk/game-controller/controller-input), [`InputDevice`](https://developer.android.com/reference/android/view/InputDevice), [`MediaFormat`](https://developer.android.com/reference/android/media/MediaFormat)
+- [`android-native-keyring-store`](https://docs.rs/crate/android-native-keyring-store/latest), [`android-activity`](https://docs.rs/android-activity/latest/android_activity/), [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk)
+- [GitHub environments](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/managing-environments-for-deployment)
+- Crate sources in the lock file: `cpal` 0.18.2, `winit` 0.30.13, `android-activity` 0.6.1, `wgpu-hal` 30.0.2, `gpu-video` 0.5.0, `arboard` 3.7.0, `rfd` 0.18.0, `rustls-platform-verifier` 0.7.1

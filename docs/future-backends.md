@@ -8,7 +8,7 @@ None of this work is part of version 1, except the software H.264 decoder and th
 |---|---|---|---|
 | libva through [`cros-codecs`](https://docs.rs/crate/cros-codecs/latest) | Linux | `Cpu` first, DMA-BUF later | A Linux driver has no Vulkan Video. |
 | FFmpeg (software; VA-API on Linux, D3D11VA on Windows later) | Linux, Windows | `Cpu` first | Version 1, for software decoding, as the owner chose: loaded at run time from an installed FFmpeg, never shipped (T128, T129). Hardware decoding through it later. |
-| MediaCodec, through the NDK | Android | To be decided by the research (#220) | Android work starts. |
+| MediaCodec, through the NDK | Android | `Cpu` first ([record](decisions/android-version.md#video)) | Android work starts. |
 | VideoToolbox | macOS | `Cpu` first, IOSurface later | macOS work starts. `gpu-video` may already cover this. |
 | Software H.264 | All | `Cpu` | Version 1, through FFmpeg (row above), as the owner chose. |
 
@@ -28,7 +28,7 @@ None of this work is part of version 1, except the software H.264 decoder and th
 ## Android
 
 - The owner asked on 2026-12-20 for an Android version, as an APK that users install by hand and an Android App Bundle for Google Play.
-- Research comes first, ending in a decision record: building the crates for Android, the MediaCodec decoder, sound, controllers, token storage in the Android Keystore, the app lifecycle, touch controls, signing, and Google's rules (#220).
+- The research of 2026-12-27 recommends one codebase, starting with a try on a phone ([record](decisions/android-version.md), #220). The owner has not decided yet.
 - The macOS rules above also keep Android possible.
 
 ## Zero-copy for fallback decoders
@@ -49,6 +49,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Changed | Android: what the research recommends, with the MediaCodec output as `Cpu` first (#220). |
 | 2026-12-20 | Changed | Two revision rows from 2026-12-11 moved here from the Decoders table, where they had been put by mistake. |
 | 2026-12-20 | Added | Android: a MediaCodec decoder row and the plan for its research (#220). |
 | 2026-12-11 | Changed | Links to tasks, bugs, specs and summaries point at their GitHub issues and milestones, where they moved. |
