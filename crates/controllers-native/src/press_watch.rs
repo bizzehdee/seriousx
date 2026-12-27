@@ -25,7 +25,7 @@ impl PressWatch {
     /// Starts watching. On Linux each press carries the kernel's time of
     /// it; on Windows, the time of the 1 ms poll that first saw A held.
     pub fn start() -> Result<Self, NativeError> {
-        let (sender, presses) = mpsc::channel();
+        let (sender, presses) = mpsc::channel::<Instant>();
         let stop = Arc::new(AtomicBool::new(false));
         #[cfg(target_os = "linux")]
         let thread = crate::linux::press_watch::watch(sender, Arc::clone(&stop))?;
