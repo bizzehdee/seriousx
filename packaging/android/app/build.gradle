@@ -27,7 +27,14 @@ android {
         minSdk = 31
         targetSdk = 36
         versionName = workspaceVersion
-        versionCode = major * 1000000 + minor * 1000 + patch
+        // Google Play takes each code once, and only a higher one. A bundle's
+        // comes from the time (apk.sh), so that a build can be repeated.
+        versionCode = providers.gradleProperty('seriousx.versionCode')
+            .map { it.toInteger() }
+            .getOrElse(major * 1000000 + minor * 1000 + patch)
+        ndk {
+            debugSymbolLevel = 'SYMBOL_TABLE'
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

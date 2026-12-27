@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Builds the Android app's APK into target/android.
+# Builds the Android app's APK, or its bundle for Google Play, into
+# target/android.
 #
-# Usage: packaging/android/apk.sh [debug|release] [ABI...]
+# Usage: packaging/android/apk.sh [debug|release|bundle] [ABI...]
 #
 # debug (the default) is signed with the SDK's debug key, to try the app on a
-# phone of one's own. release is not signed. ABI is arm64-v8a, which phones
-# have, or x86_64, which the emulator has; both when none is given.
+# phone of one's own. release is not signed, and nor is bundle, which
+# sign-bundle.sh signs. ABI is arm64-v8a, which phones have, or x86_64, which
+# the emulator has. When none is given, a bundle has the first and an APK both.
 #
 # Needs ANDROID_HOME with platforms;android-36, build-tools;36.1.0 and
 # ndk;29.0.14206865, the Rust targets of the ABIs, a JDK of 17 or later, and
@@ -19,10 +21,17 @@ shift || true
 case "$kind" in
     debug) task=assembleDebug ;;
     release) task=assembleRelease ;;
-    *) echo "the first argument is debug or release; got '$kind'" >&2; exit 1 ;;
+    bundle) task=bundleRelease ;;
+    *) echo "the first argument is debug, release or bundle; got '$kind'" >&2; exit 1 ;;
 esac
 if [ "$#" -eq 0 ]; then
-    set -- arm64-v8a x86_64
+    set -- arm64-v8a
+    [ "$kind" = bundle ] || set -- "$@" x86_64
+fi
+if [ "$kind" = bundle ]; then
+    # Gradle takes the symbols out of the library, and puts them in the bundle
+    # for Google Play's crash reports.
+    export CARGO_PROFILE_RELEASE_STRIP=none
 fi
 
 : "${ANDROID_HOME:?must be the folder of the Android SDK}"
@@ -45,6 +54,9 @@ for abi in "$@"; do
     name="${triple//-/_}"
     export "CC_$name=$clang" "CXX_$name=$clang++" "AR_$name=${tools[0]}/llvm-ar"
     export "CARGO_TARGET_${name^^}_LINKER=$clang"
+    # The library names the source files of its errors. The home folder's
+    # name, which can be the user's, is left out of them.
+    export "CARGO_TARGET_${name^^}_RUSTFLAGS=--remap-path-prefix=$HOME=/build"
     cargo build --release --locked --manifest-path "$root/Cargo.toml" \
         -p seriousx-android --target "$triple"
     mkdir -p "$libraries/$abi"
@@ -54,10 +66,19 @@ done
 version="$(cargo metadata --no-deps --format-version 1 --manifest-path "$root/Cargo.toml" |
     grep -o '"name":"seriousx-android","version":"[^"]*"' |
     sed 's/.*"version":"\([^"]*\)"/\1/')"
+code=()
+if [ "$kind" = bundle ]; then
+    # The seconds since 2020-01-01, which reach Google's limit in 2086.
+    code=(-Pseriousx.versionCode="$(($(date -u +%s) - 1577836800))")
+fi
 gradle --project-dir "$root/packaging/android" --no-daemon --console=plain --quiet \
     --project-cache-dir "$target/android/gradle" \
     -Pseriousx.libraries="$libraries" \
     -Pseriousx.output="$target/android/app" \
-    -Pseriousx.version="$version" \
+    -Pseriousx.version="$version" "${code[@]}" \
     "$task"
-find "$target/android/app/outputs/apk/$kind" -name '*.apk'
+if [ "$kind" = bundle ]; then
+    find "$target/android/app/outputs/bundle/release" -name '*.aab'
+else
+    find "$target/android/app/outputs/apk/$kind" -name '*.apk'
+fi

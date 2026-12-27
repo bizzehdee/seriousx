@@ -21,7 +21,7 @@ During development the automated build runs only when a person starts it by hand
 
 A build on Linux needs two system packages, which the Linux job installs: `pkg-config` and `libasound2-dev` (ALSA, for `cpal`). On Ubuntu: `sudo apt-get install pkg-config libasound2-dev`. Windows needs none.
 
-The Android app is built by hand with `packaging/android/apk.sh`, and no workflow builds it yet (#267). Its comment names what it needs. The Java libraries are pinned by checksum in `packaging/android/gradle/verification-metadata.xml`; after a change of one, write the file again with `--write-verification-metadata sha256`. The APK of the kind `debug` is only for a phone of one's own: its key is not secret. The owner signs the `release` one with a key that stays on their computer.
+The Android app's APK is built by hand with `packaging/android/apk.sh`; the release workflow builds its bundle for Google Play (#279). Its comment names what it needs. The Java libraries are pinned by checksum in `packaging/android/gradle/verification-metadata.xml`; after a change of one, write the file again with `--write-verification-metadata sha256`. The APK of the kind `debug` is only for a phone of one's own: its key is not secret. The owner signs the `release` one with a key that stays on their computer.
 
 To satisfy rule 10, start one run at the end of each milestone and record its result in the task summary.
 
@@ -34,6 +34,16 @@ A release is published as soon as its tag is pushed, so it needs the owner's wor
 3. Make the source packages for the PPA: `packaging/linux/ppa.sh X.Y.Z`.
 4. The owner signs and uploads them: `packaging/linux/push.sh`. The key stays on the owner's computer, and is never put in GitHub: whoever holds it can install a program on each user's computer.
 5. Install the packages of the release and of the PPA in clean systems.
+6. Approve the run's job "Google Play", which waits in the environment `google-play`. It sends the Android bundle to the internal track. Then release it to others in Play Console.
+
+### The Android bundle
+
+- **Two jobs.** "Android bundle" builds, and has no secret. "Google Play" signs and uploads, and builds nothing, so that no code of a dependency runs beside the upload key. It runs only when the repository's variable `GOOGLE_PLAY` is `on`.
+- **The keys.** The upload key is a secret of the environment `google-play`, which only the tags `release/*` reach, and only once the owner approved the run. Google can replace it. The app signing key stays on the owner's computer, and is never put in GitHub.
+- **Google** gives access to that environment of this repository by GitHub's own proof, so no key of Google's is stored. The service account can release this app to test tracks, and nothing else.
+- **`PLAY_STATUS`**, a variable of the environment, is `draft` or `completed`. Google takes only drafts until the app was published once.
+- **By hand:** `packaging/android/apk.sh bundle`, then `packaging/android/sign-bundle.sh`. The first bundle has to go this way, as the upload needs an app that has one.
+- Google Play takes each version code once, and only a higher one. A bundle's code is the seconds since 2020-01-01, so that a run that failed can be repeated for the same version.
 
 Launchpad takes each package version once. To correct a package of a version, make it again with `PPA_REVISION=2`. The script lists the Ubuntu releases that are served; a new one needs a Rust as new as `rust-version`.
 
@@ -56,6 +66,7 @@ None.
 | Date | Change | Summary |
 |---|---|---|
 | 2026-12-27 | Added | How the Android app is built (#267). |
+| 2026-12-27 | Added | The Android bundle in a release, and its keys (#279). |
 | 2026-12-26 | Added | The steps of a release, with the PPA (#219). |
 | 2026-12-12 | Changed | Automated build: a Linux build no longer needs `libudev-dev`, which only `gilrs` used (#193). |
 | 2026-12-11 | Changed | Other projects' source code is cited, not stored, as the owner asked. |
