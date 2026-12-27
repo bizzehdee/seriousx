@@ -63,8 +63,8 @@ The app uses encrypted connections to Microsoft's services. The picture, sound a
 
 Data stays on your phone until you delete it:
 
-- **Sign out** in the app's settings deletes your sign-in token, the lists of your cloud and owned games, and your favourite and hidden games.
-- **Clear library** in the app's settings deletes the lists of your games and their pictures, including the games installed on your console.
+- **Sign out** in the app's settings deletes your sign-in token, the lists of your games and their pictures, your favourite and hidden games, and the ID of the console that you last played on.
+- **Clear library** in the app's settings deletes the lists of your games and their pictures, and leaves you signed in.
 - **The Captures tab** deletes the screenshots, recordings and replays that you saved.
 - **Clear storage** in Android's settings for the app deletes all of the app's private data, including your settings.
 
@@ -82,6 +82,6 @@ If the app starts to use data in another way, this page changes before or with t
 
 ## Contact
 
-Questions about this policy: CONTACT_EMAIL
+Questions about this policy: dhorrocks@gmail.com
 
 Last changed: 27 December 2026.

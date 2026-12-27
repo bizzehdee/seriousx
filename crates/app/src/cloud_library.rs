@@ -190,19 +190,14 @@ fn file_in_state_folder() -> Option<PathBuf> {
         .map(|dir| dir.join("seriousx").join(FILE_NAME))
 }
 
-/// Deletes the list, the art and the games' details kept in the user's state
-/// folder: when the user clears the library, and when they sign out, as the
+/// Deletes the list, the art and the games' details kept in `folder`, the
+/// client's state folder: when the user clears the library, and when they sign out, as the
 /// games are the account's. A failure is only logged.
-pub(crate) fn clear_kept() {
-    let Some(file) = file_in_state_folder() else {
-        return;
-    };
-    let art = file.with_file_name(cloud_art::FOLDER);
-    let details = file.with_file_name(game_details::FILE_NAME);
+pub(crate) fn clear_in(folder: &Path) {
     let deleted = [
-        state_file::delete(&file),
-        state_file::delete_folder(&art),
-        state_file::delete(&details),
+        state_file::delete(&folder.join(FILE_NAME)),
+        state_file::delete_folder(&folder.join(cloud_art::FOLDER)),
+        state_file::delete(&folder.join(game_details::FILE_NAME)),
     ];
     for error in deleted.into_iter().filter_map(Result::err) {
         tracing::warn!(kind = ?error.kind(), "the cloud games could not be cleared");

@@ -8,7 +8,7 @@ use std::{
 
 use serde::Deserialize;
 
-use crate::{user_dirs, window_mode};
+use crate::{state_file, user_dirs, window_mode};
 
 /// The state file's name, in the client's state folder.
 const FILE_NAME: &str = "session.toml";
@@ -32,6 +32,14 @@ pub(crate) fn remember(server_id: &str) {
     };
     if let Err(error) = save(&path, server_id) {
         tracing::info!(kind = ?error.kind(), "the last console could not be remembered");
+    }
+}
+
+/// Forgets the console kept in `folder`, the client's state folder, as the
+/// user signed out; a failure is only logged.
+pub(crate) fn forget_in(folder: &Path) {
+    if let Err(error) = state_file::delete(&folder.join(FILE_NAME)) {
+        tracing::warn!(kind = ?error.kind(), "the last console could not be forgotten");
     }
 }
 

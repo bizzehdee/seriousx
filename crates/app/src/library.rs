@@ -3,7 +3,10 @@
 //! folder, and the launch of one. The command line, the main window and
 //! the stream bar use it.
 
-use std::io::{self, Write};
+use std::{
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
 
 use seriousx_auth::{AuthError, TokenManager, XboxToken};
 use seriousx_signalling::is_product_id;
@@ -17,10 +20,12 @@ use crate::{
     console_uninstall::{self, UninstallError},
     game_art::{self, GameArt},
     game_catalog::GameCatalog,
+    last_console,
     library_store::LibraryStore,
     owned_library,
     store_catalog::StoreCatalog,
     title_hub::TitleHub,
+    user_dirs,
 };
 
 /// The line printed for a console with no games.
@@ -161,32 +166,41 @@ impl Library {
     }
 }
 
-/// Deletes the games that are the account's, the cloud's and those owned.
-fn clear_account_games() {
-    cloud_library::clear_kept();
-    owned_library::clear_kept();
+/// The client's state folder, if the system names one.
+fn state_folder() -> Option<PathBuf> {
+    user_dirs::user_state_dir(user_dirs::environment).map(|dir| dir.join("seriousx"))
 }
 
-/// Deletes the games that are the account's, and the user's marks on games,
-/// when the user signs out.
+/// Deletes what the state folder holds of the account, when the user signs
+/// out: the games and their art, the marks on games, and which console was
+/// played on last (#280).
 pub(crate) fn clear_account() {
-    clear_account_games();
-    if let Some(store) = LibraryStore::in_state_folder()
-        && let Err(error) = store.delete_marks()
-    {
-        tracing::warn!(kind = ?error.kind(), "the marks on the games could not be deleted");
+    if let Some(folder) = state_folder() {
+        clear_account_in(&folder);
     }
 }
 
-/// Deletes the games, the cloud's and those owned too, and the art kept in the user's state
-/// folder; a failure is only logged. The user's marks stay, as they cannot
-/// be asked for again (#256).
+fn clear_account_in(folder: &Path) {
+    clear_kept_in(folder);
+    if let Err(error) = LibraryStore::in_folder(folder.to_owned()).delete_marks() {
+        tracing::warn!(kind = ?error.kind(), "the marks on the games could not be deleted");
+    }
+    last_console::forget_in(folder);
+}
+
+/// Deletes the games, the cloud's and those owned too, and the art kept in
+/// the user's state folder; a failure is only logged. The user's marks stay,
+/// as they cannot be asked for again (#256).
 pub(crate) fn clear_kept() {
-    clear_account_games();
-    let Some(store) = LibraryStore::in_state_folder() else {
-        return;
-    };
-    match store.clear() {
+    if let Some(folder) = state_folder() {
+        clear_kept_in(&folder);
+    }
+}
+
+fn clear_kept_in(folder: &Path) {
+    cloud_library::clear_in(folder);
+    owned_library::clear_in(folder);
+    match LibraryStore::in_folder(folder.to_owned()).clear() {
         Ok(()) => tracing::info!("the library was cleared"),
         Err(error) => tracing::warn!(kind = ?error.kind(), "the library could not be cleared"),
     }
@@ -249,6 +263,7 @@ pub(crate) fn write_games(games: &[Game], out: &mut impl Write) -> io::Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state_file::tests::NewFolder;
 
     fn game(product_id: &str, name: &str) -> Game {
         Game {
@@ -259,6 +274,66 @@ mod tests {
             package: None,
             size: None,
         }
+    }
+
+    /// The names in `folder`, in order.
+    fn names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Makes every file of the state folder in `folder`.
+    fn fill(folder: &Path) {
+        for art in ["art", "cloud-art"] {
+            std::fs::create_dir_all(folder.join(art)).unwrap();
+            std::fs::write(folder.join(art).join("AAA111.png"), "").unwrap();
+        }
+        for file in [
+            "cloud-library.json",
+            "game-details.json",
+            "library-marks.json",
+            "library-view.json",
+            "library.json",
+            "owned-library.json",
+            "session.toml",
+            "window.toml",
+        ] {
+            std::fs::write(folder.join(file), "{}").unwrap();
+        }
+    }
+
+    #[test]
+    fn signing_out_leaves_nothing_of_the_account() {
+        let folder = NewFolder::new("sign-out");
+        fill(&folder.0);
+
+        clear_account_in(&folder.0);
+
+        assert_eq!(names(&folder.0), ["library-view.json", "window.toml"]);
+        // With nothing left to delete it does no harm.
+        clear_account_in(&folder.0);
+    }
+
+    #[test]
+    fn clearing_the_library_keeps_the_marks_and_the_last_console() {
+        let folder = NewFolder::new("clear-library");
+        fill(&folder.0);
+
+        clear_kept_in(&folder.0);
+
+        assert_eq!(
+            names(&folder.0),
+            [
+                "library-marks.json",
+                "library-view.json",
+                "session.toml",
+                "window.toml"
+            ]
+        );
     }
 
     #[test]

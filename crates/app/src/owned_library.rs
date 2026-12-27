@@ -223,12 +223,10 @@ fn file_in_state_folder() -> Option<PathBuf> {
         .map(|dir| dir.join("seriousx").join(FILE_NAME))
 }
 
-/// Deletes the list kept in the user's state folder. A failure is only
-/// logged.
-pub(crate) fn clear_kept() {
-    if let Some(file) = file_in_state_folder()
-        && let Err(error) = state_file::delete(&file)
-    {
+/// Deletes the list kept in `folder`, the client's state folder. A failure
+/// is only logged.
+pub(crate) fn clear_in(folder: &Path) {
+    if let Err(error) = state_file::delete(&folder.join(FILE_NAME)) {
         tracing::warn!(kind = ?error.kind(), "the owned games could not be cleared");
     }
 }
