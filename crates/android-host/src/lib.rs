@@ -15,8 +15,8 @@ mod log;
 
 #[cfg(target_os = "android")]
 pub use activity::{
-    Place, ask_text, close, copy_text, is_ready, keep_screen_on, open_file, open_link, place,
-    rumble, show_error, take_text_with,
+    Place, ask_text, close, copy_text, is_ready, keep_screen_on, kept_clear, open_file, open_link,
+    place, rumble, show_error, take_text_with,
 };
 #[cfg(target_os = "android")]
 pub use controllers::{AXES, Device, DeviceEvent, follow};

@@ -1729,6 +1729,7 @@ impl Screen {
         }
         let mut left = false;
         self.run_ui(size, |ui, _| {
+            theme::fill_window(ui.ctx());
             egui::CentralPanel::default().show(ui, |ui| {
                 if cloud {
                     left = loading::show_with_cancel(ui, detail.as_deref(), &progress);

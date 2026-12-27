@@ -244,6 +244,15 @@ pub(crate) fn pressed(fill: Color32) -> Color32 {
     fill.lerp_to_gamma(QUIET, PRESS_WASH)
 }
 
+/// Fills the whole window with the ground of the screens, for a window with
+/// a strip that they keep clear of (#273).
+pub(crate) fn fill_window(context: &egui::Context) {
+    let window = context.input(egui::InputState::viewport_rect);
+    // A painter of the context's own is cut to the safe area.
+    egui::Painter::new(context.clone(), egui::LayerId::background(), window)
+        .rect_filled(window, 0, GROUND);
+}
+
 /// Draws a light wash over the control that the pointer is held on, so
 /// that every control answers a press at once (#242): it acts when the
 /// button is let go. The style cannot, as it does not tell a control that

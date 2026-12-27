@@ -145,7 +145,7 @@ The setting "Scaling Filter" (`[video] scaling_filter`, and `--scaling-filter` o
 Status: done (M9, T139 and T140), as the owner asked. NIS: done ([#199](https://github.com/bizzehdee/seriousx/issues/199)); the owner tried both entries on Windows with the NVIDIA GPU; Linux is unchecked. The [record](decisions/m9-scaling-filter.md) compares bilinear, Catmull-Rom, Lanczos, AMD's FSR 1 and NIS, with their time per frame on the Windows target machine, the owner's choice and what stays unverified.
 
 ### View mode
-The setting "View mode" (`[video] view_mode`) chooses how the picture fills a window of another shape ([#269](https://github.com/bizzehdee/seriousx/issues/269)): "Native" (the default) shows the whole picture with its shape kept, between black bars; "Stretch" fills the window and distorts the picture; "Crop" fills the window with the shape kept, and cuts off as much at both sides as does not fit. Every scaling filter works with each mode, and a save applies at once, in a session too. Screenshots, recordings, replays and the relay keep the whole picture. A cropped picture larger than the GPU can draw, in a window of an extreme shape, is shown as in "Native".
+The setting "View mode" (`[video] view_mode`) chooses how the picture fills a window of another shape ([#269](https://github.com/bizzehdee/seriousx/issues/269)): "Native" (the default) shows the whole picture with its shape kept, between black bars; "Stretch" fills the window and distorts the picture; "Crop" fills the window with the shape kept, and cuts off as much at both sides as does not fit. Every scaling filter works with each mode, and a save applies at once, in a session too. Screenshots, recordings, replays and the relay keep the whole picture. A cropped picture larger than the GPU can draw, in a window of an extreme shape, is shown as in "Native". On a phone with a camera in the screen the picture uses the whole screen, in the middle, so "Stretch" and "Crop" put a small part of it behind the camera. The menus keep clear of the camera's strip, and of one as wide at the other side ([#273](https://github.com/bizzehdee/seriousx/issues/273)).
 Status: built, with drawn pixels checked for each mode and filter on Linux. The owner's look at it is to come.
 
 ### Highest stream resolution
@@ -249,6 +249,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Changed | On a phone the picture and the menus are in the middle of the whole screen (#273). |
 | 2026-12-27 | Changed | The settings call Android's decoder "MediaCodec" (#267). |
 | 2026-12-27 | Added | View mode: native, stretch or crop (#269). |
 | 2026-12-27 | Changed | The Android app asks for 720p unless the user chooses otherwise (#267). |

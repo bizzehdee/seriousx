@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::{theme, ui_painter::UiPainter};
+use crate::{phone, theme, ui_painter::UiPainter};
 
 /// The shortest wait before a frame that egui asks for: one frame at 60 frames
 /// per second, so that a widget that asks for every frame, such as a
@@ -81,13 +81,14 @@ impl UiDraw {
             egui::Pos2::ZERO,
             egui::vec2(width as f32 / scale, height as f32 / scale),
         ));
+        input.safe_area_insets = Some(phone::safe_area(scale));
         input
             .viewports
             .entry(egui::ViewportId::ROOT)
             .or_default()
             .native_pixels_per_point = Some(scale / self.context.zoom_factor());
         let mut output = self.context.run_ui(input, |ui| {
-            draw(ui);
+            phone::within_safe_area(ui, &mut draw);
             theme::show_press(ui.ctx());
             theme::show_focus(ui.ctx());
         });

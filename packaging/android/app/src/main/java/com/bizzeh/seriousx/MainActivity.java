@@ -51,6 +51,8 @@ public final class MainActivity extends GameActivity {
 
     static native void nativeDestroyed();
 
+    static native void nativeKeepClear(int sides, int top, int bottom);
+
     static native void nativeLetGo();
 
     static native void nativeTyped(String text);
@@ -79,11 +81,13 @@ public final class MainActivity extends GameActivity {
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         getWindow().setAttributes(layout);
         getWindow().setDecorFitsSystemWindows(false);
-        // Nothing is drawn behind the camera's hole.
+        // The video uses the whole screen. The menus keep out of the strip
+        // beside the camera, and out of one as wide at the other side, so
+        // that they stay in the middle.
         View content = findViewById(android.R.id.content);
         content.setOnApplyWindowInsetsListener((view, insets) -> {
             android.graphics.Insets hole = insets.getInsets(WindowInsets.Type.displayCutout());
-            view.setPadding(hole.left, hole.top, hole.right, hole.bottom);
+            nativeKeepClear(Math.max(hole.left, hole.right), hole.top, hole.bottom);
             return insets;
         });
         hideBars();

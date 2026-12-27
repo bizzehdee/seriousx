@@ -2,7 +2,10 @@
 
 use std::{
     path::PathBuf,
-    sync::{Mutex, MutexGuard, OnceLock, PoisonError},
+    sync::{
+        Mutex, MutexGuard, OnceLock, PoisonError,
+        atomic::{AtomicU32, Ordering},
+    },
 };
 
 use jni::{
@@ -183,6 +186,30 @@ extern "system" fn Java_com_bizzeh_seriousx_MainActivity_nativeDestroyed<'caller
     _class: JClass<'caller>,
 ) {
     *lock(&ACTIVITY) = None;
+}
+
+/// The pixels at each side, at the top and at the bottom that the menus keep
+/// clear of, as the camera is there.
+static KEPT_CLEAR: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
+
+/// The pixels at each side, at the top and at the bottom of the window that
+/// the camera's strip takes. Both sides have the wider one's.
+pub fn kept_clear() -> [u32; 3] {
+    [0, 1, 2].map(|index| KEPT_CLEAR[index].load(Ordering::Relaxed))
+}
+
+/// The camera's strip changed, as when the phone is turned over.
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_bizzeh_seriousx_MainActivity_nativeKeepClear<'caller>(
+    _env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    sides: jint,
+    top: jint,
+    bottom: jint,
+) {
+    for (kept, pixels) in KEPT_CLEAR.iter().zip([sides, top, bottom]) {
+        kept.store(u32::try_from(pixels).unwrap_or(0), Ordering::Relaxed);
+    }
 }
 
 /// The app left the screen.

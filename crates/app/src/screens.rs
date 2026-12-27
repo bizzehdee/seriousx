@@ -798,6 +798,7 @@ pub(crate) fn show(
     } else {
         None
     };
+    theme::fill_window(ui.ctx());
     let frame = egui::Frame::new().fill(theme::GROUND);
     let action = egui::CentralPanel::default()
         .frame(frame)

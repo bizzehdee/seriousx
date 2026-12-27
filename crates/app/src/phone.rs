@@ -25,6 +25,33 @@ fn zoom_for((width, height): (u32, u32), scale: f64) -> f32 {
     }
 }
 
+/// What the UI keeps clear of the window's edges, at `scale` pixels for each
+/// point: the strip beside a phone's camera (#273).
+pub(crate) fn safe_area(scale: f32) -> egui::SafeAreaInsets {
+    #[cfg(target_os = "android")]
+    let pixels = seriousx_android_host::kept_clear();
+    #[cfg(not(target_os = "android"))]
+    let pixels = [0; 3];
+    insets(pixels, scale)
+}
+
+/// Draws the UI within the safe area. egui keeps only its popups and windows
+/// there, and gives the rest the whole window.
+pub(crate) fn within_safe_area(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui)) {
+    let area = ui.ctx().content_rect();
+    ui.scope_builder(egui::UiBuilder::new().max_rect(area), draw);
+}
+
+fn insets(pixels: [u32; 3], scale: f32) -> egui::SafeAreaInsets {
+    let [sides, top, bottom] = pixels.map(|pixels| pixels as f32 / scale);
+    egui::SafeAreaInsets(egui::epaint::MarginF32 {
+        left: sides,
+        right: sides,
+        top,
+        bottom,
+    })
+}
+
 /// Opens the phone's keyboard, for the text field that has the focus.
 pub(crate) fn ask_text() {
     #[cfg(target_os = "android")]
@@ -88,6 +115,41 @@ mod tests {
         // A strip across an upright phone.
         assert_eq!(zoom_for((1080, 540), 2.5), 0.4);
         assert_eq!(zoom_for((0, 0), 2.5), 1.0);
+    }
+
+    #[test]
+    fn the_ui_keeps_clear_of_the_camera_at_both_sides() {
+        let whole = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 540.0));
+
+        assert_eq!(
+            whole - insets([160, 0, 20], 2.0),
+            egui::Rect::from_min_max(egui::pos2(80.0, 0.0), egui::pos2(1120.0, 530.0))
+        );
+        assert_eq!(whole - safe_area(2.0), whole);
+    }
+
+    #[test]
+    fn a_screen_is_drawn_within_the_safe_area() {
+        let whole = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 540.0));
+        let input = egui::RawInput {
+            screen_rect: Some(whole),
+            safe_area_insets: Some(insets([160, 0, 0], 2.0)),
+            ..Default::default()
+        };
+        let mut panel = egui::Rect::NOTHING;
+
+        egui::Context::default()
+            .run_ui(input, |ui| {
+                within_safe_area(ui, |ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ui, |ui| panel = ui.max_rect());
+                });
+            })
+            .drop_without_applying_deltas();
+
+        assert_eq!(panel.x_range(), egui::Rangef::new(80.0, 1120.0));
+        assert_eq!(panel.y_range(), whole.y_range());
     }
 
     #[test]
