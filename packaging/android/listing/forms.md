@@ -65,4 +65,4 @@ The questions show only in Play Console. What the answers should say:
 | Target audience | 18 and over, as the games can be for adults. It also keeps the app out of the rules for children's apps |
 | News app, health app, government app, financial features | No |
 | Advertising ID | Not used |
-| Privacy policy | The address of the page on the owner's website |
+| Privacy policy | https://www.darrenhorrocks.co.uk/apps/seriousx/privacy/ |

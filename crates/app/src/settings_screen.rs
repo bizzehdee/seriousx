@@ -16,6 +16,7 @@ use seriousx_input::{
 use seriousx_transport::ReceiveBuffer;
 
 use crate::{
+    about,
     button_reader::Told,
     cloud_region_name,
     config::{
@@ -113,11 +114,12 @@ pub(crate) enum Section {
     Network,
     Session,
     Account,
+    About,
 }
 
 impl Section {
     /// Every section, in the order they are listed.
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Video,
         Self::Sound,
         Self::Input,
@@ -126,6 +128,7 @@ impl Section {
         Self::Network,
         Self::Session,
         Self::Account,
+        Self::About,
     ];
 
     fn name(self) -> &'static str {
@@ -138,6 +141,7 @@ impl Section {
             Self::Network => text::settings_network(),
             Self::Session => text::settings_session(),
             Self::Account => text::settings_account(),
+            Self::About => text::settings_about(),
         }
     }
 }
@@ -1297,6 +1301,8 @@ impl SettingsDraft {
             Section::Network => self.network_rows(ui, rows),
             Section::Session => self.session_rows(ui, rows),
             Section::Account => return self.account_rows(ui, rows),
+            // Opening a page leaves the Android app, which ends its session.
+            Section::About => about_rows(ui, rows, !phone::IS_PHONE || self.session.is_none()),
         }
         None
     }
@@ -1972,6 +1978,19 @@ fn sign_out_asked(ui: &egui::Ui) -> bool {
         .unwrap_or(false)
 }
 
+/// The rows of the section "About". Without `usable`, the pages do not open.
+fn about_rows(ui: &mut egui::Ui, rows: &mut Rows, usable: bool) {
+    for page in about::pages() {
+        rows.row(ui, page.name, page.help, None, |ui| {
+            let open = egui::Button::new(text::about_open());
+            if ui.add_enabled(usable, open).clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(page.address));
+            }
+        });
+    }
+    ui.add(egui::Label::new(theme::quiet(text::about_independent())).wrap());
+}
+
 fn sign_out_id() -> egui::Id {
     egui::Id::unique("sign-out asked")
 }
@@ -2472,6 +2491,48 @@ pub(crate) mod tests {
 
         draft.session = Some(stored());
         assert!(!drawn_texts(&mut draft).contains(&"Sign out".to_owned()));
+    }
+
+    /// The addresses that open when Enter is pressed on each button of the
+    /// section "About" in turn.
+    fn pages_opened(usable: bool) -> Vec<String> {
+        let context = theme::new_context();
+        let mut opened = Vec::new();
+        let keys = [egui::Key::Tab, egui::Key::Enter].repeat(about::pages().len());
+        for key in std::iter::once(None).chain(keys.into_iter().map(Some)) {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 720.0),
+                )),
+                events: key.map(crate::ui_pad::events_for_key).unwrap_or_default(),
+                ..egui::RawInput::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                egui::CentralPanel::default()
+                    .show(ui, |ui| about_rows(ui, &mut Rows::default(), usable));
+            });
+            output.textures_delta.clear();
+            let commands =
+                crate::platform_output::take_commands(output.platform_output.commands, |_| {});
+            opened.extend(commands.into_iter().filter_map(|command| match command {
+                egui::OutputCommand::OpenUrl(open) => Some(open.url),
+                _ => None,
+            }));
+        }
+        opened
+    }
+
+    #[test]
+    fn each_page_about_the_client_opens_in_the_browser() {
+        let addresses = about::pages().map(|page| page.address.to_owned());
+
+        assert_eq!(pages_opened(true), addresses);
+    }
+
+    #[test]
+    fn no_page_opens_while_leaving_would_end_the_session() {
+        assert!(pages_opened(false).is_empty());
     }
 
     /// Runs one frame of `draft` with the key `key` pressed, and a popup

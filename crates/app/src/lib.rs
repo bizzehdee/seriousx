@@ -1,5 +1,6 @@
 //! The SeriousX application: window, UI and wiring.
 
+mod about;
 mod app_icon;
 pub mod args;
 mod battery;
