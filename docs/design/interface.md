@@ -57,6 +57,8 @@ The question before an uninstall is a panel 560 wide over the page. "Cancel" is 
 
 A capture is a tile at least 230 wide with a picture of 16 to 9, and beneath it the kind, and the day and size in Quiet text. A video has a triangle in Quiet in the middle of a Raised picture. Its panel is 560 wide over the tab, with "Open" as its main button (#261).
 
+The two places of the captures stand beside the heading, as tabs in the size of the text. A video with a picture has its triangle in Text on a dark circle (#266).
+
 On a window narrower than 900, the tabs stand closer together: 10 points of padding, and 4 between them. The controller's battery is left out where it has no room beside them (#250).
 
 ## The controller
@@ -91,3 +93,4 @@ None.
 | 2026-12-26 | Added | The badge and the bar of an install (#252). |
 | 2026-12-26 | Added | The question before an uninstall (#253). |
 | 2026-12-26 | Added | The captures, and a fifth tab (#261). |
+| 2026-12-27 | Added | The two places of the captures (#266). |

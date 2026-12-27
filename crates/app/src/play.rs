@@ -67,6 +67,7 @@ use crate::{
     },
     config_edit::{self, SaveError, Settings},
     connection_watch::ConnectionWatch,
+    console_capture_work::{self, ConsoleCaptureWork},
     console_command::{CommandError, ConsoleCommands},
     console_drives::Drive,
     console_install::Download,
@@ -2547,6 +2548,7 @@ async fn run_screens(
         .map(|(art, store)| ArtFetch::new(art, store));
     let mut picture_fetch = PictureFetch::new().ok();
     let mut capture_work = CaptureWork::new();
+    let mut console_capture_work = ConsoleCaptureWork::new(Arc::clone(&signed_in.manager));
     let xbox_api = XboxApi::new()
         .inspect_err(|error| tracing::warn!(%error, "Xbox Live cannot be asked"))
         .ok();
@@ -2630,6 +2632,10 @@ async fn run_screens(
                         cloud_list = None;
                         owned_list = None;
                         asking_progress = None;
+                        if let Some(work) = &mut console_capture_work {
+                            work.stop();
+                        }
+                        library_view.captures.xbox_live.stopped();
                         to_turn_on.clear();
                         turning_on = None;
                         installs_to_ask.clear();
@@ -2657,6 +2663,10 @@ async fn run_screens(
                     asking_progress = None;
                     library_view.cloud_updating = false;
                     library_view.owned_given_up();
+                    if let Some(work) = &mut console_capture_work {
+                        work.stop();
+                    }
+                    library_view.captures.xbox_live.stopped();
                     to_turn_on.clear();
                     turning_on = None;
                     installs_to_ask.clear();
@@ -3031,17 +3041,30 @@ async fn run_screens(
             fetch.want(library_view.pictures.take_wanted());
         }
         let shows_captures = screens::shows_captures(&shown, &library_view);
+        let recordings = || {
+            let set = running.recordings_folder.clone();
+            set.or_else(recording::folder)
+        };
+        let screenshots = || {
+            let set = running.screenshots_folder.clone();
+            set.or_else(screenshot::folder)
+        };
         capture_work.start(library_view.captures.follow(shows_captures), || {
-            let recordings = running.recordings_folder.clone();
-            let screenshots = running.screenshots_folder.clone();
-            [
-                recordings.or_else(recording::folder),
-                screenshots.or_else(screenshot::folder),
-            ]
-            .into_iter()
-            .flatten()
-            .collect()
+            [recordings(), screenshots()]
+                .into_iter()
+                .flatten()
+                .collect()
         });
+        if let Some(work) = &mut console_capture_work {
+            let wanted = library_view.captures.xbox_live.take_wanted();
+            work.start(wanted, |capture| {
+                if capture.kind.is_picture() {
+                    screenshots()
+                } else {
+                    recordings()
+                }
+            });
+        }
         if !library_view.page_open() {
             asking_progress = None;
         } else if let Some(title_id) = library_view.take_wanted_progress() {
@@ -3290,6 +3313,12 @@ async fn run_screens(
             }
             // The loop asks for them again.
             () = repaint_due(friends_at) => {}
+            done = console_capture_work::next_of(&mut console_capture_work) => {
+                let captures = &mut library_view.captures;
+                if captures.xbox_live.done(screen.ui.context(), done) {
+                    captures.read_again();
+                }
+            }
             done = capture_work.next() => {
                 library_view.captures.done(screen.ui.context(), done);
             }

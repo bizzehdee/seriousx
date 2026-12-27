@@ -22,6 +22,7 @@ const XBOX_ACHIEVEMENTS: &str = "https://achievements.xboxlive.com";
 const XBOX_USER_STATS: &str = "https://userstats.xboxlive.com";
 const XBOX_LIVE_IMAGES: &str = "https://images-eds-ssl.xboxlive.com";
 const XBOX_PEOPLE_HUB: &str = "https://peoplehub.xboxlive.com";
+const XBOX_MEDIA_HUB: &str = "https://mediahub.xboxlive.com";
 const XBOX_COLLECTIONS: &str = "https://collections.mp.microsoft.com";
 const GITHUB: &str = "https://api.github.com";
 
@@ -47,6 +48,7 @@ pub struct Endpoints {
     xbox_user_stats: Url,
     xbox_live_images: Url,
     xbox_people_hub: Url,
+    xbox_media_hub: Url,
     xbox_collections: Url,
     github: Url,
 }
@@ -78,6 +80,7 @@ impl Endpoints {
             xbox_user_stats: parse(XBOX_USER_STATS),
             xbox_live_images: parse(XBOX_LIVE_IMAGES),
             xbox_people_hub: parse(XBOX_PEOPLE_HUB),
+            xbox_media_hub: parse(XBOX_MEDIA_HUB),
             xbox_collections: parse(XBOX_COLLECTIONS),
             github: parse(GITHUB),
         }
@@ -112,6 +115,7 @@ impl Endpoints {
             Service::XboxUserStats => &self.xbox_user_stats,
             Service::XboxLiveImages => &self.xbox_live_images,
             Service::XboxPeopleHub => &self.xbox_people_hub,
+            Service::XboxMediaHub => &self.xbox_media_hub,
             Service::XboxCollections => &self.xbox_collections,
             Service::GitHub => &self.github,
         }
@@ -138,6 +142,7 @@ impl Endpoints {
             Service::XboxUserStats => &mut self.xbox_user_stats,
             Service::XboxLiveImages => &mut self.xbox_live_images,
             Service::XboxPeopleHub => &mut self.xbox_people_hub,
+            Service::XboxMediaHub => &mut self.xbox_media_hub,
             Service::XboxCollections => &mut self.xbox_collections,
             Service::GitHub => &mut self.github,
         }
@@ -213,6 +218,7 @@ mod tests {
             Service::XboxUserStats,
             Service::XboxLiveImages,
             Service::XboxPeopleHub,
+            Service::XboxMediaHub,
             Service::XboxCollections,
             Service::GitHub,
         ] {

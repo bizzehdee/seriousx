@@ -23,14 +23,31 @@ pub(crate) enum Kind {
     Screenshot,
     Replay,
     Recording,
+    /// Made by a console, and saved from Xbox Live (#266).
+    ConsoleScreenshot,
+    ConsoleClip,
 }
+
+impl Kind {
+    /// Whether it is a picture, and not a video.
+    pub(crate) fn is_picture(self) -> bool {
+        matches!(self, Self::Screenshot | Self::ConsoleScreenshot)
+    }
+}
+
+/// The length of a date and time as `YYYYMMDD-HHMMSS`.
+const STAMP: usize = 15;
+/// The most characters of a console capture's ID in its file's name.
+const TAG: usize = 8;
 
 /// The start and the end of the names of each kind, between which the date
 /// and the time stand.
-const NAMES: [(Kind, &str, &str); 3] = [
+const NAMES: [(Kind, &str, &str); 5] = [
     (Kind::Screenshot, "seriousx-screenshot-", ".png"),
     (Kind::Replay, "seriousx-replay-", ".ts"),
     (Kind::Recording, "seriousx-", ".h264"),
+    (Kind::ConsoleScreenshot, "seriousx-console-", ".png"),
+    (Kind::ConsoleClip, "seriousx-console-", ".mp4"),
 ];
 
 /// A file that the client saved.
@@ -47,23 +64,61 @@ pub(crate) struct Capture {
 impl Capture {
     /// The day it was saved, in UTC, as the window writes days.
     pub(crate) fn day(&self) -> String {
-        let (year, rest) = self.stamp.split_at(4);
-        let (month, rest) = rest.split_at(2);
-        format!("{year}-{month}-{}", &rest[..2])
+        day_of(&self.stamp)
     }
+}
+
+/// The day of `stamp`, which [`is_stamp`].
+pub(crate) fn day_of(stamp: &str) -> String {
+    let (year, rest) = stamp.split_at(4);
+    let (month, rest) = rest.split_at(2);
+    format!("{year}-{month}-{}", &rest[..2])
+}
+
+/// The part of the ID `id` that a console capture's file has in its name;
+/// none for an ID without a letter or a digit.
+pub(crate) fn tag_of(id: &str) -> Option<String> {
+    let usable = id.chars().filter(char::is_ascii_alphanumeric);
+    let tag: String = usable.take(TAG).collect();
+    (!tag.is_empty()).then_some(tag)
+}
+
+/// The name of a file of `kind`, with `stamp` and what follows it.
+pub(crate) fn name_of(kind: Kind, stamp: &str) -> String {
+    let names = NAMES.into_iter();
+    let (start, end) = names
+        .filter(|(named, ..)| *named == kind)
+        .map(|(_, start, end)| (start, end))
+        .next()
+        .unwrap_or_default();
+    format!("{start}{stamp}{end}")
 }
 
 /// The kind of a file with the client's own `name`, and the date and time
 /// in it.
 fn kind_of(name: &str) -> Option<(Kind, &str)> {
     NAMES.into_iter().find_map(|(kind, start, end)| {
-        let stamp = name.strip_prefix(start)?.strip_suffix(end)?;
-        is_stamp(stamp).then_some((kind, stamp))
+        let middle = name.strip_prefix(start)?.strip_suffix(end)?;
+        let (stamp, tag) = middle.split_at_checked(STAMP)?;
+        let named = match kind {
+            // Consoles can have two captures of the same second.
+            Kind::ConsoleScreenshot | Kind::ConsoleClip => {
+                tag.strip_prefix('-').is_some_and(is_tag)
+            }
+            Kind::Screenshot | Kind::Replay | Kind::Recording => tag.is_empty(),
+        };
+        (named && is_stamp(stamp)).then_some((kind, stamp))
     })
 }
 
-fn is_stamp(text: &str) -> bool {
-    text.len() == 15
+/// Whether `text` is what tells two captures of a console apart.
+fn is_tag(text: &str) -> bool {
+    (1..=TAG).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+/// Whether `text` is a date and time as `YYYYMMDD-HHMMSS`.
+pub(crate) fn is_stamp(text: &str) -> bool {
+    text.len() == STAMP
         && text.bytes().enumerate().all(|(at, byte)| match at {
             8 => byte == b'-',
             _ => byte.is_ascii_digit(),
@@ -126,7 +181,7 @@ pub(crate) fn picture(path: &Path) -> Option<Picture> {
 
 /// The PNG in `png`, made smaller by a whole number while it is decoded, so
 /// that a whole screenshot is never held.
-fn shrink(png: impl BufRead + Seek) -> Option<Picture> {
+pub(crate) fn shrink(png: impl BufRead + Seek) -> Option<Picture> {
     let limits = png::Limits {
         bytes: DECODE_LIMIT,
     };
@@ -178,8 +233,7 @@ pub(crate) mod tests {
 
     /// A capture named for `stamp`, in a folder that is not there.
     pub(crate) fn capture(kind: Kind, stamp: &str, bytes: u64) -> Capture {
-        let (_, start, end) = NAMES[NAMES.iter().position(|one| one.0 == kind).unwrap()];
-        let name = format!("{start}{stamp}{end}");
+        let name = name_of(kind, stamp);
         Capture {
             path: Path::new("captures").join(&name),
             name,
@@ -219,6 +273,13 @@ pub(crate) mod tests {
             (&videos, "holiday.ts"),
             (&videos, "seriousx-replay-20261226-10111x.ts"),
             (&videos, "seriousx-notes.h264"),
+            (&videos, "seriousx-console-20261224-080000-1a2b3c4d.mp4"),
+            (
+                &videos,
+                "seriousx-console-20261224-080000-1a2b3c4d.mp4.part",
+            ),
+            (&videos, "seriousx-console-20261224-080000.mp4"),
+            (&videos, "seriousx-20261226-101112-1a2b3c4d.h264"),
             (&pictures, "seriousx-screenshot-20261225-235959.png"),
             (&pictures, "seriousx-screenshot-20261225-235959.png.part"),
         ] {
@@ -247,6 +308,7 @@ pub(crate) mod tests {
                 (Kind::Replay, "2026-12-26".to_owned(), 4),
                 (Kind::Recording, "2026-12-26".to_owned(), 4),
                 (Kind::Screenshot, "2026-12-25".to_owned(), 4),
+                (Kind::ConsoleClip, "2026-12-24".to_owned(), 4),
             ]
         );
         assert!(found.iter().all(|one| is_file(&one.path)));

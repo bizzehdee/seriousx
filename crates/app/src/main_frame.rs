@@ -100,6 +100,26 @@ pub(crate) fn show<R>(
     (chosen.filter(|tab| Some(*tab) != open), given)
 }
 
+/// One of several tabs named `name`, underlined when it is `open`.
+pub(crate) fn tab(ui: &mut egui::Ui, name: &str, size: f32, open: bool) -> egui::Response {
+    let colour = if open { theme::TEXT } else { theme::QUIET };
+    let button = ui.add(
+        egui::Button::new(theme::semibold(name, size).color(colour))
+            .fill(egui::Color32::TRANSPARENT)
+            .min_size(vec2(0.0, theme::CONTROL)),
+    );
+    if open {
+        let padding = ui.spacing().button_padding.x;
+        let line = button.rect.shrink2(vec2(padding, 0.0));
+        ui.painter().hline(
+            line.x_range(),
+            line.bottom(),
+            egui::Stroke::new(3.0, theme::TEXT),
+        );
+    }
+    button
+}
+
 fn show_header(ui: &mut egui::Ui, open: Option<Tab>, battery: Option<&str>) -> Option<Tab> {
     let (mark, _) = ui.allocate_exact_size(vec2(LOGO, LOGO), egui::Sense::hover());
     logo::paint(ui.painter(), mark);
@@ -117,24 +137,7 @@ fn show_header(ui: &mut egui::Ui, open: Option<Tab>, battery: Option<&str>) -> O
     }
     let mut chosen = None;
     for tab in TABS {
-        let colour = if tab == open {
-            theme::TEXT
-        } else {
-            theme::QUIET
-        };
-        let button = ui.add(
-            egui::Button::new(theme::semibold(name(tab), theme::HEADING).color(colour))
-                .fill(egui::Color32::TRANSPARENT)
-                .min_size(vec2(0.0, theme::CONTROL)),
-        );
-        if tab == open {
-            let line = button.rect.shrink2(vec2(padding, 0.0));
-            ui.painter().hline(
-                line.x_range(),
-                line.bottom(),
-                egui::Stroke::new(3.0, theme::TEXT),
-            );
-        }
+        let button = self::tab(ui, name(tab), theme::HEADING, tab == open);
         if button.clicked() {
             chosen = Some(tab);
         }

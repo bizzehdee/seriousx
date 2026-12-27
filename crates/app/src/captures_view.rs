@@ -1,27 +1,23 @@
 //! The "Captures" tab of the main window (#261): the recordings, replays and
 //! screenshots that the client saved, and what can be done with each.
 
-use std::{collections::HashMap, path::PathBuf};
-
-use egui::{Align2, Sense, vec2};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+};
 
 use crate::{
+    capture_tiles::{self, Focus, Look, Tile},
     capture_work::{Done, FileAction, Wanted},
     captures::{Capture, Kind},
+    console_captures_view::ConsoleCapturesView,
+    main_frame,
     question::{Question, Words},
-    row_list::rows_to_draw,
     settings_screen::back_pressed,
     size_text::size_text,
     text, theme,
 };
 
-/// The least width of a tile, in points: a row's tiles grow to fill it.
-const TILE: f32 = 230.0;
-const TILE_GAP: f32 = 20.0;
-/// The height of the two lines beneath a tile's picture.
-const TILE_TEXT: f32 = 56.0;
-/// The space left at the right for the scroll bar.
-const SCROLL_BAR: f32 = 14.0;
 /// The width of the panel of one capture.
 const PANEL: f32 = 560.0;
 /// How many pictures are held before all are let go: each takes about
@@ -37,9 +33,20 @@ struct Panel {
     question: Option<Question>,
 }
 
+/// Where the captures that show are (#266).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Place {
+    #[default]
+    Computer,
+    XboxLive,
+}
+
 /// What the tab shows.
 #[derive(Default)]
 pub(crate) struct CapturesView {
+    place: Place,
+    /// What the user's consoles uploaded.
+    pub(crate) xbox_live: ConsoleCapturesView,
     /// None until they were read.
     captures: Option<Vec<Capture>>,
     /// Whether the tab showed the last time that it was followed.
@@ -50,9 +57,7 @@ pub(crate) struct CapturesView {
     pictures: HashMap<PathBuf, Option<egui::TextureHandle>>,
     wanted: Vec<Wanted>,
     panel: Option<Panel>,
-    scrolled_to: Option<usize>,
-    /// The tile to give the focus back to, once the panel has closed.
-    back_to: Option<usize>,
+    focus: Focus,
 }
 
 impl CapturesView {
@@ -61,13 +66,28 @@ impl CapturesView {
     pub(crate) fn follow(&mut self, shows: bool) -> Vec<Wanted> {
         if shows && !self.shows {
             self.wanted.push(Wanted::List);
+            if self.place == Place::XboxLive {
+                self.xbox_live.opened();
+            }
         }
         if !shows {
+            self.xbox_live.left();
             self.panel = None;
             self.line = None;
         }
         self.shows = shows;
         std::mem::take(&mut self.wanted)
+    }
+
+    /// Reads the folders again, as a capture was saved.
+    pub(crate) fn read_again(&mut self) {
+        self.wanted.push(Wanted::List);
+    }
+
+    /// Forgets what Xbox Live gave, as the user signed out.
+    pub(crate) fn signed_out(&mut self) {
+        self.xbox_live = ConsoleCapturesView::default();
+        self.place = Place::Computer;
     }
 
     /// Takes what was done.
@@ -115,130 +135,79 @@ impl CapturesView {
             .retain(|wanted| !matches!(wanted, Wanted::Picture(_)));
         ui.horizontal(|ui| {
             ui.heading(text::tab_captures());
-            let line = match &self.captures {
-                _ if self.line.is_some() => self.line,
-                None => Some(text::captures_reading()),
-                Some(captures) if captures.is_empty() => Some(text::captures_none()),
-                Some(_) => None,
-            };
-            if let Some(line) = line {
-                ui.add_space(12.0);
-                ui.add(egui::Label::new(theme::quiet(line)).wrap());
-            }
+            ui.add_space(12.0);
+            self.places(ui);
         });
+        let line = match (self.place, &self.captures) {
+            (Place::XboxLive, _) => self.xbox_live.line(),
+            _ if self.line.is_some() => self.line.map(str::to_owned),
+            (_, None) => Some(text::captures_reading().to_owned()),
+            (_, Some(captures)) if captures.is_empty() => Some(text::captures_none().to_owned()),
+            (_, Some(_)) => None,
+        };
+        if let Some(line) = line {
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(theme::quiet(line)).wrap());
+        }
         ui.add_space(14.0);
-        self.grid(ui);
-        self.show_panel(ui);
+        if self.place == Place::XboxLive {
+            let captures = self.captures.iter().flatten();
+            let here: HashSet<&str> = captures.map(|one| one.name.as_str()).collect();
+            self.xbox_live.show(ui, &here);
+        } else {
+            self.grid(ui);
+            self.show_panel(ui);
+        }
+    }
+
+    /// The two places, of which one is open.
+    fn places(&mut self, ui: &mut egui::Ui) {
+        for (place, name) in [
+            (Place::Computer, text::captures_computer()),
+            (Place::XboxLive, text::captures_xbox_live()),
+        ] {
+            let button = main_frame::tab(ui, name, theme::BODY, place == self.place);
+            if button.clicked() && place != self.place {
+                self.place = place;
+                match place {
+                    Place::Computer => self.xbox_live.left(),
+                    Place::XboxLive => self.xbox_live.opened(),
+                }
+            }
+        }
     }
 
     fn grid(&mut self, ui: &mut egui::Ui) {
-        let captures = self.captures.take();
-        let shown = captures.as_deref().unwrap_or_default();
-        egui::ScrollArea::vertical()
-            .id_salt("captures")
-            .auto_shrink([false, false])
-            .show_viewport(ui, |ui, viewport| {
-                let width = ui.available_width() - SCROLL_BAR;
-                let columns = ((width + TILE_GAP) / (TILE + TILE_GAP)).floor().max(1.0);
-                let size = ((width + TILE_GAP) / columns - TILE_GAP).floor().max(1.0);
-                let columns = columns as usize;
-                let picture = vec2(size, (size * 9.0 / 16.0).floor());
-                let step = picture.y + TILE_TEXT + TILE_GAP;
-                let rows = shown.len().div_ceil(columns);
-                ui.set_height((step * rows as f32 - TILE_GAP).max(0.0));
-                let area = ui.max_rect();
-                for row in rows_to_draw(viewport.y_range(), step, rows) {
-                    let from = row * columns;
-                    let to = shown.len().min(from + columns);
-                    for (column, index) in (from..to).enumerate() {
-                        let at = vec2((size + TILE_GAP) * column as f32, step * row as f32);
-                        let rect = egui::Rect::from_min_size(area.min + at, picture);
-                        self.tile(ui, rect, index, &shown[index]);
-                    }
+        let shown = self.captures.as_deref().unwrap_or_default();
+        let (pictures, wanted) = (&self.pictures, &mut self.wanted);
+        let tile = |index: usize| {
+            let capture = &shown[index];
+            let look = match pictures.get(&capture.path) {
+                Some(Some(texture)) => Look::Picture(texture.clone()),
+                Some(None) => Look::Missing,
+                None if !capture.kind.is_picture() => Look::Missing,
+                None => {
+                    wanted.push(Wanted::Picture(capture.path.clone()));
+                    Look::Wanted
                 }
-            });
-        self.captures = captures;
-    }
-
-    fn tile(&mut self, ui: &mut egui::Ui, rect: egui::Rect, index: usize, capture: &Capture) {
-        let id = egui::Id::unique(("capture", &capture.path));
-        let tile = ui.interact(rect, id, Sense::click());
-        let (kind, about) = (kind_text(capture.kind), about(capture));
-        tile.widget_info(|| {
-            let label = format!("{kind}, {about}");
-            egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label)
-        });
-        if self.back_to == Some(index) {
-            self.back_to = None;
-            tile.request_focus();
-        }
-        if tile.has_focus() && self.scrolled_to != Some(index) {
-            self.scrolled_to = Some(index);
-            let whole = rect.with_max_y(rect.bottom() + TILE_TEXT);
-            ui.scroll_to_rect(whole.expand(TILE_GAP), None);
-        }
-        self.paint(ui, rect, capture);
-        if tile.hovered() {
-            ui.painter().rect_stroke(
-                rect,
-                theme::TILE_CORNER,
-                egui::Stroke::new(2.0, theme::QUIET),
-                egui::StrokeKind::Inside,
-            );
-        }
-        let beneath = egui::Rect::from_min_size(
-            rect.left_bottom() + vec2(0.0, 6.0),
-            vec2(rect.width(), TILE_TEXT - 6.0),
-        );
-        theme::inside(ui, beneath, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.add(egui::Label::new(theme::semibold(kind, theme::SMALL)).truncate());
-            ui.add(egui::Label::new(theme::quiet(about)).truncate());
-        });
-        if tile.clicked() {
+            };
+            Tile {
+                id: egui::Id::unique(("capture", &capture.path)),
+                title: kind_text(capture.kind).to_owned(),
+                about: about(capture),
+                look,
+                video: !capture.kind.is_picture(),
+            }
+        };
+        let chosen = capture_tiles::show(ui, "captures", shown.len(), &mut self.focus, tile);
+        if let Some(index) = chosen {
+            let capture = shown[index].clone();
             self.line = None;
-            self.back_to = Some(index);
             self.panel = Some(Panel {
-                capture: capture.clone(),
+                capture,
                 focus: true,
                 question: None,
             });
-        }
-    }
-
-    /// Paints the screenshot in `rect`, whole, or a video's sign.
-    fn paint(&mut self, ui: &egui::Ui, rect: egui::Rect, capture: &Capture) {
-        let painter = ui.painter();
-        painter.rect_filled(rect, theme::TILE_CORNER, theme::RAISED);
-        if capture.kind != Kind::Screenshot {
-            let (at, side) = (rect.center(), rect.height() * 0.16);
-            let corners = [vec2(-0.8, -1.0), vec2(-0.8, 1.0), vec2(1.0, 0.0)];
-            painter.add(egui::Shape::convex_polygon(
-                corners.map(|corner| at + corner * side).into(),
-                theme::QUIET,
-                egui::Stroke::NONE,
-            ));
-            return;
-        }
-        match self.pictures.get(&capture.path) {
-            Some(Some(texture)) => {
-                let size = texture.resolution_vec2();
-                let fit = (rect.width() / size.x).min(rect.height() / size.y);
-                let place = Align2::CENTER_CENTER.align_size_within_rect(size * fit, rect);
-                egui::Image::new(texture)
-                    .corner_radius(theme::TILE_CORNER)
-                    .paint_at(ui, place);
-            }
-            Some(None) => {
-                painter.text(
-                    rect.center(),
-                    Align2::CENTER_CENTER,
-                    text::captures_no_picture(),
-                    egui::FontId::proportional(theme::SMALL),
-                    theme::QUIET,
-                );
-            }
-            None => self.wanted.push(Wanted::Picture(capture.path.clone())),
         }
     }
 
@@ -259,6 +228,7 @@ impl CapturesView {
             match question.show(ui, &about, &words) {
                 Some(true) => {
                     self.act(FileAction::MoveToBin, &panel.capture);
+                    self.focus.panel_closed();
                     return;
                 }
                 Some(false) => {
@@ -305,7 +275,9 @@ impl CapturesView {
                     }
                 });
             });
-        if !closed && !modal.backdrop_response.clicked() {
+        if closed || modal.backdrop_response.clicked() {
+            self.focus.panel_closed();
+        } else {
             self.panel = Some(panel);
         }
     }
@@ -320,6 +292,8 @@ fn kind_text(kind: Kind) -> &'static str {
         Kind::Screenshot => text::captures_screenshot(),
         Kind::Replay => text::captures_replay(),
         Kind::Recording => text::captures_recording(),
+        Kind::ConsoleScreenshot => text::captures_console_screenshot(),
+        Kind::ConsoleClip => text::captures_console_clip(),
     }
 }
 
@@ -330,6 +304,8 @@ fn about(capture: &Capture) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use egui::vec2;
+
     use super::*;
     use crate::{captures::tests::capture, game_art::Picture, ui_pad::events_for_key};
 
@@ -360,6 +336,12 @@ pub(crate) mod tests {
     }
 
     impl CapturesView {
+        /// Shows what `xbox_live` has.
+        pub(crate) fn show_xbox_live(&mut self, xbox_live: ConsoleCapturesView) {
+            self.place = Place::XboxLive;
+            self.xbox_live = xbox_live;
+        }
+
         /// Shows the panel of the first capture, or the question on it. The
         /// others go, as their texts would stand behind it.
         pub(crate) fn open_for_picture(&mut self, delete: bool) {
@@ -397,7 +379,15 @@ pub(crate) mod tests {
     /// Opens the panel of the first capture, with the keyboard.
     fn open_first(context: &egui::Context, view: &mut CapturesView) {
         frame(context, view, Vec::new());
-        frame(context, view, events_for_key(egui::Key::Tab));
+        context.memory_mut(|memory| {
+            if let Some(focused) = memory.focused() {
+                memory.surrender_focus(focused);
+            }
+        });
+        // Past the two places.
+        for _ in 0..3 {
+            frame(context, view, events_for_key(egui::Key::Tab));
+        }
         frame(context, view, events_for_key(egui::Key::Enter));
         assert!(view.panel.is_some());
     }
@@ -434,6 +424,24 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_first_button_of_the_panel_has_the_focus() {
+        let context = theme::new_context();
+        let mut view = filled(&context);
+        view.follow(true);
+        open_first(&context, &mut view);
+        frame(&context, &mut view, Vec::new());
+        frame(&context, &mut view, events_for_key(egui::Key::Enter));
+        let first = capture(Kind::Screenshot, "20261226-140312", 0).path;
+        let open = Wanted::Act(FileAction::Open, first);
+        assert!(view.follow(true).contains(&open));
+
+        // And then its tile again.
+        frame(&context, &mut view, Vec::new());
+        frame(&context, &mut view, events_for_key(egui::Key::Enter));
+        assert!(view.panel.is_some());
+    }
+
+    #[test]
     fn a_capture_is_opened_and_shown_from_its_panel() {
         let context = theme::new_context();
         let mut view = filled(&context);
@@ -456,6 +464,27 @@ pub(crate) mod tests {
         let texts = frame(&context, &mut view, Vec::new());
         assert!(has(&texts, text::captures_not_opened()), "{texts:?}");
         assert!(view.follow(true).contains(&Wanted::List));
+    }
+
+    #[test]
+    fn xbox_live_is_asked_only_once_its_place_is_chosen() {
+        use crate::console_capture_work::ConsoleWanted;
+
+        let context = theme::new_context();
+        let mut view = filled(&context);
+        frame(&context, &mut view, Vec::new());
+        assert_eq!(view.xbox_live.take_wanted(), []);
+        click(&context, &mut view, "Xbox Live");
+        assert_eq!(view.xbox_live.take_wanted(), [ConsoleWanted::List]);
+        let texts = frame(&context, &mut view, Vec::new());
+        assert!(has(&texts, text::captures_asking()), "{texts:?}");
+        assert!(!has(&texts, "Replay"), "{texts:?}");
+
+        view.follow(false);
+        view.signed_out();
+        view.follow(true);
+        assert_eq!(view.xbox_live.take_wanted(), [], "on this computer again");
+        assert!(has(&frame(&context, &mut view, Vec::new()), "Replay"));
     }
 
     #[test]

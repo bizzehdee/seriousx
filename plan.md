@@ -20,6 +20,7 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 - The window in more than one language: English, French, Spanish and Brazilian Portuguese (#243). See [Features](docs/features.md#language).
 - Xbox Cloud Gaming: the games that the signed-in account may play in the cloud, beside those on the console (#234 to #237). See [the record](docs/decisions/cloud-gaming.md).
 - A page for each game, with the user's progress and achievements (#249), and the list of the user's friends with who is online (#250). See [Features](docs/features.md#friends).
+- The recordings, replays and screenshots that the client saved, and saving those that a console uploaded to Xbox Live (#261, #266). See [Features](docs/features.md#captures).
 - Installing the games that the account owns on a console, and uninstalling games, from the library (#252, #253). See [the record](docs/decisions/install.md).
 - Packages for Windows and Linux. See [Features](docs/features.md#packages).
 - A software decoder and a software renderer, which the user can force, and a choice of the highest stream resolution if the service offers one.
@@ -62,6 +63,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Added | The captures tab, with the captures of the user's consoles, is in scope, as the owner asked (#261, #266). |
 | 2026-12-26 | Added | Uninstalling games is in scope, as the owner asked (#253). |
 | 2026-12-26 | Added | Installing owned games on a console is in scope, as the owner asked (#252). |
 | 2026-12-26 | Changed | The page of a game and the list of friends are in scope, as the owner asked, and every kind of chat is out (#249, #250). |

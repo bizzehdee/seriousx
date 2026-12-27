@@ -40,6 +40,7 @@ The client has no database. It holds these items.
 | Installs | In memory only: which owned games are being installed on the console shown, and how far. (#252) | Never logged. |
 | Friends | In memory only, and gone when the user signs out or the client closes: each friend's gamertag, picture, whether the friend is online, what the friend plays with its title ID, and the day last seen. (#250, #262) | Other people's personal data: never on disk and never logged. Real names, places and biographies in the answer are not read. The pictures are fetched from Microsoft's image server with no token. |
 | Captures shown | In memory only: the names and sizes of the recordings, replays and screenshots in the two folders, and at most 120 small pictures of screenshots, until the client closes. (#261) | Pictures of what the user did: nothing leaves the computer, and no name or path is logged. |
+| Captures on Xbox Live | In memory only, until the user signs out or the client closes: for each capture of the user its ID, game, day, length, size, and the address of its small picture, and at most 200 of those pictures. A capture that the user saves becomes a file in the folder for screenshots or recordings, readable by the user alone on Linux. (#266) | Never logged. The address of a file lets anyone read it, so it is asked for again for each download, and is never kept, shown or logged. |
 | Recorded API responses | Test fixtures in the repository. | All tokens removed before the response is saved. |
 
 A token must never appear in a log, an error message, a test fixture or a commit.
@@ -52,7 +53,8 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
-| 2026-12-26 | Changed | Settings that the client does not know are ignored (#265). |
+| 2026-12-27 | Added | The captures of the user's consoles (#266). |
+| 2026-12-27 | Changed | Settings that the client does not know are ignored (#265). |
 | 2026-12-26 | Added | The game of a friend opens its page (#262). |
 | 2026-12-26 | Added | The "Captures" tab (#261). |
 | 2026-12-26 | Added | Achievements during a session (#260). |

@@ -28,7 +28,7 @@ pub use endpoints::{Endpoints, InvalidEndpoint, checked_base_url};
 pub use error::{AuthError, Service};
 #[cfg(unix)]
 pub use file_store::FileStore;
-pub use http::{Http, Reply};
+pub use http::{DownloadError, Http, Reply};
 pub use keyring_store::KeyringStore;
 pub use msal::MsalToken;
 pub use secret::{EmptySecret, Secret};

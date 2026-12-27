@@ -672,6 +672,7 @@ impl LibraryView {
     /// Forgets the games, the art and the marks, as the user signed out.
     pub(crate) fn signed_out(&mut self) {
         self.cleared();
+        self.captures.signed_out();
         self.marks = Marks::default();
     }
 

@@ -23,6 +23,7 @@ use crate::{
     cloud_library::CloudGame,
     config::{CloudGames, CloudRegion},
     config_edit::Settings,
+    console_captures_view,
     console_command::CommandError,
     console_drives::Drive,
     console_install::tests::download,
@@ -656,6 +657,32 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 if let Some(delete) = delete {
                     library.captures.open_for_picture(delete);
                 }
+            }
+            screens::show(
+                ui,
+                &mut screen,
+                &signed_out,
+                battery,
+                &mut library,
+                &mut Releases::default(),
+            );
+        });
+    }
+    for (name, size, presses, panel) in [
+        ("console-captures", window, 8, None),
+        ("console-captures-narrow", (800, 600), 8, None),
+        ("console-captures-panel", window, 0, Some(false)),
+        ("console-captures-saving", window, 0, Some(true)),
+    ] {
+        let (mut screen, mut library) = (choosing(&consoles), library(Tab::Captures));
+        let mut filled = false;
+        take(name, size, presses, &mut |ui| {
+            if !std::mem::replace(&mut filled, true) {
+                let mut captures = console_captures_view::tests::filled(ui.ctx());
+                if let Some(saving) = panel {
+                    captures.open_for_picture(saving);
+                }
+                library.captures.show_xbox_live(captures);
             }
             screens::show(
                 ui,

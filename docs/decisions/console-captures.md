@@ -41,7 +41,7 @@ One screenshot and one clip, the smallest of each, were downloaded, checked and 
 
 - The address needs no token, and is signed in its query. A clip's says when it ends, one hour after the listing; a screenshot's does not say.
 - Both hosts take ranges, so a download can go on after a break.
-- The small thumbnails were 0.3 to 0.4 MB, sent as `application/octet-stream`. Their format was not read.
+- The small thumbnails were 0.3 to 0.4 MB, sent as `application/octet-stream`.
 
 ## What a feature needs
 
@@ -49,6 +49,11 @@ One screenshot and one clip, the smallest of each, were downloaded, checked and 
 - **Only the two hosts above, over HTTPS**, with no token, and no redirect to another host.
 - **A file is written as it arrives,** with a limit on its size, and under a name of the client's own: `titleName` is the service's text.
 - The names of the games and the days say what the user plays: in memory only.
+
+## Found while it was built
+
+- Two captures can have the same `captureDate`, so a file's name has the first eight characters of the `contentId` too ([#266](https://github.com/bizzehdee/seriousx/issues/266)).
+- The small thumbnails are PNG with 8-bit RGBA, 754 by 424, from hosts with `-t<number>` in place of `-d<number>`. The large ones were the same.
 
 ## Not known
 
