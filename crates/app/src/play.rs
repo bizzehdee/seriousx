@@ -46,7 +46,7 @@ use tokio::{
 };
 use winit::{
     application::ApplicationHandler,
-    dpi::LogicalSize,
+    dpi::{LogicalSize, PhysicalSize},
     error::{EventLoopError, OsError},
     event::{DeviceEvent, DeviceId, ElementState, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
@@ -433,6 +433,17 @@ struct EguiInput {
 }
 
 impl PlayWindow {
+    /// Takes the window's `size` and `scale`, and draws the UI of `context`
+    /// to fit them.
+    fn fit_ui(&self, context: &egui::Context, size: PhysicalSize<u32>, scale: f64) {
+        let zoom = phone::zoom((size.width, size.height), scale);
+        self.state.set_size(size.width, size.height);
+        self.state.set_scale(scale * f64::from(zoom));
+        if phone::IS_PHONE {
+            context.set_zoom_factor(zoom);
+        }
+    }
+
     fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<(), PlayError> {
         let Some((options, sign_in, mode)) = self.start.take() else {
             return Ok(());
@@ -446,13 +457,8 @@ impl PlayWindow {
         modes.apply(&window);
         self.state.set_mode(modes.mode(), modes.exclusive_offered());
         self.modes = Some(modes);
-        let inner = window.inner_size();
-        self.state.set_size(inner.width, inner.height);
         let context = theme::new_context();
-        let zoom = phone::zoom(&window);
-        context.set_zoom_factor(zoom);
-        self.state
-            .set_scale(window.scale_factor() * f64::from(zoom));
+        self.fit_ui(&context, window.inner_size(), window.scale_factor());
         // The overlay starts hidden; its key shows it (T143).
         // Made here: on Windows, `winit` gives the window's handle only on
         // the window's own thread.
@@ -804,10 +810,15 @@ impl PlayWindow {
                     window.set_visible(false);
                 }
             }
-            WindowEvent::Resized(size) => self.state.set_size(size.width, size.height),
+            WindowEvent::Resized(size) => {
+                if let (Some(window), Some(egui)) = (&self.window, &self.egui) {
+                    self.fit_ui(egui.state.egui_ctx(), size, window.scale_factor());
+                }
+            }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                let zoom = self.window.as_deref().map_or(1.0, phone::zoom);
-                self.state.set_scale(scale_factor * f64::from(zoom));
+                if let (Some(window), Some(egui)) = (&self.window, &self.egui) {
+                    self.fit_ui(egui.state.egui_ctx(), window.inner_size(), scale_factor);
+                }
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let key_use = match event.physical_key {

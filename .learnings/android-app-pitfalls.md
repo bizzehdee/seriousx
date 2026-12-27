@@ -9,4 +9,5 @@ Established: 2026-12-27, while building the app (#267).
 - The Android 12 emulator's Vulkan driver reports `max_buffer_size` 0, and `wgpu` then gives no device. Use the image of Android 16.
 - A program run with `adb shell` is not like an app: it has no binder threads, so a phone's MediaCodec takes a few frames and then has no room, and freed memory goes back at once, so each 3 MB picture costs 4 ms more. The decoder's test sets both. The emulator shows neither.
 - Not every phone's Vulkan driver allows a view of the surface in another format (`DownlevelFlags::SURFACE_VIEW_FORMATS`). `wgpu` then panics in `Surface::configure`, so take a surface format that needs no view (#270).
+- `sensorLandscape` is only a request. A phone can be set to ignore it, and then shows the app as a strip when held upright (#271). Reproduce it in the emulator with `wm set-ignore-orientation-request true` and `settings put system user_rotation 0`. The window's size then changes while the app runs.
 - `adb shell uinput -` makes a virtual controller for a test, with number codes for the keys and axes. The names in letters gave an error in its parser.
