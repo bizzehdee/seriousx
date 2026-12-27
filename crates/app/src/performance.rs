@@ -749,6 +749,7 @@ mod tests {
                 },
                 stats: PlayoutStats {
                     level: 1920.0,
+                    reserve: 1920,
                     rate: 1.0,
                     underruns: 1,
                     dropped: 4800,

@@ -1,11 +1,7 @@
 use std::collections::VecDeque;
 
-use crate::{CHANNELS, SAMPLE_RATE};
+use crate::{CHANNELS, SAMPLE_RATE, reserve::Reserve};
 
-/// How much waits before playing starts, and the level that playing keeps,
-/// in samples for each channel: 40 ms. The sound trails the picture by
-/// this much.
-const START_LEVEL: usize = SAMPLE_RATE as usize / 25;
 /// The most that may wait, in samples for each channel: 200 ms. More would
 /// put the sound behind the picture.
 const MAX_LEVEL: usize = SAMPLE_RATE as usize / 5;
@@ -15,11 +11,12 @@ const MAX_RATE_OFFSET: f64 = 0.005;
 /// How strongly the rate follows the level's error: 10 ms too much plays
 /// 0.5 % fast.
 const RATE_GAIN: f64 = 0.5;
-/// More than this waiting, in samples for each channel, means the sound is
-/// late, as after the output stopped for a moment (B21, T144): 100 ms.
-const CATCH_UP_LEVEL: usize = SAMPLE_RATE as usize / 10;
-/// Speeding up stops when no more than this waits: 45 ms.
-const CAUGHT_UP_LEVEL: usize = START_LEVEL + SAMPLE_RATE as usize / 200;
+/// So much more than the reserve waiting, in samples for each channel, means
+/// the sound is late, as after the output stopped for a moment (B21, T144):
+/// 60 ms.
+const LATE: usize = SAMPLE_RATE as usize * 60 / 1000;
+/// Speeding up stops when no more than this waits beyond the reserve: 5 ms.
+const CAUGHT_UP: usize = SAMPLE_RATE as usize / 200;
 /// The rate of "Speed up audio": 5 % fast, so that 135 ms too much plays
 /// away in about 3 seconds.
 const CATCH_UP_RATE: f64 = 1.05;
@@ -46,6 +43,8 @@ pub enum CatchUp {
 pub struct PlayoutStats {
     /// Samples for each channel that wait, smoothed.
     pub level: f64,
+    /// Samples for each channel that are to wait (#276).
+    pub reserve: usize,
     /// Samples of the console's clock played for each sample of the
     /// device's clock.
     pub rate: f64,
@@ -59,13 +58,16 @@ pub struct PlayoutStats {
 
 /// The samples waiting to be played, interleaved left and right.
 ///
-/// It keeps its level at 40 ms by playing slightly faster or slower than
+/// It keeps its level at the reserve, 40 ms or more (#276), by playing slightly faster or slower than
 /// the device's rate, which corrects the drift between the console's
 /// clock and the device's. The samples between are found by linear
 /// interpolation, so none is dropped or repeated. When the sound is late it catches up as [`CatchUp`] says.
 #[derive(Debug)]
 pub struct Playout {
     samples: VecDeque<f32>,
+    /// How much waits before playing starts, and the level that playing
+    /// keeps. The sound trails the picture by this much.
+    reserve: Reserve,
     playing: bool,
     dropped: u64,
     underruns: u64,
@@ -96,6 +98,11 @@ impl PlayoutStats {
         self.level * 1000.0 / f64::from(SAMPLE_RATE)
     }
 
+    /// The reserve in milliseconds.
+    pub fn reserve_ms(&self) -> f64 {
+        self.reserve as f64 * 1000.0 / f64::from(SAMPLE_RATE)
+    }
+
     /// The overlay's line: the smoothed level in milliseconds and the
     /// playback rate's distance from the device's.
     pub fn line(&self) -> String {
@@ -112,6 +119,7 @@ impl Playout {
     pub fn new(catch_up: CatchUp) -> Self {
         Self {
             samples: VecDeque::new(),
+            reserve: Reserve::new(),
             playing: false,
             dropped: 0,
             underruns: 0,
@@ -162,7 +170,7 @@ impl Playout {
     /// little waits.
     pub fn fill(&mut self, output: &mut [f32], device_channels: usize) {
         let device_channels = device_channels.max(1);
-        if !self.playing && self.level() >= START_LEVEL {
+        if !self.playing && self.level() >= self.reserve.target() {
             self.playing = true;
             self.smoothed = self.level() as f64;
             self.position = 0.0;
@@ -185,26 +193,32 @@ impl Playout {
                 };
             }
         }
+        if self.playing {
+            self.reserve
+                .called(self.level(), output.len() / device_channels);
+        }
     }
 
-    /// When more than [`CATCH_UP_LEVEL`] waits, drops the oldest down to
-    /// the level, or starts playing fast until [`CAUGHT_UP_LEVEL`].
+    /// When [`LATE`] more than the reserve waits, drops the oldest down to
+    /// the reserve, or starts playing fast until only [`CAUGHT_UP`] more
+    /// waits.
     fn catch_up(&mut self) {
         let level = self.level();
+        let reserve = self.reserve.target();
         match self.catch_up {
-            CatchUp::Drop if level > CATCH_UP_LEVEL => {
-                let excess = level - START_LEVEL;
+            CatchUp::Drop if level > reserve + LATE => {
+                let excess = level - reserve;
                 self.samples.drain(..excess * CHANNELS);
                 self.dropped += excess as u64;
                 self.position = 0.0;
-                self.smoothed = START_LEVEL as f64;
+                self.smoothed = reserve as f64;
                 self.catch_ups += 1;
             }
-            CatchUp::SpeedUp if !self.speeding && level > CATCH_UP_LEVEL => {
+            CatchUp::SpeedUp if !self.speeding && level > reserve + LATE => {
                 self.speeding = true;
                 self.catch_ups += 1;
             }
-            CatchUp::SpeedUp if self.speeding && level <= CAUGHT_UP_LEVEL => {
+            CatchUp::SpeedUp if self.speeding && level <= reserve + CAUGHT_UP => {
                 self.speeding = false;
                 self.smoothed = level as f64;
             }
@@ -213,11 +227,11 @@ impl Playout {
     }
 
     /// Moves the smoothed level towards the level, and the rate with the
-    /// smoothed level's distance from the start level.
+    /// smoothed level's distance from the reserve.
     fn adjust_rate(&mut self, frames: usize) {
         let weight = (frames as f64 / SMOOTHING).min(1.0);
         self.smoothed += weight * (self.level() as f64 - self.smoothed);
-        let error = (self.smoothed - START_LEVEL as f64) / f64::from(SAMPLE_RATE);
+        let error = (self.smoothed - self.reserve.target() as f64) / f64::from(SAMPLE_RATE);
         self.rate = 1.0 + (RATE_GAIN * error).clamp(-MAX_RATE_OFFSET, MAX_RATE_OFFSET);
     }
 
@@ -228,6 +242,7 @@ impl Playout {
             if self.playing {
                 self.playing = false;
                 self.underruns += 1;
+                self.reserve.ran_dry();
             }
             return [0.0, 0.0];
         }
@@ -264,6 +279,7 @@ impl Playout {
     pub fn stats(&self) -> PlayoutStats {
         PlayoutStats {
             level: self.smoothed,
+            reserve: self.reserve.target(),
             rate: self.rate,
             underruns: self.underruns,
             dropped: self.dropped,
@@ -275,6 +291,12 @@ impl Playout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reserve::LEAST as START_LEVEL;
+
+    /// The levels at which the sound is late and has caught up, with the
+    /// reserve of the start.
+    const CATCH_UP_LEVEL: usize = START_LEVEL + LATE;
+    const CAUGHT_UP_LEVEL: usize = START_LEVEL + CAUGHT_UP;
 
     /// `frames` stereo frames whose left sample counts up from `first` in
     /// steps of 1/1000 and whose right sample is its negative.
@@ -473,6 +495,78 @@ mod tests {
         levels.iter().sum::<f64>() / levels.len() as f64
     }
 
+    /// Plays `seconds` of sound to a system that takes 20 ms at once, from
+    /// packets of 20 ms. While `uneven` says so of a second, its packets come
+    /// up to 6 ms late, and one of them 35 ms late, with those behind it.
+    /// Gives the times that the sound ran dry in each second.
+    fn run_over_wifi(
+        playout: &mut Playout,
+        seconds: usize,
+        uneven: impl Fn(usize) -> bool,
+    ) -> Vec<u64> {
+        let packet = [0.1f32; 960 * CHANNELS];
+        let mut output = vec![0.0; 960 * 2];
+        let mut dry = Vec::new();
+        let mut before = playout.stats().underruns;
+        let mut arrivals = VecDeque::new();
+        let mut last = 0;
+        for index in 0..seconds * 50 {
+            let late = match (uneven(index / 50), index % 50) {
+                (false, _) => 0,
+                (true, 25) => 35,
+                (true, step) => step * 7 % 6,
+            };
+            last = last.max(index * 20 + late);
+            arrivals.push_back(last);
+        }
+        for call in 0..seconds * 50 {
+            while arrivals.front().is_some_and(|at| *at <= call * 20 + 10) {
+                arrivals.pop_front();
+                playout.push(&packet);
+            }
+            playout.fill(&mut output, 2);
+            if call % 50 == 49 {
+                let now = playout.stats().underruns;
+                dry.push(now - before);
+                before = now;
+            }
+        }
+        dry
+    }
+
+    #[test]
+    fn uneven_packets_stop_running_it_dry_once_the_reserve_has_grown() {
+        let mut playout = Playout::default();
+
+        let dry = run_over_wifi(&mut playout, 120, |_| true);
+
+        assert!(dry[..10].iter().sum::<u64>() > 0, "never dry: {dry:?}");
+        assert!(dry[10..].iter().sum::<u64>() <= 1, "{dry:?}");
+        assert!(playout.stats().reserve > START_LEVEL);
+    }
+
+    #[test]
+    fn the_reserve_shrinks_again_once_the_packets_come_evenly() {
+        let mut playout = Playout::default();
+        run_over_wifi(&mut playout, 30, |_| true);
+        assert!(playout.stats().reserve > START_LEVEL);
+
+        let dry = run_over_wifi(&mut playout, 400, |_| false);
+
+        assert_eq!(playout.stats().reserve, START_LEVEL);
+        assert_eq!(dry[1..].iter().sum::<u64>(), 0, "{dry:?}");
+    }
+
+    #[test]
+    fn even_packets_never_grow_the_reserve() {
+        let mut playout = Playout::default();
+
+        run_over_wifi(&mut playout, 120, |_| false);
+
+        assert_eq!(playout.stats().reserve, START_LEVEL);
+        assert_eq!(playout.stats().underruns, 0);
+    }
+
     /// 10 ms, in samples for each channel.
     const TEN_MS: f64 = SAMPLE_RATE as f64 / 100.0;
 
@@ -544,6 +638,7 @@ mod tests {
     fn the_overlay_line_gives_the_level_and_the_rate() {
         let stats = PlayoutStats {
             level: 1968.0,
+            reserve: START_LEVEL,
             rate: 1.0012,
             underruns: 0,
             dropped: 0,

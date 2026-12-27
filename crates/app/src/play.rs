@@ -4627,6 +4627,7 @@ fn log_figures(
             .map(|bits| (bits / 100_000.0).round() / 10.0),
         resolution = format_args!("{}x{}", figures.resolution.0, figures.resolution.1),
         audio_ms = audio.map(|stats| (stats.level_ms() * 10.0).round() / 10.0),
+        audio_reserve_ms = audio.map(|stats| stats.reserve_ms().round()),
         audio_underruns = audio.map(|stats| stats.underruns),
         audio_catch_ups = audio.map(|stats| stats.catch_ups),
         // From the transport's statistics (#216).

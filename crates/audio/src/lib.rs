@@ -4,6 +4,7 @@ mod decoder;
 mod dry_watch;
 mod output;
 mod playout;
+mod reserve;
 mod sound_measure;
 
 pub use decoder::{AudioBlock, AudioDecodeError, AudioDecoder, CHANNELS, SAMPLE_RATE};
