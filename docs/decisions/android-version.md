@@ -61,7 +61,7 @@ Start with A, measure it on a phone, and build B or C only if the copy shows. Th
 - `arm64-v8a` for phones. `x86_64` too, only for the emulator.
 - Android 12 (API 31) or later, for rumble and the low-latency decoder. Target API 36, which Google Play asks of new apps since 2026-08-31.
 - NDK r28 or later, which gives the 16 KB pages that Google Play asks for.
-- **Signing.** The owner makes the app's signing key and keeps it on their own computer, as for the PPA. Google takes a copy for Play App Signing, so that an APK from GitHub and one from Google Play have the same signature and update each other. Only the upload key is in GitHub, in an environment that the owner must approve for each run, and in a job that builds nothing ([#279](https://github.com/bizzehdee/seriousx/issues/279), [how a release goes](../working-rules.md#the-android-bundle)). The owner signs an APK for GitHub by hand. Google can replace a lost upload key.
+- **Signing.** Google makes the app signing key and keeps it, as the owner decided on 2026-12-27; what is installed from Google Play is signed with it. An APK signed by anyone else can therefore not update that app, nor the other way round, and none is offered. The owner makes the upload key, which only shows Google that a bundle is theirs, and which Google can replace. It is in GitHub too, in an environment that the owner must approve for each run, and in a job that builds nothing ([#279](https://github.com/bizzehdee/seriousx/issues/279), [how a release goes](../working-rules.md#the-android-bundle)).
 
 ## Google's rules
 
