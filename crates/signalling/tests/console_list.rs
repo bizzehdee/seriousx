@@ -95,6 +95,30 @@ async fn a_reduced_client_reports_android() {
 }
 
 #[tokio::test]
+async fn a_new_resolution_goes_with_the_next_request() {
+    let server = MockServer::start().await;
+    let (client, _) = signed_in_client(&server, 1).await;
+    let client = client.with_resolution(StreamResolution::Reduced);
+    mount_list(&server, ok(list(&[], Value::Null)), 2).await;
+
+    client.consoles().await.unwrap();
+    client.set_resolution(StreamResolution::Full);
+    client.consoles().await.unwrap();
+
+    let requests = server.received_requests().await.unwrap();
+    let systems: Vec<Value> = requests
+        .iter()
+        .filter(|request| request.url.path() == CONSOLES_PATH)
+        .map(|request| {
+            let value = request.headers.get("x-ms-device-info").unwrap();
+            let info: Value = serde_json::from_str(value.to_str().unwrap()).unwrap();
+            info["dev"]["os"]["name"].clone()
+        })
+        .collect();
+    assert_eq!(systems, ["android", "windows"]);
+}
+
+#[tokio::test]
 async fn an_account_without_a_console_gives_an_empty_list() {
     let server = MockServer::start().await;
     let (client, _) = signed_in_client(&server, 1).await;

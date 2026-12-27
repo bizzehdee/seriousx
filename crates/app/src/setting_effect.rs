@@ -96,6 +96,7 @@ impl Setting {
             | Self::TurnOffAfter => Effect::AtOnce,
             Self::InputDevice
             | Self::ReceiveBuffer
+            | Self::MaxResolution
             | Self::CloudRegion
             | Self::ButtonMaps
             | Self::VirtualPad
@@ -107,7 +108,6 @@ impl Setting {
             Self::Decoder
             | Self::Renderer
             | Self::PresentMode
-            | Self::MaxResolution
             | Self::SessionStart => Effect::NextStart,
         }
     }
@@ -329,7 +329,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         decoder: _,
         renderer: _,
         present_mode: _,
-        max_resolution: _,
+        max_resolution,
         scaling_filter,
         view_mode,
         audio_catch_up,
@@ -364,7 +364,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         decoder: running.decoder.clone(),
         renderer: running.renderer.clone(),
         present_mode: running.present_mode,
-        max_resolution: running.max_resolution,
+        max_resolution,
         scaling_filter,
         view_mode,
         audio_catch_up,
@@ -671,7 +671,7 @@ mod tests {
                 (Setting::Decoder, Effect::NextStart),
                 (Setting::Renderer, Effect::NextStart),
                 (Setting::PresentMode, Effect::NextStart),
-                (Setting::MaxResolution, Effect::NextStart),
+                (Setting::MaxResolution, Effect::NextSession),
                 (Setting::ScalingFilter, Effect::AtOnce),
                 (Setting::ViewMode, Effect::AtOnce),
                 (Setting::AudioCatchUp, Effect::AtOnce),

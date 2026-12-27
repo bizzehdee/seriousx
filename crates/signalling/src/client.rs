@@ -39,7 +39,7 @@ pub struct SignallingClient {
     base_url: Option<Url>,
     region: Mutex<Wanted>,
     capture: Option<ReplyCapture>,
-    resolution: StreamResolution,
+    resolution: Mutex<StreamResolution>,
 }
 
 /// The region that the requests are to go to (#238).
@@ -99,16 +99,28 @@ impl SignallingClient {
             base_url: None,
             region: Mutex::default(),
             capture: None,
-            resolution: StreamResolution::default(),
+            resolution: Mutex::default(),
         })
     }
 
     /// Asks the service for streams of at most `resolution`, through the
     /// system that every request reports.
     #[must_use]
-    pub fn with_resolution(mut self, resolution: StreamResolution) -> Self {
-        self.resolution = resolution;
+    pub fn with_resolution(self, resolution: StreamResolution) -> Self {
+        self.set_resolution(resolution);
         self
+    }
+
+    /// As [`SignallingClient::with_resolution`], for the sessions that start
+    /// from now on.
+    pub fn set_resolution(&self, resolution: StreamResolution) {
+        *self.asked_resolution() = resolution;
+    }
+
+    fn asked_resolution(&self) -> std::sync::MutexGuard<'_, StreamResolution> {
+        self.resolution
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Sends every request to the region `name`, or with none to the
@@ -220,7 +232,7 @@ impl SignallingClient {
             .header(ACCEPT, JSON)
             .header(CONTENT_TYPE, JSON)
             .header(CLIENT_HEADER, CLIENT_VALUE)
-            .header(DEVICE_INFO_HEADER, self.resolution.device_info())
+            .header(DEVICE_INFO_HEADER, self.asked_resolution().device_info())
             .bearer_auth(token.token.expose());
         let builder = match body {
             Some(body) => builder.json(body),

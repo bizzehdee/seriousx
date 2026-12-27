@@ -2861,7 +2861,7 @@ async fn run_screens(
                                     &mut running,
                                     &mut keyboard_mouse,
                                     &screen.proxy,
-                                    &signed_in.cloud,
+                                    [&signed_in.client, &signed_in.cloud],
                                 );
                                 library_view.show_cloud_games(running.cloud_games);
                             }
@@ -3094,7 +3094,7 @@ async fn run_screens(
                             &mut running,
                             &mut keyboard_mouse,
                             &screen.proxy,
-                            &signed_in.cloud,
+                            [&signed_in.client, &signed_in.cloud],
                         );
                         let again = library_view.show_cloud_games(running.cloud_games);
                         if !library_view.has_cloud() {
@@ -3641,10 +3641,19 @@ fn adopt_saved(
     running: &mut Settings,
     keyboard_mouse: &mut Option<mpsc::UnboundedReceiver<WindowInput>>,
     proxy: &EventLoopProxy<ToWindow>,
-    cloud: &SignallingClient,
+    clients: [&SignallingClient; 2],
 ) -> SessionStart {
+    let [console, cloud] = clients;
     // No session runs, which would have to stay in its region (#238).
     cloud.set_region(saved.cloud_region.name());
+    let resolution = saved.max_resolution.unwrap_or_default();
+    tracing::debug!(
+        max_resolution = resolution.name(),
+        "the highest stream resolution"
+    );
+    for client in [console, cloud] {
+        client.set_resolution(resolution.into());
+    }
     let in_use = window_form(&options.input);
     apply_settings(saved, options);
     text::show_in(Language::wanted(saved.language));
