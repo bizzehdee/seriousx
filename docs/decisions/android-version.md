@@ -52,7 +52,7 @@ Start with A, measure it on a phone, and build B or C only if the copy shows. Th
 
 - Android takes the window's surface away when the app leaves the screen. The client has no handling for that today: it builds its window once.
 - Staying connected in the background needs a foreground service, a notice that stays, and for Google Play a declaration with a video of it.
-- Recommended for the first version: end the session when the app leaves the screen, and say so on return.
+- Decided by the owner on 2026-12-27: the session ends when the app leaves the screen, and the app says so on return.
 - Keeping the screen on is one flag of the window.
 
 ## Building and packaging
@@ -130,7 +130,6 @@ For the owner:
 1. Whether to go on, with the try first.
 2. Which phone or tablet there is to test on, and its Android version.
 3. Whether Google Play is wanted from the start, or the APK alone.
-4. Whether ending the session is right when the app leaves the screen. It is built so.
 
 ## Sources
 
