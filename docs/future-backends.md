@@ -28,7 +28,7 @@ None of this work is part of version 1, except the software H.264 decoder and th
 ## Android
 
 - The owner asked on 2026-12-20 for an Android version, as an APK that users install by hand and an Android App Bundle for Google Play.
-- The research of 2026-12-27 recommends one codebase, starting with a try on a phone ([record](decisions/android-version.md), #220). The owner has not decided yet.
+- The research of 2026-12-27 recommends one codebase, starting with a try on a phone ([record](decisions/android-version.md), #220). It requires a controller and has no touch controls, as the owner decided.
 - The macOS rules above also keep Android possible.
 
 ## Zero-copy for fallback decoders
@@ -49,6 +49,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-27 | Changed | Android requires a controller, as the owner decided (#220). |
 | 2026-12-27 | Changed | Android: what the research recommends, with the MediaCodec output as `Cpu` first (#220). |
 | 2026-12-20 | Changed | Two revision rows from 2026-12-11 moved here from the Decoders table, where they had been put by mistake. |
 | 2026-12-20 | Added | Android: a MediaCodec decoder row and the plan for its research (#220). |

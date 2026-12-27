@@ -4,7 +4,7 @@ Task [#220](https://github.com/bizzehdee/seriousx/issues/220): research of 2026-
 
 ## Recommendation
 
-Go on with one codebase, in this order: a try that compiles and shows a picture on one phone, then an APK to install by hand that needs a controller, then Google Play. The sign-in, console list, session, network and sound code can stay as it is. The video decoder, controllers, token store, app lifecycle and packaging are new work.
+Go on with one codebase, in this order: a try that compiles and shows a picture on one phone, then an APK to install by hand, then Google Play. It requires a controller. The sign-in, console list, session, network and sound code can stay as it is. The video decoder, controllers, token store, app lifecycle and packaging are new work.
 
 Google Play is the uncertain part, not the code. See [Google's rules](#googles-rules).
 
@@ -88,7 +88,7 @@ Other clients of this kind have been on Google Play, by third-party lists. Wheth
 
 ## Touch controls
 
-They are outside version 1 in `plan.md`. A phone without a controller could then only show the menus. Recommended: ask for a controller first, and add touch controls before Google Play, where most users would expect them.
+None. The owner decided on 2026-12-27 that the Android version requires a controller: a controller's buttons on a touch screen would not play well. The menus still work by touch. The app has to say so when no controller is connected, and the description on Google Play too.
 
 ## Testing
 
@@ -102,8 +102,7 @@ The emulator can show the menus and the sign-in. The delay, the decoder, Bluetoo
 4. Controllers and rumble.
 5. The lifecycle, and a layout for small screens.
 6. The signed APK, and its registration in Play Console.
-7. Touch controls.
-8. Google Play: the privacy policy, the forms, the way in for reviewers, and the bundle.
+7. Google Play: the privacy policy, the forms, the way in for reviewers, and the bundle.
 
 ## Open questions
 
@@ -111,9 +110,8 @@ For the owner:
 
 1. Whether to go on, with the try first.
 2. Which phone or tablet there is to test on, and its Android version.
-3. Whether the first APK may ask for a controller, without touch controls.
-4. Whether Google Play is wanted from the start, or the APK alone.
-5. Whether ending the session is right when the app leaves the screen.
+3. Whether Google Play is wanted from the start, or the APK alone.
+4. Whether ending the session is right when the app leaves the screen.
 
 ## Sources
 
