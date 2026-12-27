@@ -39,6 +39,7 @@
   "button.sign_out": "Sair",
   "button.try_again": "Tentar de novo",
   "button.turn_off": "Desligar",
+  "button.turn_on": "Ligar",
 
   "captures.delete": "Excluir",
   "captures.delete_text": "Ele vai para a lixeira do sistema.",
@@ -75,9 +76,11 @@
   "console.off": "Desligado",
   "console.on": "Ligado",
   "console.standby": "Em espera",
+  "console.still_in_standby": "Ainda em espera",
   "console.still_on": "Ainda consta como ligado",
   "console.turn_off_question": "Desligar {console}?",
   "console.turning_off": "Desligando…",
+  "console.turning_on": "Ligando…",
   "console.unknown": "Desconhecido",
   "console.updating": "Atualização do sistema",
 
@@ -258,6 +261,7 @@
   "hint.search": "Buscar",
   "hint.select": "Selecionar",
   "hint.turn_off": "Desligar",
+  "hint.turn_on": "Ligar",
 
   "install.asking": "Pedindo ao console que instale o jogo",
   "install.free": "Há {size} livres no console.",
@@ -645,6 +649,13 @@
   "turn_off.refused": "O console não desligou: o Xbox Live recusou o pedido.",
   "turn_off.remote_off": "O console não desligou: os recursos remotos dele estão desativados. Ative-os nas configurações dele, em Dispositivos e conexões, Recursos remotos.",
   "turn_off.unreachable": "O console não desligou: não foi possível acessar o Xbox Live.",
+
+  "turn_on.no_token": "O console não ligou: não foi possível usar o login.",
+  "turn_on.not_found": "O console não ligou: o Xbox Live não o reconhece como um dos consoles da conta.",
+  "turn_on.not_paired": "O console não ligou: ele não está vinculado à conta.",
+  "turn_on.refused": "O console não ligou: o Xbox Live recusou o pedido.",
+  "turn_on.remote_off": "O console não ligou: os recursos remotos dele estão desativados. Ative-os nas configurações dele, em Dispositivos e conexões, Recursos remotos.",
+  "turn_on.unreachable": "O console não ligou: não foi possível acessar o Xbox Live.",
 
   "uninstall.deletes": "Isso exclui o jogo de {console}. Para jogar lá de novo, será preciso instalá-lo outra vez.",
   "uninstall.deletes_size": "Isso exclui o jogo de {console} e libera {size}. Para jogar lá de novo, será preciso instalá-lo outra vez.",

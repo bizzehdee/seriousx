@@ -1,5 +1,5 @@
-//! Turning a console off through Xbox Live's console command service
-//! (#211, [record](../../../docs/decisions/console-power.md)), with the
+//! Turning a console off and on through Xbox Live's console command service
+//! (#211, #263, [record](../../../docs/decisions/console-power.md)), with the
 //! request that `console_command` sends.
 
 use std::time::{Duration, Instant};
@@ -14,53 +14,88 @@ use seriousx_auth::XboxToken;
 /// The state that the streaming service gives for a console that is on.
 pub(crate) const POWERED_ON: &str = "On";
 
+/// The state of a console that sleeps, and that Xbox Live can wake.
+pub(crate) const STANDBY: &str = "ConnectedStandby";
+
 /// How long a console that was asked to turn off is shown as turning off.
 /// The service was seen to go on reporting "On" for some minutes (#228).
 const TURNING_OFF_FOR: Duration = Duration::from_secs(5 * 60);
+/// How long one that was asked to turn on is shown as turning on. The one
+/// tried was on after 5 s (#263).
+const TURNING_ON_FOR: Duration = Duration::from_secs(60);
 
-/// What became of "Turn off" on a console, as far as the service's reports
-/// tell (#228).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Power {
+    On,
+    Off,
+}
+
+/// What became of a request to turn a console on or off, as far as the
+/// service's reports tell (#228, #263).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum TurnOff {
+pub(crate) enum PowerChange {
     /// It was not asked, or its state changed since.
     #[default]
     NotAsked,
-    /// It was asked, and the service does not report a change yet.
-    Waiting,
+    /// It was asked to turn off, and the service does not report a change
+    /// yet.
+    TurningOff,
     /// It was asked long ago, and the service still reports it as on.
     StillOn,
+    TurningOn,
+    StillInStandby,
 }
 
-/// The consoles that were asked to turn off and that the service has not
-/// reported in another state since (#228).
-#[derive(Debug, Default)]
-pub(crate) struct AskedToTurnOff(Vec<(String, Instant)>);
+struct Asked {
+    server_id: String,
+    power: Power,
+    at: Instant,
+}
 
-impl AskedToTurnOff {
-    /// The console `server_id` was asked at `now`.
-    pub(crate) fn asked(&mut self, server_id: &str, now: Instant) {
+/// The consoles that were asked to turn on or off and that the service has
+/// not reported in another state since (#228).
+#[derive(Default)]
+pub(crate) struct PowerRequests(Vec<Asked>);
+
+impl PowerRequests {
+    /// The console `server_id` was asked to turn to `power` at `now`.
+    pub(crate) fn asked(&mut self, server_id: &str, power: Power, now: Instant) {
         self.forget(server_id);
-        self.0.push((server_id.to_owned(), now));
+        self.0.push(Asked {
+            server_id: server_id.to_owned(),
+            power,
+            at: now,
+        });
     }
 
-    /// The user wants the console `server_id` on again.
+    /// The request to the console `server_id` failed, or a session starts
+    /// on it.
     pub(crate) fn forget(&mut self, server_id: &str) {
-        self.0.retain(|(asked, _)| asked != server_id);
+        self.0.retain(|asked| asked.server_id != server_id);
     }
 
-    /// Says on each of `entries`, newly listed at `now`, what became of
-    /// "Turn off", and forgets those that are no longer on.
+    /// Says on each of `entries`, as listed, what became at `now` of the
+    /// request to it, and forgets the requests that changed its state.
     pub(crate) fn mark(&mut self, entries: &mut [ConsoleEntry], now: Instant) {
         for entry in entries {
-            if entry.power_state != POWERED_ON {
-                self.forget(&entry.server_id);
-            }
-            let asked = self.0.iter().find(|(asked, _)| *asked == entry.server_id);
-            entry.turn_off = match asked {
-                None => TurnOff::NotAsked,
-                Some((_, at)) if now.duration_since(*at) < TURNING_OFF_FOR => TurnOff::Waiting,
-                Some(_) => TurnOff::StillOn,
-            };
+            self.0.retain(|asked| {
+                let before = match asked.power {
+                    Power::On => STANDBY,
+                    Power::Off => POWERED_ON,
+                };
+                asked.server_id != entry.server_id || entry.power_state == before
+            });
+            let mut requests = self.0.iter();
+            let asked = requests.find(|asked| asked.server_id == entry.server_id);
+            entry.change = asked.map_or(PowerChange::NotAsked, |asked| {
+                let waited = now.saturating_duration_since(asked.at);
+                match asked.power {
+                    Power::Off if waited < TURNING_OFF_FOR => PowerChange::TurningOff,
+                    Power::Off => PowerChange::StillOn,
+                    Power::On if waited < TURNING_ON_FOR => PowerChange::TurningOn,
+                    Power::On => PowerChange::StillInStandby,
+                }
+            });
         }
     }
 }
@@ -78,17 +113,34 @@ impl CommandError {
             Self::NoToken => text::turn_off_no_token(),
         }
     }
+
+    /// The line that the picker shows when it did not turn on.
+    pub(crate) fn turn_on_line(self) -> &'static str {
+        match self {
+            Self::RemoteOff => text::turn_on_remote_off(),
+            Self::NotFound => text::turn_on_not_found(),
+            Self::NotPaired => text::turn_on_not_paired(),
+            Self::Refused => text::turn_on_refused(),
+            Self::Unreachable => text::turn_on_unreachable(),
+            Self::NoToken => text::turn_on_no_token(),
+        }
+    }
 }
 
-/// Asks the console `server_id`, as the streaming service lists it, to
-/// turn off, with `token`, a token for the Xbox web API.
-pub(crate) async fn turn_off(
+/// Asks the console `server_id`, as the streaming service lists it, to turn
+/// to `power`, with `token`, a token for the Xbox web API. It is asked once.
+pub(crate) async fn turn(
     commands: &ConsoleCommands,
     token: &XboxToken,
     server_id: &str,
+    power: Power,
 ) -> Result<(), CommandError> {
+    let command = match power {
+        Power::On => "WakeUp",
+        Power::Off => "TurnOff",
+    };
     commands
-        .send(token, server_id, "Power", "TurnOff", serde_json::json!([]))
+        .send(token, server_id, "Power", command, serde_json::json!([]))
         .await
         .map(drop)
 }
@@ -125,7 +177,7 @@ mod tests {
             .respond_with(reply)
             .mount(&server)
             .await;
-        turn_off(&commands(&server), &token(), SERVER_ID).await
+        turn(&commands(&server), &token(), SERVER_ID, Power::Off).await
     }
 
     fn listed(name: &str, power_state: &str) -> ConsoleEntry {
@@ -134,66 +186,106 @@ mod tests {
             server_id: format!("{name}-id"),
             console_type: "XboxSeriesX".to_owned(),
             power_state: power_state.to_owned(),
-            turn_off: TurnOff::NotAsked,
+            change: PowerChange::NotAsked,
         }
     }
 
     /// What `asked` says of Den, listed in `power_state` at `now`.
-    fn den(asked: &mut AskedToTurnOff, power_state: &str, now: Instant) -> TurnOff {
+    fn den(asked: &mut PowerRequests, power_state: &str, now: Instant) -> PowerChange {
         let mut entries = [listed("Den", power_state)];
         asked.mark(&mut entries, now);
-        entries[0].turn_off
+        entries[0].change
     }
 
     #[test]
     fn a_console_asked_to_turn_off_waits_and_then_is_still_on() {
         let start = Instant::now();
-        let mut asked = AskedToTurnOff::default();
-        asked.asked("Den-id", start);
+        let mut asked = PowerRequests::default();
+        asked.asked("Den-id", Power::Off, start);
 
-        assert_eq!(den(&mut asked, "On", start), TurnOff::Waiting);
+        assert_eq!(den(&mut asked, "On", start), PowerChange::TurningOff);
         let late = start + TURNING_OFF_FOR;
         let before = late.checked_sub(Duration::from_secs(1)).unwrap();
-        assert_eq!(den(&mut asked, "On", before), TurnOff::Waiting);
-        assert_eq!(den(&mut asked, "On", late), TurnOff::StillOn);
+        assert_eq!(den(&mut asked, "On", before), PowerChange::TurningOff);
+        assert_eq!(den(&mut asked, "On", late), PowerChange::StillOn);
 
-        asked.asked("Den-id", late);
-        assert_eq!(den(&mut asked, "On", late), TurnOff::Waiting);
+        asked.asked("Den-id", Power::Off, late);
+        assert_eq!(den(&mut asked, "On", late), PowerChange::TurningOff);
     }
 
     #[test]
     fn another_state_ends_the_wait_for_good() {
         let start = Instant::now();
         for after in [Duration::ZERO, TURNING_OFF_FOR] {
-            let mut asked = AskedToTurnOff::default();
-            asked.asked("Den-id", start);
+            let mut asked = PowerRequests::default();
+            asked.asked("Den-id", Power::Off, start);
             let now = start + after;
 
-            assert_eq!(den(&mut asked, "ConnectedStandby", now), TurnOff::NotAsked);
-            assert_eq!(den(&mut asked, "On", now), TurnOff::NotAsked);
+            assert_eq!(
+                den(&mut asked, "ConnectedStandby", now),
+                PowerChange::NotAsked
+            );
+            assert_eq!(den(&mut asked, "On", now), PowerChange::NotAsked);
         }
     }
 
     #[test]
     fn a_session_on_the_console_ends_the_wait() {
         let start = Instant::now();
-        let mut asked = AskedToTurnOff::default();
-        asked.asked("Den-id", start);
+        let mut asked = PowerRequests::default();
+        asked.asked("Den-id", Power::Off, start);
         asked.forget("Den-id");
-        assert_eq!(den(&mut asked, "On", start), TurnOff::NotAsked);
+        assert_eq!(den(&mut asked, "On", start), PowerChange::NotAsked);
     }
 
     #[test]
     fn only_the_console_that_was_asked_is_marked() {
         let start = Instant::now();
-        let mut asked = AskedToTurnOff::default();
-        asked.asked("Den-id", start);
+        let mut asked = PowerRequests::default();
+        asked.asked("Den-id", Power::Off, start);
         let mut entries = [listed("Loft", "On"), listed("Den", "On")];
         asked.mark(&mut entries, start);
         assert_eq!(
-            entries.map(|entry| entry.turn_off),
-            [TurnOff::NotAsked, TurnOff::Waiting]
+            entries.map(|entry| entry.change),
+            [PowerChange::NotAsked, PowerChange::TurningOff]
         );
+    }
+
+    #[test]
+    fn a_console_asked_to_turn_on_waits_and_then_is_still_in_standby() {
+        let start = Instant::now();
+        let mut asked = PowerRequests::default();
+        asked.asked("Den-id", Power::On, start);
+        assert_eq!(den(&mut asked, STANDBY, start), PowerChange::TurningOn);
+        let late = start + TURNING_ON_FOR;
+        assert_eq!(den(&mut asked, STANDBY, late), PowerChange::StillInStandby);
+        assert_eq!(den(&mut asked, "On", late), PowerChange::NotAsked);
+        assert_eq!(den(&mut asked, STANDBY, late), PowerChange::NotAsked);
+
+        // The last request counts.
+        asked.asked("Den-id", Power::Off, start);
+        asked.asked("Den-id", Power::On, start);
+        assert_eq!(den(&mut asked, STANDBY, start), PowerChange::TurningOn);
+    }
+
+    #[tokio::test]
+    async fn turning_on_sends_the_command_that_wakes() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(PATH))
+            .respond_with(answer("OK"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let outcome = turn(&commands(&server), &token(), SERVER_ID, Power::On).await;
+
+        assert_eq!(outcome, Ok(()));
+        let requests: Vec<Request> = server.received_requests().await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
+        assert_eq!(body["type"], "Power");
+        assert_eq!(body["command"], "WakeUp");
+        assert_eq!(body["linkedXboxId"], SERVER_ID);
     }
 
     #[tokio::test]
@@ -210,7 +302,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let outcome = turn_off(&commands(&server), &token(), SERVER_ID).await;
+        let outcome = turn(&commands(&server), &token(), SERVER_ID, Power::Off).await;
 
         assert_eq!(outcome, Ok(()));
         let requests: Vec<Request> = server.received_requests().await.unwrap();
@@ -266,7 +358,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            turn_off(&commands, &token(), SERVER_ID).await,
+            turn(&commands, &token(), SERVER_ID, Power::Off).await,
             Err(CommandError::Unreachable)
         );
     }

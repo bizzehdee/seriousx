@@ -39,6 +39,7 @@
   "button.sign_out": "Sign out",
   "button.try_again": "Try again",
   "button.turn_off": "Turn off",
+  "button.turn_on": "Turn on",
 
   "captures.delete": "Delete",
   "captures.delete_text": "It goes to your system's bin.",
@@ -75,9 +76,11 @@
   "console.off": "Off",
   "console.on": "On",
   "console.standby": "Standby",
+  "console.still_in_standby": "Still in standby",
   "console.still_on": "Still reported as on",
   "console.turn_off_question": "Turn off {console}?",
   "console.turning_off": "Turning off…",
+  "console.turning_on": "Turning on…",
   "console.unknown": "Unknown",
   "console.updating": "System Update",
 
@@ -258,6 +261,7 @@
   "hint.search": "Search",
   "hint.select": "Select",
   "hint.turn_off": "Turn off",
+  "hint.turn_on": "Turn on",
 
   "install.asking": "Asking the console to install the game",
   "install.free": "{size} is free on the console.",
@@ -657,6 +661,13 @@
   "turn_off.refused": "The console did not turn off: Xbox Live refused the request.",
   "turn_off.remote_off": "The console did not turn off: its remote features are off. Turn them on in its settings, under Devices & connections, Remote features.",
   "turn_off.unreachable": "The console did not turn off: Xbox Live could not be reached.",
+
+  "turn_on.no_token": "The console did not turn on: the sign-in could not be used.",
+  "turn_on.not_found": "The console did not turn on: Xbox Live does not know it as one of the account's consoles.",
+  "turn_on.not_paired": "The console did not turn on: it is not paired with the account.",
+  "turn_on.refused": "The console did not turn on: Xbox Live refused the request.",
+  "turn_on.remote_off": "The console did not turn on: its remote features are off. Turn them on in its settings, under Devices & connections, Remote features.",
+  "turn_on.unreachable": "The console did not turn on: Xbox Live could not be reached.",
 
   "uninstall.deletes": "This deletes the game from {console}. To play it there again, you have to install it again.",
   "uninstall.deletes_size": "This deletes the game from {console} and frees {size}. To play it there again, you have to install it again.",

@@ -39,6 +39,7 @@
   "button.sign_out": "Cerrar sesión",
   "button.try_again": "Reintentar",
   "button.turn_off": "Apagar",
+  "button.turn_on": "Encender",
 
   "captures.delete": "Eliminar",
   "captures.delete_text": "Va a la papelera del sistema.",
@@ -75,9 +76,11 @@
   "console.off": "Apagada",
   "console.on": "Encendida",
   "console.standby": "En espera",
+  "console.still_in_standby": "Sigue en espera",
   "console.still_on": "Sigue figurando como encendida",
   "console.turn_off_question": "¿Apagar {console}?",
   "console.turning_off": "Apagándose…",
+  "console.turning_on": "Encendiéndose…",
   "console.unknown": "Desconocido",
   "console.updating": "Actualización del sistema",
 
@@ -258,6 +261,7 @@
   "hint.search": "Buscar",
   "hint.select": "Seleccionar",
   "hint.turn_off": "Apagar",
+  "hint.turn_on": "Encender",
 
   "install.asking": "Pidiendo a la consola que instale el juego",
   "install.free": "Hay {size} libres en la consola.",
@@ -645,6 +649,13 @@
   "turn_off.refused": "La consola no se apagó: Xbox Live rechazó la solicitud.",
   "turn_off.remote_off": "La consola no se apagó: sus características remotas están desactivadas. Actívalas en su configuración, en Dispositivos y conexiones, Características remotas.",
   "turn_off.unreachable": "La consola no se apagó: no se pudo contactar con Xbox Live.",
+
+  "turn_on.no_token": "La consola no se encendió: no se pudo usar el inicio de sesión.",
+  "turn_on.not_found": "La consola no se encendió: Xbox Live no la reconoce como una de las de la cuenta.",
+  "turn_on.not_paired": "La consola no se encendió: no está vinculada a la cuenta.",
+  "turn_on.refused": "La consola no se encendió: Xbox Live rechazó la solicitud.",
+  "turn_on.remote_off": "La consola no se encendió: sus características remotas están desactivadas. Actívalas en su configuración, en Dispositivos y conexiones, Características remotas.",
+  "turn_on.unreachable": "La consola no se encendió: no se pudo contactar con Xbox Live.",
 
   "uninstall.deletes": "Esto elimina el juego de {console}. Para volver a jugarlo allí, tendrás que instalarlo de nuevo.",
   "uninstall.deletes_size": "Esto elimina el juego de {console} y libera {size}. Para volver a jugarlo allí, tendrás que instalarlo de nuevo.",

@@ -22,6 +22,7 @@ use crate::{
     console_drives::Drive,
     console_install::{Download, InstallState, Installs},
     console_library::Game,
+    console_power::{PowerChange, STANDBY},
     console_uninstall::{UninstallError, UninstallState},
     console_view::TURN_OFF_KEY,
     favourite_icon,
@@ -55,9 +56,6 @@ pub(crate) const SEARCH_KEY: egui::Key = egui::Key::F24;
 /// The key that opens the filter: X, on the controller too, where the other
 /// tab turns a console off with it.
 const FILTER_KEY: egui::Key = TURN_OFF_KEY;
-
-/// The power state of a console in standby, in the service's words.
-const STANDBY: &str = "ConnectedStandby";
 
 /// The width of the search field, in points.
 const SEARCH: f32 = 320.0;
@@ -1151,6 +1149,7 @@ impl LibraryView {
             marked: self.marks.of(&tile.product_id),
             free: self.drives.first().filter(|_| tile.to_install).cloned(),
             standby: console.is_some_and(|entry| entry.power_state == STANDBY),
+            turning_on: console.is_some_and(|entry| entry.change == PowerChange::TurningOn),
         };
         let answer = page.show(ui, name, art.as_ref(), install, &mut self.pictures);
         let game = page.game.clone();
@@ -1214,6 +1213,7 @@ impl LibraryView {
                             product_id,
                         })
                     }
+                    PageAnswer::TurnOn => Some(Action::TurnOn(console?.server_id.clone())),
                     PageAnswer::InCloud => game.cloud.map(Action::PlayInCloud),
                     _ => Some(Action::Launch {
                         server_id: console?.server_id.clone(),
@@ -1622,7 +1622,7 @@ mod tests {
             server_id: server_id.to_owned(),
             console_type: "XboxSeriesX".to_owned(),
             power_state: "On".to_owned(),
-            turn_off: crate::console_power::TurnOff::NotAsked,
+            change: crate::console_power::PowerChange::NotAsked,
         }
     }
 

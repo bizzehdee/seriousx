@@ -60,6 +60,8 @@ pub(crate) struct GameNow {
     pub(crate) free: Option<Drive>,
     /// Whether the console is in standby.
     pub(crate) standby: bool,
+    /// Whether it was asked to turn on (#263).
+    pub(crate) turning_on: bool,
     /// The user's marks on it (#256).
     pub(crate) marked: Marked,
 }
@@ -81,6 +83,8 @@ pub(crate) enum PageAnswer {
     Install,
     /// Confirmed that it is to be uninstalled.
     Uninstall,
+    /// Wants the console turned on, for a slow download (#263).
+    TurnOn,
     InCloud,
     /// Gave the game these marks (#256).
     Mark(Marked),
@@ -388,6 +392,11 @@ impl GamePage {
             ui.painter().rect_filled(done, corner, theme::TEXT);
             if is_slow && now.standby {
                 ui.add(egui::Label::new(theme::quiet(text::install_slow_standby())).wrap());
+                if now.turning_on {
+                    ui.label(theme::quiet(text::console_turning_on()));
+                } else if ui.button(text::button_turn_on()).clicked() {
+                    answer = Some(PageAnswer::TurnOn);
+                }
             }
         }
         answer
@@ -698,6 +707,7 @@ mod tests {
             assert!(has(&texts, &state.line()), "{state:?}: {texts:?}");
             assert_eq!(has(&texts, "Install on Den"), button, "{state:?}");
             assert_eq!(has(&texts, text::install_slow_standby()), slow, "{state:?}");
+            assert_eq!(has(&texts, "Turn on"), slow, "{state:?}");
         }
         frame_with(
             &context,
@@ -710,6 +720,44 @@ mod tests {
         );
         let (answer, _) = frame(&context, &mut page, events_for_key(egui::Key::Enter));
         assert_eq!(answer, Some(PageAnswer::Back), "the focus went to Back");
+    }
+
+    #[test]
+    fn a_console_with_a_slow_download_is_turned_on_from_the_page() {
+        let context = theme::new_context();
+        let mut page = page(false, true);
+        page.game.to_install = true;
+        let mut shown = |turning_on, events| {
+            let now = GameNow {
+                install: Some(InstallState::Running {
+                    percent: 42,
+                    slow: true,
+                }),
+                standby: true,
+                turning_on,
+                ..GameNow::default()
+            };
+            let mut answer = None;
+            let mut pictures = RemotePictures::default();
+            let size = vec2(1280.0, 720.0);
+            let texts = theme::testing::frame(&context, size, events, |ui| {
+                answer = page
+                    .show(ui, "Den", None, now.clone(), &mut pictures)
+                    .or(answer.take());
+            });
+            (answer, texts)
+        };
+        let has =
+            |texts: &[(String, egui::Rect)], wanted| texts.iter().any(|(text, _)| text == wanted);
+        shown(false, Vec::new());
+        let (_, texts) = shown(false, Vec::new());
+        let (answer, _) = shown(false, theme::testing::click_on(&texts, "Turn on"));
+        assert_eq!(answer, Some(PageAnswer::TurnOn));
+        let (_, texts) = shown(true, Vec::new());
+        assert!(
+            has(&texts, "Turning on…") && !has(&texts, "Turn on"),
+            "{texts:?}"
+        );
     }
 
     #[test]

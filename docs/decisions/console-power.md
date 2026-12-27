@@ -41,6 +41,15 @@ On 2026-12-23 and 2026-12-24 ([#228](https://github.com/bizzehdee/seriousx/issue
 - The service accepts the request as sent, and the console goes to `ConnectedStandby`. Its power mode was not read.
 - The service goes on reporting `On` after that: for more than 15 s in one try, and for some minutes in another. The exact time was not measured. The picker therefore shows "Turning off…" until the state changes, and "Still reported as on" after five minutes, a limit chosen from those two tries.
 
+## Turning it on
+
+One `WakeUp` was sent on 2026-12-27, with the owner's word, to a console that the service reported in `ConnectedStandby` ([#263](https://github.com/bizzehdee/seriousx/issues/263)). It has the request of `TurnOff` with `command` "WakeUp".
+
+- The service answered `OK` after 1.0 s, with an `opId`.
+- The console list, asked for about every 3 s, still said `ConnectedStandby` after 1 s, and `On` after 5 s.
+
+So the client offers "Turn on" for a console in `ConnectedStandby`, and shows "Turning on…" for up to a minute. What the command does to a console that is already on was not tried: the client does not send it then.
+
 ## Not verified
 
 - The service's answers to each error, on the owner's account.

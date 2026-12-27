@@ -7,7 +7,7 @@ Microsoft does not document the Xbox streaming API. Take every endpoint, header 
 | Microsoft identity platform | Device code request, sign-in polling, token refresh. |
 | Xbox authentication services | The token chain from the Microsoft access token to the XSTS token, and the exchange for the streaming token. |
 | Xbox web APIs | The console list. |
-| Xbox Live console command service | Turning a console off ([record](decisions/console-power.md), #211); the games installed on a console, and launching one ([record](decisions/library.md), #212); installing one, how far the console's downloads are, and uninstalling one ([record](decisions/install.md), #252, #253); the console's drives (#255). With the XSTS token for the Xbox web APIs. |
+| Xbox Live console command service | Turning a console off, and on ([record](decisions/console-power.md), #211, #263); the games installed on a console, and launching one ([record](decisions/library.md), #212); installing one, how far the console's downloads are, and uninstalling one ([record](decisions/install.md), #252, #253); the console's drives (#255). With the XSTS token for the Xbox web APIs. |
 | Xbox Live title service (TitleHub) | The name of the running game, for the window title ([record](decisions/m7-title-name.md), T113); the URLs of the library's art ([record](decisions/library.md), #212). With the XSTS token for the Xbox web APIs. |
 | Microsoft store image server | The library's art, as a PNG of 300 by 300 pixels, fetched over HTTPS with no token, only from `store-images.s-microsoft.com` ([record](decisions/library.md), #212). |
 | Microsoft store catalogue | The URLs of the library's art for the games that TitleHub has none for, by store product ID, with no token, from `displaycatalog.mp.microsoft.com` ([record](decisions/library.md), #240). |
@@ -32,6 +32,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Changed | The console command service also turns a console on (#263). |
 | 2026-12-26 | Changed | The achievements service is also asked in a session, once a minute when the user wants a notice (#260). |
 | 2026-12-26 | Changed | TitleHub and the statistics service are also asked about all of the library's games, for its order (#259). |
 | 2026-12-26 | Changed | The console's downloads and the friends are also asked for, more slowly, for notifications (#258). |

@@ -5,14 +5,15 @@
 use egui::{Color32, Sense, Shape, Stroke, vec2};
 
 use crate::{
-    console_power::{POWERED_ON, TurnOff},
+    console_power::{POWERED_ON, PowerChange, STANDBY},
     library_view::LibraryView,
     logo,
     screens::{Action, ConsoleEntry},
     settings_screen, text, theme,
 };
 
-/// The key that the controller's X is given to egui as.
+/// The key that the controller's X is given to egui as. It also turns a
+/// console on.
 pub(crate) const TURN_OFF_KEY: egui::Key = egui::Key::X;
 
 const PANEL_HEIGHT: f32 = 268.0;
@@ -48,7 +49,7 @@ fn power_state(word: &str) -> String {
     match word {
         POWERED_ON => text::console_on().to_owned(),
         "Off" => text::console_off().to_owned(),
-        "ConnectedStandby" => text::console_standby().to_owned(),
+        STANDBY => text::console_standby().to_owned(),
         "SystemUpdate" => text::console_updating().to_owned(),
         "Unknown" => text::console_unknown().to_owned(),
         _ => spaced(word),
@@ -56,18 +57,43 @@ fn power_state(word: &str) -> String {
 }
 
 /// The state of `entry` as the picker shows it. The service goes on
-/// reporting "On" for a while after "Turn off" (#228).
+/// reporting the state of before for a while after a request (#228).
 fn state(entry: &ConsoleEntry) -> String {
-    match entry.turn_off {
-        TurnOff::NotAsked => power_state(&entry.power_state),
-        TurnOff::Waiting => text::console_turning_off().to_owned(),
-        TurnOff::StillOn => text::console_still_on().to_owned(),
+    match entry.change {
+        PowerChange::NotAsked => power_state(&entry.power_state),
+        PowerChange::TurningOff => text::console_turning_off().to_owned(),
+        PowerChange::StillOn => text::console_still_on().to_owned(),
+        PowerChange::TurningOn => text::console_turning_on().to_owned(),
+        PowerChange::StillInStandby => text::console_still_in_standby().to_owned(),
     }
 }
 
 /// Whether `entry` is on, as far as the client knows, and not turning off.
 fn is_on(entry: &ConsoleEntry) -> bool {
-    entry.power_state == POWERED_ON && entry.turn_off != TurnOff::Waiting
+    entry.power_state == POWERED_ON && entry.change != PowerChange::TurningOff
+}
+
+/// Whether `entry` sleeps, so that it can be turned on, and is not turning
+/// on already (#263). One that is off cannot be reached.
+pub(crate) fn can_turn_on(entry: &ConsoleEntry) -> bool {
+    entry.power_state == STANDBY && entry.change != PowerChange::TurningOn
+}
+
+/// The index of the console that the tab shows large.
+fn selected(entries: &[ConsoleEntry], library: &LibraryView) -> usize {
+    let id = library.console.as_deref();
+    id.and_then(|id| entries.iter().position(|entry| entry.server_id == id))
+        .unwrap_or(0)
+}
+
+/// What the controller's X does on that console, if anything.
+pub(crate) fn power_hint(entries: &[ConsoleEntry], library: &LibraryView) -> Option<&'static str> {
+    let entry = entries.get(selected(entries, library))?;
+    if is_on(entry) {
+        Some(text::hint_turn_off())
+    } else {
+        can_turn_on(entry).then(text::hint_turn_on)
+    }
 }
 
 /// Draws the tab for the consoles `entries`, with the games of `library`.
@@ -77,11 +103,7 @@ pub(crate) fn show(
     entries: &[ConsoleEntry],
     library: &mut LibraryView,
 ) -> Option<Action> {
-    let selected = library
-        .console
-        .as_deref()
-        .and_then(|id| entries.iter().position(|entry| entry.server_id == id))
-        .unwrap_or(0);
+    let selected = selected(entries, library);
     let entry = entries.get(selected)?;
     let mut action = None;
     egui::ScrollArea::vertical()
@@ -162,6 +184,13 @@ fn show_selected(
                 }
                 if on && turn_off_control(ui, entry) {
                     action = Some(Action::TurnOff(index));
+                }
+                // It does no harm, so it is not asked about.
+                if can_turn_on(entry)
+                    && (ui.button(text::button_turn_on()).clicked()
+                        || ui.input(|input| input.key_pressed(TURN_OFF_KEY)))
+                {
+                    action = Some(Action::TurnOn(entry.server_id.clone()));
                 }
             });
         });
@@ -286,7 +315,7 @@ mod tests {
             server_id: format!("{name}-id"),
             console_type: "XboxSeriesX".to_owned(),
             power_state: power_state.to_owned(),
-            turn_off: TurnOff::NotAsked,
+            change: PowerChange::NotAsked,
         }
     }
 
@@ -345,25 +374,62 @@ mod tests {
             "Turn off"
         ));
         let off = [powered("Den", "ConnectedStandby")];
-        let (_, texts) = frame(&context, &off, &mut library, events_for_key(TURN_OFF_KEY));
+        let (action, texts) = frame(&context, &off, &mut library, events_for_key(TURN_OFF_KEY));
+        assert_eq!(action, Some(Action::TurnOn("Den-id".to_owned())));
         assert!(!has(&texts, "Turn off"), "{texts:?}");
         assert!(has(&texts, "Play"), "{texts:?}");
+    }
+
+    #[test]
+    fn only_a_console_in_standby_offers_to_turn_on() {
+        let context = theme::new_context();
+        let mut library = LibraryView::default();
+        for (state, change, offered, shown) in [
+            (STANDBY, PowerChange::NotAsked, true, "Standby"),
+            (
+                STANDBY,
+                PowerChange::StillInStandby,
+                true,
+                "Still in standby",
+            ),
+            (STANDBY, PowerChange::TurningOn, false, "Turning on…"),
+            ("On", PowerChange::NotAsked, false, "On"),
+            ("Off", PowerChange::NotAsked, false, "Off"),
+        ] {
+            let entries = [ConsoleEntry {
+                change,
+                ..powered("Den", state)
+            }];
+            let (_, texts) = frame(&context, &entries, &mut library, Vec::new());
+            assert!(has(&texts, shown) && has(&texts, "Play"), "{texts:?}");
+            assert_eq!(has(&texts, "Turn on"), offered, "{state} {change:?}");
+            let hint = power_hint(&entries, &library);
+            assert_eq!(hint == Some("Turn on"), offered, "{state} {change:?}");
+            let press = if offered {
+                testing::click_on(&texts, "Turn on")
+            } else {
+                events_for_key(TURN_OFF_KEY)
+            };
+            let (action, _) = frame(&context, &entries, &mut library, press);
+            let asks = action == Some(Action::TurnOn("Den-id".to_owned()));
+            assert_eq!(asks, offered, "{state} {change:?}");
+        }
     }
 
     #[test]
     fn a_console_asked_to_turn_off_says_so_until_it_is_still_on() {
         let context = theme::new_context();
         let mut library = LibraryView::default();
-        let asked = |turn_off| {
+        let asked = |change| {
             [ConsoleEntry {
-                turn_off,
+                change,
                 ..powered("Den", "On")
             }]
         };
 
         let (_, texts) = frame(
             &context,
-            &asked(TurnOff::Waiting),
+            &asked(PowerChange::TurningOff),
             &mut library,
             events_for_key(TURN_OFF_KEY),
         );
@@ -373,7 +439,7 @@ mod tests {
             assert!(!has(&texts, gone), "{gone}: {texts:?}");
         }
 
-        let still = asked(TurnOff::StillOn);
+        let still = asked(PowerChange::StillOn);
         let (_, texts) = frame(&context, &still, &mut library, Vec::new());
         assert!(has(&texts, "Still reported as on"), "{texts:?}");
         assert!(has(&texts, "Turn off"), "{texts:?}");

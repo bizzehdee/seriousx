@@ -39,6 +39,7 @@
   "button.sign_out": "Se déconnecter",
   "button.try_again": "Réessayer",
   "button.turn_off": "Éteindre",
+  "button.turn_on": "Allumer",
 
   "captures.delete": "Supprimer",
   "captures.delete_text": "Il va dans la corbeille de votre système.",
@@ -75,9 +76,11 @@
   "console.off": "Éteinte",
   "console.on": "Allumée",
   "console.standby": "En veille",
+  "console.still_in_standby": "Toujours en veille",
   "console.still_on": "Toujours signalée comme allumée",
   "console.turn_off_question": "Éteindre {console} ?",
   "console.turning_off": "Extinction…",
+  "console.turning_on": "Allumage…",
   "console.unknown": "Inconnu",
   "console.updating": "Mise à jour du système",
 
@@ -258,6 +261,7 @@
   "hint.search": "Rechercher",
   "hint.select": "Sélectionner",
   "hint.turn_off": "Éteindre",
+  "hint.turn_on": "Allumer",
 
   "install.asking": "Demande d'installation envoyée à la console",
   "install.free": "{size} sont libres sur la console.",
@@ -645,6 +649,13 @@
   "turn_off.refused": "La console ne s'est pas éteinte : Xbox Live a refusé la demande.",
   "turn_off.remote_off": "La console ne s'est pas éteinte : ses fonctionnalités à distance sont désactivées. Activez-les dans ses paramètres, sous Appareils et connexions, Fonctionnalités à distance.",
   "turn_off.unreachable": "La console ne s'est pas éteinte : Xbox Live est injoignable.",
+
+  "turn_on.no_token": "La console ne s'est pas allumée : la connexion au compte n'a pas pu être utilisée.",
+  "turn_on.not_found": "La console ne s'est pas allumée : Xbox Live ne la reconnaît pas parmi celles du compte.",
+  "turn_on.not_paired": "La console ne s'est pas allumée : elle n'est pas associée au compte.",
+  "turn_on.refused": "La console ne s'est pas allumée : Xbox Live a refusé la demande.",
+  "turn_on.remote_off": "La console ne s'est pas allumée : ses fonctionnalités à distance sont désactivées. Activez-les dans ses paramètres, sous Appareils et connexions, Fonctionnalités à distance.",
+  "turn_on.unreachable": "La console ne s'est pas allumée : Xbox Live est injoignable.",
 
   "uninstall.deletes": "Le jeu sera supprimé de {console}. Pour y rejouer, il faudra le réinstaller.",
   "uninstall.deletes_size": "Le jeu sera supprimé de {console}, ce qui libère {size}. Pour y rejouer, il faudra le réinstaller.",

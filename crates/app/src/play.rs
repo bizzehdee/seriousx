@@ -71,7 +71,7 @@ use crate::{
     console_drives::Drive,
     console_install::Download,
     console_library::Game,
-    console_power::{self, AskedToTurnOff},
+    console_power::{self, Power, PowerRequests},
     console_uninstall::UninstallError,
     controller_hold::ControllerHold,
     controller_list::ControllerList,
@@ -2377,6 +2377,10 @@ fn open_owned<'a>(
     })
 }
 
+/// A console being asked to turn on (#263): its server ID, and what came of
+/// it.
+type TurnOnAsk<'a> = Pin<Box<dyn Future<Output = (String, Result<(), CommandError>)> + 'a>>;
+
 /// An install being asked for (#252): the server ID, the product ID, and
 /// whether the console took it.
 type InstallAsk<'a> =
@@ -2588,8 +2592,12 @@ async fn run_screens(
     let mut friends_online = FriendsOnline::default();
     let mut redraw = tokio::time::interval(SCREEN_REDRAW);
     let mut spinner = tokio::time::interval(loading::REDRAW);
-    // The consoles that were asked to turn off (#228).
-    let mut turning_off = AskedToTurnOff::default();
+    // The consoles that were asked to turn on or off (#228).
+    let mut power_requests = PowerRequests::default();
+    // The consoles still to be asked to turn on, and the one being asked
+    // (#263).
+    let mut to_turn_on: VecDeque<String> = VecDeque::new();
+    let mut turning_on: Option<TurnOnAsk<'_>> = None;
     // The consoles being asked for again, for their states (#227).
     let mut relisting = None;
     // The cloud token being asked for, for the regions that come with it,
@@ -2622,6 +2630,8 @@ async fn run_screens(
                         cloud_list = None;
                         owned_list = None;
                         asking_progress = None;
+                        to_turn_on.clear();
+                        turning_on = None;
                         installs_to_ask.clear();
                         asking_install = None;
                         uninstalls_to_ask.clear();
@@ -2647,6 +2657,8 @@ async fn run_screens(
                     asking_progress = None;
                     library_view.cloud_updating = false;
                     library_view.owned_given_up();
+                    to_turn_on.clear();
+                    turning_on = None;
                     installs_to_ask.clear();
                     asking_install = None;
                     uninstalls_to_ask.clear();
@@ -2657,7 +2669,7 @@ async fn run_screens(
                     asking_downloads = None;
                     library_view.installs.given_up(Instant::now());
                     if let Place::Console(console) = &place {
-                        turning_off.forget(&console.server_id);
+                        power_requests.forget(&console.server_id);
                     }
                     screen
                         .draw_screen(
@@ -2905,6 +2917,15 @@ async fn run_screens(
                     installs_to_ask.push_back((server_id, product_id));
                     (shown.clone(), None)
                 }
+                Action::TurnOn(server_id) => {
+                    tracing::info!("asking a console to turn on");
+                    let now = Instant::now();
+                    power_requests.asked(&server_id, Power::On, now);
+                    let mut after = screens::told(&shown, None);
+                    power_requests.mark(screens::shown_consoles(&mut after), now);
+                    to_turn_on.push_back(server_id);
+                    (after, None)
+                }
                 Action::Uninstall {
                     server_id,
                     product_id,
@@ -3039,6 +3060,14 @@ async fn run_screens(
                 product_id,
             ));
         }
+        if turning_on.is_none()
+            && let Some(server_id) = to_turn_on.pop_front()
+        {
+            turning_on = Some(Box::pin(async move {
+                let result = turn(manager, &server_id, Power::On).await;
+                (server_id, result)
+            }));
+        }
         if asking_install.is_none()
             && let Some((server_id, product_id)) = installs_to_ask.pop_front()
         {
@@ -3164,10 +3193,14 @@ async fn run_screens(
                     Step::ArtFetched => library_view.art_updated(),
                     mut step => {
                         match &mut step {
-                            Step::Listed(Ok(entries)) => turning_off.mark(entries, Instant::now()),
+                            Step::Listed(Ok(entries)) => power_requests.mark(entries, Instant::now()),
                             Step::TurnedOff(result) => {
                                 if let Some(console) = screens::asked_to_turn_off(&shown, result) {
-                                    turning_off.asked(&console.server_id, Instant::now());
+                                    power_requests.asked(
+                                        &console.server_id,
+                                        Power::Off,
+                                        Instant::now(),
+                                    );
                                 }
                             }
                             _ => {}
@@ -3221,6 +3254,16 @@ async fn run_screens(
                 uninstalling = None;
                 tracing::info!(done = result.is_ok(), "an uninstall ended");
                 library_view.uninstalled(&server_id, &product_id, result, Instant::now());
+            }
+            (server_id, result) = next_list(&mut turning_on) => {
+                turning_on = None;
+                if let Err(error) = result {
+                    tracing::info!(%error, "a console did not turn on");
+                    power_requests.forget(&server_id);
+                    shown = screens::told(&shown, Some(error.turn_on_line()));
+                    let consoles = screens::shown_consoles(&mut shown);
+                    power_requests.mark(consoles, Instant::now());
+                }
             }
             (server_id, product_id, result) = next_list(&mut asking_install) => {
                 asking_install = None;
@@ -3279,7 +3322,7 @@ async fn run_screens(
                 match listed {
                     Ok(list) => {
                         let mut entries = screens::entries(&list);
-                        turning_off.mark(&mut entries, Instant::now());
+                        power_requests.mark(&mut entries, Instant::now());
                         shown = screens::after_relist(&shown, entries);
                     }
                     Err(error) => {
@@ -3637,7 +3680,9 @@ fn start_job<'a>(
         }),
         Job::SignOut => Box::pin(async { Step::SignedOut(manager.sign_out().await) }),
         Job::TurnOff(console) => {
-            Box::pin(async move { Step::TurnedOff(turn_off(manager, &console.server_id).await) })
+            Box::pin(
+                async move { Step::TurnedOff(turn(manager, &console.server_id, Power::Off).await) },
+            )
         }
         // `run_screens` runs a session itself and never passes one here;
         // were it passed, the consoles are listed again.
@@ -3676,17 +3721,18 @@ fn open_library(
     Some(Job::ListGames(server_id))
 }
 
-/// Asks the console `server_id` to turn off with the web token (#211).
-async fn turn_off(manager: &TokenManager, server_id: &str) -> Result<(), CommandError> {
+/// Asks the console `server_id` to turn to `power` with the web token
+/// (#211, #263).
+async fn turn(manager: &TokenManager, server_id: &str, power: Power) -> Result<(), CommandError> {
     let token = manager.web_token().await.map_err(|error| {
-        tracing::warn!(%error, "no token to turn the console off");
+        tracing::warn!(%error, "no token to turn the console on or off");
         CommandError::NoToken
     })?;
     let commands = ConsoleCommands::new().map_err(|error| {
         tracing::warn!(%error, "the console command service cannot be asked");
         CommandError::Unreachable
     })?;
-    console_power::turn_off(&commands, &token, server_id).await
+    console_power::turn(&commands, &token, server_id, power).await
 }
 
 /// The end of the running job, or never when none runs.

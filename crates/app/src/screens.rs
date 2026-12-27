@@ -19,7 +19,7 @@ use crate::{
     cloud_library::CloudGame,
     config::SessionStart,
     console_command::CommandError,
-    console_power::TurnOff,
+    console_power::PowerChange,
     console_view, loading, main_frame,
     platform_output::is_openable,
     release_check::{self, Releases},
@@ -112,8 +112,8 @@ pub(crate) struct ConsoleEntry {
     /// The model, in the service's words, such as "XboxSeriesX".
     pub(crate) console_type: String,
     pub(crate) power_state: String,
-    /// What became of "Turn off" on it (#228).
-    pub(crate) turn_off: TurnOff,
+    /// What became of a request to turn it on or off (#228).
+    pub(crate) change: PowerChange,
 }
 
 /// The consoles of `list`, in its order.
@@ -125,7 +125,7 @@ pub(crate) fn entries(list: &ConsoleList) -> Vec<ConsoleEntry> {
             server_id: console.server_id().to_owned(),
             console_type: console.console_type().to_owned(),
             power_state: console.power_state().to_owned(),
-            turn_off: TurnOff::NotAsked,
+            change: PowerChange::NotAsked,
         })
         .collect()
 }
@@ -222,6 +222,8 @@ pub(crate) enum Action {
         server_id: String,
         product_id: String,
     },
+    /// Asked to turn the console of this server ID on (#263).
+    TurnOn(String),
     /// Said whether newer releases are looked for (#218).
     CheckReleases(bool),
     /// Did this on the settings screen.
@@ -314,6 +316,26 @@ pub(crate) fn before_relist(screen: &UiScreen) -> UiScreen {
             ended: Some(Ended::AskedToTurnOff),
             stage,
         } => picker(None, stage.clone()),
+        _ => screen.clone(),
+    }
+}
+
+/// The consoles to choose from on `screen`; none on another screen.
+pub(crate) fn shown_consoles(screen: &mut UiScreen) -> &mut [ConsoleEntry] {
+    match screen {
+        UiScreen::Consoles {
+            stage: PickerStage::Choosing(entries),
+            ..
+        } => entries,
+        _ => &mut [],
+    }
+}
+
+/// The picker with `line` above it, in place of the one there (#263).
+/// Another screen stays as it is.
+pub(crate) fn told(screen: &UiScreen, line: Option<&'static str>) -> UiScreen {
+    match screen {
+        UiScreen::Consoles { stage, .. } => picker(line.map(Ended::Told), stage.clone()),
         _ => screen.clone(),
     }
 }
@@ -818,7 +840,12 @@ pub(crate) fn show(
                     tab @ (Tab::Library | Tab::Friends | Tab::Captures) => tab,
                     Tab::Consoles | Tab::Settings => Tab::Consoles,
                 };
-                let hints = picker_hints(tab, library.page_open(), library.friends.plays_known);
+                let power = match stage {
+                    PickerStage::Choosing(entries) => console_view::power_hint(entries, library),
+                    _ => None,
+                };
+                let hints =
+                    picker_hints(tab, library.page_open(), library.friends.plays_known, power);
                 let (chosen, action) = main_frame::show(ui, Some(tab), battery, &hints, |ui| {
                     show_ended(ui, ended.as_ref());
                     let newer = releases.newer.filter(|_| tab == Tab::Consoles);
@@ -877,8 +904,13 @@ pub(crate) fn shows_captures(screen: &UiScreen, library: &LibraryView) -> bool {
 
 /// What the controller's buttons do on `tab` of the picker.
 /// `page` is whether the page of a game shows, and `plays` whether a friend
-/// plays a game that can be opened.
-fn picker_hints(tab: Tab, page: bool, plays: bool) -> Vec<main_frame::Hint> {
+/// plays a game that can be opened; `power` is what X does on a console.
+fn picker_hints(
+    tab: Tab,
+    page: bool,
+    plays: bool,
+    power: Option<&'static str>,
+) -> Vec<main_frame::Hint> {
     let mut hints = match tab {
         Tab::Library if page => vec![("A", text::hint_select()), ("B", text::button_back())],
         Tab::Library => vec![
@@ -890,7 +922,11 @@ fn picker_hints(tab: Tab, page: bool, plays: bool) -> Vec<main_frame::Hint> {
         Tab::Friends => Vec::new(),
         Tab::Captures => vec![("A", text::hint_select())],
         Tab::Consoles | Tab::Settings => {
-            vec![("A", text::hint_select()), ("X", text::hint_turn_off())]
+            let power = power.map(|power| ("X", power));
+            [("A", text::hint_select())]
+                .into_iter()
+                .chain(power)
+                .collect()
         }
     };
     hints.extend(main_frame::tab_hints());
@@ -1140,6 +1176,19 @@ mod tests {
             let shown = picker(Some(ended), choosing.clone());
             assert_eq!(before_relist(&shown), shown);
         }
+    }
+
+    #[test]
+    fn a_line_replaces_the_one_above_the_picker_and_no_other_screen() {
+        let choosing = PickerStage::Choosing(vec![entry("Den")]);
+        let mut shown = picker(Some(Ended::AskedToTurnOff), choosing.clone());
+        assert_eq!(told(&shown, None), picker(None, choosing.clone()));
+        let line = CommandError::Refused.turn_on_line();
+        let after = picker(Some(Ended::Told(line)), choosing);
+        assert_eq!(told(&shown, Some(line)), after);
+        assert_eq!(told(&UiScreen::Checking, Some(line)), UiScreen::Checking);
+        assert_eq!(shown_consoles(&mut shown).len(), 1);
+        assert!(shown_consoles(&mut UiScreen::Checking).is_empty());
     }
 
     #[test]
@@ -1396,7 +1445,7 @@ mod tests {
             server_id: format!("{name}-id"),
             console_type: "XboxSeriesX".to_owned(),
             power_state: "On".to_owned(),
-            turn_off: TurnOff::NotAsked,
+            change: PowerChange::NotAsked,
         }
     }
 

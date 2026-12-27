@@ -41,6 +41,10 @@ Status: the region (#238) is tested without the service, and the list of games w
 
 The "Friends" tab, between "My library" and "Settings", lists the user's friends on Xbox Live (#250, [record](decisions/friends.md)): the picture, the gamertag, and what the friend plays, "Online", or the day last seen. Those online come first, with a green dot, and then by name. It is asked for when the tab shows and then once a minute, in the window's language; not in a session, nor while another tab shows. After a failure the friends of before stay, with a line that says why. The controller goes down the list with the D-pad. The row of a friend who plays a game of the library, installed, owned or in the cloud, says "See the game", and choosing it opens the [page of the game](#my-library); "Back" there returns to the friends (#262). The game is found by its title ID, also before "My library" was opened. There is no chat, no party, and no adding or removing of friends.
 
+### Turning the console on
+
+A console in standby has "Turn on" in its panel, and beside the line about a slow download on the [page of a game](#my-library) (#263, [record](decisions/console-power.md)); X on a controller presses it. It asks nothing, as it does no harm, and sends one request to Xbox Live's console command service. The console shows "Turning on…" until the service reports another state, and after a minute "Still in standby", with "Turn on" again. When the request fails, a line above the consoles says why. A console that is fully off cannot be reached, and has no button.
+
 ### Captures
 
 The "Captures" tab, between "Friends" and "Settings", shows the recordings, replays and screenshots that the client saved, the newest first (#261): a small picture of each screenshot, a sign for each video, and the kind, the day in UTC and the size. It reads the two folders of the settings each time that it opens. Only files with the client's own names show, and no links; a recording saved under another name does not. Choosing one opens a panel with "Open", in the system's own program, "Show in folder", and "Delete", which asks first and moves the file to the system's bin. The client never deletes one itself: without a bin the file stays, with a line that says so, or Windows asks.
@@ -231,6 +235,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | Added | Turning a console in standby on (#263). |
 | 2026-12-26 | Added | The game of a friend opens its page (#262). |
 | 2026-12-26 | Added | The "Captures" tab (#261). |
 | 2026-12-26 | Added | Achievements during a session (#260). |

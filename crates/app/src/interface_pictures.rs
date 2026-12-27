@@ -27,6 +27,7 @@ use crate::{
     console_drives::Drive,
     console_install::tests::download,
     console_library::Game,
+    console_power::{PowerChange, STANDBY},
     console_uninstall::UninstallError,
     delay_overlay,
     filter_panel::{self, FilterPanel},
@@ -183,7 +184,7 @@ fn console(name: &str, model: &str, power_state: &str) -> ConsoleEntry {
         server_id: name.to_owned(),
         console_type: model.to_owned(),
         power_state: power_state.to_owned(),
-        turn_off: crate::console_power::TurnOff::NotAsked,
+        change: crate::console_power::PowerChange::NotAsked,
     }
 }
 
@@ -307,6 +308,28 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
     let choosing =
         |entries: &[ConsoleEntry]| screens::picker(None, PickerStage::Choosing(entries.to_vec()));
     let signed_out = AuthState::SignedOut;
+    let asleep = [
+        ("consoles-standby", PowerChange::NotAsked),
+        ("consoles-turning-on", PowerChange::TurningOn),
+    ];
+    for (name, change) in asleep {
+        let mut sleeps = console("Living room", "XboxSeriesX", STANDBY);
+        sleeps.change = change;
+        let mut screen = UiScreen::Consoles {
+            ended: None,
+            stage: PickerStage::Choosing(vec![sleeps]),
+        };
+        take(name, window, 6, &mut |ui| {
+            screens::show(
+                ui,
+                &mut screen,
+                &signed_out,
+                None,
+                &mut library(Tab::Consoles),
+                &mut Releases::default(),
+            );
+        });
+    }
 
     for (name, size, entries) in [
         ("consoles", window, &consoles[..]),
