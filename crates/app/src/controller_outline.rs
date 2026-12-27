@@ -485,7 +485,7 @@ fn draw(
                     area.center() - vec2(0.0, up),
                     egui::Align2::CENTER_CENTER,
                     part.text,
-                    egui::FontId::proportional(theme::SMALL),
+                    label_font(&painter, part.text, text_room(part.place, area)),
                     text_color,
                 );
             }
@@ -524,6 +524,35 @@ fn draw(
         }
     }
     response.clicked().then_some(hovered).flatten()
+}
+
+/// The width that the text of a part at `place`, which fills `area`, has
+/// inside its line.
+fn text_room(place: Place, area: Rect) -> f32 {
+    let inside = area.width() - 2.0 * (LINE + 1.0);
+    match place {
+        // The circle is narrower at the top and the foot of the text.
+        Place::Circle { .. } => {
+            let half = theme::SMALL / 2.0;
+            2.0 * ((inside / 2.0).powi(2) - half.powi(2)).max(0.0).sqrt()
+        }
+        _ => inside,
+    }
+}
+
+/// The font for `text` in a part with `room` for it: that of small text, or
+/// smaller where the picture is too small for that, as on a phone (#281).
+fn label_font(painter: &egui::Painter, text: &str, room: f32) -> egui::FontId {
+    let font = egui::FontId::proportional(theme::SMALL);
+    let width = painter
+        .layout_no_wrap(text.to_owned(), font.clone(), theme::TEXT)
+        .size()
+        .x;
+    if width <= room {
+        font
+    } else {
+        egui::FontId::proportional((theme::SMALL * room / width).max(1.0))
+    }
 }
 
 /// A triangle in the middle of `area` pointing in `direction`.
@@ -707,6 +736,64 @@ mod tests {
         assert_eq!(hit((500.0, 400.0)), None);
         assert_eq!(hit((265.0, 28.0)), None);
         assert_eq!(hit((900.0, 500.0)), None);
+    }
+
+    #[test]
+    fn the_text_of_each_button_is_inside_it_on_a_phone() {
+        let map = ButtonMap::default();
+        for language in text::Language::all() {
+            text::show_in(language);
+            // The room that a phone's page leaves the picture, and less.
+            for width in [360.0, 440.0] {
+                let context = theme::new_context();
+                let mut origin = Pos2::ZERO;
+                let mut scale = 1.0;
+                let mut texts = Vec::new();
+                for _ in 0..2 {
+                    texts = theme::testing::frame(
+                        &context,
+                        vec2(width, 540.0),
+                        Vec::new(),
+                        &mut |ui: &mut egui::Ui| {
+                            origin = ui.cursor().min;
+                            scale = ui.available_width() / LAYOUT.x;
+                            show(
+                                ui,
+                                &Shown {
+                                    map: &map,
+                                    waiting: None,
+                                    enabled: true,
+                                    lit: None,
+                                },
+                            );
+                        },
+                    );
+                }
+                for button in ALL_BUTTONS {
+                    if dpad_arrow(button).is_some() {
+                        continue;
+                    }
+                    let (min, max) = match place(button) {
+                        Place::Circle {
+                            centre: (x, y),
+                            radius,
+                        } => ((x - radius, y - radius), (x + radius, y + radius)),
+                        Place::Box { min, max }
+                        | Place::Tab { min, max }
+                        | Place::Arm { min, max } => (min, max),
+                    };
+                    let label = short_label(button);
+                    let (_, drawn) = texts.iter().find(|(text, _)| text == label).unwrap();
+                    let left = origin.x + min.0 * scale;
+                    let right = origin.x + max.0 * scale;
+                    assert!(
+                        left < drawn.left() && drawn.right() < right,
+                        "{}: {label} at {drawn:?}, not in {left} to {right}",
+                        language.tag()
+                    );
+                }
+            }
+        }
     }
 
     #[test]

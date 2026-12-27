@@ -745,10 +745,19 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
     remap.open_remap();
     remap.remap.as_mut().unwrap().pad = true;
     settings.push(("settings-remap-pad".to_owned(), remap));
+    let mut remap = draft();
+    remap.open_remap();
+    settings.push(("settings-remap-phone".to_owned(), remap));
     for (name, draft) in settings {
+        // The height that a phone's UI has, in points.
+        let size = if name.ends_with("-phone") {
+            (960, 540)
+        } else {
+            window
+        };
         let mut screen = screens::open_settings(&choosing(&consoles), draft);
         let mut library = library(Tab::Consoles);
-        take(&name, window, 13, &mut |ui| {
+        take(&name, size, 13, &mut |ui| {
             screens::show(
                 ui,
                 &mut screen,

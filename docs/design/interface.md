@@ -9,7 +9,7 @@ How the client's own screens look, chosen by the owner on 2026-12-22 from mock-u
 - The focus is always the same: a white outline with a gap inside it.
 - Red fills only a button that ends something. Green marks only something that is on. A word always says the same as the colour.
 - No Xbox logo, no Xbox green (`#107C10`), and no coloured A, B, X and Y.
-- No text is smaller than 16 points, so that it can be read on a 24" 1080p monitor at an office viewing distance.
+- No text is smaller than 16 points, so that it can be read on a 24" 1080p monitor at an office viewing distance. The words on the buttons of the [controller's picture](#the-controller) are the exception: where the picture is small, as on a phone, they shrink to stay inside their buttons (#281).
 
 ## Colours
 
@@ -95,3 +95,4 @@ None.
 | 2026-12-26 | Added | The captures, and a fifth tab (#261). |
 | 2026-12-27 | Added | The two places of the captures (#266). |
 | 2026-12-27 | Added | Where the pictures for Google Play come from (#278). |
+| 2026-12-27 | Changed | Words in the picture of the controller shrink to fit their buttons on a phone (#281). |
