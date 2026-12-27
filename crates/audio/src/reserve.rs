@@ -8,8 +8,11 @@ use crate::SAMPLE_RATE;
 /// Samples for each channel in one millisecond.
 const MS: usize = SAMPLE_RATE as usize / 1000;
 
-/// The reserve at the start, and the least: 40 ms.
+/// The least reserve, and the one at the start on computers: 40 ms.
 pub(crate) const LEAST: usize = 40 * MS;
+/// The reserve at the start on phones, whose Wi-Fi and blocks of up to 20 ms
+/// used up the least in the first seconds of a session (#277): 60 ms.
+pub(crate) const PHONE_START: usize = 60 * MS;
 /// The most: 100 ms, as later sound is noticed beside the picture.
 const MOST: usize = 100 * MS;
 /// What it grows by when the sound ran dry.
@@ -38,9 +41,10 @@ pub(crate) struct Reserve {
 }
 
 impl Reserve {
-    pub(crate) fn new() -> Self {
+    /// A reserve that starts at `start` samples for each channel.
+    pub(crate) fn starting_at(start: usize) -> Self {
         Self {
-            target: LEAST,
+            target: start.clamp(LEAST, MOST),
             least_left: usize::MAX,
             played: 0,
         }
@@ -91,7 +95,7 @@ mod tests {
 
     #[test]
     fn it_grows_each_time_that_the_sound_runs_dry_up_to_the_most() {
-        let mut reserve = Reserve::new();
+        let mut reserve = Reserve::starting_at(LEAST);
         reserve.ran_dry();
         assert_eq!(reserve.target(), 60 * MS);
 
@@ -104,7 +108,7 @@ mod tests {
 
     #[test]
     fn it_grows_before_the_sound_runs_dry_but_not_at_every_call() {
-        let mut reserve = Reserve::new();
+        let mut reserve = Reserve::starting_at(LEAST);
         play(&mut reserve, 20 * MS, 3);
 
         play(&mut reserve, 2 * MS, 1);
@@ -114,7 +118,7 @@ mod tests {
 
     #[test]
     fn it_shrinks_slowly_to_the_least_while_much_is_left() {
-        let mut reserve = Reserve::new();
+        let mut reserve = Reserve::starting_at(LEAST);
         reserve.ran_dry();
 
         play(&mut reserve, 30 * MS, 20);
@@ -126,7 +130,7 @@ mod tests {
 
     #[test]
     fn one_call_that_used_most_of_it_keeps_it() {
-        let mut reserve = Reserve::new();
+        let mut reserve = Reserve::starting_at(LEAST);
         reserve.ran_dry();
 
         play(&mut reserve, 30 * MS, 10);

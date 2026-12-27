@@ -1,6 +1,9 @@
 use std::collections::VecDeque;
 
-use crate::{CHANNELS, SAMPLE_RATE, reserve::Reserve};
+use crate::{
+    CHANNELS, SAMPLE_RATE,
+    reserve::{self, Reserve},
+};
 
 /// The most that may wait, in samples for each channel: 200 ms. More would
 /// put the sound behind the picture.
@@ -117,9 +120,15 @@ impl PlayoutStats {
 
 impl Playout {
     pub fn new(catch_up: CatchUp) -> Self {
+        Self::with_reserve(catch_up, reserve::LEAST)
+    }
+
+    /// As [`Playout::new`], with a reserve that starts at `start` samples for
+    /// each channel.
+    pub(crate) fn with_reserve(catch_up: CatchUp, start: usize) -> Self {
         Self {
             samples: VecDeque::new(),
-            reserve: Reserve::new(),
+            reserve: Reserve::starting_at(start),
             playing: false,
             dropped: 0,
             underruns: 0,
@@ -291,7 +300,7 @@ impl Playout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::reserve::LEAST as START_LEVEL;
+    use crate::reserve::{LEAST as START_LEVEL, PHONE_START};
 
     /// The levels at which the sound is late and has caught up, with the
     /// reserve of the start.
@@ -555,6 +564,23 @@ mod tests {
 
         assert_eq!(playout.stats().reserve, START_LEVEL);
         assert_eq!(dry[1..].iter().sum::<u64>(), 0, "{dry:?}");
+    }
+
+    #[test]
+    fn a_larger_start_waits_for_as_much_and_shrinks_on_even_packets() {
+        let mut playout = Playout::with_reserve(CatchUp::Drop, PHONE_START);
+        playout.push(&ramp(1, PHONE_START - 1));
+        let mut output = vec![9.0; 2];
+        playout.fill(&mut output, 2);
+        assert_eq!(output, [0.0; 2], "too little waits to start");
+        playout.push(&ramp(PHONE_START, 1));
+        playout.fill(&mut output, 2);
+        assert_eq!(output, ramp(1, 1));
+
+        run_over_wifi(&mut playout, 200, |_| false);
+
+        assert_eq!(playout.stats().reserve, START_LEVEL);
+        assert_eq!(playout.stats().underruns, 0);
     }
 
     #[test]

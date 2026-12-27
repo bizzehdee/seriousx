@@ -11,6 +11,7 @@ use cpal::{
 use crate::{
     AudioBlock, CatchUp, Playout, PlayoutStats, SAMPLE_RATE,
     dry_watch::DryWatch,
+    reserve,
     sound_measure::{Callback, SoundFigures, SoundMeasure},
 };
 
@@ -37,6 +38,13 @@ pub(crate) struct Offer {
 const DEVICE_PERIOD: Option<u32> = Some(256);
 #[cfg(not(target_os = "linux"))]
 const DEVICE_PERIOD: Option<u32> = None;
+
+/// The sound that waits at the start, in samples for each channel.
+const START_RESERVE: usize = if cfg!(target_os = "android") {
+    reserve::PHONE_START
+} else {
+    reserve::LEAST
+};
 
 /// The buffer sizes to try, in order: the period above, where there is
 /// one, then the system's default.
@@ -111,7 +119,7 @@ impl AudioOutput {
             .collect();
         let offer = choose(&offers)?;
         let shared = Arc::new(Mutex::new(Shared {
-            playout: Playout::new(catch_up),
+            playout: Playout::with_reserve(catch_up, START_RESERVE),
             measure: measure.then(SoundMeasure::new),
             dry: DryWatch::new(),
         }));
