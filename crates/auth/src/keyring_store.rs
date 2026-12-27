@@ -1,6 +1,11 @@
 //! The refresh token in the operating system's credential store.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    thread,
+    time::{Duration, Instant},
+};
 
 use keyring_core::{Entry, Error as KeyringError};
 
@@ -11,11 +16,18 @@ use crate::{
 
 const SERVICE_NAME: &str = "seriousx";
 const ACCOUNT_NAME: &str = "microsoft-refresh-token";
+/// How long after a save "no entry" is doubted. Windows was seen to report
+/// it for a credential that it had just stored (#164).
+const DOUBT: Duration = Duration::from_secs(2);
+/// How long to wait before asking again.
+const PAUSE: Duration = Duration::from_millis(20);
 
 /// Stores the refresh token in Windows Credential Manager or in the Linux
 /// Secret Service.
 pub struct KeyringStore {
     entry: Entry,
+    /// Until when "no entry" is doubted, as this run has just saved.
+    doubted_until: Mutex<Option<Instant>>,
 }
 
 impl KeyringStore {
@@ -32,7 +44,47 @@ impl KeyringStore {
         let entry =
             Entry::new_in_store_with_modifiers(&store, service, account, &entry_modifiers())
                 .map_err(map_error)?;
-        Ok(Self { entry })
+        Ok(Self {
+            entry,
+            doubted_until: Mutex::new(None),
+        })
+    }
+
+    fn doubted_until(&self) -> MutexGuard<'_, Option<Instant>> {
+        // A time is whole whatever a thread that panicked was doing.
+        let time = self.doubted_until.lock();
+        time.unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Does `ask`, and does it again while it finds no entry before `until`.
+fn ask_until<T>(
+    until: Option<Instant>,
+    mut ask: impl FnMut() -> Result<T, KeyringError>,
+) -> Result<T, KeyringError> {
+    loop {
+        match ask() {
+            Err(KeyringError::NoEntry) if until.is_some_and(|until| Instant::now() < until) => {
+                thread::sleep(PAUSE);
+            }
+            answer => return answer,
+        }
+    }
+}
+
+/// Deletes with `delete`. Finding nothing is a success, except when a value
+/// was saved so shortly before that it must be there.
+fn delete_until(
+    until: Option<Instant>,
+    delete: impl FnMut() -> Result<(), KeyringError>,
+) -> Result<(), StoreError> {
+    let doubted = until.is_some_and(|until| Instant::now() < until);
+    match ask_until(until, delete) {
+        Err(KeyringError::NoEntry) if doubted => Err(StoreError::Unexpected {
+            condition: "a credential just saved was not found",
+        }),
+        Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
+        Err(error) => Err(map_error(error)),
     }
 }
 
@@ -42,11 +94,16 @@ impl CredentialStore for KeyringStore {
         // as UTF-16, which halves the length it can hold.
         self.entry
             .set_secret(refresh_token.expose().as_bytes())
-            .map_err(map_error)
+            .map_err(map_error)?;
+        if cfg!(windows) {
+            *self.doubted_until() = Some(Instant::now() + DOUBT);
+        }
+        Ok(())
     }
 
     fn load(&self) -> Result<Option<Secret>, StoreError> {
-        let bytes = match self.entry.get_secret() {
+        let until = *self.doubted_until();
+        let bytes = match ask_until(until, || self.entry.get_secret()) {
             Ok(bytes) => bytes,
             Err(KeyringError::NoEntry) => return Ok(None),
             Err(error) => return Err(map_error(error)),
@@ -59,10 +116,10 @@ impl CredentialStore for KeyringStore {
     }
 
     fn delete(&self) -> Result<(), StoreError> {
-        match self.entry.delete_credential() {
-            Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
-            Err(error) => Err(map_error(error)),
-        }
+        let until = *self.doubted_until();
+        delete_until(until, || self.entry.delete_credential())?;
+        *self.doubted_until() = None;
+        Ok(())
     }
 }
 
@@ -193,6 +250,7 @@ mod tests {
         let store = &test_store.0;
         store.save(&secret(FIRST_TOKEN)).unwrap();
 
+        assert!(store.load().unwrap().is_some());
         let attributes = store.entry.get_attributes().unwrap();
 
         assert_eq!(attributes["persistence"].to_ascii_lowercase(), "local");
@@ -209,6 +267,51 @@ mod tests {
 
         assert!(matches!(error, StoreError::TooLong), "{error:?}");
         assert!(!format!("{error} {error:?}").contains("ttt"));
+    }
+
+    /// Finds no entry for the first `times` times.
+    fn late(times: usize) -> impl FnMut() -> Result<(), KeyringError> {
+        let mut left = times;
+        move || {
+            if left == 0 {
+                return Ok(());
+            }
+            left -= 1;
+            Err(KeyringError::NoEntry)
+        }
+    }
+
+    #[test]
+    fn a_value_that_shows_late_is_found_only_shortly_after_a_save() {
+        let soon = || Some(Instant::now() + Duration::from_secs(30));
+        assert!(ask_until(soon(), late(3)).is_ok());
+        assert!(delete_until(soon(), late(3)).is_ok());
+
+        // Without a save, or long after it, the first answer is believed.
+        for until in [None, Some(Instant::now())] {
+            let answer = ask_until(until, late(1));
+            assert!(matches!(answer, Err(KeyringError::NoEntry)));
+            assert!(delete_until(until, late(1)).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_value_just_saved_that_cannot_be_deleted_is_an_error() {
+        let until = Some(Instant::now() + PAUSE * 3);
+        let error = delete_until(until, late(usize::MAX)).unwrap_err();
+        assert!(matches!(error, StoreError::Unexpected { .. }), "{error:?}");
+    }
+
+    #[test]
+    fn another_failure_is_not_asked_again() {
+        let mut asked = 0;
+        let until = Some(Instant::now() + Duration::from_secs(30));
+        let answer = ask_until::<()>(until, || {
+            asked += 1;
+            Err(KeyringError::NoDefaultStore)
+        });
+        assert!(answer.is_err());
+        assert_eq!(asked, 1);
     }
 
     #[test]

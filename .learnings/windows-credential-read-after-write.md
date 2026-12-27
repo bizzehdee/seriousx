@@ -14,5 +14,5 @@ What is known:
 What follows:
 
 - A single failure of a `keyring_store` test is not evidence of a regression. Run the test again before looking for a cause in a change.
-- The cause is unconfirmed. Do not add a retry to the tests or to `KeyringStore` without evidence that a retry finds the credential.
+- The cause is unconfirmed. For 2 s after a save on Windows, `KeyringStore` asks again when a read or a deletion finds nothing, and a deletion that still finds nothing is an error (#164). That a credential shows within that time is not measured: the evidence is only that it existed after the run.
 - After a failed keyring test, list the credentials and delete the test ones by name. From Git Bash, `cmdkey /list` needs `MSYS_NO_PATHCONV=1`: without it Git Bash rewrites `/list` to a file path, `cmdkey` prints "The command line parameters are incorrect", and a filtered count is zero whatever is stored.
