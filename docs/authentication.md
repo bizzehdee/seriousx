@@ -51,6 +51,8 @@ The token names come from [`xal-node`](https://unknownskl.github.io/xal-node/doc
 3. On an HTTP 401 response, refresh one time and retry one time. If that fails, set `AuthState` to `SignedOut`. The client then deletes the stored refresh token: a sign-in that the services have rejected does not stay stored. A caller passes its request to `TokenManager`, which applies this rule; the caller does not handle HTTP 401 itself.
 4. "Sign out" deletes the stored refresh token and drops every token in memory. It does not revoke the refresh token at Microsoft: the reference has no such request.
 
+A poll for the code that does not complete does not end the sign-in: the client asks again until the code expires, and after a timeout waits twice as long (RFC 8628, section 3.5). On Android the browser covers the client while the user enters the code, and an app that is not on the screen reaches no network then ([#287](https://github.com/bizzehdee/seriousx/issues/287)).
+
 ## Console settings the user must enable
 
 - "Enable remote features" must be on.
@@ -64,6 +66,7 @@ None. The unverified assumptions about sign-in (A1 to A3) are in [Risks](risks.m
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-28 | Changed | A poll that does not complete no longer ends the sign-in (#287). |
 | 2026-12-27 | Changed | The credential store on Android (#267). |
 | 2026-12-26 | Added | The streaming token of Xbox Cloud Gaming, and what a rejected one leaves in place (#234). |
 | 2026-12-12 | Changed | Rule 2 names the redacted capture of replies for fixtures (#13). |

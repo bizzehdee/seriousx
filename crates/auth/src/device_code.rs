@@ -177,6 +177,9 @@ impl AuthClient {
 
     /// Polls Microsoft until the user signs in, declines, or the code expires.
     ///
+    /// A request that does not complete does not end the wait: the next one
+    /// may. After a timeout the interval doubles (RFC 8628, section 3.5).
+    ///
     /// `sleep` waits for the given time. It is a parameter so that tests do
     /// not wait; the application passes its runtime's sleep function.
     pub async fn poll_device_code<S, F>(
@@ -203,7 +206,25 @@ impl AuthClient {
                     ("client_id", self.client_id.as_str()),
                     ("device_code", code.device_code.expose()),
                 ]);
-            let reply = self.http.send(SERVICE, request).await?;
+            let reply = match self.http.send(SERVICE, request).await {
+                Ok(reply) => reply,
+                // Android lets an app that is not on the screen reach no
+                // network, and the user is in the browser then (#287).
+                Err(AuthError::Transport { source, .. }) => {
+                    tracing::info!(
+                        error = &source as &dyn std::error::Error,
+                        "Microsoft was not reached; the sign-in still waits"
+                    );
+                    if source.is_timeout() {
+                        interval = (interval * 2).min(MAX_INTERVAL);
+                    }
+                    if waited >= code.expires_in {
+                        return Err(AuthError::SignInExpired);
+                    }
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             self.capture("device-code-token", &reply);
 
             if reply.status != StatusCode::BAD_REQUEST {

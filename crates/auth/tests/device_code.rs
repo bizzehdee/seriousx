@@ -2,6 +2,8 @@
 
 use std::{
     future::{Ready, ready},
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
     sync::Mutex,
     time::{Duration, SystemTime},
 };
@@ -247,6 +249,120 @@ async fn the_poll_stops_when_the_code_lifetime_has_passed() {
 
     assert!(matches!(error, AuthError::SignInExpired), "{error:?}");
     assert_eq!(waits.seconds(), [5, 5]);
+}
+
+/// What the server of [`unsteady_client`] does with a connection.
+enum Turn {
+    Answer(u16, Value),
+    /// Closes it without an answer.
+    Drop,
+    /// Holds it without an answer.
+    Hold,
+}
+
+/// A client of a server that takes one `turn` for each connection, and the
+/// last one again from then on.
+fn unsteady_client(turns: Vec<Turn>) -> AuthClient {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for (number, stream) in listener.incoming().enumerate() {
+            let mut stream = stream.unwrap();
+            match &turns[number.min(turns.len() - 1)] {
+                Turn::Answer(status, body) => answer(&mut stream, *status, &body.to_string()),
+                Turn::Drop => {}
+                Turn::Hold => held.push(stream),
+            }
+        }
+    });
+    let endpoints = Endpoints::production()
+        .with_base_url(Service::MicrosoftLogin, &address)
+        .unwrap();
+    AuthClient::new(ClientId::new(CLIENT_ID).unwrap(), endpoints).unwrap()
+}
+
+/// Reads a whole request and answers it.
+fn answer(stream: &mut TcpStream, status: u16, body: &str) {
+    let mut request = Vec::new();
+    let mut part = [0; 1024];
+    loop {
+        let read = stream.read(&mut part).unwrap();
+        request.extend_from_slice(&part[..read]);
+        let text = String::from_utf8_lossy(&request).to_ascii_lowercase();
+        let whole = text.split_once("\r\n\r\n").is_some_and(|(head, form)| {
+            let length = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length: "))
+                .map_or(0, |length| length.parse().unwrap());
+            form.len() >= length
+        });
+        if whole || read == 0 {
+            break;
+        }
+    }
+    write!(
+        stream,
+        "HTTP/1.1 {status} Test\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+}
+
+/// Android cuts the network of an app that the browser covers (#287).
+#[tokio::test]
+async fn a_request_that_does_not_complete_does_not_end_the_wait() {
+    let tokens = json!({
+        "expires_in": 3600,
+        "access_token": ACCESS_TOKEN,
+        "refresh_token": REFRESH_TOKEN
+    });
+    let client = unsteady_client(vec![
+        Turn::Answer(200, device_code_body(900, 5)),
+        Turn::Drop,
+        Turn::Drop,
+        Turn::Answer(400, json!({ "error": "authorization_pending" })),
+        Turn::Drop,
+        Turn::Answer(200, tokens),
+    ]);
+    let waits = Waits::default();
+
+    let code = client.request_device_code().await.unwrap();
+    client.poll_device_code(&code, waits.sleep()).await.unwrap();
+
+    assert_eq!(waits.seconds(), [5; 5]);
+}
+
+#[tokio::test]
+async fn the_wait_ends_with_the_code_when_no_request_completes() {
+    let client = unsteady_client(vec![Turn::Answer(200, device_code_body(15, 5)), Turn::Drop]);
+    let waits = Waits::default();
+
+    let code = client.request_device_code().await.unwrap();
+    let error = client
+        .poll_device_code(&code, waits.sleep())
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, AuthError::SignInExpired), "{error:?}");
+    assert_eq!(waits.seconds(), [5; 3]);
+}
+
+#[tokio::test]
+async fn a_timeout_doubles_the_next_wait() {
+    let client = unsteady_client(vec![Turn::Answer(200, device_code_body(35, 5)), Turn::Hold]);
+    let waits = Waits::default();
+
+    let code = client.request_device_code().await.unwrap();
+    // The clock then goes on to each timeout by itself.
+    tokio::time::pause();
+    let error = client
+        .poll_device_code(&code, waits.sleep())
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, AuthError::SignInExpired), "{error:?}");
+    assert_eq!(waits.seconds(), [5, 10, 20]);
 }
 
 #[tokio::test]
