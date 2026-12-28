@@ -18,7 +18,7 @@ SeriousX
 At most 80 characters.
 
 ```text
-Play your Xbox console or the cloud on your phone. Needs a controller.
+Play games from your Xbox or the cloud on your phone. Needs a controller.
 ```
 
 ## Full description
@@ -26,44 +26,15 @@ Play your Xbox console or the cloud on your phone. Needs a controller.
 At most 4000 characters.
 
 ```text
-SeriousX streams games to your phone, from your own Xbox console or from Xbox Cloud Gaming.
+Play your Xbox on your phone. SeriousX streams games from your own console, or from Xbox Cloud Gaming if your Game Pass plan includes it.
 
-WHAT YOU NEED
-• A Microsoft account
-• An Xbox Series X, Series S or Xbox One with remote play turned on, or a Game Pass plan that includes cloud gaming
-• A game controller connected to your phone. There are no buttons on the screen to play with
-• A good connection, best of all 5 GHz Wi-Fi
+You'll need a controller connected to your phone, because there are no touch controls for games. To play from your console, turn on remote play in its settings first. It works with the Xbox One, Series S and Series X, and 5 GHz Wi-Fi is best.
 
-PLAY
-• Start a session on your console, or in the cloud
-• Turn your console on from standby, and off again
-• 720p to save the battery, or your console's full resolution
-• Show the whole picture, stretch it, or crop it to fill the screen
+You can also browse your games, install them on your console, see what your friends are playing, and take screenshots or record while you play. It streams at 720p to go easy on your battery, but you can switch to full resolution in the settings.
 
-YOUR LIBRARY
-• The games on your console and in the cloud, together
-• Search, sort and filter them, mark favourites, and hide what you do not play
-• Install a game that you own on your console, or remove one
-• See your achievements and how long you have played
-• See which friends are online, and what they play
+It's free, with no ads or tracking. You sign in on Microsoft's own page, so SeriousX never sees your password.
 
-KEEP THE GOOD MOMENTS
-• Take screenshots and record while you play
-• Save the last moments with instant replay
-• Look at the screenshots and clips that your console saved
-
-YOUR CONTROLLER
-• Give its buttons other jobs
-• Rumble, where your controller and phone support it
-
-PRIVATE
-• No ads and no tracking
-• SeriousX has no servers of its own. It talks only to Microsoft's services and your console
-• You sign in on Microsoft's own page. SeriousX never sees your password
-
-In English, French, Spanish and Brazilian Portuguese. A session ends when you leave the app.
-
-SeriousX is an independent app. Microsoft did not make it, and does not endorse or support it. Xbox and Game Pass are trademarks of the Microsoft group of companies.
+SeriousX is an independent app. It isn't made, endorsed or supported by Microsoft. Xbox and Game Pass are trademarks of the Microsoft group of companies.
 ```
 
 ## Pictures
