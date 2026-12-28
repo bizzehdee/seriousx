@@ -45,6 +45,17 @@ pub struct TokenManager {
     /// The names of the regions of the last cloud token (#238). Apart from
     /// the tokens, whose lock is held while one is requested.
     cloud_regions: StateLock<Vec<String>>,
+    /// Whose sign-in it is, once a web token has said so (#286). Apart from
+    /// the tokens, as the regions are.
+    identity: StateLock<Option<Identity>>,
+}
+
+/// Whose sign-in it is. It names the user, so it is never logged.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Identity {
+    /// The Xbox user ID.
+    pub xuid: String,
+    pub gamertag: Option<String>,
 }
 
 /// Every token is derived from the refresh token, along the chain
@@ -93,6 +104,7 @@ impl TokenManager {
             tokens: Mutex::new(Tokens::default()),
             state: StateLock::new(AuthState::SignedOut),
             cloud_regions: StateLock::default(),
+            identity: StateLock::default(),
         }
     }
 
@@ -145,6 +157,27 @@ impl TokenManager {
         Ok(())
     }
 
+    /// Ends the use of this manager: drops every token and leaves the stored
+    /// one, for another manager to use (#286). What still holds this one
+    /// can ask for no token, and so save none, afterwards.
+    pub async fn leave(&self) {
+        let mut tokens = self.tokens.lock().await;
+        self.drop_tokens(&mut tokens);
+    }
+
+    /// Whose sign-in it is: none until a web token was asked for, and after
+    /// a sign-out.
+    pub fn identity(&self) -> Option<Identity> {
+        self.identity
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set_identity(&self, identity: Option<Identity>) {
+        *self.identity.lock().unwrap_or_else(PoisonError::into_inner) = identity;
+    }
+
     /// Signs in with the stored refresh token, with no action of the user.
     ///
     /// Returns `false` when no refresh token is stored. A failure leaves
@@ -169,9 +202,7 @@ impl TokenManager {
             Err(error) => {
                 // A rejected sign-in is forgotten already. After another
                 // failure the token stays in the store only.
-                *tokens = Tokens::default();
-                self.set_cloud_regions(Vec::new());
-                self.set_state(AuthState::SignedOut);
+                self.drop_tokens(&mut tokens);
                 Err(error)
             }
         }
@@ -254,6 +285,7 @@ impl TokenManager {
         self.store.save(&microsoft.refresh_token)?;
         *tokens = Tokens::default();
         self.set_cloud_regions(Vec::new());
+        self.set_identity(None);
         self.keep_microsoft_tokens(&mut tokens, microsoft);
         Ok(())
     }
@@ -282,6 +314,12 @@ impl TokenManager {
             RelyingParty::Licensing => &mut tokens.licensing,
         };
         *slot = Some(xsts.clone());
+        if let (RelyingParty::Web, Some(xuid)) = (relying_party, &xsts.xuid) {
+            self.set_identity(Some(Identity {
+                xuid: xuid.clone(),
+                gamertag: xsts.gamertag.clone(),
+            }));
+        }
         Ok(xsts)
     }
 
@@ -341,10 +379,15 @@ impl TokenManager {
     /// Drops every token, reports `SignedOut` and deletes the stored
     /// refresh token. The first two happen even when the deletion fails.
     fn drop_sign_in(&self, tokens: &mut Tokens) -> Result<(), StoreError> {
+        self.drop_tokens(tokens);
+        self.store.delete()
+    }
+
+    fn drop_tokens(&self, tokens: &mut Tokens) {
         *tokens = Tokens::default();
         self.set_cloud_regions(Vec::new());
+        self.set_identity(None);
         self.set_state(AuthState::SignedOut);
-        self.store.delete()
     }
 
     fn keep_microsoft_tokens(&self, tokens: &mut Tokens, microsoft: MicrosoftTokens) {

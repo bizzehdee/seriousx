@@ -41,6 +41,8 @@ pub(crate) struct SessionSettings {
     /// The configuration file that Save writes; none when the system names
     /// no folder for it.
     path: Option<PathBuf>,
+    /// The folder of the data of the session's account, if there is one.
+    account: Option<PathBuf>,
     /// The folder chooser, while it is open: the folder chosen, or none.
     chosen: Option<oneshot::Receiver<Option<PathBuf>>>,
     /// The controller that the remapping shows, while it reads its buttons.
@@ -52,9 +54,16 @@ impl SessionSettings {
         Self {
             draft,
             path,
+            account: None,
             chosen: None,
             reader: None,
         }
+    }
+
+    /// "Clear library" clears what `folder` keeps of the account.
+    pub(crate) fn of_account(mut self, folder: Option<PathBuf>) -> Self {
+        self.account = folder;
+        self
     }
 
     /// Takes the names of the controllers listed last (#241).
@@ -163,9 +172,13 @@ impl SessionSettings {
                 }
             }
             SettingsAction::CaptureKey(action) => self.draft.capturing = Some(action),
-            SettingsAction::ClearLibrary => crate::library::clear_kept(),
+            SettingsAction::ClearLibrary => {
+                if let Some(folder) = &self.account {
+                    crate::library::clear_kept(folder);
+                }
+            }
             // Not offered in a session, which runs on the account.
-            SettingsAction::SignOut => {}
+            SettingsAction::SignOut | SettingsAction::Accounts => {}
             SettingsAction::Cancel => return Some(Closed::Cancelled),
         }
         None

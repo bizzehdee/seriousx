@@ -283,3 +283,34 @@ async fn every_msal_call_sends_a_request() {
     manager.msal_token().await.unwrap();
     manager.msal_token().await.unwrap();
 }
+
+#[tokio::test]
+async fn the_web_token_says_whose_sign_in_it_is() {
+    let server = MockServer::start().await;
+    mount_sign_in(&server).await;
+    let mut body = xbox_token_body(WEB_TOKEN, XSTS_NOT_AFTER);
+    let claims = &mut body["DisplayClaims"]["xui"][0];
+    claims["xid"] = "2533274800000000".into();
+    claims["gtg"] = "Player".into();
+    mount(
+        &server,
+        USER_PATH,
+        ACCESS_TOKEN,
+        ok(xbox_token_body(USER_TOKEN, USER_NOT_AFTER)),
+        1,
+    )
+    .await;
+    mount(&server, XSTS_PATH, WEB_PARTY, ok(body), 1).await;
+    let manager = manager(&server, &MemoryStore::default(), &TestClock::at_start());
+    sign_in(&manager).await;
+    assert!(manager.identity().is_none());
+
+    manager.web_token().await.unwrap();
+
+    let identity = manager.identity().unwrap();
+    assert_eq!(identity.xuid, "2533274800000000");
+    assert_eq!(identity.gamertag.as_deref(), Some("Player"));
+
+    manager.sign_out().await.unwrap();
+    assert!(manager.identity().is_none());
+}

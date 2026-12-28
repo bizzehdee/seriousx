@@ -61,6 +61,8 @@ The two places of the captures stand beside the heading, as tabs in the size of 
 
 On a window narrower than 900, the tabs stand closer together: 10 points of padding, and 4 between them. The controller's battery is left out where it has no room beside them (#250).
 
+The account in use is a button at the top right, at most 170 wide, with the battery at its left (#286). Where there is no room for both, the battery is left out first, and then the account, which the settings have too. It opens the list of accounts, a panel of 620 over the window, whose "Close" has the focus.
+
 ## The controller
 
 The controller buttons view shows a controller drawn by the client (`crates/app/src/controller_outline.rs`), not a picture file. The left half is laid out and the right half mirrors it. The body is Surface and its buttons are Raised, with lines 2 wide in Text, or in Quiet text for what nothing drives. The triggers and bumpers rise from behind the body, and the D-pad is one cross.
@@ -96,3 +98,4 @@ None.
 | 2026-12-27 | Added | The two places of the captures (#266). |
 | 2026-12-27 | Added | Where the pictures for Google Play come from (#278). |
 | 2026-12-27 | Changed | Words in the picture of the controller shrink to fit their buttons on a phone (#281). |
+| 2026-12-28 | Added | The account at the top right, and the list of accounts (#286). |

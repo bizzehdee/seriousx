@@ -165,6 +165,7 @@ pub(crate) mod tests {
             token: Secret::new("web-token".to_owned()).unwrap(),
             user_hash: "1234567890".to_owned(),
             xuid: Some(XUID.to_owned()),
+            gamertag: None,
             not_after: SystemTime::now() + Duration::from_secs(3600),
         }
     }

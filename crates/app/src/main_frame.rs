@@ -13,6 +13,8 @@ const HEADER: f32 = 48.0;
 const LOGO: f32 = 40.0;
 /// The space between the header and the screen.
 const GAP: f32 = 24.0;
+/// The most room that the account's name takes.
+const ACCOUNT: f32 = 170.0;
 /// The height of the line of the controller's buttons.
 const HINTS: f32 = 48.0;
 
@@ -49,16 +51,33 @@ pub(crate) fn tab_hints() -> [Hint; 2] {
     ]
 }
 
+/// What the header shows at the right, beside the tabs.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Corner<'a> {
+    /// The text of the controller's battery (#217).
+    pub(crate) battery: Option<&'a str>,
+    /// The name of the account in use (#286).
+    pub(crate) account: Option<&'a str>,
+}
+
+/// What the user chose in the header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Chosen {
+    Tab(Tab),
+    /// The account, for the list of accounts.
+    Account,
+}
+
 /// Draws the frame with the tab `open`, or without tabs, and `contents`
-/// in it. Gives the tab the user chose, if another, and what `contents`
-/// gave.
+/// in it. Gives what the user chose, such as another tab, and what
+/// `contents` gave.
 pub(crate) fn show<R>(
     ui: &mut egui::Ui,
     open: Option<Tab>,
-    battery: Option<&str>,
+    corner: Corner<'_>,
     hints: &[Hint],
     contents: impl FnOnce(&mut egui::Ui) -> R,
-) -> (Option<Tab>, R) {
+) -> (Option<Chosen>, R) {
     let window = ui.max_rect();
     let side = if window.width() < NARROW { 24.0 } else { 56.0 };
     let whole = window.shrink2(vec2(side, 0.0));
@@ -79,7 +98,7 @@ pub(crate) fn show<R>(
             egui::UiBuilder::new()
                 .max_rect(header)
                 .layout(Layout::left_to_right(Align::Center)),
-            |ui| show_header(ui, open, battery),
+            |ui| show_header(ui, open, corner),
         )
         .inner;
     let given = ui
@@ -96,8 +115,12 @@ pub(crate) fn show<R>(
             .layout(Layout::right_to_left(Align::Center)),
         |ui| show_hints(ui, hints),
     );
-    let chosen = chosen.or(open.and_then(|open| tab_by_key(ui, open)));
-    (chosen.filter(|tab| Some(*tab) != open), given)
+    let by_key = || open.and_then(|open| tab_by_key(ui, open)).map(Chosen::Tab);
+    let chosen = chosen.or_else(by_key);
+    (
+        chosen.filter(|to| open.map(Chosen::Tab) != Some(*to)),
+        given,
+    )
 }
 
 /// One of several tabs named `name`, underlined when it is `open`.
@@ -120,7 +143,7 @@ pub(crate) fn tab(ui: &mut egui::Ui, name: &str, size: f32, open: bool) -> egui:
     button
 }
 
-fn show_header(ui: &mut egui::Ui, open: Option<Tab>, battery: Option<&str>) -> Option<Tab> {
+fn show_header(ui: &mut egui::Ui, open: Option<Tab>, corner: Corner<'_>) -> Option<Chosen> {
     let (mark, _) = ui.allocate_exact_size(vec2(LOGO, LOGO), egui::Sense::hover());
     logo::paint(ui.painter(), mark);
     ui.add_space(8.0);
@@ -139,20 +162,40 @@ fn show_header(ui: &mut egui::Ui, open: Option<Tab>, battery: Option<&str>) -> O
     for tab in TABS {
         let button = self::tab(ui, name(tab), theme::HEADING, tab == open);
         if button.clicked() {
-            chosen = Some(tab);
+            chosen = Some(Chosen::Tab(tab));
         }
     }
-    if let Some(battery) = battery {
-        let text = ui.painter().layout_no_wrap(
-            battery.to_owned(),
-            egui::FontId::proportional(theme::SMALL),
-            theme::QUIET,
-        );
-        // The tabs matter more where a language leaves no room for both.
-        if text.size().x <= ui.available_width() {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(text));
+    // The tabs matter more where a language leaves no room for all, and then
+    // the account, which the settings have too.
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        if let Some(name) = corner.account
+            && ui.available_width() >= ACCOUNT
+        {
+            let button = egui::Button::new(theme::semibold(name, theme::BODY))
+                .fill(theme::SURFACE)
+                .truncate();
+            let button = ui.allocate_ui_with_layout(
+                vec2(ACCOUNT, theme::CONTROL),
+                Layout::right_to_left(Align::Center),
+                |ui| ui.add(button),
+            );
+            let described = button.inner.on_hover_text(text::accounts_title());
+            if described.clicked() {
+                chosen = Some(Chosen::Account);
+            }
+            ui.add_space(8.0);
         }
-    }
+        if let Some(battery) = corner.battery {
+            let text = ui.painter().layout_no_wrap(
+                battery.to_owned(),
+                egui::FontId::proportional(theme::SMALL),
+                theme::QUIET,
+            );
+            if text.size().x <= ui.available_width() {
+                ui.label(text);
+            }
+        }
+    });
     chosen
 }
 
@@ -202,7 +245,7 @@ mod tests {
     use super::*;
     use crate::ui_pad::events_for_key;
 
-    fn tab_after(open: Tab, events: Vec<egui::Event>) -> Option<Tab> {
+    fn tab_after(open: Tab, events: Vec<egui::Event>) -> Option<Chosen> {
         let context = theme::new_context();
         let input = egui::RawInput {
             events,
@@ -210,7 +253,7 @@ mod tests {
         };
         let mut chosen = None;
         let mut output = context.run_ui(input, |ui| {
-            chosen = show(ui, Some(open), None, &tab_hints(), |_| ()).0;
+            chosen = show(ui, Some(open), Corner::default(), &tab_hints(), |_| ()).0;
         });
         output.textures_delta.clear();
         chosen
@@ -225,7 +268,10 @@ mod tests {
                 show(
                     ui,
                     Some(Tab::Consoles),
-                    Some("Controller 80 %"),
+                    Corner {
+                        battery: Some("Controller 80 %"),
+                        account: None,
+                    },
                     &[],
                     |_| (),
                 );
@@ -233,6 +279,39 @@ mod tests {
             let battery = texts.iter().any(|(text, _)| text == "Controller 80 %");
             assert_eq!(battery, shown, "{width}");
         }
+    }
+
+    #[test]
+    fn the_account_is_chosen_by_its_name_and_goes_before_the_battery() {
+        let context = theme::new_context();
+        let size = vec2(1280.0, 720.0);
+        let mut chosen = None;
+        let mut frame = |events, width: f32| {
+            theme::testing::frame(&context, vec2(width, size.y), events, |ui| {
+                let corner = Corner {
+                    battery: Some("Controller 80 %"),
+                    account: Some("Player"),
+                };
+                chosen = show(ui, Some(Tab::Consoles), corner, &[], |_| ())
+                    .0
+                    .or(chosen);
+            })
+        };
+        let texts = frame(Vec::new(), size.x);
+        let at = |wanted: &str| {
+            let found = texts.iter().find(|(text, _)| text == wanted);
+            found.unwrap_or_else(|| panic!("no {wanted}: {texts:?}")).1
+        };
+        assert!(at("Controller 80 %").right() < at("Player").left());
+
+        frame(theme::testing::click_on(&texts, "Player"), size.x);
+        // No room for either.
+        assert!(
+            !frame(Vec::new(), 560.0)
+                .iter()
+                .any(|(text, _)| text == "Player")
+        );
+        assert_eq!(chosen, Some(Chosen::Account));
     }
 
     #[test]
@@ -246,7 +325,11 @@ mod tests {
             (Tab::Settings, PREVIOUS_TAB, Some(Tab::Captures)),
             (Tab::Consoles, PREVIOUS_TAB, None),
         ] {
-            assert_eq!(tab_after(open, events_for_key(key)), to, "{open:?} {key:?}");
+            assert_eq!(
+                tab_after(open, events_for_key(key)),
+                to.map(Chosen::Tab),
+                "{open:?} {key:?}"
+            );
         }
         assert_eq!(tab_after(Tab::Library, Vec::new()), None);
     }

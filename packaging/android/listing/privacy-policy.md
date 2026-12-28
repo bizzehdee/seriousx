@@ -44,7 +44,8 @@ The app shares data with no one else. None of it goes to the developer.
 
 ## What stays on your phone
 
-- **Your sign-in token,** encrypted with a key that Android's Keystore holds.
+- **Your sign-in token,** encrypted with a key that Android's Keystore holds. If you add more than one account, there is one for each.
+- **The gamertag and Xbox user ID** of each account that you added, so that you can switch between them.
 - **Your settings.**
 - **Lists of your games,** with their pictures, so that your library opens quickly.
 - **The games that you marked** as favourite or hidden.
@@ -63,7 +64,7 @@ The app uses encrypted connections to Microsoft's services. The picture, sound a
 
 Data stays on your phone until you delete it:
 
-- **Sign out** in the app's settings deletes your sign-in token, the lists of your games and their pictures, your favourite and hidden games, and the ID of the console that you last played on.
+- **Sign out** in the app's settings deletes that account's sign-in token, gamertag and user ID, the lists of its games and their pictures, its favourite and hidden games, and the ID of the console that you last played on.
 - **Clear library** in the app's settings deletes the lists of your games and their pictures, and leaves you signed in.
 - **The Captures tab** deletes the screenshots, recordings and replays that you saved.
 - **Clear storage** in Android's settings for the app deletes all of the app's private data, including your settings.

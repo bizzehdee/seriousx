@@ -320,6 +320,7 @@ pub(crate) mod tests {
             token: Secret::new("web-token".to_owned()).unwrap(),
             user_hash: "1234567890".to_owned(),
             xuid: None,
+            gamertag: None,
             not_after: SystemTime::UNIX_EPOCH,
         }
     }

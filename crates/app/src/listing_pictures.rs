@@ -11,6 +11,7 @@ use egui::{Align2, Color32, Mesh, Pos2, Rect, Shape, Stroke, pos2, vec2};
 use seriousx_auth::AuthState;
 
 use crate::{
+    account_menu::AccountMenu,
     console_library::Game,
     friends::Friend,
     friends_view::tests::friend,
@@ -493,6 +494,7 @@ async fn listing_pictures() {
                 battery,
                 view,
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         });
     };

@@ -37,6 +37,8 @@ const TOKEN_TYPE: &str = "JWT";
 const MAX_USER_HASH_LENGTH: usize = 128;
 /// An XUID is a 64-bit number, so at most 20 digits.
 const MAX_XUID_LENGTH: usize = 20;
+/// Longer than any gamertag, with its suffix.
+const MAX_GAMERTAG_LENGTH: usize = 40;
 
 /// The service that an XSTS token is issued for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +81,8 @@ pub struct XboxToken {
     /// token for the Xbox web API does, a user token does not. It names
     /// the user, so it is never logged.
     pub xuid: Option<String>,
+    /// The user's gamertag, from the same claims. Never logged either.
+    pub gamertag: Option<String>,
     /// When the token stops working.
     pub not_after: SystemTime,
 }
@@ -109,6 +113,7 @@ struct DisplayClaims {
 struct UserClaims {
     uhs: String,
     xid: Option<String>,
+    gtg: Option<String>,
 }
 
 impl XboxToken {
@@ -123,6 +128,13 @@ impl XboxToken {
             .filter(|xid| {
                 (1..=MAX_XUID_LENGTH).contains(&xid.len())
                     && xid.bytes().all(|b| b.is_ascii_digit())
+            });
+        let gamertag = claims
+            .as_ref()
+            .and_then(|claims| claims.gtg.clone())
+            .filter(|name| {
+                (1..=MAX_GAMERTAG_LENGTH).contains(&name.chars().count())
+                    && !name.chars().any(char::is_control)
             });
         let user_hash = claims
             .map(|claims| claims.uhs)
@@ -141,6 +153,7 @@ impl XboxToken {
             token: response.token,
             user_hash,
             xuid,
+            gamertag,
             not_after,
         })
     }

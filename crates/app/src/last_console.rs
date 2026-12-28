@@ -1,14 +1,11 @@
 //! The console of the last session that showed a picture, which the
 //! console picker can start a session on by itself (T134).
 
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-};
+use std::{fs, io, path::Path};
 
 use serde::Deserialize;
 
-use crate::{state_file, user_dirs, window_mode};
+use crate::{state_file, window_mode};
 
 /// The state file's name, in the client's state folder.
 const FILE_NAME: &str = "session.toml";
@@ -19,17 +16,15 @@ struct StateFile {
     last_console: String,
 }
 
-/// The state file in the user's state folder, if the system names one.
-pub(crate) fn default_path() -> Option<PathBuf> {
-    user_dirs::user_state_dir(crate::user_dirs::environment).map(|dir| state_file(&dir))
+/// The server ID remembered in `folder`, an account's.
+pub(crate) fn of_account(folder: &Path) -> Option<String> {
+    load(&folder.join(FILE_NAME))
 }
 
-/// Remembers `server_id` in the user's state folder; a failure is only
+/// Remembers `server_id` in `folder`, an account's; a failure is only
 /// logged, as the session goes on without it.
-pub(crate) fn remember(server_id: &str) {
-    let Some(path) = default_path() else {
-        return;
-    };
+pub(crate) fn remember(folder: &Path, server_id: &str) {
+    let path = folder.join(FILE_NAME);
     if let Err(error) = save(&path, server_id) {
         tracing::info!(kind = ?error.kind(), "the last console could not be remembered");
     }
@@ -41,12 +36,6 @@ pub(crate) fn forget_in(folder: &Path) {
     if let Err(error) = state_file::delete(&folder.join(FILE_NAME)) {
         tracing::warn!(kind = ?error.kind(), "the last console could not be forgotten");
     }
-}
-
-/// The path of the state file in the client's state folder `state_dir`,
-/// next to the window's.
-pub(crate) fn state_file(state_dir: &Path) -> PathBuf {
-    state_dir.join("seriousx").join(FILE_NAME)
 }
 
 /// The server ID remembered at `path`: none when there is none, and, with a
@@ -84,6 +73,8 @@ pub(crate) fn save(path: &Path, server_id: &str) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     /// A folder in the temporary folder of the system that does not exist,
@@ -110,7 +101,7 @@ mod tests {
     #[test]
     fn a_saved_console_is_loaded_and_no_temporary_file_is_left() {
         let folder = NewFolder::new("saved");
-        let path = state_file(&folder.0);
+        let path = folder.0.join(FILE_NAME);
 
         save(&path, "F4000000000001").unwrap();
         save(&path, "an \"odd\" id").unwrap();
@@ -126,7 +117,7 @@ mod tests {
     #[test]
     fn a_missing_or_invalid_file_gives_none() {
         let folder = NewFolder::new("invalid");
-        let path = state_file(&folder.0);
+        let path = folder.0.join(FILE_NAME);
         assert_eq!(load(&path), None);
 
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -140,7 +131,7 @@ mod tests {
     fn the_state_folder_is_the_users_alone() {
         use std::os::unix::fs::PermissionsExt;
         let folder = NewFolder::new("mode");
-        let path = state_file(&folder.0);
+        let path = folder.0.join(FILE_NAME);
 
         save(&path, "F4000000000001").unwrap();
 

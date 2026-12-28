@@ -14,7 +14,7 @@ use seriousx_signalling::is_product_id;
 
 use crate::{
     console_library::Game, game_details::DetailsStore, library_filter::Order, library_marks::Marks,
-    state_file, user_dirs, window_mode,
+    state_file, window_mode,
 };
 
 /// The list's file name, in the client's state folder.
@@ -45,13 +45,7 @@ pub(crate) struct LibraryStore {
 }
 
 impl LibraryStore {
-    /// The library in the user's state folder, if the system names one.
-    pub(crate) fn in_state_folder() -> Option<Self> {
-        user_dirs::user_state_dir(crate::user_dirs::environment)
-            .map(|dir| Self::in_folder(dir.join("seriousx")))
-    }
-
-    /// The library in `folder`.
+    /// The library in `folder`, an account's.
     pub(crate) fn in_folder(folder: PathBuf) -> Self {
         Self { folder }
     }

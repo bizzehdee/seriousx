@@ -114,6 +114,7 @@ async fn a_recorded_sign_in_with_a_code_is_read() {
         WEB_NOT_AFTER_UNIX_SECS
     );
     assert_eq!(web.xuid.as_deref(), Some("0000000000000000"));
+    assert_eq!(web.gamertag.as_deref(), Some("Xxxxxxxxxxxx"));
     assert_eq!(streaming.expires_in, Duration::from_secs(14_400));
     assert_eq!(streaming.regions.len(), 3);
     assert_eq!(

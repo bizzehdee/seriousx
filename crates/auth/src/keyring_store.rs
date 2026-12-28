@@ -39,6 +39,12 @@ impl KeyringStore {
         Self::open_named(SERVICE_NAME, ACCOUNT_NAME)
     }
 
+    /// The same for the sign-in `id`, one of several (#286). `id` names the
+    /// entry, so it must say nothing about the user.
+    pub fn open_for(id: &str) -> Result<Self, StoreError> {
+        Self::open_named(SERVICE_NAME, &format!("{ACCOUNT_NAME}-{id}"))
+    }
+
     fn open_named(service: &str, account: &str) -> Result<Self, StoreError> {
         let store = platform_store()?;
         let entry =
@@ -249,6 +255,26 @@ mod tests {
         store.delete().unwrap();
         assert!(store.load().unwrap().is_none());
         store.delete().unwrap();
+    }
+
+    #[test]
+    fn two_sign_ins_are_kept_apart() {
+        let service = format!("seriousx-test-{}-apart", std::process::id());
+        let open = |account| match KeyringStore::open_named(&service, account) {
+            Ok(store) => Some(TestStore(store)),
+            Err(StoreError::Unavailable { .. }) if !cfg!(windows) => None,
+            Err(error) => panic!("the store could not be opened: {error:?}"),
+        };
+        let (Some(one), Some(two)) = (open("token"), open("token-2")) else {
+            return;
+        };
+        one.0.save(&secret(FIRST_TOKEN)).unwrap();
+        two.0.save(&secret(SECOND_TOKEN)).unwrap();
+
+        two.0.delete().unwrap();
+
+        assert_eq!(one.0.load().unwrap().unwrap().expose(), FIRST_TOKEN);
+        assert!(two.0.load().unwrap().is_none());
     }
 
     #[cfg(windows)]

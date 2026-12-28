@@ -286,6 +286,7 @@ mod tests {
             token: Secret::new(TOKEN.to_owned()).unwrap(),
             user_hash: USER_HASH.to_owned(),
             xuid: xuid.map(str::to_owned),
+            gamertag: None,
             not_after: SystemTime::UNIX_EPOCH,
         }
     }

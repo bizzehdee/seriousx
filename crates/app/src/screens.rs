@@ -16,11 +16,13 @@ use seriousx_signalling::ConsoleList;
 
 use crate::library_view::{LibraryView, Tab};
 use crate::{
+    account_menu::{AccountAction, AccountMenu},
     cloud_library::CloudGame,
     config::SessionStart,
     console_command::CommandError,
     console_power::PowerChange,
-    console_view, loading, main_frame,
+    console_view, loading,
+    main_frame::{self, Chosen, Corner},
     platform_output::is_openable,
     release_check::{self, Releases},
     stored_sign_in::StoredSignInError,
@@ -228,6 +230,8 @@ pub(crate) enum Action {
     CheckReleases(bool),
     /// Did this on the settings screen.
     Settings(SettingsAction),
+    /// Did this with the accounts (#286).
+    Account(AccountAction),
 }
 
 /// The screen and the job after the sign-out.
@@ -782,7 +786,8 @@ const RELEASE_LINE: f32 = 34.0;
 /// Draws `screen` over the whole window. `auth` is the sign-in state, for
 /// the address and the code; `battery` is the text of the controller's
 /// battery, when it is known, which the picker shows (#217); `releases` has
-/// the question and the line of the check for a newer release (#218). Gives
+/// the question and the line of the check for a newer release (#218), and
+/// `accounts` the name in the header and the list of accounts (#286). Gives
 /// what the user did, if anything.
 pub(crate) fn show(
     ui: &mut egui::Ui,
@@ -791,9 +796,16 @@ pub(crate) fn show(
     battery: Option<&str>,
     library: &mut LibraryView,
     releases: &mut Releases,
+    accounts: &mut AccountMenu,
 ) -> Option<Action> {
+    let corner = Corner {
+        battery,
+        account: None,
+    };
     // Not over a start, nor over the sign-in, which comes first.
-    let answer = if offers_library(screen) {
+    let answer = if accounts.is_open() {
+        accounts.show(ui).map(Action::Account)
+    } else if offers_library(screen) {
         releases.ask(ui).map(Action::CheckReleases)
     } else {
         None
@@ -830,8 +842,16 @@ pub(crate) fn show(
                     SignInStage::Requesting => &[],
                     SignInStage::Waiting | SignInStage::Failed(_) => &[("A", text::hint_select())],
                 };
-                main_frame::show(ui, None, None, hints, |ui| {
-                    show_sign_in(ui, *stage, *note, auth)
+                let beside = accounts.beside_sign_in();
+                main_frame::show(ui, None, corner, hints, |ui| {
+                    // Escape, or B on a controller, goes back.
+                    let left = matches!(beside, Some((_, AccountAction::StopAdding)))
+                        && crate::settings_screen::back_pressed(ui);
+                    let other = beside.and_then(|(label, action)| {
+                        let pressed = ui.horizontal(|ui| ui.button(label)).inner.clicked();
+                        (pressed || left).then_some(Action::Account(action))
+                    });
+                    show_sign_in(ui, *stage, *note, auth).or(other)
                 })
                 .1
             }
@@ -847,7 +867,11 @@ pub(crate) fn show(
                 };
                 let hints =
                     picker_hints(tab, library.page_open(), library.friends.plays_known, power);
-                let (chosen, action) = main_frame::show(ui, Some(tab), battery, &hints, |ui| {
+                let corner = Corner {
+                    account: accounts.name(),
+                    ..corner
+                };
+                let (chosen, action) = main_frame::show(ui, Some(tab), corner, &hints, |ui| {
                     show_ended(ui, ended.as_ref());
                     let newer = releases.newer.filter(|_| tab == Tab::Consoles);
                     if newer.is_some() {
@@ -877,20 +901,46 @@ pub(crate) fn show(
                     }
                     action
                 });
-                chosen.map(Action::ShowTab).or(action)
+                chosen.map(header_action).or(action)
             }
             UiScreen::Settings { draft, .. } => {
                 let mut hints = vec![("A", text::hint_change()), ("B", text::hint_cancel())];
                 hints.extend(main_frame::tab_hints());
+                let corner = Corner {
+                    account: accounts.name(),
+                    ..corner
+                };
                 let (chosen, action) =
-                    main_frame::show(ui, Some(Tab::Settings), battery, &hints, |ui| {
-                        draft.show(ui)
-                    });
-                action.map(Action::Settings).or(chosen.map(Action::ShowTab))
+                    main_frame::show(ui, Some(Tab::Settings), corner, &hints, |ui| draft.show(ui));
+                action
+                    .map(|action| match action {
+                        SettingsAction::Accounts => Action::Account(AccountAction::Open),
+                        action => Action::Settings(action),
+                    })
+                    .or(chosen.map(header_action))
             }
         })
         .inner;
     answer.or(action)
+}
+
+fn header_action(chosen: Chosen) -> Action {
+    match chosen {
+        Chosen::Tab(tab) => Action::ShowTab(tab),
+        Chosen::Account => Action::Account(AccountAction::Open),
+    }
+}
+
+/// The picker as it opens after a switch to another account, with `line`
+/// above it if there is one: as after a session, no session starts by itself
+/// (#286). Any other screen stays.
+pub(crate) fn switched(screen: UiScreen, line: Option<&'static str>) -> UiScreen {
+    match screen {
+        UiScreen::Consoles { ended: None, stage } => {
+            picker(Some(line.map_or(Ended::ByUser, Ended::Told)), stage)
+        }
+        screen => screen,
+    }
 }
 
 /// Whether the friends tab shows.
@@ -1151,6 +1201,24 @@ mod tests {
             picker(told, PickerStage::Choosing(off))
         );
         assert_eq!(after_relist(&shown, Vec::new()), shown);
+    }
+
+    #[test]
+    fn no_session_starts_by_itself_after_a_switch_of_account() {
+        let (screen, _) = after_check(&Ok(()));
+        let UiScreen::Consoles { ended, .. } = switched(screen, Some("Renewed.")) else {
+            panic!("not the picker");
+        };
+        assert_eq!(ended, Some(Ended::Told("Renewed.")));
+
+        let one = Ok::<_, ()>(vec![entry("Den")]);
+        let (shown, job) = after_list(ended.clone(), &one, SessionStart::OnlyConsole, None);
+
+        assert_eq!(job, None);
+        assert_eq!(
+            shown,
+            picker(ended, PickerStage::Choosing(vec![entry("Den")]))
+        );
     }
 
     #[test]
@@ -1471,7 +1539,15 @@ mod tests {
                     theme::testing::frame(&context, egui::vec2(1280.0, 720.0), Vec::new(), |ui| {
                         let library = &mut LibraryView::default();
                         let auth = &AuthState::SignedOut;
-                        show(ui, &mut screen, auth, None, library, &mut releases);
+                        show(
+                            ui,
+                            &mut screen,
+                            auth,
+                            None,
+                            library,
+                            &mut releases,
+                            &mut AccountMenu::default(),
+                        );
                     });
             }
             let asked = texts.iter().any(|(text, _)| text == "Do not check");
@@ -1755,6 +1831,7 @@ mod tests {
                 battery,
                 &mut LibraryView::default(),
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         });
         output.textures_delta.clear();
@@ -1766,6 +1843,7 @@ mod tests {
                 battery,
                 &mut LibraryView::default(),
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         });
         output.textures_delta.clear();
@@ -1900,6 +1978,7 @@ mod tests {
                 None,
                 &mut library,
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         })
     }
@@ -1952,6 +2031,7 @@ mod tests {
                     None,
                     &mut library,
                     &mut Releases::default(),
+                    &mut AccountMenu::default(),
                 );
             });
         };
@@ -2089,6 +2169,7 @@ mod tests {
                 None,
                 library,
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         });
         output.textures_delta.clear();

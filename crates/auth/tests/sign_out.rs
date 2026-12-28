@@ -74,3 +74,25 @@ async fn a_token_that_cannot_be_deleted_is_reported() {
     ));
     assert_eq!(store.stored().as_deref(), Some(REFRESH_ONE));
 }
+
+#[tokio::test]
+async fn leaving_drops_the_tokens_and_keeps_the_stored_one() {
+    let server = MockServer::start().await;
+    mount_sign_in(&server).await;
+    expect_no_refresh(&server).await;
+    let store = MemoryStore::default();
+    let manager = manager(&server, &store, &TestClock::at_start());
+    sign_in(&manager).await;
+    let stored = store.stored();
+    assert!(stored.is_some());
+
+    manager.leave().await;
+
+    assert_eq!(manager.state(), AuthState::SignedOut);
+    assert_eq!(store.stored(), stored);
+    assert!(manager.identity().is_none());
+    assert!(matches!(
+        manager.web_token().await,
+        Err(AuthError::NotSignedIn)
+    ));
+}

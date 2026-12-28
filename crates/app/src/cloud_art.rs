@@ -3,12 +3,18 @@
 //! `cloud-art/` in the client's state folder, by the rules of
 //! [`crate::game_art`].
 
-use std::{collections::HashSet, fs, io, path::PathBuf, sync::Arc, time::SystemTime};
+use std::{
+    collections::HashSet,
+    fs, io,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::SystemTime,
+};
 
 use seriousx_signalling::is_product_id;
 use tokio::task::JoinSet;
 
-use crate::{game_art::GameArt, state_file, user_dirs, window_mode};
+use crate::{game_art::GameArt, state_file, window_mode};
 
 /// The folder's name, in the client's state folder.
 pub(crate) const FOLDER: &str = "cloud-art";
@@ -24,10 +30,9 @@ pub(crate) struct CloudArtStore {
 }
 
 impl CloudArtStore {
-    /// The art in the user's state folder, if the system names one.
-    pub(crate) fn in_state_folder() -> Option<Self> {
-        user_dirs::user_state_dir(crate::user_dirs::environment)
-            .map(|dir| Self::in_folder(dir.join("seriousx").join(FOLDER)))
+    /// The art of the account whose data is in `folder`.
+    pub(crate) fn of_account(folder: &Path) -> Self {
+        Self::in_folder(folder.join(FOLDER))
     }
 
     /// The art in `folder`.

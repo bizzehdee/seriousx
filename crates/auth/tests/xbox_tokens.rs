@@ -48,6 +48,7 @@ fn user_token() -> XboxToken {
         token: secret(USER_TOKEN),
         user_hash: USER_HASH.to_owned(),
         xuid: None,
+        gamertag: None,
         not_after: SystemTime::UNIX_EPOCH,
     }
 }

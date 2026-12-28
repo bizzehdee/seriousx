@@ -76,6 +76,10 @@ A decoder can say that it still works on frames it took (`VideoDecoder::is_worki
 
 On Android the system takes the window's surface away when the app leaves the screen, and gives another when it comes back ([#267](https://github.com/bizzehdee/seriousx/issues/267)). So `GraphicsContext` has a `WindowSurface`, which the window thread changes and the renderer holds while it draws. A change waits for the frame being drawn. Without a surface the renderer draws nothing, and it configures a new one before its next frame.
 
+### Several accounts
+
+The window runs the screens of one account in one call of `run_screens`, with its token manager, its clients and its lists ([#286](https://github.com/bizzehdee/seriousx/issues/286)). A switch ends that call and starts it again with another account. So no answer that was asked for with one account can reach the screens or the files of another. `accounts.rs` holds the list and the places of each account's sign-in and files.
+
 ## Core interfaces
 
 Two rules make backends replaceable: every decoder takes the same input, and every renderer accepts one common frame format.
@@ -213,6 +217,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-28 | Added | How the window keeps the accounts apart (#286). |
 | 2026-12-27 | Changed | Workspace layout: the `decoder-media-foundation` crate (#283). |
 | 2026-12-27 | Changed | A decoder can take frames while it works on others ([#272](https://github.com/bizzehdee/seriousx/issues/272)). |
 | 2026-12-27 | Added | The Android crates, dependency rules 13 and 14, and a window surface that can go and come back ([#267](https://github.com/bizzehdee/seriousx/issues/267)). |

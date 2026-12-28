@@ -34,5 +34,5 @@ pub use msal::MsalToken;
 pub use secret::{EmptySecret, Secret};
 pub use state::AuthState;
 pub use streaming::{Offering, Region, StreamingToken, is_region_name};
-pub use token_manager::{CallOutcome, Clock, TokenManager};
+pub use token_manager::{CallOutcome, Clock, Identity, TokenManager};
 pub use xbox::{RelyingParty, XboxToken};

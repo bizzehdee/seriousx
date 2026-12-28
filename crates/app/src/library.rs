@@ -5,7 +5,7 @@
 
 use std::{
     io::{self, Write},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 use seriousx_auth::{AuthError, TokenManager, XboxToken};
@@ -25,7 +25,6 @@ use crate::{
     owned_library,
     store_catalog::StoreCatalog,
     title_hub::TitleHub,
-    user_dirs,
 };
 
 /// The line printed for a console with no games.
@@ -58,16 +57,16 @@ pub(crate) struct Library {
 }
 
 impl Library {
-    /// The library of the production services, kept in the user's state
-    /// folder when the system names one.
-    pub(crate) fn new() -> Result<Self, AuthError> {
+    /// The library of the production services, kept in the account's
+    /// `folder` when there is one.
+    pub(crate) fn new(folder: Option<&Path>) -> Result<Self, AuthError> {
         Ok(Self {
             commands: ConsoleCommands::new()?,
             title_hub: TitleHub::new()?,
             catalog: StoreCatalog::new()?,
             art: GameArt::new()?,
             details: GameCatalog::new()?,
-            store: LibraryStore::in_state_folder(),
+            store: folder.map(|folder| LibraryStore::in_folder(folder.to_owned())),
         })
     }
 
@@ -166,22 +165,11 @@ impl Library {
     }
 }
 
-/// The client's state folder, if the system names one.
-fn state_folder() -> Option<PathBuf> {
-    user_dirs::user_state_dir(user_dirs::environment).map(|dir| dir.join("seriousx"))
-}
-
-/// Deletes what the state folder holds of the account, when the user signs
-/// out: the games and their art, the marks on games, and which console was
-/// played on last (#280).
-pub(crate) fn clear_account() {
-    if let Some(folder) = state_folder() {
-        clear_account_in(&folder);
-    }
-}
-
-fn clear_account_in(folder: &Path) {
-    clear_kept_in(folder);
+/// Deletes what `folder` holds of the account whose folder it is, when the
+/// user signs out: the games and their art, the marks on games, and which
+/// console was played on last (#280).
+pub(crate) fn clear_account(folder: &Path) {
+    clear_kept(folder);
     if let Err(error) = LibraryStore::in_folder(folder.to_owned()).delete_marks() {
         tracing::warn!(kind = ?error.kind(), "the marks on the games could not be deleted");
     }
@@ -189,15 +177,9 @@ fn clear_account_in(folder: &Path) {
 }
 
 /// Deletes the games, the cloud's and those owned too, and the art kept in
-/// the user's state folder; a failure is only logged. The user's marks stay,
+/// an account's `folder`; a failure is only logged. The user's marks stay,
 /// as they cannot be asked for again (#256).
-pub(crate) fn clear_kept() {
-    if let Some(folder) = state_folder() {
-        clear_kept_in(&folder);
-    }
-}
-
-fn clear_kept_in(folder: &Path) {
+pub(crate) fn clear_kept(folder: &Path) {
     cloud_library::clear_in(folder);
     owned_library::clear_in(folder);
     match LibraryStore::in_folder(folder.to_owned()).clear() {
@@ -311,11 +293,11 @@ mod tests {
         let folder = NewFolder::new("sign-out");
         fill(&folder.0);
 
-        clear_account_in(&folder.0);
+        clear_account(&folder.0);
 
         assert_eq!(names(&folder.0), ["library-view.json", "window.toml"]);
         // With nothing left to delete it does no harm.
-        clear_account_in(&folder.0);
+        clear_account(&folder.0);
     }
 
     #[test]
@@ -323,7 +305,7 @@ mod tests {
         let folder = NewFolder::new("clear-library");
         fill(&folder.0);
 
-        clear_kept_in(&folder.0);
+        clear_kept(&folder.0);
 
         assert_eq!(
             names(&folder.0),

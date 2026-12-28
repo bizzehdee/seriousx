@@ -13,7 +13,7 @@ use std::{
     error::Error,
     future::Future,
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     pin::Pin,
     sync::{
         Arc, Mutex, PoisonError,
@@ -55,6 +55,8 @@ use winit::{
 };
 
 use crate::{
+    account_menu::{AccountAction, AccountMenu},
+    accounts::{AccountId, Accounts},
     battery::{self, BatteryCell, BatteryFollow, LowNotice},
     button_reader::{self, ButtonReader, next_told, read_buttons},
     capture_work::CaptureWork,
@@ -254,19 +256,31 @@ pub struct PlayOptions {
     pub session_start: SessionStart,
 }
 
-/// What the stored sign-in gives: the token manager, the client of the
-/// streaming service, and the runtime that drives them.
+/// What the sign-in of one account gives: the token manager and the clients
+/// of the streaming service.
 pub struct SignedIn {
     pub manager: Arc<TokenManager>,
     pub client: SignallingClient,
     /// The client of Xbox Cloud Gaming (#234).
     pub cloud: SignallingClient,
+    /// The folder of what is kept of the account, if there is one.
+    pub folder: Option<PathBuf>,
+}
+
+/// Makes the clients of an account, for a start or a switch (#286).
+pub type Connect =
+    Box<dyn Fn(&Accounts, &AccountId) -> Result<SignedIn, Box<dyn Error + Send + Sync>> + Send>;
+
+/// The accounts, the way to use one, and the runtime that drives them.
+pub struct Start {
+    pub accounts: Accounts,
+    pub connect: Connect,
     pub runtime: Runtime,
 }
 
 /// Prepares the sign-in on the stream thread. It is not called for the
 /// test pattern, which needs no console.
-pub type SignIn = Box<dyn FnOnce() -> Result<SignedIn, Box<dyn Error + Send + Sync>> + Send>;
+pub type SignIn = Box<dyn FnOnce() -> Result<Start, Box<dyn Error + Send + Sync>> + Send>;
 
 /// Why a frame could not be shown.
 #[derive(Debug, thiserror::Error)]
@@ -956,12 +970,12 @@ impl Stream {
             proxy,
         } = self;
         let test_pattern = options.decoder.as_deref() == Some(TEST_PATTERN);
-        let signed_in = if mode == Mode::Play && test_pattern {
+        let mut start = if mode == Mode::Play && test_pattern {
             None
         } else {
             Some(sign_in().map_err(PlayError::Setup)?)
         };
-        let runtime = match &signed_in {
+        let runtime = match &start {
             Some(_) => None,
             None => Some(
                 tokio::runtime::Builder::new_current_thread()
@@ -970,9 +984,14 @@ impl Stream {
                     .map_err(PlayError::Runtime)?,
             ),
         };
-        let runtime = signed_in
-            .as_ref()
-            .map(|signed_in| &signed_in.runtime)
+        let (mut accounts, runtime_of_start) = match &mut start {
+            Some(start) => (
+                Some((&mut start.accounts, &start.connect)),
+                Some(&start.runtime),
+            ),
+            None => (None, None),
+        };
+        let runtime = runtime_of_start
             .or(runtime.as_ref())
             .ok_or(PlayError::StreamThreadLost)?;
 
@@ -983,10 +1002,11 @@ impl Stream {
         ))?;
         let mut screen = Screen::new(gfx, &options, window, state, (context, inputs, proxy))?;
 
-        match (mode, &signed_in) {
-            (Mode::Screens, Some(signed_in)) => {
-                runtime.block_on(run_screens(
-                    signed_in,
+        match (mode, &mut accounts) {
+            (Mode::Screens, Some((accounts, connect))) => {
+                runtime.block_on(run_accounts(
+                    accounts,
+                    connect,
                     &options,
                     &mut screen,
                     stopped,
@@ -994,8 +1014,17 @@ impl Stream {
                 ))?;
             }
             (_, None) => runtime.block_on(feed_test_pattern(&mut screen, stopped))?,
-            (Mode::Play, Some(signed_in)) => {
-                show_console(signed_in, &options, &mut screen, stopped, keyboard_mouse)?;
+            (Mode::Play, Some((accounts, connect))) => {
+                let used = accounts.current().clone();
+                let signed_in = connect(accounts, &used).map_err(PlayError::Setup)?;
+                show_console(
+                    &signed_in,
+                    runtime,
+                    &options,
+                    &mut screen,
+                    stopped,
+                    keyboard_mouse,
+                )?;
             }
         }
         Ok(())
@@ -1450,7 +1479,7 @@ impl Screen {
             && let (Some(server_id), Some(launcher)) = (&self.console_id, &self.launcher)
         {
             tracing::info!("the library opened in a session");
-            let mut view = LibraryView::new(LibraryStore::in_state_folder(), None);
+            let mut view = LibraryView::new(bar.account.clone().map(LibraryStore::in_folder), None);
             view.tab = Tab::Library;
             view.open(server_id);
             bar.library = Some(view);
@@ -1701,12 +1730,21 @@ impl Screen {
         auth: &AuthState,
         library: &mut LibraryView,
         releases: &mut Releases,
+        accounts: &mut AccountMenu,
     ) -> Result<Option<Action>, RenderError> {
         let size = self.follow_size();
         let mut action = None;
         let battery = self.picker_battery.get().map(battery::text);
         self.run_ui(size, |ui, _| {
-            action = screens::show(ui, shown, auth, battery.as_deref(), library, releases);
+            action = screens::show(
+                ui,
+                shown,
+                auth,
+                battery.as_deref(),
+                library,
+                releases,
+                accounts,
+            );
         });
         self.window.pre_present_notify();
         self.renderer.redraw(self.ui.painter())?;
@@ -1939,7 +1977,7 @@ fn start_launcher(
     signed_in: &SignedIn,
     screen: &mut Screen,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    let library = match Library::new() {
+    let library = match Library::new(signed_in.folder.as_deref()) {
         Ok(library) => library,
         Err(error) => {
             tracing::warn!(%error, "games will not be launched");
@@ -1986,10 +2024,19 @@ fn start_launcher(
     }))
 }
 
+/// The cloud's games of the account, kept in its folder.
+fn cloud_library_of(signed_in: &SignedIn) -> Result<CloudLibrary, AuthError> {
+    let library = CloudLibrary::new()?;
+    Ok(match &signed_in.folder {
+        Some(folder) => library.in_folder(folder),
+        None => library,
+    })
+}
+
 /// The cloud game that `--cloud` names (#236), from the account's fresh
 /// list.
 async fn choose_cloud_game(signed_in: &SignedIn, wanted: &str) -> Result<CloudGame, PlayError> {
-    let library = CloudLibrary::new().map_err(|error| PlayError::Setup(Box::new(error)))?;
+    let library = cloud_library_of(signed_in).map_err(|error| PlayError::Setup(Box::new(error)))?;
     let games = library.refresh(&signed_in.cloud).await?;
     Ok(cloud_library::find_game(&games, wanted)?.clone())
 }
@@ -2014,7 +2061,8 @@ async fn choose_game(
         Some(&crate::console_prompt::ask_in_terminal),
     )
     .map_err(session_error)?;
-    let library = Library::new().map_err(|error| PlayError::Setup(Box::new(error)))?;
+    let library = Library::new(signed_in.folder.as_deref())
+        .map_err(|error| PlayError::Setup(Box::new(error)))?;
     let token = library::token(&signed_in.manager)
         .await
         .map_err(LibraryError::List)?;
@@ -2054,6 +2102,8 @@ struct SessionBar {
     running: Settings,
     /// Knows the regions that the settings offer (#238).
     manager: Arc<TokenManager>,
+    /// The folder of what is kept of the session's account.
+    account: Option<PathBuf>,
     /// The settings window, while it is open.
     settings: Option<SessionSettings>,
     /// The settings last saved in this session, which apply in full after
@@ -2115,7 +2165,7 @@ impl SessionBar {
         end: oneshot::Sender<()>,
         folder: Option<PathBuf>,
         running: Settings,
-        manager: Arc<TokenManager>,
+        signed_in: &SignedIn,
     ) -> Self {
         Self {
             folder,
@@ -2123,7 +2173,8 @@ impl SessionBar {
             end: Some(end),
             recorder: Recorder::default(),
             running,
-            manager,
+            manager: Arc::clone(&signed_in.manager),
+            account: signed_in.folder.clone(),
             settings: None,
             saved: None,
             replay_on: false,
@@ -2222,7 +2273,10 @@ impl SessionBar {
                 if let Some(title) = &self.title {
                     draft.in_game(title);
                 }
-                self.settings = Some(SessionSettings::new(draft, config::default_path().ok()));
+                self.settings = Some(
+                    SessionSettings::new(draft, config::default_path().ok())
+                        .of_account(self.account.clone()),
+                );
             }
             Some(BarAction::OpenLibrary) => self.library_wanted = true,
             Some(BarAction::OpenAchievements) => self.achievements_wanted = true,
@@ -2594,21 +2648,123 @@ async fn next_art(fetch: &mut Option<ArtFetch>) -> String {
     }
 }
 
-/// Checks the stored sign-in and shows the screens that follow, and the
-/// sessions started from them, until the window closes. One job runs at a
-/// time, beside the window's input; a session holds the window until it
-/// ends.
-async fn run_screens(
-    signed_in: &SignedIn,
+/// Why the screens of one account ended.
+enum Exit {
+    /// The window closed.
+    Closed,
+    /// The window goes on with this account, whose picker then shows the
+    /// line if there is one (#286).
+    To(AccountId, Option<&'static str>),
+}
+
+/// The window's own input and options, which outlast an account's screens.
+struct WindowLinks<'a> {
+    options: PlayOptions,
+    stopped: Pin<&'a mut oneshot::Receiver<()>>,
+    keyboard_mouse: Option<mpsc::UnboundedReceiver<WindowInput>>,
+}
+
+/// Shows the screens of the account in use, and of each that the user
+/// switches to, until the window closes (#286).
+///
+/// Everything that belongs to an account lives in one call of
+/// [`run_screens`], so that no answer that was asked for with one account
+/// can reach the screens or the files of another.
+async fn run_accounts(
+    accounts: &mut Accounts,
+    connect: &Connect,
     options: &PlayOptions,
     screen: &mut Screen,
     stopped: oneshot::Receiver<()>,
-    mut keyboard_mouse: Option<mpsc::UnboundedReceiver<WindowInput>>,
+    keyboard_mouse: Option<mpsc::UnboundedReceiver<WindowInput>>,
 ) -> Result<(), PlayError> {
+    tokio::pin!(stopped);
+    let mut links = WindowLinks {
+        options: options.clone(),
+        stopped,
+        keyboard_mouse,
+    };
+    let mut used = accounts.current().clone();
+    let mut signed_in = connect(accounts, &used).map_err(PlayError::Setup)?;
+    let mut arrival = None;
+    loop {
+        match run_screens(&signed_in, accounts, &used, arrival, screen, &mut links).await? {
+            Exit::Closed => return Ok(()),
+            Exit::To(next, line) => {
+                // What still holds it, such as a task that ends late, can
+                // then neither ask nor store anything.
+                signed_in.manager.leave().await;
+                arrival = Some(line);
+                signed_in = match connect(accounts, &next) {
+                    Ok(signed_in) => {
+                        used = next;
+                        signed_in
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "the account could not be switched to");
+                        arrival = Some(Some(text::accounts_not_changed()));
+                        accounts.stop_adding();
+                        used = accounts.current().clone();
+                        connect(accounts, &used).map_err(PlayError::Setup)?
+                    }
+                };
+                // One that is being added is in the list once signed in.
+                let listed = accounts.all().iter().any(|account| account.id == used);
+                if listed && let Err(error) = accounts.choose(&used) {
+                    tracing::warn!(%error, "the account in use could not be kept");
+                }
+            }
+        }
+    }
+}
+
+/// Notes in `accounts` that the user signed in to the account `used` with
+/// its code. Gives where the window goes, when that is not on with `used`.
+async fn after_sign_in(
+    manager: &TokenManager,
+    accounts: &mut Accounts,
+    used: &AccountId,
+) -> Option<Exit> {
+    let identity = manager.identity();
+    if let Some(identity) = &identity
+        && accounts.belongs_elsewhere(used, identity)
+    {
+        manager.leave().await;
+    }
+    match accounts.settle(used, identity) {
+        Ok(place) if place == *used => None,
+        Ok(place) => Some(Exit::To(place, Some(text::accounts_renewed()))),
+        Err(error) => {
+            tracing::warn!(%error, "the sign-in could not be added to the accounts");
+            accounts.stop_adding();
+            Some(Exit::To(
+                accounts.current().clone(),
+                Some(text::accounts_not_changed()),
+            ))
+        }
+    }
+}
+
+/// Checks the stored sign-in of the account `used` and shows the screens
+/// that follow, and the sessions started from them, until the window closes
+/// or goes to another account. One job runs at a time, beside the window's
+/// input; a session holds the window until it ends. `arrival` is set after a
+/// switch, with the line to show.
+async fn run_screens(
+    signed_in: &SignedIn,
+    accounts: &mut Accounts,
+    used: &AccountId,
+    mut arrival: Option<Option<&'static str>>,
+    screen: &mut Screen,
+    links: &mut WindowLinks<'_>,
+) -> Result<Exit, PlayError> {
+    let WindowLinks {
+        options,
+        stopped,
+        keyboard_mouse,
+    } = links;
     let manager = signed_in.manager.as_ref();
-    // The settings screen changes the options of the next session.
-    let mut options = options.clone();
-    let options = &mut options;
+    let folder = signed_in.folder.as_deref();
     let mut folder_pick: Option<FolderPick> = None;
     let mut button_reader: Option<ButtonReader> = None;
     let controllers = screen.controllers.clone();
@@ -2617,14 +2773,14 @@ async fn run_screens(
     let mut ui_pad = Some(UiPad::start(Arc::clone(&screen.picker_battery)));
     let mut shown = UiScreen::Checking;
     // Before the work, which borrows it (#212).
-    let library = Library::new()
+    let library = Library::new(folder)
         .inspect_err(|error| tracing::warn!(%error, "the library cannot be asked"))
         .ok();
-    let cloud_library = CloudLibrary::new()
+    let cloud_library = cloud_library_of(signed_in)
         .inspect_err(|error| tracing::warn!(%error, "the cloud's games cannot be asked for"))
         .ok();
     let mut cloud_list: Option<CloudList<'_>> = None;
-    let owned_library = OwnedLibrary::new()
+    let owned_library = OwnedLibrary::new(folder)
         .inspect_err(|error| tracing::warn!(%error, "the owned games cannot be asked for"))
         .ok();
     let mut owned_list: Option<OwnedList<'_>> = None;
@@ -2637,7 +2793,7 @@ async fn run_screens(
     let mut asking_downloads: Option<DownloadsAsk<'_>> = None;
     let mut art_fetch = GameArt::new()
         .ok()
-        .zip(CloudArtStore::in_state_folder())
+        .zip(folder.map(CloudArtStore::of_account))
         .map(|(art, store)| ArtFetch::new(art, store));
     let mut picture_fetch = PictureFetch::new().ok();
     let mut capture_work = CaptureWork::new();
@@ -2671,11 +2827,21 @@ async fn run_screens(
     let mut asking_release = None;
     let mut release_asked = false;
     let mut running = stored.unwrap_or_default();
+    // The clients of another account do not know what was saved since the
+    // window opened.
+    signed_in.cloud.set_region(running.cloud_region.name());
+    for client in [&signed_in.client, &signed_in.cloud] {
+        client.set_resolution(running.max_resolution.unwrap_or_default().into());
+    }
+    let mut account_menu = AccountMenu::default();
+    account_menu.follow(accounts, used);
+    // What was noted of the account, so that a failure is not tried again.
+    let mut noted = None;
     let mut code: Option<DeviceCode> = None;
     // The "My library" tab, kept across sessions (#212).
     let mut library_view = LibraryView::new(
-        LibraryStore::in_state_folder(),
-        CloudArtStore::in_state_folder(),
+        signed_in.folder.clone().map(LibraryStore::in_folder),
+        folder.map(CloudArtStore::of_account),
     );
     library_view.show_cloud_games(running.cloud_games);
     library_view.restore_order();
@@ -2701,14 +2867,13 @@ async fn run_screens(
     let mut regions_asked = false;
     let mut relist = tokio::time::interval(RELIST_EVERY);
     relist.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    tokio::pin!(stopped);
     let mut away = screen.state.away.subscribe();
     loop {
         // Nobody sees the answers, so nothing is asked for but what the user
         // began, such as the sign-in, which goes on in a browser (#267).
         if work.is_none() && next_job.is_none() {
             tokio::select! {
-                _ = &mut stopped => return Ok(()),
+                _ = stopped.as_mut() => return Ok(Exit::Closed),
                 _ = away.wait_for(|away| !away) => {}
             }
         }
@@ -2789,6 +2954,7 @@ async fn run_screens(
                             &manager.state(),
                             &mut library_view,
                             &mut releases,
+                            &mut account_menu,
                         )
                         .map_err(StreamFault::from)?;
                     // The session reads the controller for the console.
@@ -2811,12 +2977,12 @@ async fn run_screens(
                             if !wait_to_reconnect(
                                 screen,
                                 reconnect::gap(number),
-                                &mut stopped,
+                                stopped,
                                 &mut spinner,
                             )
                             .await?
                             {
-                                return Ok(());
+                                return Ok(Exit::Closed);
                             }
                         } else {
                             // Beneath "Loading" until the first picture.
@@ -2827,7 +2993,7 @@ async fn run_screens(
                             end,
                             options.recordings_folder.clone(),
                             running.clone(),
-                            Arc::clone(&signed_in.manager),
+                            signed_in,
                         ));
                         let mut closed = false;
                         // Whether the phone showed another app (#267).
@@ -2843,13 +3009,13 @@ async fn run_screens(
                             async {
                                 tokio::select! {
                                     // A closed window, or a window thread that has gone.
-                                    _ = &mut stopped => closed = true,
+                                    _ = stopped.as_mut() => closed = true,
                                     // "End session", or the controller combination.
                                     _ = ended_by_bar => ended_by_user = true,
                                     Ok(_) = away.wait_for(|away| *away) => left = true,
                                 }
                             },
-                            &mut keyboard_mouse,
+                            keyboard_mouse,
                         )
                         .await;
                         if let Some(mut bar) = screen.bar.take() {
@@ -2859,7 +3025,7 @@ async fn run_screens(
                                     &saved,
                                     options,
                                     &mut running,
-                                    &mut keyboard_mouse,
+                                    keyboard_mouse,
                                     &screen.proxy,
                                     [&signed_in.client, &signed_in.cloud],
                                 );
@@ -2871,11 +3037,13 @@ async fn run_screens(
                         screen.state.set_capturing(false);
                         screen.state.set_capturing_pad(false);
                         screen.controller_held.store(false, Ordering::Relaxed);
-                        if let (true, Place::Console(console)) = (screen.picture_shown, &place) {
-                            last_console::remember(&console.server_id);
+                        if let (true, Place::Console(console), Some(folder)) =
+                            (screen.picture_shown, &place, folder)
+                        {
+                            last_console::remember(folder, &console.server_id);
                         }
                         if closed {
-                            return Ok(());
+                            return Ok(Exit::Closed);
                         }
                         // The stage that a start had reached when it
                         // failed, before the first picture.
@@ -2975,12 +3143,28 @@ async fn run_screens(
             draft.cloud_regions = manager.cloud_regions();
             draft.newer_release = releases.newer;
         }
+        // A web token says whose account it is: the first time for a sign-in
+        // of an earlier version, and with a new gamertag later (#286).
+        let identity = manager.identity();
+        if let Some(identity) = &identity
+            && noted.as_ref() != Some(identity)
+            && accounts.all().iter().any(|account| account.id == *used)
+            && accounts.is_news(used, identity)
+            && !accounts.belongs_elsewhere(used, identity)
+        {
+            if let Err(error) = accounts.settle(used, Some(identity.clone())) {
+                tracing::warn!(%error, "the account's name could not be kept");
+            }
+            account_menu.follow(accounts, used);
+        }
+        noted = identity.or(noted);
         let mut action = screen
             .draw_screen(
                 &mut shown,
                 &manager.state(),
                 &mut library_view,
                 &mut releases,
+                &mut account_menu,
             )
             .map_err(StreamFault::from)?;
         while let Some(done) = action {
@@ -3019,7 +3203,7 @@ async fn run_screens(
                                 open_cloud(&signed_in.cloud, cloud_library, &mut library_view);
                         }
                         let job = (tab == Tab::Library)
-                            .then(|| open_library(&beneath, &mut library_view, None))
+                            .then(|| open_library(&beneath, &mut library_view, folder, None))
                             .flatten();
                         (beneath, job)
                     }
@@ -3027,7 +3211,7 @@ async fn run_screens(
                 },
                 Action::LibraryConsole(server_id) => (
                     shown.clone(),
-                    open_library(&shown, &mut library_view, Some(server_id)),
+                    open_library(&shown, &mut library_view, folder, Some(server_id)),
                 ),
                 Action::Install {
                     server_id,
@@ -3054,6 +3238,48 @@ async fn run_screens(
                     uninstalls_to_ask.push_back((server_id, product_id));
                     (shown.clone(), None)
                 }
+                Action::Account(AccountAction::Open) => match screens::leave_settings(&shown) {
+                    Ok(beneath) => {
+                        account_menu.open();
+                        (beneath, None)
+                    }
+                    Err(settings) => (*settings, None),
+                },
+                Action::Account(AccountAction::Switch(id)) => {
+                    tracing::info!("switching to another account");
+                    return Ok(Exit::To(id, None));
+                }
+                Action::Account(AccountAction::Add) => match accounts.add() {
+                    Ok(id) => {
+                        tracing::info!("adding an account");
+                        return Ok(Exit::To(id, None));
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "no account can be added");
+                        account_menu.failed(text::accounts_not_changed());
+                        (shown.clone(), None)
+                    }
+                },
+                Action::Account(AccountAction::StopAdding) => {
+                    tracing::info!("the account was not added");
+                    accounts.stop_adding();
+                    return Ok(Exit::To(accounts.current().clone(), None));
+                }
+                Action::Account(AccountAction::SignOut(id)) if id == *used => {
+                    account_menu.close();
+                    (UiScreen::SigningOut, Some(Job::SignOut))
+                }
+                Action::Account(AccountAction::SignOut(id)) => {
+                    match accounts.sign_out(&id) {
+                        Ok(_) => tracing::info!("another account was signed out"),
+                        Err(error) => {
+                            tracing::warn!(%error, "another account was not signed out");
+                            account_menu.failed(text::accounts_not_changed());
+                        }
+                    }
+                    account_menu.follow(accounts, used);
+                    (shown.clone(), None)
+                }
                 Action::CheckReleases(check) => {
                     tracing::info!(check, "whether to look for a newer release was answered");
                     // Kept for this run also when it cannot be stored.
@@ -3073,7 +3299,9 @@ async fn run_screens(
                     if let Some(fetch) = &mut art_fetch {
                         fetch.forget();
                     }
-                    library::clear_kept();
+                    if let Some(folder) = folder {
+                        library::clear_kept(folder);
+                    }
                     library_view.cleared();
                     (shown.clone(), None)
                 }
@@ -3092,7 +3320,7 @@ async fn run_screens(
                             &settings,
                             options,
                             &mut running,
-                            &mut keyboard_mouse,
+                            keyboard_mouse,
                             &screen.proxy,
                             [&signed_in.client, &signed_in.cloud],
                         );
@@ -3122,6 +3350,7 @@ async fn run_screens(
                     &manager.state(),
                     &mut library_view,
                     &mut releases,
+                    &mut account_menu,
                 )
                 .map_err(StreamFault::from)?;
         }
@@ -3312,7 +3541,7 @@ async fn run_screens(
         let repaint_at = screen.ui.repaint_at();
         tokio::select! {
             // A closed window, or a window thread that has gone.
-            _ = &mut stopped => return Ok(()),
+            _ = stopped.as_mut() => return Ok(Exit::Closed),
             step = next_step(&mut work) => {
                 work = None;
                 match step {
@@ -3339,16 +3568,41 @@ async fn run_screens(
                             _ => {}
                         }
                         let listed = matches!(step, Step::Listed(_));
-                        if matches!(step, Step::SignedOut(_)) {
+                        if matches!(step, Step::Waited(Ok(()))) {
+                            if let Some(exit) = after_sign_in(manager, accounts, used).await {
+                                return Ok(exit);
+                            }
+                            account_menu.follow(accounts, used);
+                        }
+                        if let Step::SignedOut(result) = &step {
+                            // Also when its sign-in could not be deleted.
+                            if let Some(folder) = folder {
+                                library::clear_account(folder);
+                            }
+                            if result.is_ok()
+                                && let Err(error) = accounts.sign_out(used)
+                            {
+                                tracing::warn!(%error, "the account stays in the list");
+                            }
+                            if accounts.current() != used {
+                                tracing::info!("signed out; another account is used");
+                                return Ok(Exit::To(accounts.current().clone(), None));
+                            }
+                            account_menu.follow(accounts, used);
                             library_view.signed_out();
                             friends_online.forget();
                             library_view.friends = FriendsView::default();
                         }
-                        (shown, next_job, code) = after_step(&shown, step, session_start);
+                        (shown, next_job, code) = after_step(&shown, step, session_start, folder);
+                        if matches!(shown, UiScreen::Consoles { .. })
+                            && let Some(line) = arrival.take()
+                        {
+                            shown = screens::switched(shown, line);
+                        }
                         // The games last played show beside the consoles
                         // (#221).
                         if listed && next_job.is_none() {
-                            next_job = open_library(&shown, &mut library_view, None);
+                            next_job = open_library(&shown, &mut library_view, folder, None);
                             // After a session that the library started.
                             if let (Tab::Library, None, Some(cloud_library)) =
                                 (library_view.tab, &cloud_list, &cloud_library)
@@ -3729,6 +3983,7 @@ fn after_step(
     shown: &UiScreen,
     step: Step,
     start: SessionStart,
+    folder: Option<&Path>,
 ) -> (UiScreen, Option<Job>, Option<DeviceCode>) {
     let note = match shown {
         UiScreen::SignIn { note, .. } => *note,
@@ -3768,7 +4023,7 @@ fn after_step(
                 UiScreen::Consoles { ended, .. } => ended.clone(),
                 _ => None,
             };
-            let last = last_console::default_path().and_then(|path| last_console::load(&path));
+            let last = folder.and_then(last_console::of_account);
             let (next, job) = screens::after_list(ended, &result, start, last.as_deref());
             (next, job, None)
         }
@@ -3786,7 +4041,6 @@ fn after_step(
                     "signed out of this run; the stored sign-in could not be deleted"
                 ),
             }
-            library::clear_account();
             let (next, job) = screens::after_sign_out(&result);
             (next, job, None)
         }
@@ -3830,7 +4084,16 @@ fn start_job<'a>(
         Job::RequestCode => Box::pin(async { Step::Requested(manager.start_sign_in().await) }),
         Job::WaitForUser => Box::pin(async move {
             Step::Waited(match code {
-                Some(code) => manager.complete_sign_in(&code, tokio::time::sleep).await,
+                Some(code) => match manager.complete_sign_in(&code, tokio::time::sleep).await {
+                    Ok(()) => {
+                        // It says whose account it is (#286).
+                        if let Err(error) = manager.web_token().await {
+                            tracing::info!(%error, "whose account it is is not known yet");
+                        }
+                        Ok(())
+                    }
+                    failed => failed,
+                },
                 None => Err(AuthError::NotSignedIn),
             })
         }),
@@ -3862,6 +4125,7 @@ fn start_job<'a>(
 fn open_library(
     shown: &UiScreen,
     library: &mut LibraryView,
+    folder: Option<&Path>,
     console: Option<String>,
 ) -> Option<Job> {
     let UiScreen::Consoles {
@@ -3871,7 +4135,7 @@ fn open_library(
     else {
         return None;
     };
-    let last = last_console::default_path().and_then(|path| last_console::load(&path));
+    let last = folder.and_then(last_console::of_account);
     let server_id = console.or_else(|| library.console_to_show(entries, last.as_deref()))?;
     library.open(&server_id);
     Some(Job::ListGames(server_id))
@@ -3935,12 +4199,13 @@ async fn feed_test_pattern(
 /// window closes or the session ends: the `play` subcommand.
 fn show_console(
     signed_in: &SignedIn,
+    runtime: &Runtime,
     options: &PlayOptions,
     screen: &mut Screen,
     stopped: oneshot::Receiver<()>,
     mut keyboard_mouse: Option<mpsc::UnboundedReceiver<WindowInput>>,
 ) -> Result<(), PlayError> {
-    signed_in.runtime.block_on(async {
+    runtime.block_on(async {
         with_loading(
             screen,
             stored_sign_in::use_stored_sign_in(&signed_in.manager),

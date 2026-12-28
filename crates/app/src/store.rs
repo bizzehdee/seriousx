@@ -8,7 +8,11 @@ use std::{
     path::PathBuf,
 };
 
+#[cfg(all(unix, not(target_os = "android")))]
+use seriousx_auth::FileStore;
 use seriousx_auth::{CredentialStore, KeyringStore, StoreError};
+
+use crate::accounts::AccountId;
 
 /// The directory of the token file inside the user's data directory.
 #[cfg(all(unix, not(target_os = "android")))]
@@ -38,40 +42,55 @@ impl OpenedStore {
     }
 }
 
-/// Opens the credential store of the system. A phone always has one, so the
+/// Opens the entry of `account` in the credential store of the system.
+fn open_system(account: &AccountId) -> Result<KeyringStore, StoreError> {
+    if account.is_first() {
+        KeyringStore::open()
+    } else {
+        KeyringStore::open_for(account.as_str())
+    }
+}
+
+/// Opens the credential store of the system for `account`. A phone always has one, so the
 /// sign-in is never put in a file there (#267).
 #[cfg(any(not(unix), target_os = "android"))]
-pub fn open_store() -> Result<OpenedStore, StoreError> {
+pub fn open_store_for(account: &AccountId) -> Result<OpenedStore, StoreError> {
     Ok(OpenedStore {
-        store: Box::new(KeyringStore::open()?),
+        store: Box::new(open_system(account)?),
         file_directory: None,
     })
 }
 
-/// Opens the credential store of the system, or the file store when the
+/// Opens the credential store of the system for `account`, or the file store when the
 /// system has none.
 #[cfg(all(unix, not(target_os = "android")))]
-pub fn open_store() -> Result<OpenedStore, StoreError> {
+pub fn open_store_for(account: &AccountId) -> Result<OpenedStore, StoreError> {
     let directory = crate::user_dirs::user_data_dir(crate::user_dirs::environment)
         .map(|data_dir| data_dir.join(APP_DIR));
-    choose(KeyringStore::open(), directory)
+    choose(open_system(account), directory, |directory| {
+        if account.is_first() {
+            FileStore::new(directory)
+        } else {
+            FileStore::new_for(directory, account.as_str())
+        }
+    })
 }
 
 /// `system` is the result of opening the system's store. A parameter so
-/// that a test needs no Secret Service.
+/// that a test needs no Secret Service. `file` gives the account's file
+/// store in a directory.
 #[cfg(all(unix, not(target_os = "android")))]
 fn choose<S: CredentialStore + 'static>(
     system: Result<S, StoreError>,
     file_directory: Option<PathBuf>,
+    file: impl Fn(PathBuf) -> FileStore,
 ) -> Result<OpenedStore, StoreError> {
-    use seriousx_auth::FileStore;
-
     match system {
         Ok(store) => {
             if let Some(directory) = file_directory {
                 // A token file of an earlier run, when the system had no
                 // store. It must not stay behind unused in plain text.
-                FileStore::new(directory).delete()?;
+                file(directory).delete()?;
             }
             Ok(OpenedStore {
                 store: Box::new(store),
@@ -80,7 +99,7 @@ fn choose<S: CredentialStore + 'static>(
         }
         Err(StoreError::Unavailable { source }) => match file_directory {
             Some(directory) => Ok(OpenedStore {
-                store: Box::new(FileStore::new(directory.clone())),
+                store: Box::new(file(directory.clone())),
                 file_directory: Some(directory),
             }),
             None => Err(StoreError::Unavailable { source }),
@@ -185,7 +204,8 @@ mod tests {
             let directory = TestDir::new("available");
             FileStore::new(directory.0.clone()).save(&token()).unwrap();
 
-            let opened = choose(Ok(SystemStore), Some(directory.0.clone())).unwrap();
+            let opened =
+                choose(Ok(SystemStore), Some(directory.0.clone()), FileStore::new).unwrap();
 
             assert_eq!(opened.file_directory, None);
             assert!(
@@ -200,7 +220,7 @@ mod tests {
         fn a_system_with_no_store_uses_the_file_store() {
             let directory = TestDir::new("unavailable");
 
-            let opened = choose(unavailable(), Some(directory.0.clone())).unwrap();
+            let opened = choose(unavailable(), Some(directory.0.clone()), FileStore::new).unwrap();
 
             assert_eq!(opened.file_directory.as_ref(), Some(&directory.0));
             opened.store.save(&token()).unwrap();
@@ -214,7 +234,7 @@ mod tests {
                 condition: "a test failure",
             });
 
-            let result = choose(failing, Some(directory.0.clone()));
+            let result = choose(failing, Some(directory.0.clone()), FileStore::new);
 
             assert!(matches!(
                 result.map(|_| ()),
@@ -225,7 +245,7 @@ mod tests {
 
         #[test]
         fn no_store_and_no_data_directory_is_an_error() {
-            let result = choose(unavailable(), None);
+            let result = choose(unavailable(), None, FileStore::new);
 
             assert!(matches!(
                 result.map(|_| ()),

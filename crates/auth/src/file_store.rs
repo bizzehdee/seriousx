@@ -16,7 +16,6 @@ use crate::{
 };
 
 const FILE_NAME: &str = "refresh-token";
-const TEMPORARY_FILE_NAME: &str = "refresh-token.tmp";
 /// The XDG Base Directory Specification asks for this mode when a
 /// directory is created.
 const DIRECTORY_MODE: u32 = 0o700;
@@ -43,9 +42,19 @@ pub struct FileStore {
 impl FileStore {
     /// `directory` holds the token file. The first save creates it.
     pub fn new(directory: PathBuf) -> Self {
+        Self::named(directory, FILE_NAME)
+    }
+
+    /// The same for the sign-in `id`, one of several, in a file of its own
+    /// (#286). `id` must be fit for the name of a file.
+    pub fn new_for(directory: PathBuf, id: &str) -> Self {
+        Self::named(directory, &format!("{FILE_NAME}-{id}"))
+    }
+
+    fn named(directory: PathBuf, name: &str) -> Self {
         Self {
-            path: directory.join(FILE_NAME),
-            temporary: directory.join(TEMPORARY_FILE_NAME),
+            path: directory.join(name),
+            temporary: directory.join(format!("{name}.tmp")),
             directory,
         }
     }
@@ -282,6 +291,21 @@ mod tests {
     }
 
     #[test]
+    fn two_sign_ins_are_kept_apart() {
+        let directory = TestDir::new("apart");
+        let one = FileStore::new(directory.0.clone());
+        let two = FileStore::new_for(directory.0.clone(), "2");
+        one.save(&secret(FIRST_TOKEN)).unwrap();
+        two.save(&secret(SECOND_TOKEN)).unwrap();
+        assert_eq!(names_in(&directory.0), ["refresh-token", "refresh-token-2"]);
+
+        two.delete().unwrap();
+
+        assert_eq!(one.load().unwrap().unwrap().expose(), FIRST_TOKEN);
+        assert!(two.load().unwrap().is_none());
+    }
+
+    #[test]
     fn saves_loads_replaces_and_deletes() {
         let base = TestDir::new("round-trip");
         let directory = base.join("store");
@@ -323,7 +347,7 @@ mod tests {
         let base = TestDir::new("left-temporary");
         let directory = base.join("store");
         make_directory(&directory, DIRECTORY_MODE);
-        write_file(&directory.join(TEMPORARY_FILE_NAME), FILE_MODE, b"half");
+        write_file(&directory.join("refresh-token.tmp"), FILE_MODE, b"half");
         let store = FileStore::new(directory.clone());
 
         store.save(&secret(FIRST_TOKEN)).unwrap();
@@ -337,7 +361,7 @@ mod tests {
         let base = TestDir::new("delete-temporary");
         let directory = base.join("store");
         make_directory(&directory, DIRECTORY_MODE);
-        write_file(&directory.join(TEMPORARY_FILE_NAME), FILE_MODE, b"half");
+        write_file(&directory.join("refresh-token.tmp"), FILE_MODE, b"half");
 
         FileStore::new(directory.clone()).delete().unwrap();
 

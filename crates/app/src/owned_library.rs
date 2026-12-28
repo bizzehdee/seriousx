@@ -19,7 +19,7 @@ use crate::{
     game_catalog::GameCatalog,
     game_details::DetailsStore,
     library_filter::sort_key,
-    state_file, user_dirs,
+    state_file,
     xbox_api::{ApiError, Target, USUAL_LIMIT, XboxApi},
 };
 
@@ -104,13 +104,13 @@ pub(crate) struct OwnedLibrary {
 }
 
 impl OwnedLibrary {
-    /// The library of the production services, kept in the user's state
-    /// folder when the system names one.
-    pub(crate) fn new() -> Result<Self, AuthError> {
+    /// The library of the production services, kept in the account's
+    /// `folder` when there is one.
+    pub(crate) fn new(folder: Option<&Path>) -> Result<Self, AuthError> {
         Ok(Self {
             api: XboxApi::new()?,
             catalog: GameCatalog::new()?,
-            file: file_in_state_folder(),
+            file: folder.map(|folder| folder.join(FILE_NAME)),
         })
     }
 
@@ -216,11 +216,6 @@ impl OwnedLibrary {
         }
         Ok(owned)
     }
-}
-
-fn file_in_state_folder() -> Option<PathBuf> {
-    user_dirs::user_state_dir(crate::user_dirs::environment)
-        .map(|dir| dir.join("seriousx").join(FILE_NAME))
 }
 
 /// Deletes the list kept in `folder`, the client's state folder. A failure

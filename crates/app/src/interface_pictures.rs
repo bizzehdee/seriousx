@@ -18,7 +18,8 @@ use seriousx_core::{OverPainter, PaintTarget};
 use seriousx_pipeline::{DelaySummary, StageDelay};
 
 use crate::{
-    captures_view,
+    account_menu::AccountMenu,
+    accounts, captures_view,
     cloud_library::CloudGame,
     config::{CloudGames, CloudRegion},
     config_edit::Settings,
@@ -49,6 +50,7 @@ use crate::{
     screens::{self, ConsoleEntry, PickerStage, SignInStage, UiScreen},
     session_settings::SessionSettings,
     settings_screen::{Offered, Section, SettingsDraft},
+    state_file::tests::NewFolder,
     stream_bar::{BarState, StreamBar},
     text::{self, Language, marked::MARKED},
     theme,
@@ -358,6 +360,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 None,
                 &mut library(Tab::Consoles),
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         });
     }
@@ -378,6 +381,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 battery,
                 &mut library,
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         });
     }
@@ -395,6 +399,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 battery,
                 &mut library,
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         });
     }
@@ -408,6 +413,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             battery,
             &mut found,
             &mut Releases::default(),
+            &mut AccountMenu::default(),
         );
     });
     let mut split = library(Tab::Library);
@@ -421,6 +427,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             battery,
             &mut split,
             &mut Releases::default(),
+            &mut AccountMenu::default(),
         );
     });
     let genres = [
@@ -527,6 +534,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 battery,
                 &mut found,
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         });
     }
@@ -545,6 +553,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 battery,
                 &mut found,
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         });
     }
@@ -582,6 +591,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 battery,
                 &mut found,
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         });
     }
@@ -609,9 +619,41 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 battery,
                 &mut library,
                 &mut releases,
+                &mut AccountMenu::default(),
             );
         });
     }
+    let folder = NewFolder::new("pictures-accounts");
+    let mut accounts = accounts::tests::two(&folder);
+    let used = accounts.current().clone();
+    let mut menu = AccountMenu::default();
+    menu.follow(&accounts, &used);
+    for (name, size) in [
+        ("consoles-account", window),
+        ("consoles-account-narrow", (800, 600)),
+    ] {
+        let (mut screen, mut library) = (choosing(&consoles), library(Tab::Consoles));
+        take(name, size, 0, &mut |ui| {
+            screens::show(
+                ui,
+                &mut screen,
+                &signed_out,
+                battery,
+                &mut library,
+                &mut Releases::default(),
+                &mut menu,
+            );
+        });
+    }
+    menu.open();
+    for (name, size) in [("accounts", window), ("accounts-narrow", (800, 600))] {
+        take(name, size, 0, &mut |ui| {
+            menu.show(ui);
+        });
+    }
+    menu.close();
+    let adding = accounts.add().unwrap();
+    menu.follow(&accounts, &adding);
     let mut question = UninstallQuestion::new();
     let mut found = library(Tab::Library);
     let mut screen = choosing(&consoles);
@@ -637,6 +679,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             battery,
             &mut found,
             &mut Releases::default(),
+            &mut AccountMenu::default(),
         );
     });
     let friends = || {
@@ -669,6 +712,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 battery,
                 &mut library,
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         });
     }
@@ -695,6 +739,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 battery,
                 &mut library,
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         });
     }
@@ -721,6 +766,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 battery,
                 &mut library,
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         });
     }
@@ -765,6 +811,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 battery,
                 &mut library,
                 &mut Releases::default(),
+                &mut AccountMenu::default(),
             );
         });
     }
@@ -834,6 +881,18 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             None,
             &mut LibraryView::default(),
             &mut Releases::default(),
+            &mut AccountMenu::default(),
+        );
+    });
+    take("sign-in-adding", window, 2, &mut |ui| {
+        screens::show(
+            ui,
+            &mut sign_in,
+            &waiting,
+            None,
+            &mut LibraryView::default(),
+            &mut Releases::default(),
+            &mut menu,
         );
     });
     let progress = [
@@ -874,7 +933,7 @@ const ACHIEVEMENT: &str =
 
 /// What the screens show that is not the client's text: names, and what is
 /// written the same in every language.
-const NAMES: [&str; 36] = [
+const NAMES: [&str; 38] = [
     crate::settings_screen::VERSION,
     "TidalFox",
     "MapleRook#4821",
@@ -900,6 +959,8 @@ const NAMES: [&str; 36] = [
     "Xbox Series S",
     "Xbox One X",
     "Generic pad",
+    "One",
+    "Two",
     "FSR 1",
     "NIS",
     "LB",

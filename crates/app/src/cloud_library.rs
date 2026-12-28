@@ -20,7 +20,7 @@ use crate::{
     game_catalog::{CatalogGame, GameCatalog},
     game_details::{self, DetailsStore},
     library::find_by,
-    state_file, user_dirs,
+    state_file,
 };
 
 /// The list's file name, in the client's state folder.
@@ -71,12 +71,12 @@ pub struct CloudLibrary {
 }
 
 impl CloudLibrary {
-    /// The library of the production services, kept in the user's state
-    /// folder when the system names one.
+    /// The library of the production services. Nothing of it is kept until
+    /// [`Self::in_folder`] says where.
     pub fn new() -> Result<Self, AuthError> {
         Ok(Self {
             catalog: GameCatalog::new()?,
-            file: file_in_state_folder(),
+            file: None,
         })
     }
 
@@ -86,7 +86,7 @@ impl CloudLibrary {
         Ok(self)
     }
 
-    /// Keeps the list in `folder` in place of the state folder.
+    /// Keeps the list in `folder`, an account's.
     #[must_use]
     pub fn in_folder(mut self, folder: &Path) -> Self {
         self.file = Some(folder.join(FILE_NAME));
@@ -183,11 +183,6 @@ impl CloudLibrary {
         }
         Ok(kept.games)
     }
-}
-
-fn file_in_state_folder() -> Option<PathBuf> {
-    user_dirs::user_state_dir(crate::user_dirs::environment)
-        .map(|dir| dir.join("seriousx").join(FILE_NAME))
 }
 
 /// Deletes the list, the art and the games' details kept in `folder`, the

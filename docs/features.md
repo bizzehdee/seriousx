@@ -4,6 +4,7 @@ Milestone labels (M0 to M10) are defined in [Tasks](https://github.com/bizzehdee
 
 ### Sign-in and sign-out
 The user signs in one time with the Microsoft device code flow. Later starts refresh silently. "Sign out" deletes the stored refresh token. Design: [Authentication](authentication.md).
+The user can be signed in to several accounts, and switch between them without a new code ([#286](https://github.com/bizzehdee/seriousx/issues/286)). The gamertag at the top right of the main window opens the list, as does "Switch account" under "Account" in the settings, which is also there where the window has no room for the gamertag. In the list the user switches, adds an account with a code, or signs one out. The client starts with the account used last. Each account has its own library, cloud games, owned games, favourite and hidden games, and last console; the settings are shared. A switch deletes nothing, and starts no session by itself. During a session there is no switch. There is no lock between the accounts, which the list says. A code entered for an account that is there already renews that one. A shortcut of a game starts with the account in use, not with the one it was made for. Status: built; not tried with two real accounts yet.
 Status: in progress (M1, UI in M7): `seriousx sign-in` and `seriousx sign-out`, and in the window the sign-in screen (T79) and the sign-out control (T82).
 
 ### Console list and session start
@@ -197,7 +198,9 @@ Subcommands of the `seriousx` binary, for work before the UI exists. Without a s
 
 `seriousx sign-in` exists. It signs in from the stored sign-in when there is one, and with a device code otherwise, and stores the sign-in in the credential store of the system. It prints the expiry time of the web token and of the streaming token. `--config <path>` names another configuration file. Without a configuration file, sign-in uses the built-in client ID.
 
-`seriousx sign-out` exists. It deletes the stored sign-in. It needs no configuration file and no network.
+`seriousx sign-in --add` signs in to one more account, which is then in use. `seriousx accounts` lists the accounts by gamertag with a star at the one in use, and `--use <gamertag>` changes that one, for the other subcommands and the window (#286).
+
+`seriousx sign-out` exists. It deletes the stored sign-in of the account in use, and what is kept of it. It needs no configuration file and no network.
 
 `seriousx consoles` exists. It uses the stored sign-in and prints each console on the account with its name, server ID, type and power state. Without a stored sign-in it says to run `sign-in`. `--config <path>` works as for `sign-in`.
 
@@ -250,6 +253,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-28 | Added | Several accounts, and switching between them (#286). |
 | 2026-12-27 | Added | The section "About" of the settings, with the privacy policy (#285). |
 | 2026-12-27 | Added | Windows' own decoder, where Vulkan Video does not work (#283). |
 | 2026-12-27 | Changed | The Android app starts with 60 ms of sound in reserve (#277). |

@@ -327,6 +327,8 @@ pub(crate) enum SettingsAction {
     ClearLibrary,
     /// Sign out, as the user confirmed.
     SignOut,
+    /// Open the list of accounts (#286).
+    Accounts,
     Cancel,
 }
 
@@ -1654,6 +1656,17 @@ impl SettingsDraft {
         );
         // Not while a session runs on the account.
         if self.session.is_none() {
+            rows.row(
+                ui,
+                text::accounts_title(),
+                text::accounts_help(),
+                None,
+                |ui| {
+                    if ui.button(text::accounts_switch()).clicked() {
+                        action = Some(SettingsAction::Accounts);
+                    }
+                },
+            );
             rows.row(
                 ui,
                 text::settings_account_section(),

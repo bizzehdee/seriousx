@@ -12,7 +12,7 @@ use std::{
 
 use std::ffi::OsString;
 
-use seriousx_auth::{AuthClient, AuthError, Endpoints, StoreError, TokenManager};
+use seriousx_auth::{AuthClient, AuthError, CredentialStore, Endpoints, StoreError, TokenManager};
 use seriousx_core::PresentMode;
 use seriousx_input::{DeviceChoice, GamepadError, controller_names};
 use seriousx_signalling::{KEEPALIVE_INTERVAL, SignallingClient};
@@ -21,6 +21,7 @@ use tokio::runtime::Runtime;
 
 use crate::settings_screen::InputPick;
 use crate::{
+    accounts::{Accounts, AccountsError},
     args::{self, ArgsError, CommandSpec, ErrorKind, Matches, OptSpec, ProgramSpec},
     capture::Capture,
     cloud_library::{self, CloudLibrary, CloudLibraryError},
@@ -67,10 +68,14 @@ pub struct Cli {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     SignIn {
+        add: bool,
         capture: Option<PathBuf>,
         config: Option<PathBuf>,
     },
     SignOut,
+    Accounts {
+        chosen: Option<String>,
+    },
     Controllers,
     Consoles {
         config: Option<PathBuf>,
@@ -308,6 +313,15 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
             help: "Sign in with a Microsoft account and print when the tokens expire.\n\nUses the stored sign-in when there is one, and stores a new one.",
             options: &[
                 OptSpec {
+                    name: "add",
+                    value: None,
+                    help: "Sign in to one more account, which is then in use, and keep the others.",
+                    default: None,
+                    values: &[],
+                    required: false,
+                    hidden: false,
+                },
+                OptSpec {
                     name: "capture",
                     value: Some("FOLDER"),
                     help: "A new folder for the replies of the sign-in services, with every token replaced. It must not exist.\n\nFor recording test fixtures. Run `sign-out` first to capture a sign-in with a code. A reply can still name the account. Keep the folder private.",
@@ -322,8 +336,21 @@ pub static PROGRAM: ProgramSpec = ProgramSpec {
         },
         CommandSpec {
             name: "sign-out",
-            help: "Delete the stored sign-in. Needs no configuration file.",
+            help: "Delete the stored sign-in of the account in use, and what is kept of it. Needs no configuration file.",
             options: &[],
+        },
+        CommandSpec {
+            name: "accounts",
+            help: "List the accounts that are signed in here, with a star at the one in use. The other commands and the window use that one.\n\nNeeds no configuration file and no network.",
+            options: &[OptSpec {
+                name: "use",
+                value: Some("NAME"),
+                help: "Use the account with this gamertag from now on.",
+                default: None,
+                values: &[],
+                required: false,
+                hidden: false,
+            }],
         },
         CommandSpec {
             name: "controllers",
@@ -517,10 +544,14 @@ fn command_of(spec: &'static CommandSpec, matches: &Matches) -> Result<Command, 
     let values = Values { spec, matches };
     Ok(match spec.name {
         "sign-in" => Command::SignIn {
+            add: values.matches.has("add"),
             capture: values.path("capture"),
             config: values.path("config"),
         },
         "sign-out" => Command::SignOut,
+        "accounts" => Command::Accounts {
+            chosen: values.text("use")?,
+        },
         "controllers" => Command::Controllers,
         "consoles" => Command::Consoles {
             config: values.path("config"),
@@ -1003,6 +1034,9 @@ pub enum CliError {
     /// A captured reply could not be saved.
     #[error("a captured reply could not be saved")]
     Capture(#[source] io::Error),
+    /// The list of accounts could not be read or changed.
+    #[error(transparent)]
+    Accounts(#[from] AccountsError),
     /// The window failed.
     #[error(transparent)]
     Play(#[from] PlayError),
@@ -1030,9 +1064,12 @@ pub fn run(cli: Cli) -> ExitCode {
         text::show_in(Language::wanted(None));
     }
     let result = match cli.command {
-        Some(Command::SignIn { capture, config }) => {
-            run_sign_in(capture.as_deref(), config.as_deref())
-        }
+        Some(Command::SignIn {
+            add,
+            capture,
+            config,
+        }) => run_sign_in(add, capture.as_deref(), config.as_deref()),
+        Some(Command::Accounts { chosen }) => run_accounts(chosen.as_deref()),
         Some(Command::SignOut) => run_sign_out(),
         Some(Command::Controllers) => run_controllers(),
         Some(Command::Consoles { config }) => run_consoles(config.as_deref()),
@@ -1125,18 +1162,7 @@ pub fn run(cli: Cli) -> ExitCode {
                         &config,
                     )
                 },
-                Box::new(move || {
-                    let resolution = config.video.max_resolution.unwrap_or_default();
-                    let region = config.cloud.region.clone();
-                    let (manager, client, runtime) = start_signed_in_with(config, None)?;
-                    let cloud = cloud_client(&manager, resolution, &region)?;
-                    Ok(SignedIn {
-                        manager,
-                        client,
-                        cloud,
-                        runtime,
-                    })
-                }),
+                Box::new(move || Ok(start_window(config)?)),
             )
             .map_err(CliError::from)
         }),
@@ -1169,6 +1195,7 @@ pub(crate) fn run_on_phone() {
 
 /// What every subcommand that calls a service starts from.
 struct Start {
+    accounts: Accounts,
     client: AuthClient,
     store: OpenedStore,
     runtime: Runtime,
@@ -1188,41 +1215,88 @@ fn start(config_path: Option<&Path>) -> Result<Start, CliError> {
 
 fn start_with(config: Config) -> Result<Start, CliError> {
     let client = AuthClient::new(config.auth.client_id, Endpoints::production())?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| CliError::Setup(Box::new(error)))?;
-    let store = store::open_store()?;
+    let runtime = new_runtime()?;
+    let accounts = Accounts::open();
+    let store = store::open_store_for(accounts.current())?;
     Ok(Start {
+        accounts,
         client,
         store,
         runtime,
     })
 }
 
-fn run_sign_in(capture: Option<&Path>, config_path: Option<&Path>) -> Result<(), CliError> {
+fn new_runtime() -> Result<Runtime, CliError> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| CliError::Setup(Box::new(error)))
+}
+
+/// Lists the accounts, after a change to the one named `chosen` (#286).
+fn run_accounts(chosen: Option<&str>) -> Result<(), CliError> {
+    let mut accounts = Accounts::open();
+    if let Some(name) = chosen {
+        let id = accounts.named(name)?.id.clone();
+        accounts.choose(&id)?;
+    }
+    accounts.write(&mut io::stdout().lock())?;
+    Ok(())
+}
+
+fn run_sign_in(
+    add: bool,
+    capture: Option<&Path>,
+    config_path: Option<&Path>,
+) -> Result<(), CliError> {
     let capture = capture
         .map(Capture::create)
         .transpose()
         .map_err(CliError::CaptureFolder)?;
     let result = start(config_path).and_then(|start| {
         let Start {
+            mut accounts,
             client,
             store,
             runtime,
         } = start;
+        let (id, store) = if add {
+            let id = accounts.add()?;
+            let store = store::open_store_for(&id)?;
+            (id, store)
+        } else {
+            (accounts.current().clone(), store)
+        };
         let client = match &capture {
             Some(capture) => client.with_reply_capture(capture.sink()),
             None => client,
         };
         store.write_notice(&mut io::stdout().lock())?;
         let manager = TokenManager::new(client, store.store, Arc::new(SystemTime::now));
-        runtime.block_on(sign_in::sign_in(
-            &manager,
-            tokio::time::sleep,
-            SystemTime::now,
-            &mut io::stdout().lock(),
-        ))?;
+        let signed_in = runtime.block_on(async {
+            let signed_in = sign_in::sign_in(
+                &manager,
+                tokio::time::sleep,
+                SystemTime::now,
+                &mut io::stdout().lock(),
+            )
+            .await;
+            let identity = manager.identity();
+            manager.leave().await;
+            signed_in.map(|()| identity)
+        });
+        let kept = signed_in
+            .map_err(CliError::from)
+            .and_then(|identity| accounts.settle(&id, identity).map_err(CliError::from));
+        if kept.is_err() {
+            accounts.stop_adding();
+        }
+        if kept? != id {
+            writeln!(
+                io::stdout().lock(),
+                "The sign-in is for another account than the one asked for, and is kept with that one."
+            )?;
+        }
         Ok(())
     });
     match capture {
@@ -1249,6 +1323,7 @@ fn run_consoles(config_path: Option<&Path>) -> Result<(), CliError> {
 /// art they lack (#212).
 fn run_library(console: Option<&str>, config_path: Option<&Path>) -> Result<(), CliError> {
     let (manager, client, runtime) = start_signed_in(config_path, None, None)?;
+    let folder = account_folder();
     runtime.block_on(async {
         stored_sign_in::use_stored_sign_in(&manager).await?;
         let list = client.consoles().await.map_err(SessionError::Consoles)?;
@@ -1257,7 +1332,7 @@ fn run_library(console: Option<&str>, config_path: Option<&Path>) -> Result<(), 
             console,
             Some(&console_prompt::ask_in_terminal),
         )?;
-        let library = Library::new()?;
+        let library = Library::new(folder.as_deref())?;
         let token = library::token(&manager).await.map_err(LibraryError::List)?;
         let games = library
             .refresh(&token, console.server_id())
@@ -1269,6 +1344,12 @@ fn run_library(console: Option<&str>, config_path: Option<&Path>) -> Result<(), 
     })
 }
 
+/// Where what is kept of the account in use is.
+fn account_folder() -> Option<PathBuf> {
+    let accounts = Accounts::open();
+    accounts.folder_of(accounts.current())
+}
+
 /// Lists the account's cloud games and keeps them (#236).
 fn run_cloud(region: Option<CloudRegion>, config_path: Option<&Path>) -> Result<(), CliError> {
     let config = load_config(config_path)?;
@@ -1277,7 +1358,11 @@ fn run_cloud(region: Option<CloudRegion>, config_path: Option<&Path>) -> Result<
     let cloud = cloud_client(&manager, ResolutionSetting::default(), &region)?;
     runtime.block_on(async {
         stored_sign_in::use_stored_sign_in(&manager).await?;
-        let games = CloudLibrary::new()?.refresh(&cloud).await?;
+        let mut library = CloudLibrary::new()?;
+        if let Some(folder) = account_folder() {
+            library = library.in_folder(&folder);
+        }
+        let games = library.refresh(&cloud).await?;
         cloud_library::write_games(&games, &mut io::stdout().lock())?;
         Ok(())
     })
@@ -1469,20 +1554,28 @@ fn start_signed_in_with(
         client,
         store,
         runtime,
+        ..
     } = start_with(config)?;
     let client = match capture {
         Some(capture) => client.with_reply_capture(capture.sink()),
         None => client,
     };
-    let manager = Arc::new(TokenManager::new(
-        client,
-        store.store,
-        Arc::new(SystemTime::now),
-    ));
+    let (manager, client) = clients(client, store.store, resolution)?;
+    Ok((manager, client, runtime))
+}
+
+/// The token manager of the sign-in in `store`, and the client of the
+/// consoles that uses it.
+fn clients(
+    client: AuthClient,
+    store: Box<dyn CredentialStore>,
+    resolution: ResolutionSetting,
+) -> Result<(Arc<TokenManager>, SignallingClient), CliError> {
+    let manager = Arc::new(TokenManager::new(client, store, Arc::new(SystemTime::now)));
     let client = SignallingClient::new(Arc::clone(&manager))
         .map_err(|error| CliError::Setup(Box::new(error)))?
         .with_resolution(resolution.into());
-    Ok((manager, client, runtime))
+    Ok((manager, client))
 }
 
 /// The client of Xbox Cloud Gaming, with the tokens of `manager` (#234).
@@ -1497,6 +1590,28 @@ fn cloud_client(
         .with_region(region.name()))
 }
 
+/// The accounts, and the clients that the window makes for one of them.
+fn start_window(config: Config) -> Result<play::Start, CliError> {
+    let runtime = new_runtime()?;
+    Ok(play::Start {
+        accounts: Accounts::open(),
+        connect: Box::new(move |accounts, id| {
+            let resolution = config.video.max_resolution.unwrap_or_default();
+            let client = AuthClient::new(config.auth.client_id.clone(), Endpoints::production())?;
+            let store = store::open_store_for(id)?.store;
+            let (manager, client) = clients(client, store, resolution)?;
+            let cloud = cloud_client(&manager, resolution, &config.cloud.region)?;
+            Ok(SignedIn {
+                manager,
+                client,
+                cloud,
+                folder: accounts.folder_of(id),
+            })
+        }),
+        runtime,
+    })
+}
+
 /// Opens the UI with the default configuration file, or the built-in
 /// settings without one.
 fn run_ui() -> Result<(), CliError> {
@@ -1506,22 +1621,7 @@ fn run_ui() -> Result<(), CliError> {
         input: input_choice(None, &config),
         ..video_options(Overrides::default(), &config)
     };
-    play::open_ui(
-        options,
-        Box::new(move || {
-            let resolution = config.video.max_resolution.unwrap_or_default();
-            let region = config.cloud.region.clone();
-            let (manager, client, runtime) = start_signed_in_with(config, None)?;
-            let cloud = cloud_client(&manager, resolution, &region)?;
-            Ok(SignedIn {
-                manager,
-                client,
-                cloud,
-                runtime,
-            })
-        }),
-    )
-    .map_err(CliError::from)
+    play::open_ui(options, Box::new(move || Ok(start_window(config)?))).map_err(CliError::from)
 }
 
 fn run_controllers() -> Result<(), CliError> {
@@ -1531,9 +1631,7 @@ fn run_controllers() -> Result<(), CliError> {
 }
 
 fn run_sign_out() -> Result<(), CliError> {
-    let opened = store::open_store()?;
-    library::clear_account();
-    sign_out::sign_out(opened.store.as_ref(), &mut io::stdout().lock())?;
+    sign_out::sign_out(&mut Accounts::open(), &mut io::stdout().lock())?;
     Ok(())
 }
 
@@ -1562,12 +1660,35 @@ mod tests {
     };
 
     #[test]
+    fn an_account_is_added_and_chosen_by_name() {
+        let parsed = |arguments: &[&str]| {
+            let all = ["seriousx"].iter().chain(arguments);
+            Cli::try_parse_from(all).unwrap().command
+        };
+        assert!(matches!(
+            parsed(&["sign-in", "--add"]),
+            Some(Command::SignIn { add: true, .. })
+        ));
+        assert_eq!(
+            parsed(&["accounts"]),
+            Some(Command::Accounts { chosen: None })
+        );
+        assert_eq!(
+            parsed(&["accounts", "--use", "Player One"]),
+            Some(Command::Accounts {
+                chosen: Some("Player One".to_owned())
+            })
+        );
+    }
+
+    #[test]
     fn sign_in_takes_a_configuration_path() {
         let cli = Cli::try_parse_from(["seriousx", "sign-in", "--config", "some.toml"]).unwrap();
 
         assert_eq!(
             cli.command,
             Some(Command::SignIn {
+                add: false,
                 capture: None,
                 config: Some(PathBuf::from("some.toml"))
             })
@@ -1581,6 +1702,7 @@ mod tests {
         assert_eq!(
             cli.command,
             Some(Command::SignIn {
+                add: false,
                 capture: Some(PathBuf::from("captures")),
                 config: None
             })
@@ -2352,7 +2474,7 @@ mod tests {
     fn a_named_configuration_file_that_is_missing_is_an_error() {
         let path = std::env::temp_dir().join("seriousx-cli-test-no-such-file.toml");
 
-        let error = run_sign_in(None, Some(&path)).unwrap_err();
+        let error = run_sign_in(false, None, Some(&path)).unwrap_err();
 
         let mut text = Vec::new();
         write_error(&mut text, &error).unwrap();
