@@ -40,7 +40,7 @@ A release is published as soon as its tag is pushed, so it needs the owner's wor
 
 - **Two jobs.** "Android bundle" builds, and has no secret. "Google Play" signs and uploads, and builds nothing, so that no code of a dependency runs beside the upload key. It runs only when the repository's variable `GOOGLE_PLAY` is `on`.
 - **The keys.** The upload key is a secret of the environment `google-play`, which only the tags `release/*` reach, and only once the owner approved the run. Google can replace it. Google makes and keeps the app signing key.
-- **Google** gives access to that environment of this repository by GitHub's own proof, so no key of Google's is stored. The service account can release this app to test tracks, and nothing else.
+- **Google** gives access by the key of a service account, the secret `PLAY_SERVICE_ACCOUNT_JSON` of the same environment, as in the owner's other apps. The owner chose this over GitHub's own proof (Workload Identity Federation), which stores no key but has to be set up at Google. The account can release those other apps too, so a key that leaks has to be deleted at Google at once. `packaging/android/play-token.sh` makes a token from it that works for Google Play only. It does this itself, because `google-github-actions/auth` makes a token from a key only if the account has another role, `roles/iam.serviceAccountTokenCreator`.
 - **Without a bundle** the release is still good: a failure of "Android bundle" shows on the run's page, and "Google Play" does not run (#282).
 - **`PLAY_STATUS`**, a variable of the environment, is `draft` or `completed`. Google takes only drafts until the app was published once.
 - **By hand:** `packaging/android/apk.sh bundle`, then `packaging/android/sign-bundle.sh`. The first bundle has to go this way, as the upload needs an app that has one.
@@ -66,6 +66,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-28 | Changed | The sign-in to Google Play uses the key of a service account (#279). |
 | 2026-12-27 | Changed | The checksums of the Java libraries come from an empty cache, and a release does not fail with its Android bundle (#282). |
 | 2026-12-27 | Added | How the Android app is built (#267). |
 | 2026-12-27 | Added | The Android bundle in a release, and its keys (#279). |

@@ -241,8 +241,6 @@ jobs:
     environment: google-play
     permissions:
       contents: read
-      # For the sign-in to Google without a stored key.
-      id-token: write
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -266,19 +264,13 @@ jobs:
           base64 --decode <<< "$UPLOAD_KEYSTORE" > "$keystore"
           packaging/android/sign-bundle.sh "$RUNNER_TEMP"/bundle/*.aab "$keystore" "$RUNNER_TEMP/seriousx.aab"
 
-      - name: Sign in to Google
-        id: google
-        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
-          token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
-          access_token_lifetime: 900s
-          create_credentials_file: false
-
       - name: Send the bundle to the internal track
         env:
-          PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           PLAY_STATUS: ${{ vars.PLAY_STATUS || 'draft' }}
-        run: packaging/android/play-upload.sh "$RUNNER_TEMP/seriousx.aab" qa "$PLAY_STATUS"
+        run: |
+          PLAY_ACCESS_TOKEN="$(packaging/android/play-token.sh)"
+          export PLAY_ACCESS_TOKEN
+          # What sends the bundle has no use for the key.
+          unset PLAY_SERVICE_ACCOUNT_JSON
+          packaging/android/play-upload.sh "$RUNNER_TEMP/seriousx.aab" qa "$PLAY_STATUS"
