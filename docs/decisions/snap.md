@@ -13,7 +13,8 @@ What the system's log and the snap's folder show after that:
 
 ## What a user of the store would meet
 
-- **`joystick` and `password-manager-service` are not connected by themselves.** Until the store allows it for this snap, a controller does nothing before a command, and the sign-in goes to the fallback file. The store decides on a request in its forum; it has allowed `joystick` for other clients of this kind.
+- **`joystick` is not connected by itself.** Until the store allows it for this snap, a controller does nothing before a command. The store decides on a request in its forum. It has allowed it for Moonlight and other clients of this kind, but in a request of 2026 a reviewer wrote that all of them wait for a discussion inside the store.
+- **`password-manager-service` will stay unconnected.** It opens every secret of the user's keyring, so the store almost never connects it by itself, and refused Chromium. Without it the sign-in goes to the fallback file, which is not encrypted. The store's reviewers name another way: the portal `org.freedesktop.portal.Secret`, which gives each app a secret of its own, with which the client could encrypt that file. It works through `desktop`, which is connected by itself. It has to be built before the snap goes to everybody.
 - **Shortcuts of games** go to a folder of the snap that the desktop does not read. So the snap should not offer them.
 - **The rumble of the triggers over Bluetooth** needs `hidraw`, which the snap does not ask for.
 
@@ -21,3 +22,7 @@ What the system's log and the snap's folder show after that:
 
 - Shortcuts of games and the rumble of the triggers: the owner did not name them.
 - Graphics cards of NVIDIA and Intel, the decoder on the processor, and Ubuntu 24.04.
+
+## Sources
+
+Read on 2026-12-30, in the store's forum: [Moonlight's request](https://forum.snapcraft.io/t/9532), [a request for `joystick` that waits](https://forum.snapcraft.io/t/50289), and [a reviewer on the keyring and Chromium](https://forum.snapcraft.io/t/53047).

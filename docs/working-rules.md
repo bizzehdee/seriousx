@@ -57,6 +57,12 @@ A release is published as soon as its tag is pushed, so it needs the owner's wor
 
 Launchpad takes each package version once. To correct a package of a version, make it again with `PPA_REVISION=2`. The script lists the Ubuntu releases that are served; a new one needs a Rust as new as `rust-version`.
 
+### The snap
+
+- **Two jobs** (#296). "Snap package" makes the snap with `packaging/linux/snap.sh`, and has no secret. "Snap Store" sends it to the channel `edge`, and builds nothing. Both run only when the repository's variable `SNAP` is `on`.
+- **The login** is the secret `SNAPCRAFT_STORE_CREDENTIALS` of the environment `google-play`, which only the tags `release/*` reach, and only once the owner approved the run. It may send this snap to `edge` and nothing else, and it ends after a year. Make a new one with `snapcraft export-login --snaps seriousx --channels edge --acls package_access,package_push,package_release --expires <date> <file>`, give the file to `gh secret set`, and delete it. Not with `-` for the file, which puts words around the login.
+- **To everybody:** `snapcraft promote seriousx --from-channel edge --to-channel stable`, by the owner. First the store has to connect controllers by itself, and the sign-in has to be safe without the keyring's interface ([record](decisions/snap.md)).
+
 ## Steps that need the owner
 
 The agent cannot sign in to a Microsoft account and has no console. Stop and ask the owner at these points:
@@ -75,6 +81,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-30 | Added | The snap in a release, and its login (#296). |
 | 2026-12-30 | Changed | The release workflow signs and uploads the packages of the PPA, with a key of its own (#295). |
 | 2026-12-28 | Changed | The sign-in to Google Play uses the key of a service account (#279). |
 | 2026-12-27 | Changed | The checksums of the Java libraries come from an empty cache, and a release does not fail with its Android bundle (#282). |

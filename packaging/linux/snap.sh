@@ -34,5 +34,7 @@ sed "s/@VERSION@/$version/" "$here/snapcraft.yaml" > "$work/project/snapcraft.ya
 mkdir -p "$target/package"
 output="$target/package/seriousx_${version}_amd64.snap"
 rm -f "$output"
-(cd "$work/project" && snapcraft pack --destructive-mode --output "$output")
+# snapcraft writes only inside the project.
+(cd "$work/project" && snapcraft pack --destructive-mode --output made.snap)
+mv "$work/project/made.snap" "$output"
 printf '%s\n' "$output"
