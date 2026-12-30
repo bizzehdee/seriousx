@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Makes the source packages that Launchpad builds for the PPA, one for each
-# Ubuntu release, in target/ppa (#219). They are not signed: the owner signs
+# Ubuntu release, in target/ppa (#219). They are not signed: push.sh signs
 # and uploads them (docs/working-rules.md).
 #
 # Usage: packaging/linux/ppa.sh X.Y.Z [commit]

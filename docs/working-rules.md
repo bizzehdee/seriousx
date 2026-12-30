@@ -31,10 +31,9 @@ A release is published as soon as its tag is pushed, so it needs the owner's wor
 
 1. Run the automated build on `main`: the release workflow builds the packages without running a test.
 2. Push the tag `release/X.Y.Z`, and give the GitHub release its notes.
-3. Make the source packages for the PPA: `packaging/linux/ppa.sh X.Y.Z`.
-4. The owner signs and uploads them: `packaging/linux/push.sh`. The key stays on the owner's computer, and is never put in GitHub: whoever holds it can install a program on each user's computer.
-5. Install the packages of the release and of the PPA in clean systems.
-6. Approve the run's job "Google Play", which waits in the environment `google-play`. It sends the Android bundle to the internal track. Then release it to others in Play Console.
+3. Approve the run's job "PPA", which waits in the environment `google-play`, as the Android bundle does (#295). It signs the source packages and uploads them to Launchpad, which builds and publishes them.
+4. Install the packages of the release and of the PPA in clean systems.
+5. Approve the run's job "Google Play", which waits in the environment `google-play`. It sends the Android bundle to the internal track. Then release it to others in Play Console.
 
 ### The Android bundle
 
@@ -45,6 +44,16 @@ A release is published as soon as its tag is pushed, so it needs the owner's wor
 - **`PLAY_STATUS`**, a variable of the environment, is `draft` or `completed`. Google takes only drafts until the app was published once.
 - **By hand:** `packaging/android/apk.sh bundle`, then `packaging/android/sign-bundle.sh`. The first bundle has to go this way, as the upload needs an app that has one.
 - Google Play takes each version code once, and only a higher one. A bundle's code is the seconds since 2020-01-01, so that a run that failed can be repeated for the same version.
+
+### The Ubuntu PPA
+
+- **Two jobs.** "PPA packages" makes the source packages with `packaging/linux/ppa.sh`, and has no secret. "PPA" signs and uploads them with `packaging/linux/push-with-key.sh`, and builds nothing. It runs only when the repository's variable `PPA` is `on`.
+- **The key** is one of its own, the secret `PPA_SIGNING_KEY` of the environment `google-play`, which only the tags `release/*` reach, and only once the owner approved the run. Whoever holds it can install a program on each user's computer, and Launchpad cannot limit it to one PPA. If it leaks, take it off the owner's page on Launchpad at once. The owner's own key is never put in GitHub.
+- **A new key,** before the old one ends or after a leak:
+  1. In an empty `GNUPGHOME`, make a key without a passphrase that ends in two years: `gpg --quick-generate-key`, type `rsa4096`, use `sign`, and then `gpg --quick-add-key` for a part with the use `encr`, as Launchpad sends an encrypted mail.
+  2. Send it to `keyserver.ubuntu.com`, add its fingerprint on Launchpad under "OpenPGP keys", and follow the mail that Launchpad sends.
+  3. Give the output of `gpg --armor --export-secret-keys` straight to `gh secret set PPA_SIGNING_KEY --env google-play`, and delete the folder.
+- **By hand:** `packaging/linux/ppa.sh X.Y.Z`, then `packaging/linux/push.sh`, which signs with the owner's own key.
 
 Launchpad takes each package version once. To correct a package of a version, make it again with `PPA_REVISION=2`. The script lists the Ubuntu releases that are served; a new one needs a Rust as new as `rust-version`.
 
@@ -66,6 +75,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-30 | Changed | The release workflow signs and uploads the packages of the PPA, with a key of its own (#295). |
 | 2026-12-28 | Changed | The sign-in to Google Play uses the key of a service account (#279). |
 | 2026-12-27 | Changed | The checksums of the Java libraries come from an empty cache, and a release does not fail with its Android bundle (#282). |
 | 2026-12-27 | Added | How the Android app is built (#267). |

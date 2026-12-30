@@ -38,6 +38,8 @@ The cost is two more ways to build, a lower Rust version, and one command that t
 
 Debian stays without a repository, as a PPA is for Ubuntu. The `.deb` of 0.3.0 does not install on Debian 13 either, whose glibc is 2.41; the next one, built on Ubuntu 24.04, needs only 2.39. Its backports have Rust 1.99, so a package for it could be built, which is a task of its own.
 
+**Changed on 2026-12-30** ([#295](https://github.com/bizzehdee/seriousx/issues/295)): the owner decided that the release workflow uploads to the PPA, with a key of its own. So a break-in at the owner's GitHub account can now sign an update. The owner takes that risk, as such a break-in could already publish other programs in the releases.
+
 ## Not verified
 
 - Any build on Launchpad or COPR. In clean containers without a network, the packages build for Ubuntu 24.04, 26.04 and 26.10 and Fedora 44 and 45, and install and start there (2026-12-26). The window was not opened in them.

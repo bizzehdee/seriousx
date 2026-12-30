@@ -5,7 +5,8 @@
 # email in the packages. What has been uploaded before is left out.
 #
 # Usage: packaging/linux/push.sh
-# PPA=ppa:name/other uploads to another PPA.
+# PPA=ppa:name/other uploads to another PPA. PPA_KEY=fingerprint signs with
+# that key instead, as the release workflow does (#295).
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -26,5 +27,9 @@ if [ "${#waiting[@]}" -eq 0 ]; then
     exit 1
 fi
 
-debsign --no-re-sign "${waiting[@]}"
+key=()
+if [ -n "${PPA_KEY:-}" ]; then
+    key=("-k$PPA_KEY")
+fi
+debsign --no-re-sign "${key[@]}" "${waiting[@]}"
 dput "$ppa" "${waiting[@]}"
