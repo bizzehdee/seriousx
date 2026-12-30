@@ -14,7 +14,7 @@ What the system's log and the snap's folder show after that:
 ## What a user of the store would meet
 
 - **`joystick` is not connected by itself.** Until the store allows it for this snap, a controller does nothing before a command. The store decides on a request in its forum. It has allowed it for Moonlight and other clients of this kind, but in a request of 2026 a reviewer wrote that all of them wait for a discussion inside the store.
-- **`password-manager-service` will stay unconnected.** It opens every secret of the user's keyring, so the store almost never connects it by itself, and refused Chromium. Without it the sign-in goes to the fallback file, which is not encrypted. The store's reviewers name another way: the portal `org.freedesktop.portal.Secret`, which gives each app a secret of its own, with which the client could encrypt that file. It works through `desktop`, which is connected by itself. It has to be built before the snap goes to everybody.
+- **`password-manager-service` will stay unconnected.** It opens every secret of the user's keyring, so the store almost never connects it by itself, and refused Chromium. Without it the sign-in goes to the fallback file, which is not encrypted. The store's reviewers name another way: the portal `org.freedesktop.portal.Secret`, which gives each app a secret of its own, with which the client could encrypt that file. It works through `desktop`, which is connected by itself. It is built since #297, and the snap does not ask for the keyring any more.
 - **Shortcuts of games** go to a folder of the snap that the desktop does not read. So the snap should not offer them.
 - **The rumble of the triggers over Bluetooth** needs `hidraw`, which the snap does not ask for.
 

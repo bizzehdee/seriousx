@@ -2,3 +2,4 @@
 # sign-in is not to be in it.
 exclude:
   - $SNAP_USER_COMMON/data/seriousx/refresh-token*
+  - $SNAP_USER_COMMON/data/seriousx/sealed-refresh-token*

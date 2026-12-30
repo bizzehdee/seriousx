@@ -42,8 +42,6 @@ apps:
       - network
       - network-bind
       - opengl
-      # The system's keyring, for the sign-in. Not connected by itself.
-      - password-manager-service
       - wayland
       - x11
 

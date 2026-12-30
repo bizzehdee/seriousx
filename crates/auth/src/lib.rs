@@ -11,8 +11,12 @@ mod file_store;
 mod http;
 mod keyring_store;
 mod msal;
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+mod portal_secret;
 mod refresh;
 mod reply_capture;
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+mod sealed_store;
 mod secret;
 mod state;
 mod streaming;
@@ -31,6 +35,10 @@ pub use file_store::FileStore;
 pub use http::{DownloadError, Http, Reply};
 pub use keyring_store::KeyringStore;
 pub use msal::MsalToken;
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+pub use portal_secret::PortalSecret;
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+pub use sealed_store::SealedStore;
 pub use secret::{EmptySecret, Secret};
 pub use state::AuthState;
 pub use streaming::{Offering, Region, StreamingToken, is_region_name};

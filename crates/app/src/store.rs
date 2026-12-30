@@ -11,6 +11,8 @@ use std::{
 #[cfg(all(unix, not(target_os = "android")))]
 use seriousx_auth::FileStore;
 use seriousx_auth::{CredentialStore, KeyringStore, StoreError};
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+use seriousx_auth::{PortalSecret, SealedStore};
 
 use crate::accounts::AccountId;
 
@@ -62,18 +64,77 @@ pub fn open_store_for(account: &AccountId) -> Result<OpenedStore, StoreError> {
 }
 
 /// Opens the credential store of the system for `account`, or the file store when the
-/// system has none.
+/// system has none. In a snap, an encrypted file goes first.
 #[cfg(all(unix, not(target_os = "android")))]
 pub fn open_store_for(account: &AccountId) -> Result<OpenedStore, StoreError> {
     let directory = crate::user_dirs::user_data_dir(crate::user_dirs::environment)
         .map(|data_dir| data_dir.join(APP_DIR));
-    choose(open_system(account), directory, |directory| {
+    let file = |directory| {
         if account.is_first() {
             FileStore::new(directory)
         } else {
             FileStore::new_for(directory, account.as_str())
         }
-    })
+    };
+    #[cfg(not(target_os = "macos"))]
+    if in_snap(crate::user_dirs::environment) {
+        let id = (!account.is_first()).then_some(account.as_str());
+        let secret = PortalSecret::from_portal();
+        if let Some(opened) = choose_in_snap(secret, directory.as_deref(), id, file)? {
+            return Ok(opened);
+        }
+    }
+    choose(open_system(account), directory, file)
+}
+
+/// Whether the client runs in its own snap, and not only in the terminal of
+/// another one.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+fn in_snap(get_env: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    get_env("SNAP_NAME").is_some_and(|name| name == APP_DIR)
+}
+
+/// The encrypted file in `directory`, with the `secret` that the desktop
+/// gave (#297); none when the desktop has no such secret. A sign-in that is
+/// in the file that is not encrypted is moved. The keyring is left alone: its
+/// entry can be that of a client outside the snap.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+fn choose_in_snap(
+    secret: Result<PortalSecret, StoreError>,
+    directory: Option<&std::path::Path>,
+    id: Option<&str>,
+    file: impl Fn(PathBuf) -> FileStore,
+) -> Result<Option<OpenedStore>, StoreError> {
+    let secret = match secret {
+        Ok(secret) => secret,
+        Err(StoreError::Unavailable { .. }) => {
+            tracing::warn!("the desktop has no secret for the snap");
+            return Ok(None);
+        }
+        // A desktop that has one and fails is not replaced by a weaker store.
+        Err(error) => return Err(error),
+    };
+    let Some(directory) = directory else {
+        return Err(StoreError::Unavailable { source: None });
+    };
+    let sealed = SealedStore::new(directory.to_owned(), id, &secret)?;
+    let plain = file(directory.to_owned());
+    // It is the newer one: it is only there when the last run had no secret.
+    if let Some(token) = plain.load()? {
+        sealed.save(&token)?;
+        // Read back first, so that a failure loses nothing.
+        let kept = sealed.load()?;
+        if kept.is_none_or(|kept| kept.expose() != token.expose()) {
+            return Err(StoreError::Unexpected {
+                condition: "the encrypted sign-in could not be read back",
+            });
+        }
+        plain.delete()?;
+    }
+    Ok(Some(OpenedStore {
+        store: Box::new(sealed),
+        file_directory: None,
+    }))
 }
 
 /// `system` is the result of opening the system's store. A parameter so
@@ -241,6 +302,82 @@ mod tests {
                 Err(StoreError::Unexpected { .. })
             ));
             assert!(!directory.0.exists());
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        fn in_a_snap(
+            directory: &TestDir,
+            secret: Result<PortalSecret, StoreError>,
+        ) -> Result<Option<OpenedStore>, StoreError> {
+            choose_in_snap(secret, Some(&directory.0), None, FileStore::new)
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        fn secret() -> Result<PortalSecret, StoreError> {
+            Ok(PortalSecret::from_bytes(&[7; 64]))
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        #[test]
+        fn a_sign_in_that_is_not_encrypted_is_moved_in_a_snap() {
+            let directory = TestDir::new("moved");
+            FileStore::new(directory.0.clone()).save(&token()).unwrap();
+
+            let opened = in_a_snap(&directory, secret()).unwrap().unwrap();
+
+            assert_eq!(opened.file_directory, None, "no notice");
+            assert_eq!(opened.store.load().unwrap().unwrap().expose(), TOKEN);
+            let names: Vec<_> = fs::read_dir(&directory.0)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            assert_eq!(names, ["sealed-refresh-token"]);
+            // And it is there in the next run.
+            let again = in_a_snap(&directory, secret()).unwrap().unwrap();
+            assert_eq!(again.store.load().unwrap().unwrap().expose(), TOKEN);
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        #[test]
+        fn a_move_that_fails_loses_nothing() {
+            let directory = TestDir::new("not-moved");
+            FileStore::new(directory.0.clone()).save(&token()).unwrap();
+            // A folder where the encrypted file has to be.
+            fs::create_dir_all(directory.0.join("sealed-refresh-token/in-the-way")).unwrap();
+
+            assert!(in_a_snap(&directory, secret()).is_err());
+
+            let plain = FileStore::new(directory.0.clone()).load().unwrap();
+            assert_eq!(plain.unwrap().expose(), TOKEN);
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        #[test]
+        fn only_a_desktop_without_a_secret_leads_to_the_usual_stores() {
+            let directory = TestDir::new("no-secret");
+            let none = in_a_snap(&directory, Err(StoreError::Unavailable { source: None }));
+            assert!(none.unwrap().is_none());
+
+            let failed = in_a_snap(
+                &directory,
+                Err(StoreError::Unexpected {
+                    condition: "the user did not unlock the keyring",
+                }),
+            );
+            assert!(matches!(failed, Err(StoreError::Unexpected { .. })));
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        #[test]
+        fn only_the_clients_own_snap_counts() {
+            for (name, own) in [
+                (None, false),
+                (Some("code"), false),
+                (Some("seriousx"), true),
+            ] {
+                let env = |key: &str| name.filter(|_| key == "SNAP_NAME").map(Into::into);
+                assert_eq!(in_snap(env), own, "{name:?}");
+            }
         }
 
         #[test]

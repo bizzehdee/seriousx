@@ -51,7 +51,7 @@ impl FileStore {
         Self::named(directory, &format!("{FILE_NAME}-{id}"))
     }
 
-    fn named(directory: PathBuf, name: &str) -> Self {
+    pub(crate) fn named(directory: PathBuf, name: &str) -> Self {
         Self {
             path: directory.join(name),
             temporary: directory.join(format!("{name}.tmp")),
@@ -77,13 +77,9 @@ impl FileStore {
         Ok(Some(metadata.uid()))
     }
 
-    /// Writes the token to the temporary file and renames it over the
+    /// Writes `bytes` to the temporary file and renames it over the
     /// token file, so that a reader sees the old token or the new one.
-    fn write_and_rename(
-        &self,
-        refresh_token: &Secret,
-        directory_owner: u32,
-    ) -> Result<(), StoreError> {
+    fn write_and_rename(&self, bytes: &[u8], directory_owner: u32) -> Result<(), StoreError> {
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -95,8 +91,7 @@ impl FileStore {
             .map_err(failed)?;
         check_file(&file.metadata().map_err(failed)?, directory_owner)?;
 
-        file.write_all(refresh_token.expose().as_bytes())
-            .map_err(failed)?;
+        file.write_all(bytes).map_err(failed)?;
         file.sync_all().map_err(failed)?;
         drop(file);
 
@@ -106,10 +101,9 @@ impl FileStore {
             .and_then(|directory| directory.sync_all())
             .map_err(failed)
     }
-}
 
-impl CredentialStore for FileStore {
-    fn save(&self, refresh_token: &Secret) -> Result<(), StoreError> {
+    /// Replaces what the file holds.
+    pub(crate) fn save_bytes(&self, bytes: &[u8]) -> Result<(), StoreError> {
         DirBuilder::new()
             .recursive(true)
             .mode(DIRECTORY_MODE)
@@ -121,7 +115,7 @@ impl CredentialStore for FileStore {
 
         // A temporary file can be left by a run that was stopped.
         remove_if_present(&self.temporary)?;
-        let result = self.write_and_rename(refresh_token, directory_owner);
+        let result = self.write_and_rename(bytes, directory_owner);
         if result.is_err() {
             // The failure of the save is the error to report.
             let _ = fs::remove_file(&self.temporary);
@@ -129,7 +123,8 @@ impl CredentialStore for FileStore {
         result
     }
 
-    fn load(&self) -> Result<Option<Secret>, StoreError> {
+    /// What the file holds; none when there is none.
+    pub(crate) fn load_bytes(&self) -> Result<Option<Vec<u8>>, StoreError> {
         let Some(directory_owner) = self.checked_directory()? else {
             return Ok(None);
         };
@@ -162,6 +157,19 @@ impl CredentialStore for FileStore {
         if bytes.len() as u64 > MAX_TOKEN_BYTES {
             return Err(StoreError::InvalidStoredValue);
         }
+        Ok(Some(bytes))
+    }
+}
+
+impl CredentialStore for FileStore {
+    fn save(&self, refresh_token: &Secret) -> Result<(), StoreError> {
+        self.save_bytes(refresh_token.expose().as_bytes())
+    }
+
+    fn load(&self) -> Result<Option<Secret>, StoreError> {
+        let Some(bytes) = self.load_bytes()? else {
+            return Ok(None);
+        };
         String::from_utf8(bytes)
             .ok()
             .and_then(|value| Secret::new(value).ok())

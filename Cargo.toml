@@ -51,6 +51,10 @@ png = "=0.18.1"
 zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-rust"] }
 # The version the keyring store already brings, with its features, so that
 # the build gains no package and no feature (#203).
+# What encrypts the sign-in in a snap (#297), in the versions that the
+# connections and the keyring store already bring.
+aws-lc-rs = { version = "=1.19.0", default-features = false, features = ["aws-lc-sys"] }
+zeroize = "=1.9.2"
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 
 seriousx-android-host = { path = "crates/android-host" }

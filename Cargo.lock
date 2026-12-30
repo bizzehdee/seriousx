@@ -3946,6 +3946,7 @@ name = "seriousx-auth"
 version = "0.1.0"
 dependencies = [
  "android-native-keyring-store",
+ "aws-lc-rs",
  "keyring-core",
  "reqwest",
  "serde",
@@ -3955,7 +3956,9 @@ dependencies = [
  "tracing",
  "windows-native-keyring-store",
  "wiremock",
+ "zbus",
  "zbus-secret-service-keyring-store",
+ "zeroize",
 ]
 
 [[package]]

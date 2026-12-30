@@ -51,6 +51,7 @@ The token names come from [`xal-node`](https://unknownskl.github.io/xal-node/doc
 3. On an HTTP 401 response, refresh one time and retry one time. If that fails, set `AuthState` to `SignedOut`. The client then deletes the stored refresh token: a sign-in that the services have rejected does not stay stored. A caller passes its request to `TokenManager`, which applies this rule; the caller does not handle HTTP 401 itself.
 4. "Sign out" deletes the stored refresh token and drops every token in memory. It does not revoke the refresh token at Microsoft: the reference has no such request.
 5. With several accounts ([#286](https://github.com/bizzehdee/seriousx/issues/286)), each has an entry of its own in the credential store. The first is `microsoft-refresh-token`, as when there was only one, so nothing is moved from an earlier version; another adds a random ID to that name, as the fallback file does. One `TokenManager` serves one account. At a switch it leaves: it drops its tokens under their lock, so that a task that still holds it can neither ask for a token nor save one. The claims of the web token name the account, by which a new sign-in is known to be for one that is there already.
+6. In the snap ([#297](https://github.com/bizzehdee/seriousx/issues/297)), the keyring is closed to the client. The desktop's Secret portal gives the snap a secret of its own, from which a key is made (HKDF with SHA-256). With it each sign-in is encrypted in a file, `sealed-refresh-token`, by AES-256-GCM with a new nonce at each save; the name of the file, and so the account, is bound to it. A file that cannot be read leads to a new sign-in. Only a desktop without the portal leads to the file that is not encrypted, and the sign-in in it is moved as soon as there is a portal. A portal that fails, for example as the user leaves the keyring locked, is an error, and no weaker file is used.
 
 A poll for the code that does not complete does not end the sign-in: the client asks again until the code expires, and after a timeout waits twice as long (RFC 8628, section 3.5). On Android the browser covers the client while the user enters the code, and an app that is not on the screen reaches no network then ([#287](https://github.com/bizzehdee/seriousx/issues/287)).
 
@@ -67,6 +68,7 @@ None. The unverified assumptions about sign-in (A1 to A3) are in [Risks](risks.m
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-30 | Added | The encrypted sign-in of the snap (#297). |
 | 2026-12-28 | Added | The sign-ins of several accounts (#286). |
 | 2026-12-28 | Changed | A poll that does not complete no longer ends the sign-in (#287). |
 | 2026-12-27 | Changed | The credential store on Android (#267). |
