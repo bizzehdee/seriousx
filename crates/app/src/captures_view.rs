@@ -7,7 +7,7 @@ use std::{
 };
 
 use crate::{
-    capture_tiles::{self, Focus, Look, Tile},
+    capture_tiles::{self, Focus, Look, Shape, Tile},
     capture_work::{Done, FileAction, Wanted},
     captures::{Capture, Kind},
     console_captures_view::ConsoleCapturesView,
@@ -199,7 +199,14 @@ impl CapturesView {
                 video: !capture.kind.is_picture(),
             }
         };
-        let chosen = capture_tiles::show(ui, "captures", shown.len(), &mut self.focus, tile);
+        let chosen = capture_tiles::show(
+            ui,
+            "captures",
+            Shape::Wide,
+            shown.len(),
+            &mut self.focus,
+            tile,
+        );
         if let Some(index) = chosen {
             let capture = shown[index].clone();
             self.line = None;

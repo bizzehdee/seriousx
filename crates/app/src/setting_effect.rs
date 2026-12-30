@@ -35,6 +35,8 @@ pub(crate) enum Setting {
     CloudRegion,
     /// How the library shows the cloud's games (#246).
     CloudGames,
+    /// The country of the store's prices (#291).
+    StoreCountry,
     RecordingsFolder,
     Keys,
     ButtonMaps,
@@ -90,6 +92,7 @@ impl Setting {
             | Self::CheckReleases
             | Self::Language
             | Self::CloudGames
+            | Self::StoreCountry
             // A game's profile applies at once in a session.
             | Self::Profiles
             // Read when a session ends, after a save in it has applied.
@@ -141,6 +144,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         receive_buffer,
         cloud_region,
         cloud_games,
+        store_country,
         recordings_folder,
         keys,
         button_maps,
@@ -176,6 +180,7 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         receive_buffer: running_receive_buffer,
         cloud_region: running_cloud_region,
         cloud_games: running_cloud_games,
+        store_country: running_store_country,
         recordings_folder: running_recordings_folder,
         keys: running_keys,
         button_maps: running_button_maps,
@@ -234,6 +239,10 @@ pub(crate) fn changed(draft: &Settings, running: &Settings) -> Vec<Setting> {
         ),
         (Setting::CloudRegion, cloud_region != running_cloud_region),
         (Setting::CloudGames, cloud_games != running_cloud_games),
+        (
+            Setting::StoreCountry,
+            store_country != running_store_country,
+        ),
         (
             Setting::RecordingsFolder,
             recordings_folder != running_recordings_folder,
@@ -336,6 +345,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         receive_buffer,
         cloud_region,
         cloud_games,
+        store_country,
         recordings_folder,
         keys,
         button_maps,
@@ -371,6 +381,7 @@ pub(crate) fn applied(running: &Settings, saved: &Settings) -> Settings {
         receive_buffer,
         cloud_region,
         cloud_games,
+        store_country,
         recordings_folder,
         keys,
         button_maps,
@@ -507,6 +518,13 @@ mod tests {
                 Setting::CloudGames,
                 Settings {
                     cloud_games: crate::config::CloudGames::Hide,
+                    ..base.clone()
+                },
+            ),
+            (
+                Setting::StoreCountry,
+                Settings {
+                    store_country: crate::store_country::StoreCountry::of_code("GB"),
                     ..base.clone()
                 },
             ),
@@ -678,6 +696,7 @@ mod tests {
                 (Setting::ReceiveBuffer, Effect::NextSession),
                 (Setting::CloudRegion, Effect::NextSession),
                 (Setting::CloudGames, Effect::AtOnce),
+                (Setting::StoreCountry, Effect::AtOnce),
                 (Setting::RecordingsFolder, Effect::AtOnce),
                 (Setting::Keys, Effect::AtOnce),
                 (Setting::ButtonMaps, Effect::NextSession),

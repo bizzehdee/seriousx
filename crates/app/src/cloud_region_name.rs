@@ -43,7 +43,7 @@ pub(crate) fn by_country(place: &str) -> (String, String) {
 
 /// `text` in small letters, with the accents of the window's languages left
 /// out, so that "États-Unis" sorts at E and not after Z.
-fn without_accents(text: &str) -> String {
+pub(crate) fn without_accents(text: &str) -> String {
     text.to_lowercase()
         .chars()
         .map(|letter| match letter {

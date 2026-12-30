@@ -21,6 +21,7 @@ use crate::{
         SENDS_NOTHING, ScalingFilterSetting, SessionStart, ViewModeSetting, Volume,
     },
     key_bindings::{ClientAction, KeyBindings},
+    store_country::StoreCountry,
     text::{self, Language},
 };
 
@@ -48,6 +49,8 @@ pub(crate) struct Settings {
     pub(crate) cloud_region: CloudRegion,
     /// How "My library" shows the cloud's games (#246).
     pub(crate) cloud_games: CloudGames,
+    /// The country of the store's prices; the system's for none (#291).
+    pub(crate) store_country: Option<StoreCountry>,
     pub(crate) recordings_folder: Option<PathBuf>,
     pub(crate) keys: KeyBindings,
     /// The controllers' mappings; a controller at the default has none.
@@ -121,6 +124,7 @@ impl Settings {
             receive_buffer: config.network.receive_buffer_kib,
             cloud_region: config.cloud.region.clone(),
             cloud_games: config.cloud.library,
+            store_country: config.store.country(),
             recordings_folder: config
                 .recording
                 .folder
@@ -329,6 +333,14 @@ fn apply(document: &mut DocumentMut, settings: &Settings) -> Option<()> {
         "library",
         (settings.cloud_games != CloudGames::default())
             .then(|| settings.cloud_games.name().to_owned()),
+    );
+    set(
+        document,
+        "store",
+        "country",
+        settings
+            .store_country
+            .map(|country| country.code().to_owned()),
     );
     set(document, "relay", "enabled", settings.relay.then_some(true));
     set(
@@ -635,6 +647,7 @@ mod tests {
             receive_buffer: ReceiveBuffer::from_kib(4096),
             cloud_region: CloudRegion::new("RegionOne").unwrap(),
             cloud_games: CloudGames::Split,
+            store_country: StoreCountry::of_code("PL"),
             recordings_folder: Some(PathBuf::from(CLIPS)),
             keys: KeyBindings {
                 window_mode: "Ctrl+KeyM".parse().unwrap(),
@@ -762,6 +775,7 @@ mod tests {
         assert!(!text.contains("save_screenshot") && !text.contains(SHOTS));
         assert!(!text.contains("end_session") && !text.contains("turn_off_after"));
         assert!(!text.contains("achievement_notice"));
+        assert!(!text.contains("country"));
         assert!(!text.contains("[buttons"));
         assert!(!text.contains("[virtual_pad"));
         assert!(!text.contains("start ="));

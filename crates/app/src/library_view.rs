@@ -37,14 +37,16 @@ use crate::{
     library_filter::{Filter, Order, SortedBy},
     library_marks::{Marked, Marks},
     library_store::LibraryStore,
-    over_video,
+    main_frame, over_video,
     owned_library::OwnedGame,
+    phone,
     play_history::{self, PlayHistory},
     remote_pictures::RemotePictures,
     row_list::rows_to_draw,
     screens::{Action, ConsoleEntry},
     settings_screen::back_pressed,
     size_text::free_text,
+    store_view::{Has, StoreView},
     text, theme,
     xbox_api::ApiError,
 };
@@ -61,6 +63,8 @@ const FILTER_KEY: egui::Key = TURN_OFF_KEY;
 const SEARCH: f32 = 320.0;
 /// The room for what stands beside it.
 const BESIDE_SEARCH: f32 = 500.0;
+/// The room that the text before the list of consoles needs.
+const GAMES_ON: f32 = 110.0;
 /// The width of the list of the games' orders, in points.
 const ORDER: f32 = 180.0;
 /// The most pictures read and decoded in one frame, so that scrolling past
@@ -163,11 +167,23 @@ pub(crate) enum Tab {
     Settings,
 }
 
+/// What "My library" shows (#292).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Place {
+    #[default]
+    Games,
+    Store,
+}
+
 /// What the tabs beside the consoles and the settings show, kept across sessions.
 #[derive(Default)]
 pub(crate) struct LibraryView {
     /// The tab shown.
     pub(crate) tab: Tab,
+    /// Whether the user's games or the store show in "My library".
+    pub(crate) place: Place,
+    /// The store (#292).
+    pub(crate) store_view: StoreView,
     /// The server ID of the console whose games show.
     pub(crate) console: Option<String>,
     /// Its games, last played first.
@@ -673,6 +689,8 @@ impl LibraryView {
     pub(crate) fn signed_out(&mut self) {
         self.cleared();
         self.captures.signed_out();
+        self.store_view.signed_out();
+        self.place = Place::Games;
         self.marks = Marks::default();
     }
 
@@ -889,17 +907,30 @@ impl LibraryView {
         }
         ui.horizontal(|ui| {
             ui.heading(text::tab_library());
-            if let Some(line) = self.tab_line(without_console) {
+            // Google Play's rules speak against a way to buy elsewhere.
+            if !phone::IS_PHONE {
                 ui.add_space(12.0);
-                ui.label(theme::quiet(line));
+                self.places(ui);
             }
-            if entries.len() > 1 {
+            if self.place == Place::Games && entries.len() > 1 {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     action = self.console_list(ui, entries);
-                    ui.label(theme::quiet(text::library_games_on()));
+                    // The places take its room in a narrow window.
+                    if ui.available_width() > GAMES_ON {
+                        ui.label(theme::quiet(text::library_games_on()));
+                    }
                 });
             }
         });
+        if self.place == Place::Store {
+            ui.add_space(10.0);
+            self.show_store(ui);
+            return None;
+        }
+        if let Some(line) = self.tab_line(without_console) {
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(theme::quiet(line)).wrap());
+        }
         ui.add_space(10.0);
         let mut pick = false;
         ui.horizontal(|ui| {
@@ -942,6 +973,47 @@ impl LibraryView {
             return None;
         }
         action
+    }
+
+    /// The two places, of which one is open.
+    fn places(&mut self, ui: &mut egui::Ui) {
+        for (place, name) in [
+            (Place::Games, text::library_my_games()),
+            (Place::Store, text::library_store()),
+        ] {
+            let button = main_frame::tab(ui, name, theme::BODY, place == self.place);
+            if button.clicked() && place != self.place {
+                self.place = place;
+                self.filter_panel = None;
+                self.searching = false;
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    /// Draws the store. A game that the library has opens its page there,
+    /// from which "Back" comes back to the store.
+    fn show_store(&mut self, ui: &mut egui::Ui) {
+        let mut store = std::mem::take(&mut self.store_view);
+        let chosen = store.show(ui, |product_id| {
+            let tile = self.tile_of_product(product_id);
+            Has {
+                owned: tile
+                    .as_ref()
+                    .is_some_and(|tile| tile.installed || tile.to_install),
+                in_library: tile.is_some(),
+            }
+        });
+        self.store_view = store;
+        if let Some(tile) = chosen.and_then(|id| self.tile_of_product(&id)) {
+            self.open_tile(tile, false);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// Asks for the owned games again, as one may have been bought (#293).
+    pub(crate) fn ask_owned_again(&mut self) {
+        self.owned_wanted = true;
     }
 
     /// Opens the page of one of the games that the grid has and that can be
@@ -1016,6 +1088,25 @@ impl LibraryView {
             .map(|(id, _)| id.as_str())
             .collect();
         let is = |id: &str| named.iter().any(|named| named.eq_ignore_ascii_case(id));
+        let on_console =
+            |game: &Game| game.title_id == title || (game.title_id == 0 && is(&game.product_id));
+        self.tile_that(on_console, is)
+    }
+
+    /// The game with the product ID `product_id`, as
+    /// [`LibraryView::tile_of_title`].
+    fn tile_of_product(&self, product_id: &str) -> Option<Tile> {
+        let is = |id: &str| id.eq_ignore_ascii_case(product_id);
+        self.tile_that(|game| is(&game.product_id), is)
+    }
+
+    /// The first game that is `on_console`, or whose product ID `is` the one
+    /// looked for, on the console, owned or in the cloud.
+    fn tile_that(
+        &self,
+        on_console: impl Fn(&Game) -> bool,
+        is: impl Fn(&str) -> bool,
+    ) -> Option<Tile> {
         let in_cloud = |id: &str| {
             let mut games = self.cloud.iter();
             games.find(|game| game.product_id.eq_ignore_ascii_case(id))
@@ -1032,9 +1123,7 @@ impl LibraryView {
             minutes: None,
         };
         let mut games = self.games.iter();
-        if let Some(game) = games
-            .find(|game| game.title_id == title || (game.title_id == 0 && is(&game.product_id)))
-        {
+        if let Some(game) = games.find(|game| on_console(game)) {
             return Some(Tile {
                 installed: true,
                 size: game.size,

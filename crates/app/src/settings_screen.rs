@@ -30,6 +30,7 @@ use crate::{
     phone,
     release_check::{self, Version},
     setting_effect::{self, Setting},
+    store_country::StoreCountry,
     text::{self, Language},
     theme,
     window_mode::WindowMode,
@@ -195,6 +196,8 @@ pub(crate) struct SettingsDraft {
     pub(crate) cloud_region: CloudRegion,
     /// How the library shows the cloud's games (#246).
     pub(crate) cloud_games: CloudGames,
+    /// The country of the store's prices; the system's for none (#291).
+    pub(crate) store_country: Option<StoreCountry>,
     pub(crate) cloud_regions: Vec<String>,
     /// Whether each session relays the stream to OBS, and to which port
     /// (#206).
@@ -379,6 +382,7 @@ impl SettingsDraft {
             receive_buffer_kib: settings.receive_buffer.unwrap_or_default().kib(),
             cloud_region: settings.cloud_region.clone(),
             cloud_games: settings.cloud_games,
+            store_country: settings.store_country,
             cloud_regions: offered.cloud_regions,
             relay: settings.relay,
             relay_port: settings.relay_port.unwrap_or_default().number(),
@@ -556,6 +560,7 @@ impl SettingsDraft {
             profiles: self.profiles.clone(),
             cloud_region: self.cloud_region.clone(),
             cloud_games: self.cloud_games,
+            store_country: self.store_country,
             receive_buffer: ReceiveBuffer::from_kib(self.receive_buffer_kib)
                 .filter(|size| *size != ReceiveBuffer::default()),
             relay: self.relay,
@@ -1595,6 +1600,16 @@ impl SettingsDraft {
             Some(Setting::CloudGames),
             |ui| self.cloud_games_row(ui),
         );
+        // The Android app has no store.
+        if !phone::IS_PHONE {
+            rows.row(
+                ui,
+                text::settings_store_country(),
+                text::settings_store_country_help(),
+                Some(Setting::StoreCountry),
+                |ui| self.store_country_row(ui),
+            );
+        }
         let label = text::settings_turn_off_after();
         rows.row(
             ui,
@@ -1857,6 +1872,22 @@ impl SettingsDraft {
             .show_ui(ui, |ui| {
                 for games in CloudGames::ALL {
                     ui.selectable_value(&mut self.cloud_games, games, cloud_games_text(games));
+                }
+            });
+    }
+
+    fn store_country_row(&mut self, ui: &mut egui::Ui) {
+        let name = |country: Option<StoreCountry>| match country {
+            Some(country) => country.name(),
+            None => text::settings_automatic(),
+        };
+        egui::ComboBox::from_id_salt("store country")
+            .width(VALUE_WIDTH)
+            .selected_text(name(self.store_country))
+            .show_ui(ui, |ui| {
+                let countries = StoreCountry::by_name().into_iter().map(Some);
+                for country in std::iter::once(None).chain(countries) {
+                    ui.selectable_value(&mut self.store_country, country, name(country));
                 }
             });
     }
@@ -2390,6 +2421,7 @@ pub(crate) mod tests {
             end_hold: EndHold::new(7),
             cloud_region: CloudRegion::new("CENTRALINDIA").unwrap(),
             cloud_games: CloudGames::Split,
+            store_country: StoreCountry::of_code("CA"),
             turn_off_after: true,
             volume: Volume::new(60),
             mute_unfocused: true,

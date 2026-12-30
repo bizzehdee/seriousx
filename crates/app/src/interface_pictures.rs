@@ -39,7 +39,7 @@ use crate::{
     game_page::{PageShortcut, ShortcutChange},
     game_progress::{Achievement, AchievementState, GameProgress},
     library_filter::Filter,
-    library_view::{LibraryView, Tab},
+    library_view::{LibraryView, Place, Tab},
     loading, over_video,
     owned_library::OwnedGame,
     question::Question,
@@ -51,6 +51,7 @@ use crate::{
     session_settings::SessionSettings,
     settings_screen::{Offered, Section, SettingsDraft},
     state_file::tests::NewFolder,
+    store_view,
     stream_bar::{BarState, StreamBar},
     text::{self, Language, marked::MARKED},
     theme,
@@ -770,6 +771,45 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             );
         });
     }
+    for (name, size, presses, panel) in [
+        ("store", window, 10, None),
+        ("store-narrow", (800, 600), 10, None),
+        ("store-panel", window, 0, Some(1)),
+        ("store-failed", window, 0, None),
+    ] {
+        let (mut screen, mut library) = (choosing(&consoles), library(Tab::Library));
+        library.place = Place::Store;
+        let mut filled = false;
+        take(name, size, presses, &mut |ui| {
+            if !std::mem::replace(&mut filled, true) {
+                library.store_view = store_view::tests::filled(ui.ctx());
+                match panel {
+                    Some(index) => library.store_view.open_for_picture(index),
+                    None if name == "store-failed" => library.store_view.fail_for_picture(),
+                    None => {}
+                }
+            }
+            screens::show(
+                ui,
+                &mut screen,
+                &signed_out,
+                battery,
+                &mut library,
+                &mut Releases::default(),
+                &mut menu,
+            );
+        });
+    }
+    // Alone, as it covers the search.
+    let mut store = None;
+    take("store-panel-narrow", (800, 600), 0, &mut |ui| {
+        let store = store.get_or_insert_with(|| {
+            let mut store = store_view::tests::filled(ui.ctx());
+            store.open_for_picture(5);
+            store
+        });
+        store.show_panel_for_picture(ui);
+    });
     let mut settings = Vec::new();
     for section in Section::ALL {
         let mut draft = draft();
@@ -933,7 +973,8 @@ const ACHIEVEMENT: &str =
 
 /// What the screens show that is not the client's text: names, and what is
 /// written the same in every language.
-const NAMES: [&str; 38] = [
+const NAMES: [&str; 39] = [
+    "coast",
     crate::settings_screen::VERSION,
     "TidalFox",
     "MapleRook#4821",

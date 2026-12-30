@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    capture_tiles::{self, Focus, Look, Tile},
+    capture_tiles::{self, Focus, Look, Shape, Tile},
     captures::day_of,
     console_capture_work::{ConsoleDone, ConsoleWanted},
     console_captures::ConsoleCapture,
@@ -164,7 +164,9 @@ impl ConsoleCapturesView {
             }
         };
         let grid = "console captures";
-        if let Some(index) = capture_tiles::show(ui, grid, shown.len(), &mut self.focus, tile) {
+        if let Some(index) =
+            capture_tiles::show(ui, grid, Shape::Wide, shown.len(), &mut self.focus, tile)
+        {
             self.panel = Some(Panel {
                 capture: shown[index].clone(),
                 focus: true,

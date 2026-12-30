@@ -19,6 +19,7 @@ use seriousx_transport::ReceiveBuffer;
 
 use crate::{
     key_bindings::{Binding, ClientAction, KeyBindings, KeysError, is_pad_key},
+    store_country::StoreCountry,
     text::{self, Language},
     user_dirs::user_config_dir,
 };
@@ -77,6 +78,9 @@ pub struct Config {
     /// The `[cloud]` table (#238).
     #[serde(default)]
     pub cloud: CloudSection,
+    /// The `[store]` table (#291).
+    #[serde(default)]
+    pub store: StoreSection,
     /// The `[notifications]` table (#258).
     #[serde(default)]
     pub notifications: NotificationsSection,
@@ -230,6 +234,21 @@ pub struct CloudSection {
     /// How "My library" shows the cloud's games (#246).
     #[serde(default)]
     pub library: CloudGames,
+}
+
+/// The `[store]` table of the configuration file (#291).
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct StoreSection {
+    /// The country whose prices show, by its code; the system's without one,
+    /// or with one that the client does not know.
+    #[serde(default)]
+    pub country: Option<String>,
+}
+
+impl StoreSection {
+    pub(crate) fn country(&self) -> Option<StoreCountry> {
+        self.country.as_deref().and_then(StoreCountry::of_code)
+    }
 }
 
 /// How "My library" shows the games that the account may play in the cloud
@@ -2098,6 +2117,19 @@ mod tests {
             error.to_string().contains("the language is one of: en"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn a_store_country_that_is_not_known_counts_as_none() {
+        let country = |text: &str| {
+            let config = toml_edit::de::from_str::<Config>(text).unwrap();
+            config.store.country().map(StoreCountry::code)
+        };
+
+        assert_eq!(country(""), None);
+        assert_eq!(country("[store]\n"), None);
+        assert_eq!(country("[store]\ncountry = \"gb\"\n"), Some("GB"));
+        assert_eq!(country("[store]\ncountry = \"ZZ\"\n"), None);
     }
 
     #[test]

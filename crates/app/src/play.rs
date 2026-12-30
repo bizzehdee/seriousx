@@ -129,6 +129,8 @@ use crate::{
     settings_screen::{InputPick, Offered, SettingsAction, SettingsDraft},
     sound_level::SoundLevel,
     stall_watch::StallWatch,
+    store_country::StoreCountry,
+    store_work::{self, StoreWork},
     stored_sign_in::{self, StoredSignInError},
     stream_bar::{self, BarAction, BarState, StreamBar},
     text::{self, Language},
@@ -2798,6 +2800,7 @@ async fn run_screens(
     let mut picture_fetch = PictureFetch::new().ok();
     let mut capture_work = CaptureWork::new();
     let mut console_capture_work = ConsoleCaptureWork::new(Arc::clone(&signed_in.manager));
+    let mut store_work = (!phone::IS_PHONE).then(StoreWork::new).flatten();
     let xbox_api = XboxApi::new()
         .inspect_err(|error| tracing::warn!(%error, "Xbox Live cannot be asked"))
         .ok();
@@ -2902,6 +2905,9 @@ async fn run_screens(
                         if let Some(work) = &mut console_capture_work {
                             work.stop();
                         }
+                        if let Some(work) = &mut store_work {
+                            work.stop();
+                        }
                         library_view.captures.xbox_live.stopped();
                         to_turn_on.clear();
                         turning_on = None;
@@ -2933,6 +2939,10 @@ async fn run_screens(
                     if let Some(work) = &mut console_capture_work {
                         work.stop();
                     }
+                    if let Some(work) = &mut store_work {
+                        work.stop();
+                    }
+                    library_view.store_view.given_up();
                     library_view.captures.xbox_live.stopped();
                     to_turn_on.clear();
                     turning_on = None;
@@ -3394,6 +3404,16 @@ async fn run_screens(
                 .flatten()
                 .collect()
         });
+        library_view
+            .store_view
+            .set_country(StoreCountry::wanted(running.store_country));
+        if let Some(work) = &mut store_work {
+            work.start(library_view.store_view.take_wanted());
+        }
+        let in_front = !screen.state.unfocused.load(Ordering::Relaxed);
+        if library_view.store_view.came_back(in_front) {
+            library_view.ask_owned_again();
+        }
         if let Some(work) = &mut console_capture_work {
             let wanted = library_view.captures.xbox_live.take_wanted();
             work.start(wanted, |capture| {
@@ -3682,6 +3702,9 @@ async fn run_screens(
                 if captures.xbox_live.done(screen.ui.context(), done) {
                     captures.read_again();
                 }
+            }
+            done = store_work::next_of(&mut store_work) => {
+                library_view.store_view.done(screen.ui.context(), done);
             }
             done = capture_work.next() => {
                 library_view.captures.done(screen.ui.context(), done);

@@ -14,7 +14,7 @@ use std::{
 use seriousx_auth::{AuthError, AuthState};
 use seriousx_signalling::ConsoleList;
 
-use crate::library_view::{LibraryView, Tab};
+use crate::library_view::{LibraryView, Place, Tab};
 use crate::{
     account_menu::{AccountAction, AccountMenu},
     cloud_library::CloudGame,
@@ -865,8 +865,15 @@ pub(crate) fn show(
                     PickerStage::Choosing(entries) => console_view::power_hint(entries, library),
                     _ => None,
                 };
-                let hints =
-                    picker_hints(tab, library.page_open(), library.friends.plays_known, power);
+                library.store_view.account = accounts.name().map(str::to_owned);
+                let in_store = library.place == Place::Store;
+                let hints = picker_hints(
+                    tab,
+                    library.page_open(),
+                    library.friends.plays_known,
+                    power,
+                    in_store,
+                );
                 let corner = Corner {
                     account: accounts.name(),
                     ..corner
@@ -961,9 +968,11 @@ fn picker_hints(
     page: bool,
     plays: bool,
     power: Option<&'static str>,
+    in_store: bool,
 ) -> Vec<main_frame::Hint> {
     let mut hints = match tab {
         Tab::Library if page => vec![("A", text::hint_select()), ("B", text::button_back())],
+        Tab::Library if in_store => vec![("A", text::hint_select()), ("Y", text::hint_search())],
         Tab::Library => vec![
             ("A", text::hint_select()),
             ("X", text::hint_filter()),

@@ -59,6 +59,8 @@ A capture is a tile at least 230 wide with a picture of 16 to 9, and beneath it 
 
 The two places of the captures stand beside the heading, as tabs in the size of the text. A video with a picture has its triangle in Text on a dark circle (#266).
 
+"My games" and "Store" stand beside "My library" in the same way (#292). The store's tiles have the text of the captures' tiles beneath square art. The library's own line, such as "Updating the library", stands beneath the heading, as the places have its room.
+
 On a window narrower than 900, the tabs stand closer together: 10 points of padding, and 4 between them. The controller's battery is left out where it has no room beside them (#250).
 
 The account in use is a button at the top right, at most 170 wide, with the battery at its left (#286). Where there is no room for both, the battery is left out first, and then the account, which the settings have too. It opens the list of accounts, a panel of 620 over the window, whose "Close" has the focus.
@@ -99,3 +101,4 @@ None.
 | 2026-12-27 | Added | Where the pictures for Google Play come from (#278). |
 | 2026-12-27 | Changed | Words in the picture of the controller shrink to fit their buttons on a phone (#281). |
 | 2026-12-28 | Added | The account at the top right, and the list of accounts (#286). |
+| 2026-12-30 | Added | The two places of the library, and the tiles of the store (#292). |

@@ -1,16 +1,42 @@
-//! The grid of the "Captures" tab, for both of its places (#261, #266).
+//! The grid of the "Captures" tab, for both of its places (#261, #266), and
+//! of the store (#292).
 
 use egui::{Align2, Sense, vec2};
 
 use crate::{row_list::rows_to_draw, text, theme};
 
-/// The least width of a tile, in points: a row's tiles grow to fill it.
-const TILE: f32 = 230.0;
 const TILE_GAP: f32 = 20.0;
 /// The height of the two lines beneath a tile's picture.
 const TILE_TEXT: f32 = 56.0;
 /// The space left at the right for the scroll bar.
 const SCROLL_BAR: f32 = 14.0;
+
+/// The shape of the tiles' pictures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Shape {
+    /// As a screen, for captures.
+    Wide,
+    /// As the art of a game.
+    Square,
+}
+
+impl Shape {
+    /// The least width of a tile, in points: a row's tiles grow to fill it.
+    fn least_width(self) -> f32 {
+        match self {
+            Self::Wide => 230.0,
+            Self::Square => 190.0,
+        }
+    }
+
+    /// The height of a picture `width` wide.
+    fn height(self, width: f32) -> f32 {
+        match self {
+            Self::Wide => (width * 9.0 / 16.0).floor(),
+            Self::Square => width,
+        }
+    }
+}
 
 /// The picture of a tile.
 pub(crate) enum Look {
@@ -49,13 +75,19 @@ impl Focus {
     pub(crate) fn panel_closed(&mut self) {
         self.back_to = self.chosen.take();
     }
+
+    /// The first tile is to have the focus.
+    pub(crate) fn on_first(&mut self) {
+        self.back_to = Some(0);
+    }
 }
 
-/// Draws the grid `name` of `count` tiles; `tile` gives the one of an index,
+/// Draws the grid `name` of `count` tiles of `shape`; `tile` gives the one of an index,
 /// for those near the screen. Gives the index of the one chosen.
 pub(crate) fn show(
     ui: &mut egui::Ui,
     name: &str,
+    shape: Shape,
     count: usize,
     focus: &mut Focus,
     mut tile: impl FnMut(usize) -> Tile,
@@ -66,10 +98,12 @@ pub(crate) fn show(
         .auto_shrink([false, false])
         .show_viewport(ui, |ui, viewport| {
             let width = ui.available_width() - SCROLL_BAR;
-            let columns = ((width + TILE_GAP) / (TILE + TILE_GAP)).floor().max(1.0);
+            let columns = ((width + TILE_GAP) / (shape.least_width() + TILE_GAP))
+                .floor()
+                .max(1.0);
             let size = ((width + TILE_GAP) / columns - TILE_GAP).floor().max(1.0);
             let columns = columns as usize;
-            let picture = vec2(size, (size * 9.0 / 16.0).floor());
+            let picture = vec2(size, shape.height(size));
             let step = picture.y + TILE_TEXT + TILE_GAP;
             let rows = count.div_ceil(columns);
             ui.set_height((step * rows as f32 - TILE_GAP).max(0.0));
