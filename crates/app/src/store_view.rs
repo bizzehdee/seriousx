@@ -204,10 +204,6 @@ impl StoreView {
             ui.add_space(14.0);
             ui.add(egui::Label::new(line).wrap());
         }
-        if let (Answer::None, Some(country)) = (&self.answer, self.country) {
-            ui.add_space(4.0);
-            ui.add(egui::Label::new(theme::quiet(text::store_prices_of(country.name()))).wrap());
-        }
         if matches!(&self.answer, Answer::Failed)
             || matches!(&self.answer, Answer::Found(games) if games.is_empty())
         {
@@ -246,11 +242,15 @@ impl StoreView {
             }
             self.typing = field.has_focus();
             let pressed = ui.button(text::store_look()).clicked();
-            // Said in full until something is looked for.
-            if let (Some(country), false) = (self.country, matches!(self.answer, Answer::None)) {
+            if let Some(country) = self.country {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let line = theme::quiet(text::store_prices(country.name()));
-                    ui.add(egui::Label::new(line).truncate());
+                    let code = ui.label(theme::quiet(country.short()));
+                    // The code alone says little when it is read out.
+                    let whole = text::store_prices(country.name());
+                    code.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Label, true, whole.as_str())
+                    });
+                    code.on_hover_text(whole);
                 });
             }
             pressed

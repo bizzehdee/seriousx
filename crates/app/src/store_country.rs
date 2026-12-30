@@ -4,75 +4,75 @@
 
 use crate::{cloud_region_name::without_accents, system_language, text};
 
-/// A country's code, and what gives its name.
-type Named = (&'static str, fn() -> &'static str);
+/// A country's codes of two and of three letters, and what gives its name.
+type Named = (&'static str, &'static str, fn() -> &'static str);
 
-/// Each country's code, as ISO 3166 has it, and its name in the window's
+/// Each country's codes, as ISO 3166 has them, and its name in the window's
 /// language.
 const COUNTRIES: [Named; 63] = [
-    ("AE", text::country_ae),
-    ("AR", text::country_ar),
-    ("AT", text::country_at),
-    ("AU", text::country_au),
-    ("BE", text::country_be),
-    ("BG", text::country_bg),
-    ("BR", text::country_br),
-    ("CA", text::country_ca),
-    ("CH", text::country_ch),
-    ("CL", text::country_cl),
-    ("CO", text::country_co),
-    ("CR", text::country_cr),
-    ("CY", text::country_cy),
-    ("CZ", text::country_cz),
-    ("DE", text::country_de),
-    ("DK", text::country_dk),
-    ("EE", text::country_ee),
-    ("EG", text::country_eg),
-    ("ES", text::country_es),
-    ("FI", text::country_fi),
-    ("FR", text::country_fr),
-    ("GB", text::country_gb),
-    ("GR", text::country_gr),
-    ("HK", text::country_hk),
-    ("HR", text::country_hr),
-    ("HU", text::country_hu),
-    ("ID", text::country_id),
-    ("IE", text::country_ie),
-    ("IL", text::country_il),
-    ("IN", text::country_in),
-    ("IS", text::country_is),
-    ("IT", text::country_it),
-    ("JP", text::country_jp),
-    ("KR", text::country_kr),
-    ("KW", text::country_kw),
-    ("LT", text::country_lt),
-    ("LU", text::country_lu),
-    ("LV", text::country_lv),
-    ("MT", text::country_mt),
-    ("MX", text::country_mx),
-    ("MY", text::country_my),
-    ("NL", text::country_nl),
-    ("NO", text::country_no),
-    ("NZ", text::country_nz),
-    ("PE", text::country_pe),
-    ("PH", text::country_ph),
-    ("PL", text::country_pl),
-    ("PT", text::country_pt),
-    ("QA", text::country_qa),
-    ("RO", text::country_ro),
-    ("RU", text::country_ru),
-    ("SA", text::country_sa),
-    ("SE", text::country_se),
-    ("SG", text::country_sg),
-    ("SI", text::country_si),
-    ("SK", text::country_sk),
-    ("TH", text::country_th),
-    ("TR", text::country_tr),
-    ("TW", text::country_tw),
-    ("UA", text::country_ua),
-    ("US", text::country_us),
-    ("VN", text::country_vn),
-    ("ZA", text::country_za),
+    ("AE", "ARE", text::country_ae),
+    ("AR", "ARG", text::country_ar),
+    ("AT", "AUT", text::country_at),
+    ("AU", "AUS", text::country_au),
+    ("BE", "BEL", text::country_be),
+    ("BG", "BGR", text::country_bg),
+    ("BR", "BRA", text::country_br),
+    ("CA", "CAN", text::country_ca),
+    ("CH", "CHE", text::country_ch),
+    ("CL", "CHL", text::country_cl),
+    ("CO", "COL", text::country_co),
+    ("CR", "CRI", text::country_cr),
+    ("CY", "CYP", text::country_cy),
+    ("CZ", "CZE", text::country_cz),
+    ("DE", "DEU", text::country_de),
+    ("DK", "DNK", text::country_dk),
+    ("EE", "EST", text::country_ee),
+    ("EG", "EGY", text::country_eg),
+    ("ES", "ESP", text::country_es),
+    ("FI", "FIN", text::country_fi),
+    ("FR", "FRA", text::country_fr),
+    ("GB", "GBR", text::country_gb),
+    ("GR", "GRC", text::country_gr),
+    ("HK", "HKG", text::country_hk),
+    ("HR", "HRV", text::country_hr),
+    ("HU", "HUN", text::country_hu),
+    ("ID", "IDN", text::country_id),
+    ("IE", "IRL", text::country_ie),
+    ("IL", "ISR", text::country_il),
+    ("IN", "IND", text::country_in),
+    ("IS", "ISL", text::country_is),
+    ("IT", "ITA", text::country_it),
+    ("JP", "JPN", text::country_jp),
+    ("KR", "KOR", text::country_kr),
+    ("KW", "KWT", text::country_kw),
+    ("LT", "LTU", text::country_lt),
+    ("LU", "LUX", text::country_lu),
+    ("LV", "LVA", text::country_lv),
+    ("MT", "MLT", text::country_mt),
+    ("MX", "MEX", text::country_mx),
+    ("MY", "MYS", text::country_my),
+    ("NL", "NLD", text::country_nl),
+    ("NO", "NOR", text::country_no),
+    ("NZ", "NZL", text::country_nz),
+    ("PE", "PER", text::country_pe),
+    ("PH", "PHL", text::country_ph),
+    ("PL", "POL", text::country_pl),
+    ("PT", "PRT", text::country_pt),
+    ("QA", "QAT", text::country_qa),
+    ("RO", "ROU", text::country_ro),
+    ("RU", "RUS", text::country_ru),
+    ("SA", "SAU", text::country_sa),
+    ("SE", "SWE", text::country_se),
+    ("SG", "SGP", text::country_sg),
+    ("SI", "SVN", text::country_si),
+    ("SK", "SVK", text::country_sk),
+    ("TH", "THA", text::country_th),
+    ("TR", "TUR", text::country_tr),
+    ("TW", "TWN", text::country_tw),
+    ("UA", "UKR", text::country_ua),
+    ("US", "USA", text::country_us),
+    ("VN", "VNM", text::country_vn),
+    ("ZA", "ZAF", text::country_za),
 ];
 /// The country taken when the system names none that has a store.
 const USUAL: &str = "US";
@@ -84,7 +84,7 @@ pub struct StoreCountry(usize);
 impl StoreCountry {
     /// The country with `code`, in any case of its letters.
     pub(crate) fn of_code(code: &str) -> Option<Self> {
-        let is = |(own, _): &(&str, _)| own.eq_ignore_ascii_case(code);
+        let is = |(own, ..): &Named| own.eq_ignore_ascii_case(code);
         COUNTRIES.iter().position(is).map(Self)
     }
 
@@ -99,8 +99,13 @@ impl StoreCountry {
         COUNTRIES[self.0].0
     }
 
+    /// The code of three letters, which the store shows.
+    pub(crate) fn short(self) -> &'static str {
+        COUNTRIES[self.0].1
+    }
+
     pub(crate) fn name(self) -> &'static str {
-        COUNTRIES[self.0].1()
+        COUNTRIES[self.0].2()
     }
 
     /// The country for the setting `chosen`; that of the system for none.
@@ -147,6 +152,11 @@ mod tests {
         assert_eq!(countries.len(), COUNTRIES.len());
         assert_eq!(countries[0].name(), "Argentina");
         assert_eq!(countries.last().unwrap().name(), "Vietnam");
+        let short: std::collections::HashSet<_> =
+            countries.iter().map(|country| country.short()).collect();
+        assert_eq!(short.len(), COUNTRIES.len());
+        assert!(short.iter().all(|code| code.len() == 3));
+        assert_eq!(StoreCountry::of_code("GB").unwrap().short(), "GBR");
         for country in countries {
             assert_eq!(StoreCountry::of_code(country.code()), Some(country));
         }

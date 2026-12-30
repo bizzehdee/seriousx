@@ -975,7 +975,8 @@ const ACHIEVEMENT: &str =
 
 /// What the screens show that is not the client's text: names, and what is
 /// written the same in every language.
-const NAMES: [&str; 39] = [
+const NAMES: [&str; 40] = [
+    "GBR",
     "coast",
     crate::settings_screen::VERSION,
     "TidalFox",

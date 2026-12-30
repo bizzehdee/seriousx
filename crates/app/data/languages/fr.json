@@ -773,7 +773,6 @@
   "store.open_xbox": "Ouvrir Xbox.com",
   "store.owned": "Vous l'avez",
   "store.prices": "Prix : {country}",
-  "store.prices_of": "Prix pour le pays : {country}. Le pays peut être changé dans les paramètres.",
   "store.sale": "{now}, au lieu de {before}",
   "store.search": "Rechercher dans la boutique",
   "store.see": "Voir sur Xbox.com",
