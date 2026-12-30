@@ -1,0 +1,4 @@
+# snapd keeps a snapshot of the user's files when the snap is removed. The
+# sign-in is not to be in it.
+exclude:
+  - $SNAP_USER_COMMON/data/seriousx/refresh-token*

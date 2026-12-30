@@ -1,0 +1,77 @@
+# The snap of SeriousX (#296). packaging/linux/snap.sh fills in the version
+# and puts the program and the files of this folder in `files/`.
+name: seriousx
+title: SeriousX
+summary: Native Xbox Remote Play client
+description: |
+  SeriousX streams games from your own Xbox console, with video, sound,
+  controller, keyboard and mouse. It needs a graphics card that decodes
+  H.264 with Vulkan, or else uses the processor.
+
+  SeriousX is an independent app. Microsoft neither makes nor endorses it.
+license: GPL-3.0-or-later
+website: https://github.com/bizzehdee/seriousx
+issues: https://github.com/bizzehdee/seriousx/issues
+source-code: https://github.com/bizzehdee/seriousx
+version: "@VERSION@"
+# Ubuntu 26.04, whose glibc the program is linked with.
+base: core26
+grade: stable
+confinement: strict
+compression: lzo
+platforms:
+  amd64:
+
+plugs:
+  # The drivers of the graphics card, from a snap of Ubuntu's.
+  gpu-2604:
+    interface: content
+    target: $SNAP/gpu-2604
+    default-provider: mesa-2604
+
+apps:
+  seriousx:
+    command: bin/launch
+    desktop: share/applications/com.bizzeh.seriousx.desktop
+    plugs:
+      - audio-playback
+      - desktop
+      - home
+      # Controllers. Not connected by itself.
+      - joystick
+      - network
+      - network-bind
+      - opengl
+      # The system's keyring, for the sign-in. Not connected by itself.
+      - password-manager-service
+      - wayland
+      - x11
+
+parts:
+  seriousx:
+    plugin: dump
+    source: files
+    stage-packages:
+      # What the program loads when it starts: the window, the keyboard and
+      # Vulkan's loader.
+      - libvulkan1
+      - libwayland-client0
+      - libwayland-cursor0
+      - libx11-6
+      - libx11-xcb1
+      - libxcursor1
+      - libxi6
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libxrandr2
+      - xkb-data
+      # The program speaks ALSA, and the system's sound server PulseAudio.
+      # The plugins bring FFmpeg's libavcodec, the decoder on the processor.
+      - libasound2t64
+      - libasound2-data
+      - libasound2-plugins
+      - fonts-dejavu-mono
+    prime:
+      - -usr/share/doc
+      - -usr/share/man
+      - -usr/share/lintian

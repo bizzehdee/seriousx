@@ -1,0 +1,39 @@
+#!/bin/bash
+# Starts SeriousX inside its snap (#296).
+set -euo pipefail
+
+# One folder for all versions: the usual one is copied at each update, and
+# would leave a copy of the sign-in in each.
+export XDG_CONFIG_HOME="$SNAP_USER_COMMON/config"
+export XDG_DATA_HOME="$SNAP_USER_COMMON/data"
+export XDG_STATE_HOME="$SNAP_USER_COMMON/state"
+export XDG_CACHE_HOME="$SNAP_USER_COMMON/cache"
+(umask 077; mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME")
+
+# Recordings go to the user's own folders, whose names are in this file.
+real_home="${SNAP_REAL_HOME:-$HOME}"
+cp "$real_home/.config/user-dirs.dirs" "$XDG_CONFIG_HOME/user-dirs.dirs" 2> /dev/null || true
+export HOME="$real_home"
+
+# snapd gives a runtime folder of the snap; the sockets are one above it.
+if [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+    runtime="$(dirname "$XDG_RUNTIME_DIR")"
+    mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+    if [ -n "${WAYLAND_DISPLAY:-}" ] && [ "${WAYLAND_DISPLAY#/}" = "$WAYLAND_DISPLAY" ]; then
+        export WAYLAND_DISPLAY="$runtime/$WAYLAND_DISPLAY"
+    fi
+    export PULSE_SERVER="unix:$runtime/pulse/native"
+fi
+
+libraries="$SNAP/usr/lib/x86_64-linux-gnu"
+export LD_LIBRARY_PATH="$libraries:$libraries/pulseaudio${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export ALSA_CONFIG_PATH="$SNAP/etc/asound.conf"
+export ALSA_PLUGIN_DIR="$libraries/alsa-lib"
+export XKB_CONFIG_ROOT="$SNAP/usr/share/X11/xkb"
+
+drivers="$SNAP/gpu-2604/bin/gpu-2604-provider-wrapper"
+if [ ! -x "$drivers" ]; then
+    echo "the graphics drivers are missing; run: sudo snap connect seriousx:gpu-2604 mesa-2604" >&2
+    exit 1
+fi
+exec "$drivers" "$SNAP/bin/seriousx" "$@"
