@@ -22,6 +22,7 @@ A person who owns an Xbox console wants to play it from a Linux or Windows PC. E
 - A page for each game, with the user's progress and achievements (#249), and the list of the user's friends with who is online (#250). See [Features](docs/features.md#friends).
 - The recordings, replays and screenshots that the client saved, and saving those that a console uploaded to Xbox Live (#261, #266). See [Features](docs/features.md#captures).
 - Installing the games that the account owns on a console, and uninstalling games, from the library (#252, #253). See [the record](docs/decisions/install.md).
+- Searching the Xbox store with prices, and buying on Microsoft's own page in the browser, on the desktop only (#289). See [the record](docs/decisions/store.md).
 - Packages for Windows and Linux. See [Features](docs/features.md#packages).
 - A software decoder and a software renderer, which the user can force, and a choice of the highest stream resolution if the service offers one.
 - A controller input system of the client's own, on each system's interfaces, in place of `gilrs`, which the owner decided on 2026-12-12 to remove (#193). See [Features](docs/features.md#controller-input-system).
@@ -63,6 +64,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-30 | Added | Searching the store, with the purchase in the browser, is in scope, as the owner asked (#289). |
 | 2026-12-27 | Changed | The Android APK is being built, as the owner asked (#267). |
 | 2026-12-27 | Added | The captures tab, with the captures of the user's consoles, is in scope, as the owner asked (#261, #266). |
 | 2026-12-26 | Added | Uninstalling games is in scope, as the owner asked (#253). |
