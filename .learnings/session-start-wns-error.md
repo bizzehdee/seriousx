@@ -17,3 +17,8 @@ Read when a session start fails within a second, or when writing the error messa
 - The release binary failed three starts in a row with the same reason. The console was then turned on by hand, and starts still failed at once with it.
 - A few minutes later, after a rebuild, a start connected. The start request (`crates/signalling`) had not changed since 2026-12-12, and sessions had worked many times since. So the rebuild is unlikely to be what fixed it, but the old binary was overwritten and it was not retried to rule that out.
 - So turning the console on does not clear the error at once. Read "WaitingForServerToRegister" as the console still registering with Xbox Live, and wait a few minutes before suspecting the client. If it lasts, a full restart of the console (power held for 10 seconds) and the console's "Test remote play" are the next steps. Neither was needed this time.
+
+## Seen again on 2026-12-30
+
+- This time on an Xbox One. The start failed about 100 ms after the request, and the client asked for the console list and its installed games before and after it with success. So the account and the sign-in worked; only the push to the console failed.
+- An answer to `installedApps` does not show that the console is awake: whether the service answers it from a stored list is unchecked.

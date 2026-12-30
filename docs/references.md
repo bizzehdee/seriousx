@@ -12,6 +12,7 @@
 | [`str0m`](https://docs.rs/crate/str0m/latest) | Transport crate. |
 | [`gpu-video`](https://docs.rs/crate/gpu-video/latest) | First decoder crate. |
 | [`cros-codecs`](https://docs.rs/crate/cros-codecs/latest) | Future libva decoder on Linux. |
+| Microsoft's store catalogue and the Game Pass catalogue | The search and the prices of the store. Microsoft documents neither: the [record](decisions/store.md) has the requests and answers, seen on 2026-12-30. |
 
 ## Open questions
 
@@ -21,5 +22,6 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-30 | Added | The two catalogues behind the store (#289). |
 | 2026-12-10 | Changed | Added `xbox-webapi-python` as the source for TitleHub (T113). |
 | 2026-12-10 | Created | The nine reference projects from the owner's handover. |
