@@ -662,7 +662,7 @@ pub(crate) mod tests {
             owned: true,
             in_library: true,
         };
-        assert_eq!(about(&games()[2], owned), "You have it");
+        assert_eq!(about(&games()[2], owned), "Owned");
     }
 
     #[test]
