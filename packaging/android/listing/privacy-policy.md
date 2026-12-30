@@ -2,7 +2,7 @@
 title: "SeriousX for Android: privacy policy"
 description: "What the SeriousX app stores, who it talks to, and how to delete your data."
 date: 2026-12-27
-lastmod: 2026-12-27
+lastmod: 2026-12-28
 draft: false
 ---
 
@@ -85,4 +85,4 @@ If the app starts to use data in another way, this page changes before or with t
 
 Questions about this policy: dhorrocks@gmail.com
 
-Last changed: 27 December 2026.
+Last changed: 28 December 2026.
