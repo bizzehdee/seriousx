@@ -82,6 +82,8 @@ fn missing_is_fine(result: io::Result<()>) -> io::Result<()> {
 pub(crate) mod tests {
     use std::path::PathBuf;
 
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
 
     /// A folder in the temporary folder of the system that does not exist,
@@ -90,7 +92,11 @@ pub(crate) mod tests {
 
     impl NewFolder {
         pub(crate) fn new(name: &str) -> Self {
-            let path = std::env::temp_dir().join(format!("seriousx-{}-{name}", std::process::id()));
+            // Copies of a test can run at the same time (#294).
+            static NUMBER: AtomicUsize = AtomicUsize::new(0);
+            let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+            let process = std::process::id();
+            let path = std::env::temp_dir().join(format!("seriousx-{process}-{number}-{name}"));
             let _ = fs::remove_dir_all(&path);
             Self(path)
         }
@@ -100,6 +106,14 @@ pub(crate) mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn folders_of_one_name_are_apart() {
+        let (one, other) = (NewFolder::new("same"), NewFolder::new("same"));
+        fs::create_dir(&one.0).unwrap();
+        drop(other);
+        assert!(one.0.exists());
     }
 
     #[test]
