@@ -159,6 +159,8 @@ impl ConsoleCapturesView {
                 id: egui::Id::unique(("console capture", &capture.id)),
                 title: title(capture),
                 about: about(capture),
+                price: None,
+                badge: None,
                 look,
                 video: !capture.kind.is_picture(),
             }

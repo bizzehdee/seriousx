@@ -14,6 +14,7 @@ use crate::{
     capture_tiles::{self, Focus, Look, Shape, Tile},
     game_catalog::Price,
     library_view::SEARCH_KEY,
+    price_tag::{self, Badge, PriceTag},
     settings_screen::back_pressed,
     store_country::StoreCountry,
     store_search::StoreGame,
@@ -192,10 +193,6 @@ impl StoreView {
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, has: impl Fn(&str) -> Has) -> Option<String> {
         self.wanted.art.clear();
         self.search_row(ui);
-        ui.add_space(6.0);
-        if let Some(country) = self.country {
-            ui.add(egui::Label::new(theme::quiet(text::store_prices_of(country.name()))).wrap());
-        }
         let line = match &self.answer {
             Answer::None => Some(text::store_none_yet()),
             Answer::Asking => Some(text::store_asking()),
@@ -204,8 +201,12 @@ impl StoreView {
             Answer::Found(_) => None,
         };
         if let Some(line) = line {
-            ui.add_space(8.0);
+            ui.add_space(14.0);
             ui.add(egui::Label::new(line).wrap());
+        }
+        if let (Answer::None, Some(country)) = (&self.answer, self.country) {
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(theme::quiet(text::store_prices_of(country.name()))).wrap());
         }
         if matches!(&self.answer, Answer::Failed)
             || matches!(&self.answer, Answer::Found(games) if games.is_empty())
@@ -244,7 +245,15 @@ impl StoreView {
                 field.request_focus();
             }
             self.typing = field.has_focus();
-            ui.button(text::store_look()).clicked()
+            let pressed = ui.button(text::store_look()).clicked();
+            // Said in full until something is looked for.
+            if let (Some(country), false) = (self.country, matches!(self.answer, Answer::None)) {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let line = theme::quiet(text::store_prices(country.name()));
+                    ui.add(egui::Label::new(line).truncate());
+                });
+            }
+            pressed
         });
         if pressed.inner || entered {
             self.look(self.text.trim().to_owned());
@@ -267,10 +276,13 @@ impl StoreView {
                 }
                 None | Some((_, Some(None))) => Look::Missing,
             };
+            let has = has(&game.product_id);
             Tile {
                 id: egui::Id::unique(("store game", &game.product_id)),
                 title: game.name.clone(),
-                about: about(game, has(&game.product_id)),
+                about: about(game, has),
+                price: tag(game, has),
+                badge: in_game_pass(game, has).then(text::store_game_pass),
                 look,
                 video: false,
             }
@@ -305,7 +317,7 @@ impl StoreView {
                 let name = theme::semibold(&panel.game.name, theme::HEADING);
                 ui.add(egui::Label::new(name).wrap());
                 ui.add_space(4.0);
-                ui.label(theme::quiet(about(&panel.game, has)));
+                show_offer(ui, &panel.game, has);
                 ui.add_space(12.0);
                 ui.add(egui::Label::new(self.browser_text()).wrap());
                 ui.add_space(16.0);
@@ -361,25 +373,59 @@ impl StoreView {
     }
 }
 
-/// What `game` costs, and what the user `has` of it.
+/// The price to show of `game`; none for one that the user `has`, or
+/// without a price in money.
+fn tag(game: &StoreGame, has: Has) -> Option<PriceTag> {
+    match &game.price {
+        Price::Costs { now, sale } if !has.owned => Some(PriceTag {
+            now: now.clone(),
+            sale: sale.clone(),
+        }),
+        _ => None,
+    }
+}
+
+/// Whether to say that Game Pass has `game`, which one who `has` it need not
+/// know.
+fn in_game_pass(game: &StoreGame, has: Has) -> bool {
+    game.game_pass && !has.owned
+}
+
+/// Draws what `game` costs in its panel.
+fn show_offer(ui: &mut egui::Ui, game: &StoreGame, has: Has) {
+    price_tag::line(ui, |ui| {
+        match tag(game, has) {
+            Some(tag) => {
+                price_tag::show(ui, &tag, theme::HEADING);
+                if let Some(less) = tag.sale.as_ref().and_then(price_tag::less) {
+                    price_tag::badge_in_line(ui, &less, Badge::Light);
+                }
+            }
+            None => {
+                ui.label(theme::quiet(about(game, has)));
+            }
+        }
+        if in_game_pass(game, has) {
+            price_tag::badge_in_line(ui, text::store_game_pass(), Badge::Raised);
+        }
+    });
+}
+
+/// What `game` costs, and what the user `has` of it, in words: what is read
+/// out, and what shows without a price in money.
 fn about(game: &StoreGame, has: Has) -> String {
     if has.owned {
         return text::store_owned().to_owned();
     }
-    let price = match &game.price {
+    match &game.price {
         Price::Free => text::store_free().to_owned(),
-        Price::Costs { now, before: None } => now.clone(),
+        Price::Costs { now, sale: None } => now.clone(),
         Price::Costs {
             now,
-            before: Some(before),
-        } => text::store_sale(now, before),
+            sale: Some(sale),
+        } => text::store_sale(now, &sale.before),
         Price::NotSold => text::store_not_sold().to_owned(),
         Price::Unknown => text::store_no_price().to_owned(),
-    };
-    if game.game_pass {
-        format!("{price}, {}", text::store_game_pass())
-    } else {
-        price
     }
 }
 
@@ -388,7 +434,9 @@ pub(crate) mod tests {
     use egui::{OutputCommand, vec2};
 
     use super::*;
-    use crate::{game_art::Picture, platform_output::is_openable, ui_pad::events_for_key};
+    use crate::{
+        game_art::Picture, game_catalog::Sale, platform_output::is_openable, ui_pad::events_for_key,
+    };
 
     fn country() -> StoreCountry {
         StoreCountry::of_code("GB").unwrap()
@@ -404,10 +452,13 @@ pub(crate) mod tests {
         }
     }
 
-    fn costs(now: &str, before: Option<&str>) -> Price {
+    fn costs(now: &str, sale: Option<(&str, u8)>) -> Price {
         Price::Costs {
             now: now.to_owned(),
-            before: before.map(str::to_owned),
+            sale: sale.map(|(before, off)| Sale {
+                before: before.to_owned(),
+                off,
+            }),
         }
     }
 
@@ -417,7 +468,7 @@ pub(crate) mod tests {
             game(
                 "DRIFT",
                 "Drift Kingdom",
-                costs("£18.14", Some("£54.99")),
+                costs("£18.14", Some(("£54.99", 67))),
                 true,
             ),
             game("HOLLOW", "Hollow Tide", costs("£9.99", None), false),
@@ -600,11 +651,11 @@ pub(crate) mod tests {
             texts,
             [
                 "£49.99",
-                "£18.14, was £54.99, Game Pass",
+                "£18.14, was £54.99",
                 "£9.99",
                 "Free",
                 "Not sold",
-                "Price not known, Game Pass",
+                "Price not known",
             ]
         );
         let owned = Has {
@@ -612,6 +663,20 @@ pub(crate) mod tests {
             in_library: true,
         };
         assert_eq!(about(&games()[2], owned), "You have it");
+    }
+
+    #[test]
+    fn a_game_that_the_user_has_shows_no_price_and_no_game_pass() {
+        let game = &games()[1];
+        let shown = tag(game, Has::default()).unwrap();
+        assert_eq!(price_tag::less(&shown.sale.unwrap()).unwrap(), "-67%");
+        assert!(in_game_pass(game, Has::default()));
+        let owned = Has {
+            owned: true,
+            in_library: true,
+        };
+        assert!(tag(game, owned).is_none() && !in_game_pass(game, owned));
+        assert!(tag(&games()[3], Has::default()).is_none(), "free");
     }
 
     #[test]

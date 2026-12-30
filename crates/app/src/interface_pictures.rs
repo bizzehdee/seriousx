@@ -771,11 +771,10 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             );
         });
     }
-    for (name, size, presses, panel) in [
-        ("store", window, 10, None),
-        ("store-narrow", (800, 600), 10, None),
-        ("store-panel", window, 0, Some(1)),
-        ("store-failed", window, 0, None),
+    for (name, size, presses) in [
+        ("store", window, 1),
+        ("store-narrow", (800, 600), 1),
+        ("store-failed", window, 0),
     ] {
         let (mut screen, mut library) = (choosing(&consoles), library(Tab::Library));
         library.place = Place::Store;
@@ -783,10 +782,8 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
         take(name, size, presses, &mut |ui| {
             if !std::mem::replace(&mut filled, true) {
                 library.store_view = store_view::tests::filled(ui.ctx());
-                match panel {
-                    Some(index) => library.store_view.open_for_picture(index),
-                    None if name == "store-failed" => library.store_view.fail_for_picture(),
-                    None => {}
+                if name == "store-failed" {
+                    library.store_view.fail_for_picture();
                 }
             }
             screens::show(
@@ -800,16 +797,21 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             );
         });
     }
-    // Alone, as it covers the search.
-    let mut store = None;
-    take("store-panel-narrow", (800, 600), 0, &mut |ui| {
-        let store = store.get_or_insert_with(|| {
-            let mut store = store_view::tests::filled(ui.ctx());
-            store.open_for_picture(5);
-            store
+    // Alone, as it covers the tiles.
+    for (name, size, index) in [
+        ("store-panel", window, 1),
+        ("store-panel-narrow", (800, 600), 5),
+    ] {
+        let mut store = None;
+        take(name, size, 0, &mut |ui| {
+            let store = store.get_or_insert_with(|| {
+                let mut store = store_view::tests::filled(ui.ctx());
+                store.open_for_picture(index);
+                store
+            });
+            store.show_panel_for_picture(ui);
         });
-        store.show_panel_for_picture(ui);
-    });
+    }
     let mut settings = Vec::new();
     for section in Section::ALL {
         let mut draft = draft();

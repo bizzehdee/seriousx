@@ -153,6 +153,15 @@ pub(crate) struct CatalogGame {
     pub(crate) details: GameDetails,
 }
 
+/// A price lower than the usual one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Sale {
+    /// The usual price.
+    pub(crate) before: String,
+    /// How many percent less the game costs, rounded, and at most 99.
+    pub(crate) off: u8,
+}
+
 /// What a game costs anybody in the store (#290).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Price {
@@ -160,8 +169,8 @@ pub(crate) enum Price {
     /// As the store writes it in the country's money.
     Costs {
         now: String,
-        /// The usual price, while the game is on sale.
-        before: Option<String>,
+        /// While the game is on sale.
+        sale: Option<Sale>,
     },
     NotSold,
     /// The catalogue did not say, or not in a form that the client knows.
@@ -185,9 +194,15 @@ impl Price {
         }
         match now.text().filter(|_| now.value > 0.0) {
             Some(text) => Self::Costs {
-                before: before
+                sale: before
                     .filter(|before| before.value > now.value)
-                    .and_then(|before| before.text()),
+                    .and_then(|before| {
+                        let off = (1.0 - now.value / before.value) * 100.0;
+                        Some(Sale {
+                            before: before.text()?,
+                            off: off.round().min(99.0) as u8,
+                        })
+                    }),
                 now: text,
             },
             None => Self::Unknown,
@@ -486,9 +501,12 @@ mod tests {
     fn a_price_is_told_from_free_from_not_sold_and_from_not_known() {
         let amount = |text: &str, value: f64| json!({ "formattedValue": text, "value": value });
         let price = |usual, sale| Price::read(Some(json!({ "MSRP": usual, "SalePrice": sale })));
-        let costs = |now: &str, before: Option<&str>| Price::Costs {
+        let costs = |now: &str, sale: Option<(&str, u8)>| Price::Costs {
             now: now.to_owned(),
-            before: before.map(str::to_owned),
+            sale: sale.map(|(before, off)| Sale {
+                before: before.to_owned(),
+                off,
+            }),
         };
         let none = Value::Null;
 
@@ -498,8 +516,12 @@ mod tests {
         );
         assert_eq!(
             price(amount("69,99 €", 69.99), amount("23,09 €", 23.09)),
-            costs("23,09 €", Some("69,99 €"))
+            costs("23,09 €", Some(("69,99 €", 67)))
         );
+        for (usual, sale, off) in [(10.0, 9.0, 10), (1000.0, 1.0, 99), (1000.0, 999.0, 0)] {
+            let price = price(amount("£2", usual), amount("£1", sale));
+            assert_eq!(price, costs("£1", Some(("£2", off))));
+        }
         assert_eq!(
             price(amount("£5.00", 5.0), amount("£5.00", 5.0)),
             costs("£5.00", None),
@@ -612,7 +634,7 @@ mod tests {
                         game: named("Contoso Racing"),
                         price: Price::Costs {
                             now: "£5.00".to_owned(),
-                            before: None,
+                            sale: None,
                         },
                         game_pass: true,
                     }

@@ -195,6 +195,8 @@ impl CapturesView {
                 id: egui::Id::unique(("capture", &capture.path)),
                 title: kind_text(capture.kind).to_owned(),
                 about: about(capture),
+                price: None,
+                badge: None,
                 look,
                 video: !capture.kind.is_picture(),
             }

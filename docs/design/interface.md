@@ -59,7 +59,7 @@ A capture is a tile at least 230 wide with a picture of 16 to 9, and beneath it 
 
 The two places of the captures stand beside the heading, as tabs in the size of the text. A video with a picture has its triangle in Text on a dark circle (#266).
 
-"My games" and "Store" stand beside "My library" in the same way (#292). The store's tiles have the text of the captures' tiles beneath square art. The library's own line, such as "Updating the library", stands beneath the heading, as the places have its room.
+"My games" and "Store" stand beside "My library" in the same way (#292). The store's tiles have square art, and beneath it the name and what the game costs: the price in SemiBold, and during a sale the usual one after it, struck through in Quiet text. Two badges 28 high lie on the art, 8 from its corners: "Game Pass" at the left in Text on Ground, and the discount at the right in Ground on Text. The panel of a game has the same badges beside its price, "Game Pass" on Raised. The library's own line, such as "Updating the library", stands beneath the heading, as the places have its room.
 
 On a window narrower than 900, the tabs stand closer together: 10 points of padding, and 4 between them. The controller's battery is left out where it has no room beside them (#250).
 
@@ -102,3 +102,4 @@ None.
 | 2026-12-27 | Changed | Words in the picture of the controller shrink to fit their buttons on a phone (#281). |
 | 2026-12-28 | Added | The account at the top right, and the list of accounts (#286). |
 | 2026-12-30 | Added | The two places of the library, and the tiles of the store (#292). |
+| 2026-12-30 | Changed | The price of a game in the store, with badges for a discount and Game Pass (#292). |

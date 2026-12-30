@@ -3,7 +3,11 @@
 
 use egui::{Align2, Sense, vec2};
 
-use crate::{row_list::rows_to_draw, text, theme};
+use crate::{
+    price_tag::{self, Badge, PriceTag},
+    row_list::rows_to_draw,
+    text, theme,
+};
 
 const TILE_GAP: f32 = 20.0;
 /// The height of the two lines beneath a tile's picture.
@@ -53,6 +57,11 @@ pub(crate) struct Tile {
     pub(crate) title: String,
     /// The quiet line beneath the title.
     pub(crate) about: String,
+    /// What a game of the store costs: drawn in place of `about`, which then
+    /// is only read out.
+    pub(crate) price: Option<PriceTag>,
+    /// A badge at the top left of the picture.
+    pub(crate) badge: Option<&'static str>,
     pub(crate) look: Look,
     /// Whether it is a video, which has a sign.
     pub(crate) video: bool,
@@ -82,8 +91,8 @@ impl Focus {
     }
 }
 
-/// Draws the grid `name` of `count` tiles of `shape`; `tile` gives the one of an index,
-/// for those near the screen. Gives the index of the one chosen.
+/// Draws the grid `name` of `count` tiles of `shape`; `tile` gives the one
+/// of an index, for those near the screen. Gives the index of the one chosen.
 pub(crate) fn show(
     ui: &mut egui::Ui,
     name: &str,
@@ -127,7 +136,10 @@ pub(crate) fn show(
 fn draw(ui: &mut egui::Ui, rect: egui::Rect, index: usize, focus: &mut Focus, tile: &Tile) -> bool {
     let control = ui.interact(rect, tile.id, Sense::click());
     control.widget_info(|| {
-        let label = format!("{}, {}", tile.title, tile.about);
+        let mut label = format!("{}, {}", tile.title, tile.about);
+        if let Some(badge) = tile.badge {
+            label = format!("{label}, {badge}");
+        }
         egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label)
     });
     if focus.back_to == Some(index) {
@@ -140,6 +152,13 @@ fn draw(ui: &mut egui::Ui, rect: egui::Rect, index: usize, focus: &mut Focus, ti
         ui.scroll_to_rect(whole.expand(TILE_GAP), None);
     }
     paint(ui, rect, tile);
+    if let Some(text) = tile.badge {
+        price_tag::badge(ui, rect, Align2::LEFT_TOP, text, Badge::Dark);
+    }
+    let sale = tile.price.as_ref().and_then(|price| price.sale.as_ref());
+    if let Some(less) = sale.and_then(price_tag::less) {
+        price_tag::badge(ui, rect, Align2::RIGHT_TOP, &less, Badge::Light);
+    }
     if control.hovered() {
         ui.painter().rect_stroke(
             rect,
@@ -155,7 +174,17 @@ fn draw(ui: &mut egui::Ui, rect: egui::Rect, index: usize, focus: &mut Focus, ti
     theme::inside(ui, beneath, |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.add(egui::Label::new(theme::semibold(&tile.title, theme::SMALL)).truncate());
-        ui.add(egui::Label::new(theme::quiet(&tile.about)).truncate());
+        match &tile.price {
+            Some(price) => {
+                // A line of text is not as high as a button.
+                ui.spacing_mut().interact_size.y = 0.0;
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.horizontal(|ui| price_tag::show(ui, price, theme::SMALL));
+            }
+            None => {
+                ui.add(egui::Label::new(theme::quiet(&tile.about)).truncate());
+            }
+        }
     });
     control.clicked()
 }

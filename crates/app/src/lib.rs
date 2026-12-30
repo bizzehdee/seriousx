@@ -84,6 +84,7 @@ pub mod phone;
 mod platform_output;
 pub mod play;
 mod play_history;
+mod price_tag;
 mod profile;
 mod question;
 mod reconnect;

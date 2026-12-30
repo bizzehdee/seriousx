@@ -784,6 +784,7 @@
   "store.nothing": "No game found. Try the start of its name.",
   "store.open_xbox": "Open Xbox.com",
   "store.owned": "You have it",
+  "store.prices": "Prices: {country}",
   "store.prices_of": "Prices for {country}. The country can be changed in the settings.",
   "store.sale": "{now}, was {before}",
   "store.search": "Search the store",

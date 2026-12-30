@@ -772,6 +772,7 @@
   "store.nothing": "No se encontró ningún juego. Prueba con el principio de su nombre.",
   "store.open_xbox": "Abrir Xbox.com",
   "store.owned": "Ya lo tienes",
+  "store.prices": "Precios: {country}",
   "store.prices_of": "Precios para {country}. El país se puede cambiar en los ajustes.",
   "store.sale": "{now}, antes {before}",
   "store.search": "Buscar en la tienda",

@@ -342,7 +342,7 @@ mod tests {
                 art: None,
                 price: Price::Costs {
                     now: "£5.00".to_owned(),
-                    before: None,
+                    sale: None,
                 },
                 game_pass: false,
             }
