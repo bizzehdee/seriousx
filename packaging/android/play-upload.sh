@@ -4,20 +4,21 @@
 #
 # Usage: packaging/android/play-upload.sh SIGNED.aab [TRACK] [STATUS]
 #
-# TRACK is qa, Google's name for internal testing, when none is given. STATUS
+# TRACK is internal, for internal testing, when none is given. Google's guide
+# calls that one "qa", which the service does not know. STATUS
 # is draft (the default), which waits in Play Console, or completed, which
 # goes to the testers at once. PLAY_ACCESS_TOKEN is a token for the scope
 # https://www.googleapis.com/auth/androidpublisher. Needs curl and jq.
 set -euo pipefail
 
 bundle="${1:?the signed bundle is missing}"
-track="${2:-qa}"
+track="${2:-internal}"
 status="${3:-draft}"
 : "${PLAY_ACCESS_TOKEN:?must hold the access token}"
 case "$track" in
-    qa | alpha | beta) ;;
+    internal | alpha | beta) ;;
     # The owner releases to everyone, in Play Console.
-    *) echo "the track is qa, alpha or beta; got '$track'" >&2; exit 1 ;;
+    *) echo "the track is internal, alpha or beta; got '$track'" >&2; exit 1 ;;
 esac
 case "$status" in
     draft | completed) ;;

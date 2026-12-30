@@ -273,4 +273,4 @@ jobs:
           export PLAY_ACCESS_TOKEN
           # What sends the bundle has no use for the key.
           unset PLAY_SERVICE_ACCOUNT_JSON
-          packaging/android/play-upload.sh "$RUNNER_TEMP/seriousx.aab" qa "$PLAY_STATUS"
+          packaging/android/play-upload.sh "$RUNNER_TEMP/seriousx.aab" internal "$PLAY_STATUS"
