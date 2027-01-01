@@ -41,8 +41,13 @@ winit.workspace = true
 seriousx-android-host.workspace = true
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
-arboard.workspace = true
 rfd.workspace = true
+
+[target.'cfg(not(any(target_os = "android", target_os = "linux")))'.dependencies]
+arboard.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["std", "System_UserProfile"] }

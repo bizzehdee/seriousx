@@ -144,4 +144,6 @@ mod utc_time;
 mod virtual_keys;
 mod window_mode;
 mod window_title;
+#[cfg(target_os = "linux")]
+mod x11_clipboard;
 mod xbox_api;

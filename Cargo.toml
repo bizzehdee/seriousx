@@ -47,6 +47,8 @@ wiremock = "=0.6.5"
 windows-native-keyring-store = "=1.1.0"
 windows = { version = "=0.62.2", default-features = false }
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
+# The version that `winit` brings, for the clipboard on Linux (#299).
+x11rb = "=0.13.2"
 png = "=0.18.1"
 zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-rust"] }
 # The version the keyring store already brings, with its features, so that

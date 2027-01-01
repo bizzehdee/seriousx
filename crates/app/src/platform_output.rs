@@ -3,6 +3,11 @@
 
 use egui::OutputCommand;
 
+#[cfg(target_os = "linux")]
+use crate::x11_clipboard::X11Clipboard as Clipboard;
+#[cfg(not(any(target_os = "android", target_os = "linux")))]
+use arboard::Clipboard;
+
 /// The scheme that a link must have to be opened.
 const OPENABLE_SCHEME: &str = "https://";
 
@@ -60,7 +65,7 @@ impl SystemClipboard {
 #[cfg(not(target_os = "android"))]
 #[derive(Default)]
 pub(crate) struct SystemClipboard {
-    clipboard: Option<arboard::Clipboard>,
+    clipboard: Option<Clipboard>,
 }
 
 #[cfg(not(target_os = "android"))]
@@ -68,7 +73,7 @@ impl SystemClipboard {
     /// Puts `text` on the clipboard. A failure is logged, without the text.
     pub(crate) fn copy(&mut self, text: String) {
         if self.clipboard.is_none() {
-            match arboard::Clipboard::new() {
+            match Clipboard::new() {
                 Ok(clipboard) => self.clipboard = Some(clipboard),
                 Err(error) => {
                     tracing::warn!(%error, "the clipboard could not be opened");
