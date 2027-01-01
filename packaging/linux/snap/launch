@@ -31,6 +31,10 @@ export ALSA_CONFIG_PATH="$SNAP/etc/asound.conf"
 export ALSA_PLUGIN_DIR="$libraries/alsa-lib"
 export XKB_CONFIG_ROOT="$SNAP/usr/share/X11/xkb"
 
+# Links: the client looks for the default browser's own file, which a snap
+# cannot see (#298). This one asks the desktop.
+export BROWSER=xdg-open
+
 drivers="$SNAP/gpu-2604/bin/gpu-2604-provider-wrapper"
 if [ ! -x "$drivers" ]; then
     echo "the graphics drivers are missing; run: sudo snap connect seriousx:gpu-2604 mesa-2604" >&2
