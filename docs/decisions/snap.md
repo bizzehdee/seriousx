@@ -1,6 +1,6 @@
 # A snap for Ubuntu
 
-Task [#296](https://github.com/bizzehdee/seriousx/issues/296). Tried on 2026-12-30 on the owner's computer: Ubuntu 26.04 with an AMD graphics card, and a snap made from the source of 0.5.1. Nothing is published.
+Task [#296](https://github.com/bizzehdee/seriousx/issues/296). Tried on 2026-12-30 on the owner's computer: Ubuntu 26.04 with an AMD graphics card, and a snap made from the source of 0.5.1. The store has the snap since 2027-01-02, in the channel `edge`.
 
 ## What was tried
 
@@ -18,7 +18,16 @@ What the system's log and the snap's folder show after that:
 - **Shortcuts of games** go to a folder of the snap that the desktop does not read. So the snap should not offer them.
 - **The rumble of the triggers over Bluetooth** needs `hidraw`, which the snap does not ask for.
 
+## The Secret portal
+
+Checked with the client in the snap on the same computer, with GNOME, up to 2027-01-02 (#297):
+
+- **It answers** without a question to the user, and without a connection by hand.
+- **The secret stays the same** after the client starts again, after an update of the snap, and after the change from a snap made here to the store's. The sign-in stored before could be read each time.
+
 ## Not verified
+
+- The portal's secret after a restart of the computer and after a new installation, the portal while the keyring is locked, and the portal on KDE.
 
 - Shortcuts of games and the rumble of the triggers: the owner did not name them.
 - Graphics cards of NVIDIA and Intel, the decoder on the processor, and Ubuntu 24.04.
