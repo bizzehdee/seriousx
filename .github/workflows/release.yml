@@ -392,8 +392,12 @@ jobs:
       - name: Install the build packages
         run: sudo apt-get install --yes --no-install-recommends pkg-config libasound2-dev
 
+      # With its base, which snapcraft would install without the right to
+      # (#300).
       - name: Install snapcraft
-        run: sudo snap install snapcraft --classic
+        run: |
+          sudo snap install core26
+          sudo snap install snapcraft --classic
 
       - name: Set the version
         run: bash packaging/set-version.sh "$VERSION"
