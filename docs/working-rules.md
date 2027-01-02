@@ -54,6 +54,7 @@ A release is published as soon as its tag is pushed, so it needs the owner's wor
   2. Send it to `keyserver.ubuntu.com`, add its fingerprint on Launchpad under "OpenPGP keys", and follow the mail that Launchpad sends.
   3. Give the output of `gpg --armor --export-secret-keys` straight to `gh secret set PPA_SIGNING_KEY --env google-play`, and delete the folder.
 - **By hand:** `packaging/linux/ppa.sh X.Y.Z`, then `packaging/linux/push.sh`, which signs with the owner's own key.
+- **A refusal.** Launchpad's server refuses a file at times with "550 … internal server error", and takes it later. The script goes on with the other packages and tries again what was refused, 60 s later and at most 4 times in all (#302). `packaging/linux/push-test.sh` tests it without sending anything. If the job still fails, run it again; Launchpad keeps the packages that it has.
 
 Launchpad takes each package version once. To correct a package of a version, make it again with `PPA_REVISION=2`. The script lists the Ubuntu releases that are served; a new one needs a Rust as new as `rust-version`.
 
@@ -82,6 +83,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2027-01-02 | Changed | The PPA's upload tries again what Launchpad refused (#302). |
 | 2027-01-02 | Added | The banner of the snap's store page (#296). |
 | 2027-01-02 | Changed | The snap's job turns off the package variant `amd64v3` (#300). |
 | 2027-01-02 | Changed | The snap's script runs snapcraft as root (#300). |

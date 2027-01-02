@@ -64,6 +64,10 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      - name: Test the upload to the PPA
+        if: runner.os == 'Linux'
+        run: packaging/linux/push-test.sh
+
       - name: Install the oldest Rust toolchain
         if: runner.os == 'Linux'
         run: rustup toolchain install ${{ env.OLDEST_RUST_TOOLCHAIN }} --profile minimal
