@@ -426,6 +426,42 @@ fn picture_name(game: &str) -> PictureName {
     PictureName::of(&address).unwrap()
 }
 
+/// The logo, and beside it the name above `line`, sized by the logo.
+fn banner(painter: &egui::Painter, whole: Rect, logo: Rect, line: &str) {
+    sky(painter, whole, theme::SURFACE, theme::GROUND);
+    logo::paint(painter, logo);
+    let scale = logo.width() / 300.0;
+    let at = |x: f32, y: f32| logo.center() + vec2(x, y) * scale;
+    painter.text(
+        at(195.0, -35.0),
+        Align2::LEFT_CENTER,
+        "SeriousX",
+        theme::semibold_font(92.0 * scale),
+        theme::TEXT,
+    );
+    painter.text(
+        at(200.0, 50.0),
+        Align2::LEFT_CENTER,
+        line,
+        theme::semibold_font(34.0 * scale),
+        theme::QUIET,
+    );
+}
+
+/// The banner of the page in the Snap Store (#296), which asks for 3:1.
+#[tokio::test]
+#[ignore = "writes the banner of the app's page in the Snap Store"]
+async fn snap_store_banner() {
+    let folder = std::env::var_os("SERIOUSX_LISTING").expect("SERIOUSX_LISTING names a folder");
+    let pictures = Pictures::into_folder(folder.into()).await;
+    pictures.take("banner-720x240", (720, 240), 0, &mut |ui| {
+        let whole = ui.ctx().content_rect();
+        let logo = Rect::from_center_size(pos2(221.0, 120.0), vec2(180.0, 180.0));
+        banner(ui.painter(), whole, logo, "Your console, on your PC");
+    });
+    without_alpha(&pictures.folder.join("banner-720x240.png"));
+}
+
 #[tokio::test]
 #[ignore = "writes the pictures of the app's page on Google Play"]
 async fn listing_pictures() {
@@ -452,25 +488,8 @@ async fn listing_pictures() {
     });
     pictures.take("feature-graphic-1024x500", (1024, 500), 0, &mut |ui| {
         let whole = ui.ctx().content_rect();
-        let painter = ui.painter();
-        sky(painter, whole, theme::SURFACE, theme::GROUND);
-        let half = Rect::from_center_size(pos2(255.0, 250.0), vec2(300.0, 300.0));
-        logo::paint(painter, half);
-        let name = pos2(450.0, 215.0);
-        painter.text(
-            name,
-            Align2::LEFT_CENTER,
-            "SeriousX",
-            theme::semibold_font(92.0),
-            theme::TEXT,
-        );
-        painter.text(
-            pos2(455.0, 300.0),
-            Align2::LEFT_CENTER,
-            "Your console, on your phone",
-            theme::semibold_font(34.0),
-            theme::QUIET,
-        );
+        let logo = Rect::from_center_size(pos2(255.0, 250.0), vec2(300.0, 300.0));
+        banner(ui.painter(), whole, logo, "Your console, on your phone");
     });
 
     let battery = text::battery_percent(80);

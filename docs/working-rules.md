@@ -61,6 +61,7 @@ Launchpad takes each package version once. To correct a package of a version, ma
 
 - **Two jobs** (#296). "Snap package" makes the snap with `packaging/linux/snap.sh`, and has no secret. The script runs snapcraft, and nothing else, as root: without that, snapcraft cannot install the snap's base (#300). Before it, the job turns off the package variant `amd64v3` of GitHub's Ubuntu, which snapcraft cannot read ([learning](../.learnings/snapcraft-finds-no-amd64v3-packages.md)). The run that is started by hand makes the snap too. "Snap Store" sends it to the channel `edge`, and builds nothing. Both run only when the repository's variable `SNAP` is `on`.
 - **The login** is the secret `SNAPCRAFT_STORE_CREDENTIALS` of the environment `google-play`, which only the tags `release/*` reach, and only once the owner approved the run. It may send this snap to `edge` and nothing else, and it ends after a year. Make a new one with `snapcraft export-login --snaps seriousx --channels edge --acls package_access,package_push,package_release --expires <date> <file>`, give the file to `gh secret set`, and delete it. Not with `-` for the file, which puts words around the login.
+- **The store page's banner** is `packaging/linux/snap/graphics/banner-720x240.png`. The app's own code draws it: `SERIOUSX_LISTING="$PWD/packaging/linux/snap/graphics" cargo test -p seriousx-app --lib snap_store_banner -- --ignored`.
 - **To everybody:** `snapcraft promote seriousx --from-channel edge --to-channel stable`, by the owner. First the store has to connect controllers by itself, and the sign-in has to be safe without the keyring's interface ([record](decisions/snap.md)).
 
 ## Steps that need the owner
@@ -81,6 +82,7 @@ None.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2027-01-02 | Added | The banner of the snap's store page (#296). |
 | 2027-01-02 | Changed | The snap's job turns off the package variant `amd64v3` (#300). |
 | 2027-01-02 | Changed | The snap's script runs snapcraft as root (#300). |
 | 2027-01-02 | Changed | The run started by hand makes the snap too (#300). |
