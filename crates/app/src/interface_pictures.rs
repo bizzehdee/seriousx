@@ -30,7 +30,7 @@ use crate::{
     console_library::Game,
     console_power::{PowerChange, STANDBY},
     console_uninstall::UninstallError,
-    delay_overlay,
+    controller_access, delay_overlay,
     filter_panel::{self, FilterPanel},
     friends::Friend,
     friends_view::tests::friend,
@@ -47,7 +47,7 @@ use crate::{
     release_check::{Releases, Version},
     remote_pictures::RemotePictures,
     save_notice,
-    screens::{self, ConsoleEntry, PickerStage, SignInStage, UiScreen},
+    screens::{self, ConsoleEntry, Notes, PickerStage, SignInStage, UiScreen},
     session_settings::SessionSettings,
     settings_screen::{Offered, Section, SettingsDraft},
     state_file::tests::NewFolder,
@@ -360,7 +360,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 &signed_out,
                 None,
                 &mut library(Tab::Consoles),
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         });
@@ -381,7 +381,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 &signed_out,
                 battery,
                 &mut library,
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         });
@@ -399,7 +399,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 &signed_out,
                 battery,
                 &mut library,
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         });
@@ -413,7 +413,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             &signed_out,
             battery,
             &mut found,
-            &mut Releases::default(),
+            &mut Notes::default(),
             &mut AccountMenu::default(),
         );
     });
@@ -427,7 +427,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             &signed_out,
             battery,
             &mut split,
-            &mut Releases::default(),
+            &mut Notes::default(),
             &mut AccountMenu::default(),
         );
     });
@@ -534,7 +534,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 &signed_out,
                 battery,
                 &mut found,
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         });
@@ -553,7 +553,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 &signed_out,
                 battery,
                 &mut found,
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         });
@@ -591,7 +591,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 &signed_out,
                 battery,
                 &mut found,
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         });
@@ -608,10 +608,8 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
         ("consoles-release-narrow", (800, 600)),
     ] {
         let (mut screen, mut library) = (choosing(&consoles), library(Tab::Consoles));
-        let mut releases = Releases {
-            question: None,
-            newer: Version::of("9.10.0"),
-        };
+        let mut notes = Notes::default();
+        notes.releases.newer = Version::of("9.10.0");
         take(name, size, 0, &mut |ui| {
             screens::show(
                 ui,
@@ -619,7 +617,26 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 &signed_out,
                 battery,
                 &mut library,
-                &mut releases,
+                &mut notes,
+                &mut AccountMenu::default(),
+            );
+        });
+    }
+    for (name, size) in [
+        ("consoles-blocked", window),
+        ("consoles-blocked-narrow", (800, 600)),
+    ] {
+        let (mut screen, mut library) = (choosing(&consoles), library(Tab::Consoles));
+        let mut notes = Notes::default();
+        notes.controllers.blocked = true;
+        take(name, size, 0, &mut |ui| {
+            screens::show(
+                ui,
+                &mut screen,
+                &signed_out,
+                battery,
+                &mut library,
+                &mut notes,
                 &mut AccountMenu::default(),
             );
         });
@@ -641,7 +658,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 &signed_out,
                 battery,
                 &mut library,
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut menu,
             );
         });
@@ -679,7 +696,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             &signed_out,
             battery,
             &mut found,
-            &mut Releases::default(),
+            &mut Notes::default(),
             &mut AccountMenu::default(),
         );
     });
@@ -712,7 +729,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 &signed_out,
                 battery,
                 &mut library,
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         });
@@ -739,7 +756,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 &signed_out,
                 battery,
                 &mut library,
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         });
@@ -766,7 +783,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 &signed_out,
                 battery,
                 &mut library,
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         });
@@ -792,7 +809,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 &signed_out,
                 battery,
                 &mut library,
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut menu,
             );
         });
@@ -852,7 +869,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
                 &signed_out,
                 battery,
                 &mut library,
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         });
@@ -922,7 +939,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             &waiting,
             None,
             &mut LibraryView::default(),
-            &mut Releases::default(),
+            &mut Notes::default(),
             &mut AccountMenu::default(),
         );
     });
@@ -933,7 +950,7 @@ fn every_screen(mut take: impl FnMut(&str, (u32, u32), usize, &mut dyn FnMut(&mu
             &waiting,
             None,
             &mut LibraryView::default(),
-            &mut Releases::default(),
+            &mut Notes::default(),
             &mut menu,
         );
     });
@@ -975,7 +992,7 @@ const ACHIEVEMENT: &str =
 
 /// What the screens show that is not the client's text: names, and what is
 /// written the same in every language.
-const NAMES: [&str; 40] = [
+const NAMES: [&str; 41] = [
     "GBR",
     "coast",
     crate::settings_screen::VERSION,
@@ -1016,6 +1033,7 @@ const NAMES: [&str; 40] = [
     "X",
     "Y",
     "ABCD1234",
+    controller_access::COMMAND,
 ];
 
 /// What a screen shows in its last frame.

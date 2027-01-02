@@ -164,6 +164,9 @@
   "controller.view": "Exibir",
   "controller.view_short": "Exibir",
 
+  "controllers.blocked": "Os controles ainda não funcionam, porque o sistema não permite que o SeriousX os use. Para permitir, execute este comando em um terminal e inicie o SeriousX novamente.",
+  "controllers.copy_command": "Copiar o comando",
+  "controllers.hide_note": "Ocultar",
   "country.ae": "Emirados Árabes Unidos",
   "country.ar": "Argentina",
   "country.at": "Áustria",

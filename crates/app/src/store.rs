@@ -90,7 +90,7 @@ pub fn open_store_for(account: &AccountId) -> Result<OpenedStore, StoreError> {
 /// Whether the client runs in its own snap, and not only in the terminal of
 /// another one.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
-fn in_snap(get_env: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+pub(crate) fn in_snap(get_env: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
     get_env("SNAP_NAME").is_some_and(|name| name == APP_DIR)
 }
 

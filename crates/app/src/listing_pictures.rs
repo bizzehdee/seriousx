@@ -22,9 +22,8 @@ use crate::{
     library_store::LibraryStore,
     library_view::{LibraryView, Tab},
     logo,
-    release_check::Releases,
     remote_pictures::PictureName,
-    screens::{self, ConsoleEntry, PickerStage},
+    screens::{self, ConsoleEntry, Notes, PickerStage},
     stream_bar::{BarState, StreamBar},
     text, theme,
 };
@@ -512,7 +511,7 @@ async fn listing_pictures() {
                 &AuthState::SignedOut,
                 battery,
                 view,
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         });

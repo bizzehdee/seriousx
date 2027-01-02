@@ -164,6 +164,9 @@
   "controller.view": "Vista",
   "controller.view_short": "Vista",
 
+  "controllers.blocked": "Los mandos aún no funcionan, porque el sistema no permite que SeriousX los use. Para permitirlo, ejecuta este comando en un terminal y vuelve a iniciar SeriousX.",
+  "controllers.copy_command": "Copiar el comando",
+  "controllers.hide_note": "Ocultar",
   "country.ae": "Emiratos Árabes Unidos",
   "country.ar": "Argentina",
   "country.at": "Austria",

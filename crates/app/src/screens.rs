@@ -21,7 +21,9 @@ use crate::{
     config::SessionStart,
     console_command::CommandError,
     console_power::PowerChange,
-    console_view, loading,
+    console_view,
+    controller_access::ControllerAccess,
+    loading,
     main_frame::{self, Chosen, Corner},
     platform_output::is_openable,
     release_check::{self, Releases},
@@ -780,14 +782,22 @@ pub(crate) fn minutes_left(expires_at: SystemTime, now: SystemTime) -> String {
     }
 }
 
+/// What the picker tells beside the consoles.
+#[derive(Debug, Default)]
+pub(crate) struct Notes {
+    /// The check for a newer release (#218).
+    pub(crate) releases: Releases,
+    /// Whether the snap may read controllers (#301).
+    pub(crate) controllers: ControllerAccess,
+}
+
 /// The room beneath the consoles for the line of a newer release (#218).
 const RELEASE_LINE: f32 = 34.0;
 
 /// Draws `screen` over the whole window. `auth` is the sign-in state, for
 /// the address and the code; `battery` is the text of the controller's
-/// battery, when it is known, which the picker shows (#217); `releases` has
-/// the question and the line of the check for a newer release (#218), and
-/// `accounts` the name in the header and the list of accounts (#286). Gives
+/// battery, when it is known, which the picker shows (#217); `notes` has
+/// what the picker tells beside the consoles, and `accounts` the name in the header and the list of accounts (#286). Gives
 /// what the user did, if anything.
 pub(crate) fn show(
     ui: &mut egui::Ui,
@@ -795,7 +805,7 @@ pub(crate) fn show(
     auth: &AuthState,
     battery: Option<&str>,
     library: &mut LibraryView,
-    releases: &mut Releases,
+    notes: &mut Notes,
     accounts: &mut AccountMenu,
 ) -> Option<Action> {
     let corner = Corner {
@@ -806,7 +816,7 @@ pub(crate) fn show(
     let answer = if accounts.is_open() {
         accounts.show(ui).map(Action::Account)
     } else if offers_library(screen) {
-        releases.ask(ui).map(Action::CheckReleases)
+        notes.releases.ask(ui).map(Action::CheckReleases)
     } else {
         None
     };
@@ -880,7 +890,10 @@ pub(crate) fn show(
                 };
                 let (chosen, action) = main_frame::show(ui, Some(tab), corner, &hints, |ui| {
                     show_ended(ui, ended.as_ref());
-                    let newer = releases.newer.filter(|_| tab == Tab::Consoles);
+                    if tab == Tab::Consoles {
+                        notes.controllers.show(ui);
+                    }
+                    let newer = notes.releases.newer.filter(|_| tab == Tab::Consoles);
                     if newer.is_some() {
                         ui.set_max_height(ui.available_height() - RELEASE_LINE);
                     }
@@ -1538,10 +1551,8 @@ mod tests {
             (picker(None, PickerStage::Choosing(entries.clone())), true),
         ] {
             let context = theme::new_context();
-            let mut releases = Releases {
-                question: Some(crate::question::Question::new()),
-                newer: None,
-            };
+            let mut notes = Notes::default();
+            notes.releases.question = Some(crate::question::Question::new());
             let mut texts = Vec::new();
             for _ in 0..2 {
                 texts =
@@ -1554,13 +1565,46 @@ mod tests {
                             auth,
                             None,
                             library,
-                            &mut releases,
+                            &mut notes,
                             &mut AccountMenu::default(),
                         );
                     });
             }
             let asked = texts.iter().any(|(text, _)| text == "Do not check");
             assert_eq!(asked, wanted, "{screen:?}");
+        }
+    }
+
+    #[test]
+    fn the_note_about_controllers_shows_on_the_consoles_tab_only() {
+        for (tab, wanted) in [
+            (Tab::Consoles, true),
+            (Tab::Library, false),
+            (Tab::Friends, false),
+            (Tab::Captures, false),
+        ] {
+            let context = theme::new_context();
+            let mut screen = picker(None, PickerStage::Choosing(vec![entry("Living room")]));
+            let mut notes = Notes::default();
+            notes.controllers.blocked = true;
+            let mut library = LibraryView::default();
+            library.tab = tab;
+            let size = egui::vec2(1280.0, 720.0);
+            let texts = theme::testing::frame(&context, size, Vec::new(), |ui| {
+                let auth = &AuthState::SignedOut;
+                let accounts = &mut AccountMenu::default();
+                show(
+                    ui,
+                    &mut screen,
+                    auth,
+                    None,
+                    &mut library,
+                    &mut notes,
+                    accounts,
+                );
+            });
+            let told = texts.iter().any(|(text, _)| text == "Copy the command");
+            assert_eq!(told, wanted, "{tab:?}");
         }
     }
 
@@ -1839,7 +1883,7 @@ mod tests {
                 &AuthState::SignedOut,
                 battery,
                 &mut LibraryView::default(),
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         });
@@ -1851,7 +1895,7 @@ mod tests {
                 &AuthState::SignedOut,
                 battery,
                 &mut LibraryView::default(),
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         });
@@ -1986,7 +2030,7 @@ mod tests {
                 &AuthState::SignedOut,
                 None,
                 &mut library,
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         })
@@ -2039,7 +2083,7 @@ mod tests {
                     &AuthState::SignedOut,
                     None,
                     &mut library,
-                    &mut Releases::default(),
+                    &mut Notes::default(),
                     &mut AccountMenu::default(),
                 );
             });
@@ -2177,7 +2221,7 @@ mod tests {
                 &AuthState::SignedOut,
                 None,
                 library,
-                &mut Releases::default(),
+                &mut Notes::default(),
                 &mut AccountMenu::default(),
             );
         });

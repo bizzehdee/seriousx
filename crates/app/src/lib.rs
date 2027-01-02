@@ -34,6 +34,7 @@ pub mod console_prompt;
 mod console_uninstall;
 mod console_view;
 pub mod consoles;
+mod controller_access;
 mod controller_hold;
 mod controller_list;
 mod controller_outline;

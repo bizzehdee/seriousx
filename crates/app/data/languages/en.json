@@ -164,6 +164,9 @@
   "controller.view": "View",
   "controller.view_short": "View",
 
+  "controllers.blocked": "Controllers don't work yet, because the system keeps them from SeriousX. To allow them, run this command in a terminal, then start SeriousX again.",
+  "controllers.copy_command": "Copy the command",
+  "controllers.hide_note": "Hide",
   "country.ae": "United Arab Emirates",
   "country.ar": "Argentina",
   "country.at": "Austria",

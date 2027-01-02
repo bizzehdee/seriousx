@@ -164,6 +164,9 @@
   "controller.view": "Affichage",
   "controller.view_short": "Aff.",
 
+  "controllers.blocked": "Les manettes ne fonctionnent pas encore, car le système en bloque l'accès à SeriousX. Pour l'autoriser, exécutez cette commande dans un terminal, puis redémarrez SeriousX.",
+  "controllers.copy_command": "Copier la commande",
+  "controllers.hide_note": "Masquer",
   "country.ae": "Émirats arabes unis",
   "country.ar": "Argentine",
   "country.at": "Autriche",

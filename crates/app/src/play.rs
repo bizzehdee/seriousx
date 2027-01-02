@@ -76,6 +76,7 @@ use crate::{
     console_library::Game,
     console_power::{self, Power, PowerRequests},
     console_uninstall::UninstallError,
+    controller_access,
     controller_hold::ControllerHold,
     controller_list::ControllerList,
     decode_thread::{DecodeThread, Outcome},
@@ -114,11 +115,11 @@ use crate::{
     recording::{self, Recorder},
     recording_badge,
     relay::Relay,
-    release_check::{self, Releases},
+    release_check,
     remote_pictures::{PictureFetch, PictureName},
     replay::Replay,
     save_notice::{self, SaveNotice},
-    screens::{self, Action, ConsoleEntry, Ended, Job, PickerStage, SignInStage, UiScreen},
+    screens::{self, Action, ConsoleEntry, Ended, Job, Notes, PickerStage, SignInStage, UiScreen},
     screenshot::{self, Screenshots},
     session::{self, AskConsole, SessionError},
     session_achievements::SessionAchievements,
@@ -1731,7 +1732,7 @@ impl Screen {
         shown: &mut UiScreen,
         auth: &AuthState,
         library: &mut LibraryView,
-        releases: &mut Releases,
+        notes: &mut Notes,
         accounts: &mut AccountMenu,
     ) -> Result<Option<Action>, RenderError> {
         let size = self.follow_size();
@@ -1744,7 +1745,7 @@ impl Screen {
                 auth,
                 battery.as_deref(),
                 library,
-                releases,
+                notes,
                 accounts,
             );
         });
@@ -2818,16 +2819,17 @@ async fn run_screens(
     let stored = config::load_default().map(|config| Settings::of(&config));
     // Whether to look for a newer release is asked once, and not when the
     // answer could not be kept (#218).
-    let mut releases = Releases::default();
+    let mut notes = Notes::default();
     if release_check::OFFERED
         && let Ok(Settings {
             check_releases: None,
             ..
         }) = &stored
     {
-        releases.question = Some(Question::new());
+        notes.releases.question = Some(Question::new());
     }
     let mut asking_release = None;
+    let mut asking_access = Some(Box::pin(controller_access::is_blocked()));
     let mut release_asked = false;
     let mut running = stored.unwrap_or_default();
     // The clients of another account do not know what was saved since the
@@ -2963,7 +2965,7 @@ async fn run_screens(
                             &mut shown,
                             &manager.state(),
                             &mut library_view,
-                            &mut releases,
+                            &mut notes,
                             &mut account_menu,
                         )
                         .map_err(StreamFault::from)?;
@@ -3151,7 +3153,7 @@ async fn run_screens(
         if let UiScreen::Settings { draft, .. } = &mut shown {
             draft.take_controllers(controllers.names());
             draft.cloud_regions = manager.cloud_regions();
-            draft.newer_release = releases.newer;
+            draft.newer_release = notes.releases.newer;
         }
         // A web token says whose account it is: the first time for a sign-in
         // of an earlier version, and with a new gamertag later (#286).
@@ -3173,7 +3175,7 @@ async fn run_screens(
                 &mut shown,
                 &manager.state(),
                 &mut library_view,
-                &mut releases,
+                &mut notes,
                 &mut account_menu,
             )
             .map_err(StreamFault::from)?;
@@ -3359,7 +3361,7 @@ async fn run_screens(
                     &mut shown,
                     &manager.state(),
                     &mut library_view,
-                    &mut releases,
+                    &mut notes,
                     &mut account_menu,
                 )
                 .map_err(StreamFault::from)?;
@@ -3552,7 +3554,7 @@ async fn run_screens(
         if !release_check::OFFERED || running.check_releases != Some(true) {
             asking_release = None;
             release_asked = false;
-            releases.newer = None;
+            notes.releases.newer = None;
         } else if !release_asked {
             release_asked = true;
             asking_release = Some(Box::pin(release_check::newer()));
@@ -3726,10 +3728,14 @@ async fn run_screens(
                     tracing::info!(%error, "the cloud's regions could not be asked for");
                 }
             }
+            blocked = next_list(&mut asking_access) => {
+                asking_access = None;
+                notes.controllers.blocked = blocked;
+            }
             newer = next_list(&mut asking_release) => {
                 asking_release = None;
                 match newer {
-                    Ok(newer) => releases.newer = newer,
+                    Ok(newer) => notes.releases.newer = newer,
                     Err(error) => tracing::debug!(%error, "no newer release could be looked for"),
                 }
             }

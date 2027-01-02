@@ -8,6 +8,9 @@ description: |
   controller, keyboard and mouse. It needs a graphics card that decodes
   H.264 with Vulkan, or else uses the processor.
 
+  If a controller does nothing, allow it with this command, then start
+  SeriousX again: sudo snap connect seriousx:joystick
+
   SeriousX is an independent app. Microsoft neither makes nor endorses it.
 license: GPL-3.0-or-later
 website: https://github.com/bizzehdee/seriousx
