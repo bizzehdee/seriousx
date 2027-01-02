@@ -5,8 +5,10 @@
 #
 # Usage: packaging/linux/snap.sh [version]
 # The version defaults to the workspace's. Needs snapcraft and Ubuntu 26.04,
-# the system of the snap's base. snapcraft refuses a system that is attached to
-# Ubuntu Pro: run its step there in a clean container of Ubuntu 26.04.
+# the system of the snap's base, and sudo unless root runs it: snapcraft
+# installs what it needs on the system itself. It refuses a system that is
+# attached to Ubuntu Pro: run its step there in a clean container of Ubuntu
+# 26.04.
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -34,7 +36,11 @@ sed "s/@VERSION@/$version/" "$here/snapcraft.yaml" > "$work/project/snapcraft.ya
 mkdir -p "$target/package"
 output="$target/package/seriousx_${version}_amd64.snap"
 rm -f "$output"
-# snapcraft writes only inside the project.
-(cd "$work/project" && snapcraft pack --destructive-mode --output made.snap)
+# snapcraft installs the base and the drivers' snap, and reads the list of
+# Ubuntu's packages, only as root (#300). Nothing else here needs root.
+as_root=()
+[ "$(id -u)" -eq 0 ] || as_root=(sudo)
+(cd "$work/project" && "${as_root[@]}" "$(command -v snapcraft)" pack --destructive-mode --output made.snap)
+"${as_root[@]}" chown -R "$(id -u):$(id -g)" "$work/project"
 mv "$work/project/made.snap" "$output"
 printf '%s\n' "$output"
