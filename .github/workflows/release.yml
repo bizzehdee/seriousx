@@ -386,8 +386,17 @@ jobs:
       - name: Select Rust toolchain
         run: rustup default ${{ env.RUST_TOOLCHAIN }}
 
+      # GitHub's Ubuntu 26.04 asks for packages of the variant amd64v3, whose
+      # lists the older apt inside snapcraft cannot read: it then finds no
+      # package at all (#300). Stops here if that is still so.
       - name: Update the package list
-        run: sudo apt-get update
+        run: |
+          echo '#clear APT::Architecture-Variants;' | sudo tee /etc/apt/apt.conf.d/zz-seriousx-plain-amd64
+          sudo apt-get update
+          if ls /var/lib/apt/lists | grep 'binary-amd64v3_Packages'; then
+            echo "apt still asks for amd64v3" >&2
+            exit 1
+          fi
 
       - name: Install the build packages
         run: sudo apt-get install --yes --no-install-recommends pkg-config libasound2-dev
